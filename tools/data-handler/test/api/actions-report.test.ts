@@ -125,10 +125,10 @@ describe('action buttons in a report', () => {
     expect(out.trim()).toBe(`Card: ${keys[0]}||no key`);
   });
 
-  it('clingoEscape keeps a hostile value inside its string', async () => {
+  it('logicEscape keeps a hostile value inside its string', async () => {
     const owner = 'x"). evil(1). y("\\';
     const { rendered } = await render(
-      action('{{#quoted}}owner("{{{clingoEscape owner}}}").{{/quoted}}'),
+      action('{{#quoted}}owner("{{{logicEscape owner}}}").{{/quoted}}'),
       'inject',
       () => ({ owner }),
     );
@@ -137,14 +137,14 @@ describe('action buttons in a report', () => {
     ]);
   });
 
-  it('clingoEscape carries a card title with quotes and a backslash into a working effect', async () => {
+  it('logicEscape carries a card title with quotes and a backslash into a working effect', async () => {
     const title = 'Say "hi" to C:\\temp now';
     const { ws, keys } = await open({
       reports: {
         buttons: {
           query:
             'select("title").\nresult(C) :- projectCard(C), field(C, "title", T), T != "Host".',
-          content: `{{#each results}}${action('{{#quoted}}setField({{{cardKey}}}, "title", "{{{clingoEscape title}}}").{{/quoted}}')}{{/each}}`,
+          content: `{{#each results}}${action('{{#quoted}}setField({{{cardKey}}}, "title", "{{{logicEscape title}}}").{{/quoted}}')}{{/each}}`,
         },
       },
       cards: [{ title: 'Host' }, { title }],
