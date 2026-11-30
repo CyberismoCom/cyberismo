@@ -11,11 +11,17 @@ import {
 } from '@/lib/contexts/ProjectEventsContext';
 import { useUser } from './user';
 import { projectApiPaths } from '../swr';
+import { revalidateMountedCards } from './card';
 import { useAppDispatch } from '../hooks';
 import { addNotification } from '../slices/notifications';
 
-/** Refetches a card after a remote write, plus the open card's content and
- * the tree; only editors of the open card are told who made it. */
+// A bulk write sends one event per card; its burst becomes one refetch.
+const REFRESH_DELAY_MS = 50;
+
+/** Refetches every mounted card's data after a remote write, since any card's
+ * calculated values can depend on the written card, plus the open card's
+ * content and the tree when the write was to it. Only editors of the open
+ * card are told who made it. */
 export function useCardUpdates(
   cardKey: string | null,
   mode: PresenceEntry['mode'],
@@ -28,9 +34,14 @@ export function useCardUpdates(
   const { t } = useTranslation();
   useEffect(() => {
     const apiPaths = projectApiPaths(projectPrefix);
-    return subscribeToCardUpdates((event) => {
-      // Unmounted keys fetch nothing, so other cards cost only what the page shows.
-      void mutate(apiPaths.card(event.cardKey));
+    let refresh: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribeToCardUpdates((event) => {
+      // Unmounted keys fetch nothing, so this costs only what the page shows.
+      clearTimeout(refresh);
+      refresh = setTimeout(
+        () => void revalidateMountedCards(projectPrefix, { dataOnly: true }),
+        REFRESH_DELAY_MS,
+      );
       if (!cardKey || event.cardKey !== cardKey) return;
       void mutate(apiPaths.cardContent(cardKey));
       void mutate(apiPaths.cardSource(cardKey));
@@ -48,6 +59,10 @@ export function useCardUpdates(
         }),
       );
     });
+    return () => {
+      clearTimeout(refresh);
+      unsubscribe();
+    };
   }, [
     cardKey,
     mode,

@@ -19,7 +19,6 @@ import {
 } from 'vitest';
 import '@testing-library/jest-dom';
 import { BrowserRouter } from 'react-router';
-import type * as SwrLib from 'swr';
 import type * as ApiModule from '@/lib/api';
 
 type Card = Record<string, unknown> & {
@@ -31,12 +30,6 @@ let cards: Record<string, Card>;
 let errors: Record<string, Error>;
 let mutations: Record<string, Mutations>;
 let isEditor = true;
-
-const mutate = vi.fn();
-vi.mock('swr', async (importOriginal) => ({
-  ...(await importOriginal<typeof SwrLib>()),
-  mutate: (...args: unknown[]) => mutate(...args),
-}));
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
@@ -152,7 +145,6 @@ describe('Field macro', () => {
 
   beforeEach(() => {
     notifyError.mockReset();
-    mutate.mockReset();
     isEditor = true;
     cards = { k_1: cardOf('k_1', 'Card'), k_2: cardOf('k_2', 'Target') };
     mutations = { k_1: spies(), k_2: spies() };
@@ -332,42 +324,26 @@ describe('Field macro', () => {
       cross: true,
     },
   ])(
-    'saves to, labels and refreshes the page only when it edits $name',
+    // The save itself refetches the mounted cards (see card-api.test.tsx),
+    // whichever card it edits.
+    'saves to and labels $name',
     async ({ field, target, edit, save, args, cross }) => {
       window.history.pushState({}, '', '/projects/TST/cards/k_1');
       render(<Body html={placeholder(field, true, 'row', target)} />);
 
       edit();
-      // The page refresh follows the save; the own-card editor closes after it.
       await waitFor(() =>
-        cross
-          ? expect(mutate).toHaveBeenCalled()
-          : expect(screen.queryByRole('textbox')).not.toBeInTheDocument(),
+        expect(mutations[target][save]).toHaveBeenCalledWith(...args),
       );
 
-      expect(mutations[target][save]).toHaveBeenCalledWith(...args);
       const link = screen.queryByRole('link', {
         name: `${target} · ${cards[target].title}`,
       });
-      const base = '/api/projects/TST';
-      const matcher = mutate.mock.calls
-        .map(([arg]) => arg)
-        .find((arg) => typeof arg === 'function');
       if (cross) {
         expect(mutations.k_1[save]).not.toHaveBeenCalled();
         expect(link).toHaveAttribute('href', `/cards/${target}`);
-        // The host's data, content and source, and any other mounted card's;
-        // nothing else.
-        expect(matcher(`${base}/cards/k_1`)).toBe(true);
-        expect(matcher(`${base}/cards/k_1/content`)).toBe(true);
-        expect(matcher(`${base}/cards/k_3`)).toBe(true);
-        expect(matcher(`${base}/cards/k_1/source`)).toBe(true);
-        expect(matcher(`${base}/cards/k_1/a`)).toBe(false);
-        expect(matcher(`${base}/tree`)).toBe(false);
-        expect(matcher(`/api/projects/OTHER/cards/k_1`)).toBe(false);
       } else {
         expect(link).not.toBeInTheDocument();
-        expect(matcher).toBeUndefined();
       }
     },
   );

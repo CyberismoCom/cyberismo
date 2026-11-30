@@ -393,10 +393,12 @@ describe('project events and presence', () => {
       );
       await waitFor(() => expect(hook.result.current.data).toBe('Remote edit'));
       expect(hook.result.current.draft).toBe('Unsaved draft');
+      // The other shown card's data too: it can be calculated from this card.
       expect(fetcher.mock.calls.map((call) => call[0]).sort()).toEqual([
         '/api/projects/TST/cards/TST_1',
         '/api/projects/TST/cards/TST_1/content',
         '/api/projects/TST/cards/TST_1/source',
+        '/api/projects/TST/cards/TST_2',
         '/api/projects/TST/tree',
       ]);
       expect(notifications()).toHaveLength(1);
@@ -410,11 +412,12 @@ describe('project events and presence', () => {
     },
   );
 
-  it("refreshes only another shown card's details, without a toast", async () => {
+  it("refreshes only the shown cards' details for another card, without a toast", async () => {
     const { hook, source, fetcher, notifications } = setup();
     await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
     fetcher.mockClear();
 
+    // The open card's data can be calculated from the other card.
     act(() =>
       source.emit('card.updated', {
         cardKey: 'TST_2',
@@ -424,10 +427,26 @@ describe('project events and presence', () => {
     );
     await waitFor(() => expect(fetcher).toHaveBeenCalled());
     await flushPromises();
-    expect(fetcher.mock.calls.map((call) => call[0])).toEqual([
+    expect(fetcher.mock.calls.map((call) => call[0]).sort()).toEqual([
+      '/api/projects/TST/cards/TST_1',
       '/api/projects/TST/cards/TST_2',
     ]);
     expect(notifications()).toEqual([]);
+  });
+
+  it('refreshes the shown cards once for a burst of updates', async () => {
+    const { hook, source, fetcher } = setup();
+    await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
+    fetcher.mockClear();
+
+    act(() => {
+      for (const cardKey of ['TST_3', 'TST_4', 'TST_5']) {
+        source.emit('card.updated', { cardKey, userId: 'bob' });
+      }
+    });
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
   it('does not notify for own edits', async () => {

@@ -176,7 +176,7 @@ export const useCardMutations = (
         (await call(
           () =>
             createLink(key, target, type, linkDescription, direction).then(() =>
-              revalidateCardView(key, projectPrefix),
+              revalidateMountedCards(projectPrefix),
             ),
           'createLink',
         ))) ||
@@ -191,7 +191,7 @@ export const useCardMutations = (
         (await call(
           () =>
             removeLink(key, target, linkType, linkDescription, direction).then(
-              () => revalidateCardView(key, projectPrefix),
+              () => revalidateMountedCards(projectPrefix),
             ),
           'deleteLink',
         ))) ||
@@ -219,7 +219,7 @@ export const useCardMutations = (
               previousDirection,
               linkDescription,
               previousLinkDescription,
-            ).then(() => revalidateCardView(key, projectPrefix));
+            ).then(() => revalidateMountedCards(projectPrefix));
           }, 'editLink'))) ||
         null
       );
@@ -244,28 +244,25 @@ export const useCard = (key: string | null, options?: SWRConfiguration) => {
   return { ...cardData, ...mutations };
 };
 
-// Links show in the card data and, through macros, in the rendered content.
-function revalidateCardView(key: string, projectPrefix?: string) {
-  const apiPaths = projectApiPaths(projectPrefix);
-  return Promise.all([
-    mutate(apiPaths.card(key)),
-    mutate(apiPaths.cardContent(key)),
-  ]);
-}
-
 /**
- * Refetches every mounted card's data, rendered content and source. A write
- * to one card can change another's calculated values or the content that
- * shows it, and an action can change any card's content.
+ * Refetches every mounted card's data, rendered content and source, or with
+ * `dataOnly` only the data. Every card write calls it: a write to one card
+ * can change any card's calculated values, links or the content that shows
+ * them, in either direction between the page's card and the cards it shows.
  */
-export function revalidateMountedCards(projectPrefix?: string) {
+export function revalidateMountedCards(
+  projectPrefix?: string,
+  { dataOnly = false }: { dataOnly?: boolean } = {},
+) {
   const cardsBase = `${projectApiPaths(projectPrefix).cards()}/`;
   return mutate((key) => {
     if (typeof key !== 'string' || !key.startsWith(cardsBase)) return false;
     const [, ...rest] = key.slice(cardsBase.length).split('/');
     return (
       rest.length === 0 ||
-      (rest.length === 1 && (rest[0] === 'content' || rest[0] === 'source'))
+      (!dataOnly &&
+        rest.length === 1 &&
+        (rest[0] === 'content' || rest[0] === 'source'))
     );
   });
 }
@@ -284,10 +281,8 @@ export async function updateCard(
   );
 
   mutate(swrKey, result, false);
-  const bodyRefetch = Promise.all([
-    mutate(apiPaths.cardContent(key)),
-    mutate(apiPaths.cardSource(key)),
-  ]);
+  // Includes this card's content and source.
+  const refetch = revalidateMountedCards(projectPrefix);
 
   mutate(apiPaths.tree());
   // Template-card moves/ranks also affect the configuration tree.
@@ -295,7 +290,7 @@ export async function updateCard(
 
   // The editor leaves edit mode on resolve; the new body must be in by then.
   if (cardUpdate.content != null) {
-    await bodyRefetch;
+    await refetch;
   }
 }
 

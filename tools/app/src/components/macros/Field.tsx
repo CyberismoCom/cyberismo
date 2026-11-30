@@ -14,12 +14,7 @@ import {
 } from '@mui/joy';
 import type { ReactNode } from 'react';
 import type { MacroContext } from '.';
-import {
-  revalidateMountedCards,
-  useCard,
-  useCardMutations,
-  useProject,
-} from '@/lib/api';
+import { useCard, useCardMutations, useProject } from '@/lib/api';
 import type { CardView } from '@/lib/api/types';
 import { UserRole, useHasMinRole } from '@/lib/auth';
 import type { MetadataValue, WorkflowTransition } from '@/lib/definitions';
@@ -60,7 +55,6 @@ interface FieldViewProps {
   showLabel: boolean;
   display: FieldProps['display'];
   preview: boolean;
-  onSaved?: () => void;
   /** Set when the card is not the page's own. */
   target?: FieldTarget;
 }
@@ -89,8 +83,6 @@ export default function Field({
 
   const isTarget = cardKey !== macroKey;
   const target = isTarget ? { key: card.key, title: card.title } : undefined;
-  // The page's card can depend on the target, by calculation, xref or report.
-  const onSaved = isTarget ? () => revalidateMountedCards() : undefined;
   const view =
     field === 'workflowState' ? (
       <WorkflowStateField
@@ -98,7 +90,6 @@ export default function Field({
         showLabel={showLabel}
         display={display}
         preview={preview}
-        onSaved={onSaved}
         target={target}
       />
     ) : (
@@ -108,7 +99,6 @@ export default function Field({
         showLabel={showLabel}
         display={display}
         preview={preview}
-        onSaved={onSaved}
         target={target}
       />
     );
@@ -129,7 +119,6 @@ function ValueField({
   showLabel,
   display,
   preview,
-  onSaved,
   target,
 }: FieldViewProps & { field: string }) {
   const { t } = useTranslation();
@@ -166,8 +155,8 @@ function ValueField({
   // Resolves true when saved; a failure is reported and leaves the editor open.
   const save = async (value: MetadataValue) =>
     (await notify(async () => {
+      // The save refetches every mounted card, so values derived from it update.
       await updateCard({ metadata: { [field]: value } });
-      onSaved?.();
       return true;
     })) ?? false;
 
@@ -212,7 +201,6 @@ function WorkflowStateField({
   showLabel,
   display,
   preview,
-  onSaved,
   target,
 }: FieldViewProps) {
   const { t } = useTranslation();
@@ -230,10 +218,7 @@ function WorkflowStateField({
 
   // Sent as `state`, so the server's transition guards apply.
   const onTransition = async (transition: WorkflowTransition) => {
-    await notify(async () => {
-      await updateWorkFlowState(transition.name);
-      onSaved?.();
-    });
+    await notify(() => updateWorkFlowState(transition.name));
   };
 
   const selector = (
