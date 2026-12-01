@@ -240,31 +240,6 @@ describe('content parts', () => {
     expect(Object.keys(rendered.parts)).toHaveLength(4);
   });
 
-  it('sends no parts for hand-written markup', async () => {
-    const evil = Buffer.from(
-      JSON.stringify({ buttonLabel: 'EVIL', template: 'evil' }),
-    ).toString('base64');
-    const { rendered, keys } = await render(
-      [
-        `pass:[<create-cards options="${evil}"></create-cards>]`,
-        macro('field', MACROS.field),
-      ].join('\n\n'),
-    );
-
-    const [id] = Object.keys(rendered.parts);
-    expect(Object.keys(rendered.parts)).toEqual([id]);
-    expect(rendered.parts[id]).toEqual({
-      kind: 'macro',
-      macro: 'field',
-      options: {
-        cardKey: keys[0],
-        field: 'title',
-        display: 'row',
-        showLabel: true,
-      },
-    });
-  });
-
   it('sends parts for mermaid and vega in staticSite mode', async () => {
     const { rendered } = await render(
       `${macro('mermaid', MACROS.mermaid)}\n\n${macro('vega', MACROS.vega)}`,

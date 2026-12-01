@@ -77,7 +77,7 @@ export function placeMacro(
     {
       kind: 'macro',
       macro: macro.name as MacroName,
-      options: options as Record<string, unknown>,
+      options,
     },
     display,
   );

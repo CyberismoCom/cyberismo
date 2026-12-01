@@ -12,13 +12,13 @@ import parseReact, { attributesToProps, domToReact } from 'html-react-parser';
 import type { DOMNode } from 'html-react-parser';
 import { Link } from 'react-router';
 
-import type { RenderedParts } from '@cyberismo/model';
+import { PART_REFERENCE, type RenderedParts } from '@cyberismo/model';
 
 import type { UIMacroName } from '@/components/macros';
 import { macros as UImacros } from '@/components/macros';
 import Mermaid from '@/components/macros/Mermaid';
 import SvgWrapper from '@/components/SvgWrapper';
-import { PART_ELEMENT, PART_ID_ATTRIBUTE } from '@/lib/constants';
+import { PART_ID_ATTRIBUTE } from '@/lib/constants';
 import { appRoutePath } from '@/lib/utils';
 
 const contentPurify = createDOMPurify(window);
@@ -46,7 +46,7 @@ const FORM_TAGS = [
 
 const sanitizeOptions = {
   USE_PROFILES: { html: true, svg: true },
-  ADD_TAGS: [PART_ELEMENT, 'iframe'],
+  ADD_TAGS: [PART_REFERENCE, 'iframe'],
   FORBID_TAGS: FORM_TAGS,
   ADD_ATTR: [
     'sandbox',
@@ -107,7 +107,7 @@ export function renderCardHtml(html: string, options: RenderCardHtmlOptions) {
     // A part renders only when the server sent it with this content. The
     // table of contents repeats section titles, and a part there renders
     // nothing.
-    if (node.name === PART_ELEMENT) {
+    if (node.name === PART_REFERENCE) {
       const id = node.attribs[PART_ID_ATTRIBUTE];
       if (insideToc(node) || !Object.prototype.hasOwnProperty.call(parts, id)) {
         return <></>;

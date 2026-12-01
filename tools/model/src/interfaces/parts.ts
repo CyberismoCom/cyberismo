@@ -13,7 +13,7 @@ export interface MacroPart {
   kind: 'macro';
   macro: MacroName;
   /** The validated options; the macro component's props. */
-  options: Record<string, unknown>;
+  options: object;
 }
 
 /** A piece of rendered content the server produced; one member per kind. */

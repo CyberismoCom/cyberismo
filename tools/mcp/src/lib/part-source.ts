@@ -26,8 +26,7 @@ function escapeHtml(text: string): string {
  */
 function macroOptions(part: MacroPart): object {
   if (part.macro !== 'action') return part.options;
-  const { buttonLabel, programs } =
-    part.options as unknown as ActionButtonOptions;
+  const { buttonLabel, programs } = part.options as ActionButtonOptions;
   return { buttonLabel, actions: programs } satisfies ActionMacroOptions;
 }
 
