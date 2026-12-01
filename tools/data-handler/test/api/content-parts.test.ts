@@ -181,6 +181,21 @@ describe('content parts', () => {
     expect(rendered.parts).toEqual({});
   });
 
+  // The field succeeds, but its reference makes the input of createCards
+  // invalid JSON, and the error shows that input.
+  it('sends no part for a reference an error repeats', async () => {
+    const { rendered } = await render(
+      macro(
+        'createCards',
+        `"buttonLabel": ${macro('field', MACROS.field)}, "template": "x"`,
+      ),
+    );
+
+    expect(rendered.content).toContain('Invalid JSON produced by macro');
+    expect(references(rendered)).toHaveLength(1);
+    expect(rendered.parts).toEqual({});
+  });
+
   it('renders the same content to the same text and parts twice', async () => {
     const content = [
       macro('createCards', MACROS.createCards),

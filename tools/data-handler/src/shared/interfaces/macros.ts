@@ -24,6 +24,11 @@ export interface MacroGenerationContext {
 export interface PartSink {
   /** Records a part and returns the reference to put in the content. */
   place(part: RenderedPart, display: 'block' | 'inline'): string;
+  /**
+   * `text` with each reference this sink placed made plain, so that it gets
+   * no part: for text that repeats a macro's input, such as an error.
+   */
+  plain(text: string): string;
 }
 
 export interface MacroTaskState {

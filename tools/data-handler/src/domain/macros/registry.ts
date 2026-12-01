@@ -391,6 +391,9 @@ export function handleMacroError(
   ) {
     message += ` at line ${error.lineNumber}`;
   }
+  // The message can repeat a macro's input, with the references placed in it;
+  // a failed macro leaves no part.
+  message = context.parts?.plain(message) ?? message;
   if (context.mode === 'validate') {
     throw new Error(message);
   } else {

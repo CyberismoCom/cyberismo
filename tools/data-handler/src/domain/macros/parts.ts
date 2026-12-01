@@ -29,10 +29,19 @@ export function partId(part: RenderedPart): string {
  * server did not place in this render, such as one a user wrote, or one in
  * the output of a macro that failed afterwards, gets no part, even when the
  * user worked out the id.
+ *
+ * A tagged reference reaches the content only in the result of a macro that
+ * succeeded: every macro error goes through `handleMacroError`, which makes
+ * the references in its text plain. A macro that turns its own failure into a
+ * result must do the same.
  */
 export class RenderParts implements PartSink {
   private readonly tag = `${PART_REFERENCE}-${randomBytes(16).toString('hex')}`;
   private readonly placed = new Map<string, RenderedPart>();
+  private readonly pattern = new RegExp(
+    `${this.tag}(::?)([0-9a-f]{64})\\[\\]`,
+    'g',
+  );
 
   /** Records a part and returns the tagged reference to it. */
   place(part: RenderedPart, display: 'block' | 'inline'): string {
@@ -49,14 +58,18 @@ export class RenderParts implements PartSink {
    */
   finish(content: string): { content: string; parts: RenderedParts } {
     const parts: RenderedParts = {};
-    const pattern = new RegExp(`${this.tag}(::?)([0-9a-f]{64})\\[\\]`, 'g');
-    const finished = content.replace(pattern, (whole, colons, id) => {
+    const finished = content.replace(this.pattern, (whole, colons, id) => {
       const part = this.placed.get(id);
       if (!part) return whole;
       parts[id] = part;
       return `${PART_REFERENCE}${colons}${id}[]`;
     });
     return { content: finished, parts };
+  }
+
+  /** `text` with each tagged reference as a plain one, which gets no part. */
+  plain(text: string): string {
+    return text.replace(this.pattern, `${PART_REFERENCE}$1$2[]`);
   }
 }
 
