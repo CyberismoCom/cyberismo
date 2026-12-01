@@ -5,7 +5,7 @@
 // first; the bundle is made from the packages' dist output.
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
 import type { BunPlugin } from 'bun';
 
@@ -31,32 +31,6 @@ const embedClingoAddon: BunPlugin = {
         throw new Error('node-clingo addon require not found');
       return { contents: patched, loader: 'js' };
     });
-  },
-};
-
-// jsdom reads its default stylesheet from disk via __dirname, which the
-// bundle bakes in as the build machine's path. Inline it instead.
-const inlineJsdomStylesheet: BunPlugin = {
-  name: 'inline-jsdom-stylesheet',
-  setup(build) {
-    build.onLoad(
-      { filter: /jsdom\/living\/css\/helpers\/computed-style\.js$/ },
-      async (args) => {
-        const source = await readFile(args.path, 'utf8');
-        const read =
-          /fs\.readFileSync\(\s*path\.resolve\(__dirname, "([^"]+)"\),\s*\{ encoding: "utf-8" \}\s*\)/;
-        const match = read.exec(source);
-        if (!match) throw new Error('jsdom stylesheet read not found');
-        const css = await readFile(
-          resolve(dirname(args.path), match[1]),
-          'utf8',
-        );
-        return {
-          contents: source.replace(read, JSON.stringify(css)),
-          loader: 'js',
-        };
-      },
-    );
   },
 };
 
@@ -104,7 +78,7 @@ const result = await Bun.build({
   // Bytecode defaults to CJS, which rejects our top-level await.
   format: 'esm',
   define: { BUILD_ID: JSON.stringify(buildId) },
-  plugins: [embedClingoAddon, inlineJsdomStylesheet, stubJsdomSyncXhrWorker],
+  plugins: [embedClingoAddon, stubJsdomSyncXhrWorker],
 });
 for (const log of result.logs) console.log(log);
 if (!result.success) process.exit(1);
