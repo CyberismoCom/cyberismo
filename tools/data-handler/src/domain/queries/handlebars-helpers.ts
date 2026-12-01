@@ -79,13 +79,13 @@ export function registerComparisonHelpers(instance: typeof Handlebars) {
 /**
  * Registers helpers for templating Clingo source.
  *
- * `clingoEscape` escapes a string so it is safe to interpolate inside a
+ * `logicEscape` escapes a string so it is safe to interpolate inside a
  * Clingo string literal (`"..."`), preserving newlines and quotes.
- * Use it with the triple-stash form: `"{{{clingoEscape value}}}"`.
+ * Use it with the triple-stash form: `"{{{logicEscape value}}}"`.
  * @param instance handlebars instance
  */
 export function registerClingoHelpers(instance: typeof Handlebars) {
-  instance.registerHelper('clingoEscape', (value: unknown) =>
+  instance.registerHelper('logicEscape', (value: unknown) =>
     typeof value === 'string' ? encodeClingoValue(value) : '',
   );
 }

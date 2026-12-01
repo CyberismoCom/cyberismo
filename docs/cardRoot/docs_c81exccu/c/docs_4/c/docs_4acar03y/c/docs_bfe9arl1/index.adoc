@@ -120,7 +120,7 @@ For example, this program sets the step of every project card with the label `to
 
 Inside an action, write interpolations with three braces, as in {{#raw}}`{{{cardKey}}}`{{/raw}}. With two braces, special characters in the value are changed. Use {{#raw}}`{{{cardKey}}}`{{/raw}}, not {{#raw}}`{{@root.cardKey}}`{{/raw}}, for the card that shows the report. Write it only as an interpolation: as an argument of a helper, as in {{#raw}}`{{#if cardKey}}`{{/raw}}, `cardKey` is read from the current row or the context of the report, which is not always the card that shows the report. See <<Using the macro in a report>>.
 
-To put a text value into a string in the program, write {{#raw}}`"{{{clingoEscape value}}}"`{{/raw}}. `clingoEscape` escapes quotes and backslashes, so the value stays inside its string whatever it contains.
+To put a text value into a string in the program, write {{#raw}}`"{{{logicEscape value}}}"`{{/raw}}. `logicEscape` escapes quotes and backslashes, so the value stays inside its string whatever it contains.
 
 Apart from interpolations, a program must not contain two opening braces in a row; they start a Handlebars expression.
 
@@ -153,7 +153,7 @@ For example, this button creates a controlled document under the card that shows
     addLink(D, {{{cardKey}}}, "mymodule/linkTypes/implements") :-
       created(D, _, "mymodule/templates/controlledDocument", _, T),
       parent(T, "mymodule/templates/controlledDocument").
-    setField(R, "mymodule/fieldTypes/owner", "{{{clingoEscape owner}}}") :-
+    setField(R, "mymodule/fieldTypes/owner", "{{{logicEscape owner}}}") :-
       created(R, _, _, _, _),
       field(R, "cardType", "mymodule/cardTypes/reviewTask").
     {{/quoted}}
