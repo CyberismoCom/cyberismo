@@ -214,6 +214,7 @@ describe('modules/source-file', () => {
     ['.cards'],
     ['.cards/local'],
     ['.cards/local/cardsConfig.json'],
+    ['.cards/local/migrations'],
   ])('a source whose %s is a symlink', (linked) => {
     let sourcePath: string;
     let link: string;
@@ -223,6 +224,7 @@ describe('modules/source-file', () => {
       await makeProjectAt(elsewhere, {
         'cardsConfig.json': '{"cardKeyPrefix":"leak","name":"leak"}',
         'marker.txt': 'outside',
+        'migrations/marker.txt': 'outside',
       });
       sourcePath = join(tmpRoot, 'linked-source');
       link = join(sourcePath, ...linked.split('/'));

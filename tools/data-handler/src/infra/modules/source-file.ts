@@ -22,16 +22,18 @@ import type { FetchTarget, SourceLayer } from './source.js';
 import type { ProjectSettings, Source } from '@cyberismo/model';
 
 /**
- * Rejects a source whose `.cards`, resources folder or configuration file
- * is a symbolic link, so neither the metadata nor the staged copy is read
- * from the link's target. copyDir rejects the links inside the resources
- * folder. A missing path is left for the read that needs it to report.
+ * Rejects a source whose `.cards`, resources folder, configuration file or
+ * migrations folder is a symbolic link, so neither the metadata nor the
+ * staged copy is read from the link's target. copyDir rejects the links
+ * inside the resources folder. A missing path is left for the read that
+ * needs it to report.
  */
 async function rejectLinks(paths: ProjectPaths): Promise<void> {
   for (const path of [
     paths.internalRootFolder,
     paths.resourcesFolder,
     paths.configurationFile,
+    paths.migrationLogFolder,
   ]) {
     const stats = await lstat(path).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return undefined;
