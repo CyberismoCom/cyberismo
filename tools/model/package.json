@@ -41,7 +41,7 @@
     }
   },
   "dependencies": {
-    "@asciidoctor/core": "^4.1.0",
+    "@asciidoctor/core": "^4.3.0",
     "ajv": "^8.20.0",
     "vega": "^6.4.0",
     "vega-lite": "^6.5.0"
