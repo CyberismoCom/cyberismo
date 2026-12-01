@@ -399,6 +399,7 @@ describe('project events and presence', () => {
         '/api/projects/TST/cards/TST_1/content',
         '/api/projects/TST/cards/TST_1/source',
         '/api/projects/TST/cards/TST_2',
+        '/api/projects/TST/cards/TST_2/content',
         '/api/projects/TST/tree',
       ]);
       expect(notifications()).toHaveLength(1);
@@ -412,12 +413,12 @@ describe('project events and presence', () => {
     },
   );
 
-  it("refreshes only the shown cards' details for another card, without a toast", async () => {
+  it('refreshes the shown cards for another card, without a toast', async () => {
     const { hook, source, fetcher, notifications } = setup();
     await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
     fetcher.mockClear();
 
-    // The open card's data can be calculated from the other card.
+    // The open card's data and content can show values of the other card.
     act(() =>
       source.emit('card.updated', {
         cardKey: 'TST_2',
@@ -429,7 +430,10 @@ describe('project events and presence', () => {
     await flushPromises();
     expect(fetcher.mock.calls.map((call) => call[0]).sort()).toEqual([
       '/api/projects/TST/cards/TST_1',
+      '/api/projects/TST/cards/TST_1/content',
+      '/api/projects/TST/cards/TST_1/source',
       '/api/projects/TST/cards/TST_2',
+      '/api/projects/TST/cards/TST_2/content',
     ]);
     expect(notifications()).toEqual([]);
   });
@@ -444,9 +448,10 @@ describe('project events and presence', () => {
         source.emit('card.updated', { cardKey, userId: 'bob' });
       }
     });
-    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    // The five mounted card keys, once each.
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(5));
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenCalledTimes(5);
   });
 
   it('keeps a pending refresh when the edit mode changes', async () => {

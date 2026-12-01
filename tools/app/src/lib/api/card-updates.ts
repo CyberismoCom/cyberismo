@@ -18,10 +18,10 @@ import { addNotification } from '../slices/notifications';
 // A bulk write sends one event per card; its burst becomes one refetch.
 const REFRESH_DELAY_MS = 50;
 
-/** Refetches every mounted card's data after a remote write, since any card's
- * calculated values can depend on the written card, plus the open card's
- * content and the tree when the write was to it. Only editors of the open
- * card are told who made it. */
+/** Refetches every mounted card's data, content and source after a remote
+ * write, since any card's calculated values and the content that shows them
+ * can depend on the written card, plus the tree when the write was to the
+ * open card. Only editors of the open card are told who made it. */
 export function useCardUpdates(
   cardKey: string | null,
   mode: PresenceEntry['mode'],
@@ -40,7 +40,7 @@ export function useCardUpdates(
       // Unmounted keys fetch nothing, so this costs only what the page shows.
       clearTimeout(refresh);
       refresh = setTimeout(
-        () => void revalidateMountedCards(projectPrefix, { dataOnly: true }),
+        () => void revalidateMountedCards(projectPrefix),
         REFRESH_DELAY_MS,
       );
     });
@@ -54,8 +54,6 @@ export function useCardUpdates(
     const apiPaths = projectApiPaths(projectPrefix);
     return subscribeToCardUpdates((event) => {
       if (!cardKey || event.cardKey !== cardKey) return;
-      void mutate(apiPaths.cardContent(cardKey));
-      void mutate(apiPaths.cardSource(cardKey));
       void mutate(apiPaths.tree());
       if (event.userId === user?.id || !canEdit || !event.userName) return;
       dispatch(

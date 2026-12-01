@@ -32,6 +32,7 @@ vi.mock('@/lib/api/actions', async (importOriginal) => ({
 
 import {
   ActionLostError,
+  createCard,
   deleteCard,
   runAction,
   updateCard,
@@ -88,7 +89,13 @@ describe('card mutations', () => {
     {
       action: 'deleteCard',
       run: () => deleteCard('TST_1', 'TST'),
-      keys: [card, content, source, tree, resourceTree],
+      keys: [card, content, source, 'mounted cards', tree, resourceTree],
+    },
+    {
+      // The parent can show values calculated from its children.
+      action: 'createCard',
+      run: () => createCard('TST_1', 'test/templates/page', 'TST'),
+      keys: ['mounted cards', tree],
     },
     {
       action: 'createLink',

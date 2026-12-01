@@ -245,24 +245,19 @@ export const useCard = (key: string | null, options?: SWRConfiguration) => {
 };
 
 /**
- * Refetches every mounted card's data, rendered content and source, or with
- * `dataOnly` only the data. Every card write calls it: a write to one card
- * can change any card's calculated values, links or the content that shows
- * them, in either direction between the page's card and the cards it shows.
+ * Refetches every mounted card's data, rendered content and source. Every
+ * card write calls it, and so does a remote write: a write to one card can
+ * change any card's calculated values, links or the content that shows them,
+ * in either direction between the page's card and the cards it shows.
  */
-export function revalidateMountedCards(
-  projectPrefix?: string,
-  { dataOnly = false }: { dataOnly?: boolean } = {},
-) {
+export function revalidateMountedCards(projectPrefix?: string) {
   const cardsBase = `${projectApiPaths(projectPrefix).cards()}/`;
   return mutate((key) => {
     if (typeof key !== 'string' || !key.startsWith(cardsBase)) return false;
     const [, ...rest] = key.slice(cardsBase.length).split('/');
     return (
       rest.length === 0 ||
-      (!dataOnly &&
-        rest.length === 1 &&
-        (rest[0] === 'content' || rest[0] === 'source'))
+      (rest.length === 1 && (rest[0] === 'content' || rest[0] === 'source'))
     );
   });
 }
@@ -302,6 +297,8 @@ export async function deleteCard(key: string, projectPrefix?: string) {
   mutate(swrKey, undefined, false);
   mutate(apiPaths.cardContent(key), undefined, false);
   mutate(apiPaths.cardSource(key), undefined, false);
+  // The deleted card's parent and linked cards can show values from it.
+  void revalidateMountedCards(projectPrefix);
 
   mutate(apiPaths.tree());
   // Template-card deletes also affect the configuration tree.
@@ -318,7 +315,8 @@ export async function createCard(
     template,
   });
 
-  // revalidate whole project
+  // The parent can show values calculated from its children.
+  void revalidateMountedCards(projectPrefix);
   mutate(apiPaths.tree());
 
   return result;
