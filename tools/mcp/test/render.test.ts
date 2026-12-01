@@ -176,6 +176,12 @@ describe('renderCard shows each content part as its source', () => {
   beforeAll(async () => {
     project = await buildProject({
       cards: [{ title: 'Host' }],
+      reports: {
+        buttons: {
+          content:
+            '{{#action}}"buttonLabel": "Go", "actions": [{{#quoted}}a.{{/quoted}}]{{/action}}',
+        },
+      },
     });
     [host] = project.keys;
     parts = await openTestWorkspace(project.path);
@@ -201,6 +207,16 @@ describe('renderCard shows each content part as its source', () => {
       `{{#field}}"cardKey":"${host}","field":"title","showLabel":true,"display":"row"{{/field}}`,
     );
     expect(html).not.toMatch(/cyberismo-part:/);
+  });
+
+  test('shows an action button as the action macro source', async () => {
+    const html = await show(
+      '{{#report}}"name": "test/reports/buttons"{{/report}}',
+    );
+    expect(html).toContain(
+      '{{#action}}"buttonLabel":"Go","actions":["a."]{{/action}}',
+    );
+    expect(html).not.toContain(host);
   });
 
   test('escapes the source', async () => {

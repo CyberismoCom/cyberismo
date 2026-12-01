@@ -4,6 +4,9 @@
 import type { Registry } from '@asciidoctor/core';
 import {
   PART_REFERENCE,
+  type ActionButtonOptions,
+  type ActionMacroOptions,
+  type MacroPart,
   type RenderedPart,
   type RenderedParts,
 } from '@cyberismo/model';
@@ -16,11 +19,23 @@ function escapeHtml(text: string): string {
     .replaceAll('>', '&gt;');
 }
 
+/**
+ * The options of a macro part as the macro takes them. An action button holds
+ * the card it acts on and its programs; the action macro takes the programs
+ * as `actions`, and the card is always the one the report is rendered on.
+ */
+function macroOptions(part: MacroPart): object {
+  if (part.macro !== 'action') return part.options;
+  const { buttonLabel, programs } =
+    part.options as unknown as ActionButtonOptions;
+  return { buttonLabel, actions: programs } satisfies ActionMacroOptions;
+}
+
 /** The source text of a part, for an agent to read; empty for an unknown kind. */
 function partSource(part: RenderedPart): string {
   switch (part.kind) {
     case 'macro': {
-      const body = JSON.stringify(part.options).slice(1, -1);
+      const body = JSON.stringify(macroOptions(part)).slice(1, -1);
       return `{{#${part.macro}}}${body}{{/${part.macro}}}`;
     }
     default: {
