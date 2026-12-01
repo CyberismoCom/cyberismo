@@ -12,7 +12,15 @@ export const LINK_PATH = join('cardRoot', 'link.txt');
 export const git = (cwd: string, ...args: string[]) =>
   execFileSync(
     'git',
-    ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args],
+    [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      ...args,
+    ],
     { cwd, stdio: 'pipe' },
   ).toString();
 

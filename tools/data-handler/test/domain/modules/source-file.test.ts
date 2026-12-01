@@ -12,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { FileSourceLayer } from '../../../src/infra/modules/source-file.js';
@@ -209,6 +209,50 @@ describe('modules/source-file', () => {
       expect(await readdir(stagedResources, { recursive: true })).toEqual([]);
     },
   );
+
+  describe.each([
+    ['.cards'],
+    ['.cards/local'],
+    ['.cards/local/cardsConfig.json'],
+  ])('a source whose %s is a symlink', (linked) => {
+    let sourcePath: string;
+    let link: string;
+
+    beforeEach(async () => {
+      const elsewhere = join(tmpRoot, 'elsewhere');
+      await makeProjectAt(elsewhere, {
+        'cardsConfig.json': '{"cardKeyPrefix":"leak","name":"leak"}',
+        'marker.txt': 'outside',
+      });
+      sourcePath = join(tmpRoot, 'linked-source');
+      link = join(sourcePath, ...linked.split('/'));
+      await mkdir(dirname(link), { recursive: true });
+      await symlink(join(elsewhere, ...linked.split('/')), link);
+    });
+
+    it('is rejected by fetch, copying nothing', async () => {
+      const destRoot = join(tmpRoot, 'linked-dest');
+      await mkdir(destRoot, { recursive: true });
+
+      await expect(
+        new FileSourceLayer().fetch(
+          { location: `file:${sourcePath}`, remoteUrl: `file:${sourcePath}` },
+          destRoot,
+          'my-mod',
+        ),
+      ).rejects.toThrow(`Cannot read '${link}': it is a symbolic link`);
+      expect(existsSync(join(destRoot, 'my-mod'))).toBe(false);
+    });
+
+    it('is rejected by readMetadata', async () => {
+      await expect(
+        new FileSourceLayer().readMetadata({
+          location: `file:${sourcePath}`,
+          private: false,
+        }),
+      ).rejects.toThrow(`Cannot read '${link}': it is a symbolic link`);
+    });
+  });
 
   it('fetch on a missing file: source throws a descriptive error', async () => {
     const layer: SourceLayer = new FileSourceLayer();

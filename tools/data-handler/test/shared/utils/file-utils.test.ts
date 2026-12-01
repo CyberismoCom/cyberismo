@@ -1,7 +1,14 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, afterAll, describe, it, beforeAll } from 'vitest';
+import {
+  expect,
+  afterAll,
+  describe,
+  it,
+  beforeAll,
+  onTestFinished,
+} from 'vitest';
 
 import { rmSync } from 'node:fs';
 import {
@@ -57,7 +64,7 @@ describe('file utils', () => {
   });
   it('copyDir copies nested files and empty folders', async () => {
     const root = await mkdtemp(join(tmpdir(), 'copydir-'));
-    afterAll(() => rmSync(root, { recursive: true, force: true }));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const source = join(root, 'source');
     await mkdir(join(source, 'a', 'b'), { recursive: true });
     await mkdir(join(source, 'empty'));
@@ -74,7 +81,7 @@ describe('file utils', () => {
   });
   it('copyDir rejects a symlink before copying anything', async () => {
     const root = await mkdtemp(join(tmpdir(), 'copydir-'));
-    afterAll(() => rmSync(root, { recursive: true, force: true }));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const source = join(root, 'source');
     await mkdir(join(source, 'nested'), { recursive: true });
     await writeFile(join(source, 'a.txt'), 'a');
