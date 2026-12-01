@@ -34,6 +34,7 @@ import type {
 } from '@cyberismo/model';
 import { WorkflowCategory } from '@cyberismo/model';
 import SectionHeading from '../SectionHeading';
+import { scrollBehavior } from '@/lib/scroll';
 
 // Zod schemas
 const createStateSchema = (
@@ -475,7 +476,7 @@ export function WorkflowStatesEditor({
   // Scroll to preview row when it appears
   useEffect(() => {
     if (previewTransition !== null && previewRowRef.current) {
-      previewRowRef.current.scrollIntoView({ behavior: 'smooth' });
+      previewRowRef.current.scrollIntoView({ behavior: scrollBehavior() });
     }
   }, [previewTransition]);
 

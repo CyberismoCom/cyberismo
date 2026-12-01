@@ -20,6 +20,7 @@ import { GenericConfirmModal } from '@/components/modals';
 import { EditMode } from './EditMode';
 import { LinkRow } from './LinkRow';
 import type { LinkFormSubmitData, LinkFormState } from './EditMode';
+import { scrollBehavior } from '@/lib/scroll';
 
 export type { LinkFormState, LinkFormSubmitData };
 export { LinkForm } from './EditMode';
@@ -74,7 +75,7 @@ export default function LinkedCardsSection({
     }
     if (linkFormState === 'add-from-toolbar') {
       sectionRef.current?.scrollIntoView({
-        behavior: 'smooth',
+        behavior: scrollBehavior(),
         block: 'start',
       });
     }

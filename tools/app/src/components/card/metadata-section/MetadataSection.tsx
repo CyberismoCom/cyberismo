@@ -17,6 +17,7 @@ import { fieldEditability } from '@/lib/fieldEditability';
 import { LABEL_SPLITTER } from '@/lib/constants';
 import { useAppDispatch } from '@/lib/hooks';
 import { addNotification } from '@/lib/slices/notifications';
+import { scrollBehavior } from '@/lib/scroll';
 
 export interface MetadataViewProps {
   initialExpanded?: boolean;
@@ -74,7 +75,7 @@ export default function MetadataSection({
       // Scroll after the state updates commit so the element is in its final layout.
       requestAnimationFrame(() => {
         const el = document.getElementById(fieldRowId(focusFieldKey));
-        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
       });
     }
     onFieldFocused?.();
