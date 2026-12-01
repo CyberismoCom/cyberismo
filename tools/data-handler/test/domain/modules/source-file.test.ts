@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -165,6 +173,42 @@ describe('modules/source-file', () => {
     expect(existsSync(join(stagedResources, 'fresh.txt'))).toBe(true);
     expect(existsSync(join(stagedResources, 'stale.txt'))).toBe(false);
   });
+
+  it.each([
+    ['file', 'secret.txt', 'leak.txt'],
+    ['directory', 'secret-dir', 'leak-dir'],
+  ])(
+    'fetch rejects a source whose resources hold a symlink to a %s, copying nothing',
+    async (kind, targetName, linkName) => {
+      const layer: SourceLayer = new FileSourceLayer();
+      const destRoot = join(tmpRoot, 'symlink-dest');
+      await mkdir(destRoot, { recursive: true });
+      const target = join(tmpRoot, targetName);
+      if (kind === 'directory') {
+        await mkdir(target);
+        await writeFile(join(target, 'inner.txt'), 'outside');
+      } else {
+        await writeFile(target, 'outside');
+      }
+
+      const sourcePath = join(tmpRoot, 'symlink-source');
+      await makeProjectAt(sourcePath, { 'calculations/a.lp': 'kept' });
+      const sourceResources = new ProjectPaths(sourcePath).resourcesFolder;
+      await symlink(target, join(sourceResources, 'calculations', linkName));
+
+      await expect(
+        layer.fetch(
+          { location: `file:${sourcePath}`, remoteUrl: `file:${sourcePath}` },
+          destRoot,
+          'my-mod',
+        ),
+      ).rejects.toThrow(/symbolic link/);
+
+      const stagedResources = new ProjectPaths(join(destRoot, 'my-mod'))
+        .resourcesFolder;
+      expect(await readdir(stagedResources, { recursive: true })).toEqual([]);
+    },
+  );
 
   it('fetch on a missing file: source throws a descriptive error', async () => {
     const layer: SourceLayer = new FileSourceLayer();

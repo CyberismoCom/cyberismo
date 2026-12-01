@@ -18,7 +18,9 @@ import type { Source } from '@cyberismo/model';
 import type { ProjectSettings } from '@cyberismo/model';
 
 function cloneOptions(ref?: string): string[] {
-  const options = ['--depth', '1'];
+  // A clone's own -c is saved into the clone's config, so later pulls keep
+  // checking symlinks out as plain files.
+  const options = ['-c', 'core.symlinks=false', '--depth', '1'];
   if (ref) {
     options.push('--branch', ref);
   }
