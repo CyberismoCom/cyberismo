@@ -32,10 +32,11 @@ import {
 } from '../../../src/domain/macros/registry.js';
 import type { Checkout } from '../../../src/state/checkout/checkout.js';
 import TaskQueue from '../../../src/domain/macros/task-queue.js';
+import { RenderParts } from '../../../src/domain/macros/parts.js';
 
 import { MAX_LEVEL_OFFSET, ROOT } from '../../../src/shared/utils/constants.js';
 
-import type { Card, RenderedPart } from '@cyberismo/model';
+import type { Card } from '@cyberismo/model';
 import type { MacroGenerationContext } from '../../../src/shared/interfaces/macros.js';
 import { CardNotFoundError } from '../../../src/shared/exceptions/index.js';
 import type { Mode } from '../../../src/shared/interfaces/macros.js';
@@ -146,12 +147,16 @@ describe('macros', () => {
     });
     describe('createCards', () => {
       it('createCards inject (success)', async () => {
-        const result = await evaluateMacros(validAdoc, {
-          mode: 'inject',
-          checkout,
-          cardKey: '',
-          context: 'localApp',
-        });
+        const parts = new RenderParts();
+        const { content: result } = parts.finish(
+          await evaluateMacros(validAdoc, {
+            mode: 'inject',
+            checkout,
+            cardKey: '',
+            context: 'localApp',
+            parts,
+          }),
+        );
         expect(result).toMatch(/\ncyberismo-part::[0-9a-f]{64}\[\]\n/);
         expect(result).not.toContain('<create-cards');
       });
@@ -188,7 +193,7 @@ ${q}
         mode: Mode,
         body: string,
         q = query,
-        parts = new Map<string, RenderedPart>(),
+        parts = new RenderParts(),
       ) =>
         evaluateMacros(linksAdoc(body, q), {
           mode,
@@ -207,10 +212,12 @@ ${q}
       );
 
       it('passes the query through quoted in the part', async () => {
-        const parts = new Map<string, RenderedPart>();
-        const result = await run('inject', valid, query, parts);
-        const id = /cyberismo-part::([0-9a-f]{64})\[\]/.exec(result)![1];
-        expect(parts.get(id)).toEqual({
+        const parts = new RenderParts();
+        const finished = parts.finish(await run('inject', valid, query, parts));
+        const id = /cyberismo-part::([0-9a-f]{64})\[\]/.exec(
+          finished.content,
+        )![1];
+        expect(finished.parts[id]).toEqual({
           kind: 'macro',
           macro: 'createLinks',
           options: { linkType: 'decision/linkTypes/testTypes', query },

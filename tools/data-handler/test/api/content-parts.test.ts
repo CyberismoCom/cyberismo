@@ -153,6 +153,34 @@ describe('content parts', () => {
     expect(Object.keys(rendered.parts)).toHaveLength(1);
   });
 
+  // The broken report places its first button before it fails. A reference
+  // to that button's id, worked out and written by hand, must not bring the
+  // button back.
+  it('sends no part for a hand-written reference to a placed part', async () => {
+    const button = (cardKey: string) =>
+      partId({
+        kind: 'macro',
+        macro: 'action',
+        options: { buttonLabel: 'Go', cardKey, programs: ['a.'] },
+      });
+    const working = await render(
+      '{{#report}}"name": "test/reports/buttons"{{/report}}',
+    );
+    expect(references(working.rendered)).toEqual([button(working.keys[0])]);
+
+    const { rendered, keys } = await render((keys) =>
+      [
+        '{{#report}}"name": "test/reports/broken"{{/report}}',
+        `cyberismo-part::${button(keys[0])}[]`,
+        `Inline cyberismo-part:${button(keys[0])}[]`,
+      ].join('\n\n'),
+    );
+
+    expect(rendered.content).toContain('[WARNING]');
+    expect(references(rendered)).toEqual([button(keys[0]), button(keys[0])]);
+    expect(rendered.parts).toEqual({});
+  });
+
   it('renders the same content to the same text and parts twice', async () => {
     const content = [
       macro('createCards', MACROS.createCards),

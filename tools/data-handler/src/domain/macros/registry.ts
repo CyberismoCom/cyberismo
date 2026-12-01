@@ -30,6 +30,7 @@ import type {
 } from '../../shared/interfaces/macros.js';
 import type { MacroMetadata, MacroName } from '@cyberismo/model';
 import type BaseMacro from './base-macro.js';
+import { RenderParts } from './parts.js';
 import TaskQueue from './task-queue.js';
 import { registerQuotedHelper } from '../queries/handlebars-helpers.js';
 import {
@@ -251,7 +252,7 @@ export async function evaluateMacros(
   context = {
     ...context,
     cardQueries: context.cardQueries ?? new Map(),
-    parts: context.parts ?? new Map(),
+    parts: context.parts ?? new RenderParts(),
   };
   const handlebars = Handlebars.create();
   const tasks = new TaskQueue();

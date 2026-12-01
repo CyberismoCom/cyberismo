@@ -1,15 +1,11 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type {
-  RenderedContent,
-  RenderedPart,
-  RenderOptions,
-} from '@cyberismo/model';
+import type { RenderedContent, RenderOptions } from '@cyberismo/model';
 import type { Checkout } from '../state/checkout/checkout.js';
 import { rewriteAsciidocCardXrefs } from '../domain/macros/index.js';
 import { read } from '../infra/tx/rw-lock.js';
-import { evaluateMacros } from '../domain/macros/index.js';
+import { evaluateMacros, RenderParts } from '../domain/macros/index.js';
 import { LogicUnavailableError } from '../infra/logic/logic-backend.js';
 
 /** The text that stands for content whose macros failed. */
@@ -27,7 +23,8 @@ export class Render {
   /**
    * Evaluates the macros of `content`. Each interactive macro becomes a part
    * reference in the content and a part in `parts`, which holds only the
-   * parts the content refers to. A failing macro gives its error text
+   * parts this render placed and the content refers to; a reference written
+   * into the content by hand gets no part. A failing macro gives its error text
    * followed by the fallback instead, the error message and no parts. A
    * logic backend that cannot answer now fails the call instead.
    */
@@ -37,19 +34,15 @@ export class Render {
     options: RenderOptions,
   ): Promise<RenderedContent> {
     const { fallback = content, ...context } = options;
-    const parts = new Map<string, RenderedPart>();
+    const parts = new RenderParts();
     try {
-      const rendered = await evaluateMacros(content, {
-        ...context,
-        checkout: this.checkout,
-        parts,
-      });
-      return {
-        content: rendered,
-        parts: Object.fromEntries(
-          [...parts].filter(([id]) => rendered.includes(id)),
-        ),
-      };
+      return parts.finish(
+        await evaluateMacros(content, {
+          ...context,
+          checkout: this.checkout,
+          parts,
+        }),
+      );
     } catch (error) {
       if (error instanceof LogicUnavailableError) throw error;
       return {

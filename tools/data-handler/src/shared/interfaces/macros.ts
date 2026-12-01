@@ -16,8 +16,14 @@ export interface MacroGenerationContext {
   maxTries?: number;
   // Card query results by card key, shared by one evaluation and its nested ones
   cardQueries?: Map<string, Promise<QueryResult<'card'>[]>>;
-  // The parts placed so far by id, shared by one evaluation and its nested ones
-  parts?: Map<string, RenderedPart>;
+  // Where interactive macros are placed, shared by one evaluation and its nested ones
+  parts?: PartSink;
+}
+
+/** Records the parts of one render and hands out references to them. */
+export interface PartSink {
+  /** Records a part and returns the reference to put in the content. */
+  place(part: RenderedPart, display: 'block' | 'inline'): string;
 }
 
 export interface MacroTaskState {

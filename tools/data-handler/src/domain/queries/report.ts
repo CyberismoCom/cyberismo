@@ -8,11 +8,11 @@ import {
   validateMacroContent,
 } from '../macros/registry.js';
 import { placeMacro } from '../macros/parts.js';
+import type { PartSink } from '../../shared/interfaces/macros.js';
 import type {
   ActionButtonOptions,
   ActionMacroOptions,
   Context,
-  RenderedPart,
 } from '@cyberismo/model';
 import actionMetadata from '@cyberismo/model/macros/action/metadata';
 import {
@@ -52,7 +52,7 @@ interface GenerateReportContentParams {
    * whatever the report parameters say. Without it, an action block renders
    * nothing.
    */
-  action?: { cardKey: string; parts: Map<string, RenderedPart> };
+  action?: { cardKey: string; parts: PartSink };
 }
 
 /**
