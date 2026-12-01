@@ -19,8 +19,12 @@ test.describe('Field macro of a dependent card', () => {
       hasText: 'Integer',
       hasNotText: 'a+b',
     });
+  // The value row only: the macro box also shows the child's key, which can
+  // contain the expected digit.
   const childSum = (page: Page) =>
-    page.locator('.doc [data-cy="fieldMacro"]', { hasText: 'Integer a+b' });
+    page
+      .locator('.doc [data-cy="fieldMacro"]', { hasText: 'Integer a+b' })
+      .getByTestId('editableFieldRow');
 
   test.beforeAll(async ({ resetProject, browser, backend }) => {
     await resetProject();
@@ -69,7 +73,7 @@ test.describe('Field macro of a dependent card', () => {
     await integer.getByRole('spinbutton').fill('7');
     await integer.getByTestId('fieldSaveButton').click();
 
-    await expect(childSum(page)).toContainText('7');
+    await expect(childSum(page)).toHaveText(/\D7$/);
   });
 
   test("another user's write to the page's card updates the other card's value", async ({
@@ -90,6 +94,6 @@ test.describe('Field macro of a dependent card', () => {
       await bob.close();
     }
 
-    await expect(childSum(page)).toContainText('9');
+    await expect(childSum(page)).toHaveText(/\D9$/);
   });
 });

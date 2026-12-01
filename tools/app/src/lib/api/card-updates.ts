@@ -33,15 +33,26 @@ export function useCardUpdates(
   const dispatch = useAppDispatch();
   const { t } = useTranslation();
   useEffect(() => {
-    const apiPaths = projectApiPaths(projectPrefix);
     let refresh: ReturnType<typeof setTimeout> | undefined;
-    const unsubscribe = subscribeToCardUpdates((event) => {
+    // Depends only on the project, so a mode or card change cannot cancel a
+    // pending refresh.
+    const unsubscribe = subscribeToCardUpdates(() => {
       // Unmounted keys fetch nothing, so this costs only what the page shows.
       clearTimeout(refresh);
       refresh = setTimeout(
         () => void revalidateMountedCards(projectPrefix, { dataOnly: true }),
         REFRESH_DELAY_MS,
       );
+    });
+    return () => {
+      clearTimeout(refresh);
+      unsubscribe();
+    };
+  }, [projectPrefix, subscribeToCardUpdates]);
+
+  useEffect(() => {
+    const apiPaths = projectApiPaths(projectPrefix);
+    return subscribeToCardUpdates((event) => {
       if (!cardKey || event.cardKey !== cardKey) return;
       void mutate(apiPaths.cardContent(cardKey));
       void mutate(apiPaths.cardSource(cardKey));
@@ -59,10 +70,6 @@ export function useCardUpdates(
         }),
       );
     });
-    return () => {
-      clearTimeout(refresh);
-      unsubscribe();
-    };
   }, [
     cardKey,
     mode,

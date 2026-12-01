@@ -449,6 +449,19 @@ describe('project events and presence', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps a pending refresh when the edit mode changes', async () => {
+    const { hook, source, fetcher } = setup();
+    await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
+    fetcher.mockClear();
+
+    act(() => source.emit('card.updated', { cardKey: 'TST_3', userId: 'bob' }));
+    // Within the refresh delay.
+    hook.rerender({ card: 'TST_1', mode: 'editing' });
+    await waitFor(() =>
+      expect(fetcher).toHaveBeenCalledWith('/api/projects/TST/cards/TST_2'),
+    );
+  });
+
   it('does not notify for own edits', async () => {
     const { hook, source, notifications, setSaved } = setup();
     await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
