@@ -9,6 +9,7 @@ import { createImage, validateMacroContent } from '../registry.js';
 import { placeMacro } from '../parts.js';
 import { sanitizeSvgBase64 } from '../../../shared/utils/sanitize-svg.js';
 import type { VegaMacroInput } from '@cyberismo/model';
+import { InlineOnlyLoader } from './loader.js';
 
 class VegaMacro extends BaseMacro {
   constructor(tasksQueue: TaskQueue) {
@@ -22,8 +23,17 @@ class VegaMacro extends BaseMacro {
   handleStatic = async (context: MacroGenerationContext, input: unknown) => {
     const options = this.validate(input) as VegaMacroInput;
     const vega = await import('vega');
-    const view = new vega.View(vega.parse(options.spec), { renderer: 'none' });
+    const loader = new InlineOnlyLoader();
+    const view = new vega.View(vega.parse(options.spec), {
+      renderer: 'none',
+      loader,
+    });
     const svg = await view.toSVG();
+    if (loader.refused.length > 0) {
+      throw new Error(
+        `A chart rendered on the server can only use data written into its spec ('values'). Not loaded: ${loader.refused.join(', ')}`,
+      );
+    }
     return createImage(await sanitizeSvgBase64(svg), context.mode, false);
   };
 
