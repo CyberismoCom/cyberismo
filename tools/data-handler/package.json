@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@babel/plugin-proposal-decorators": "^8.0.2",
-    "@rolldown/plugin-babel": "^0.3.0",
+    "@rolldown/plugin-babel": "^0.3.2",
     "@types/js-yaml": "^4.0.9",
     "@types/jsdom": "^30.0.0",
     "@types/semver": "^7.8.0",
@@ -40,7 +40,7 @@
     "sinon": "^22.1.0"
   },
   "dependencies": {
-    "@asciidoctor/core": "^4.1.0",
+    "@asciidoctor/core": "^4.3.0",
     "@cyberismo/assets": "workspace:*",
     "@cyberismo/migrations": "workspace:*",
     "@cyberismo/model": "workspace:*",
@@ -58,11 +58,11 @@
     "jsdom": "^31.0.1",
     "mime-types": "^3.0.2",
     "pino": "^10.4.0",
-    "semver": "^7.8.5",
-    "simple-git": "^4.0.2",
+    "semver": "^7.8.6",
+    "simple-git": "^4.1.0",
     "string-pixel-width": "^1.11.0",
-    "tslib": "^2.6.2",
-    "undici": "^8.12.3",
+    "tslib": "^2.9.1",
+    "undici": "^8.14.0",
     "vega": "^6.4.0",
     "vega-lite": "^6.5.0",
     "write-json-file": "^7.0.0",

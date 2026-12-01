@@ -49,7 +49,7 @@
   },
   "devDependencies": {
     "node-gyp": "^13.1.0",
-    "semver": "^7.8.5"
+    "semver": "^7.8.6"
   },
   "type": "module",
   "exports": {

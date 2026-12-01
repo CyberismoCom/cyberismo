@@ -35,9 +35,9 @@
     "@hono/zod-validator": "^0.9.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/mime-types": "^3.0.1",
-    "dotenv": "^18.0.9",
+    "dotenv": "^18.0.10",
     "hono": "^4.13.23",
-    "jose": "^6.2.14",
+    "jose": "^6.2.18",
     "mime-types": "^3.0.2",
     "zod": "^4.6.7"
   },

@@ -30,7 +30,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@asciidoctor/core": "^4.1.0",
+    "@asciidoctor/core": "^4.3.0",
     "@cyberismo/data-handler": "workspace:*",
     "@cyberismo/model": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
