@@ -4,7 +4,7 @@
 import type { Checkout } from '../../state/checkout/checkout.js';
 import type { MacroError } from '../exceptions/index.js';
 import type { LogicUnavailableError } from '../../infra/logic/logic-backend.js';
-import type { Context, QueryResult } from '@cyberismo/model';
+import type { Context, QueryResult, RenderedPart } from '@cyberismo/model';
 
 export type Mode = 'validate' | 'static' | 'inject' | 'staticSite';
 
@@ -16,6 +16,19 @@ export interface MacroGenerationContext {
   maxTries?: number;
   // Card query results by card key, shared by one evaluation and its nested ones
   cardQueries?: Map<string, Promise<QueryResult<'card'>[]>>;
+  // Where interactive macros are placed, shared by one evaluation and its nested ones
+  parts?: PartSink;
+}
+
+/** Records the parts of one render and hands out references to them. */
+export interface PartSink {
+  /** Records a part and returns the reference to put in the content. */
+  place(part: RenderedPart, display: 'block' | 'inline'): string;
+  /**
+   * `text` with each reference this sink placed made plain, so that it gets
+   * no part: for text that repeats a macro's input, such as an error.
+   */
+  plain(text: string): string;
 }
 
 export interface MacroTaskState {

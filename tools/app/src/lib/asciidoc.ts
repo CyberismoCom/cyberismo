@@ -2,13 +2,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { convert } from '@asciidoctor/core';
+import { PART_REFERENCE } from '@cyberismo/model';
+import { partReferences } from '@cyberismo/model/parts/references';
 
+import { PART_ID_ATTRIBUTE } from './constants';
 import { projectApiPaths } from './swr';
 
 // Asciidoctor resolves include:: over XMLHttpRequest in the browser, so card content
 // could otherwise fetch same-origin endpoints with the viewer's session. SECURE drops
 // includes; icons survives it because asciidoctor's gate is `attr_overrides ||= nil`.
 const SAFE_MODE = 'secure';
+
+// A part reference becomes an element that holds only its id; the renderer
+// looks the id up in the parts the server sent with the content.
+const partElement = (id: string) =>
+  `<${PART_REFERENCE} ${PART_ID_ATTRIBUTE}="${id}"></${PART_REFERENCE}>`;
+const partElements = partReferences({
+  block: partElement,
+  inline: partElement,
+});
 
 const CACHE_LIMIT = 20;
 const cache = new Map<string, string>();
@@ -66,6 +78,7 @@ export async function adocToHtml(
   const html = (
     await convert(adoc, {
       safe: SAFE_MODE,
+      extension_registry: partElements,
       attributes: {
         imagesdir,
         icons: 'font',
