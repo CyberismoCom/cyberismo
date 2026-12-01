@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { TFunction } from 'i18next';
 import type { DataType } from '@/lib/definitions';
 
 // What the editor of each type asks for; the rest have no hint of their own.
@@ -23,7 +24,7 @@ const TYPE_HINTS: Partial<Record<DataType, string>> = {
  * text names the field, as the row's label may be hidden there.
  */
 export function emptyFieldText(
-  t: (key: string, options?: Record<string, unknown>) => string,
+  t: TFunction,
   {
     label,
     dataType,
