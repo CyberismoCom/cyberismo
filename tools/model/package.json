@@ -47,7 +47,7 @@
     "vega-lite": "^6.5.0"
   },
   "devDependencies": {
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   },
   "files": [
     "dist",
