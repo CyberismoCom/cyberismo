@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { View } from 'vega';
 
 import { evaluateMacros } from '../../../src/domain/macros/registry.js';
 import type { Checkout } from '../../../src/state/checkout/checkout.js';
@@ -35,7 +36,10 @@ beforeAll(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-});
+
+  // The first render loads vega and the SVG sanitizer, which takes seconds.
+  await renderStatic('vega', { marks: [] });
+}, 60_000);
 
 afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
@@ -140,8 +144,9 @@ describe('vega macros rendered on the server', () => {
     expect(requests).toEqual([]);
   });
 
+  // Vega in Node fetches images only with node-canvas installed, so the
+  // test checks that the URL is refused and kept out of the SVG.
   it('do not load or embed image URLs', async () => {
-    requests.length = 0;
     const imageUrl = `${serverUrl}/image.png`;
     const result = await renderStatic('vega', {
       width: 100,
@@ -159,12 +164,14 @@ describe('vega macros rendered on the server', () => {
         },
       ],
     });
+    expect(result).toContain('Macro Error');
     expect(result).toContain('Not loaded');
     expect(decoded(result)).not.toContain(`href="${imageUrl}"`);
-    expect(requests).toEqual([]);
   });
 
   it('render a chart with links, leaving the links out', async () => {
+    // An http link, since the SVG sanitizer would remove a file link anyway.
+    const link = `${serverUrl}/link`;
     const result = await renderStatic('vega', {
       width: 100,
       height: 100,
@@ -173,7 +180,7 @@ describe('vega macros rendered on the server', () => {
           type: 'rect',
           encode: {
             enter: {
-              href: { value: pathToFileURL(dataFile).href },
+              href: { value: link },
               width: { value: 10 },
               height: { value: 10 },
             },
@@ -183,6 +190,26 @@ describe('vega macros rendered on the server', () => {
     });
     expect(result).toContain('image::data:image/svg+xml;base64,');
     expect(result).not.toContain('Macro Error');
-    expect(decoded(result)).not.toContain(dataFile);
+    expect(decoded(result)).not.toContain(link);
+  });
+  it('stop the view after rendering, also when a load was refused', async () => {
+    const finalize = vi.spyOn(View.prototype, 'finalize');
+    try {
+      const timer = {
+        name: 'n',
+        value: 0,
+        on: [{ events: 'timer{10}', update: 'n + 1' }],
+      };
+      await renderStatic('vega', { signals: [timer], marks: [] });
+      expectRefused(
+        await renderStatic('vega', {
+          ...vegaTextSpec({ url: dataFile }),
+          signals: [timer],
+        }),
+      );
+      expect(finalize).toHaveBeenCalledTimes(2);
+    } finally {
+      finalize.mockRestore();
+    }
   });
 });

@@ -28,7 +28,13 @@ class VegaMacro extends BaseMacro {
       renderer: 'none',
       loader,
     });
-    const svg = await view.toSVG();
+    let svg: string;
+    try {
+      svg = await view.toSVG();
+    } finally {
+      // Stops the view's timers, which would otherwise run on after the render.
+      view.finalize();
+    }
     if (loader.refused.length > 0) {
       throw new Error(
         `A chart rendered on the server can only use data written into its spec ('values'). Not loaded: ${loader.refused.join(', ')}`,

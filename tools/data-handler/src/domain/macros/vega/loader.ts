@@ -22,14 +22,14 @@ export class InlineOnlyLoader implements Loader {
   // Resolves instead of rejecting: vega does not catch a rejected link
   // sanitize, and the unhandled rejection would end the process.
   sanitize = async (uri: string, options: { context: string }) => {
-    if (options?.context !== 'href') {
-      this.refused.push(String(uri));
+    if (options.context !== 'href') {
+      this.refused.push(uri);
     }
     return { href: '' };
   };
 
   private refuse(uri: string): never {
-    this.refused.push(String(uri));
+    this.refused.push(uri);
     throw new Error(`Not loaded: ${uri}`);
   }
 }
