@@ -48,6 +48,10 @@ function recording() {
         const tx = await inner.begin();
         return {
           ...tx,
+          query: (text) =>
+            record.failQueries
+              ? Promise.reject(record.failQueries)
+              : tx.query(text),
           commit: async (options) => {
             const refusal = record.refuseCommit;
             record.refuseCommit = undefined;
@@ -242,6 +246,35 @@ describe('logic backend', () => {
         { cardKey: key, context: 'localApp', mode: 'static' },
       ),
     ).rejects.toBe(unavailable);
+  });
+
+  // A busy backend before anything was applied can be retried; one when the
+  // write completes cannot, as the effects were already applied.
+  it('marks an action the backend could not answer as having applied nothing', async () => {
+    const { ws, made, key } = await open();
+    made[0].failQueries = new LogicUnavailableError('Backend down');
+
+    const error = await ws.cards
+      .runAction(key, ['addLabel(C, "x") :- actionCard(C).'])
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(LogicUnavailableError);
+    expect((error as LogicUnavailableError).details?.applied).toBe(false);
+    made[0].failQueries = undefined;
+    expect((await ws.cards.details(key)).metadata?.labels ?? []).toEqual([]);
+  });
+
+  it('does not mark an action whose write the backend could not complete', async () => {
+    const { ws, made, key } = await open();
+    made[0].refuseCommit = new LogicUnavailableError('Backend down');
+
+    const error = await ws.cards
+      .runAction(key, ['addLabel(C, "x") :- actionCard(C).'])
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(LogicUnavailableError);
+    expect((error as LogicUnavailableError).details?.applied).toBeUndefined();
+    expect((await ws.cards.details(key)).metadata?.labels).toEqual(['x']);
   });
 
   it("answers a query in a write from the write's transaction", async () => {
