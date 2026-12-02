@@ -7,8 +7,6 @@ import type { ResourceTypeConfig } from '../lib/mcp-helpers.js';
 import type { ProjectDirectory } from '@cyberismo/data-handler';
 import { callerOf, resolveWorkspace } from '../lib/resolve-project.js';
 
-import { getCardTree } from '../lib/render.js';
-
 // Resource types that all follow the same showResources + showResource pattern
 const resourceTypeConfigs: ResourceTypeConfig[] = [
   {
@@ -162,7 +160,7 @@ export function registerResources(
         extra,
         server,
       );
-      const tree = await getCardTree(ws);
+      const tree = await ws.cards.tree();
       return {
         contents: [
           {

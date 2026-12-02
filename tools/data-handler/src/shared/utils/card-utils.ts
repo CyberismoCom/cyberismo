@@ -158,16 +158,6 @@ export const compareAttachments = (a: CardAttachment, b: CardAttachment) =>
 export const isExternalItemKey = (value: string) => value.includes(':');
 
 /**
- * Drops hidden cards, and with them their descendants, from a tree query result.
- * @param tree tree query result
- */
-export function omitHiddenCards(
-  tree: QueryResult<'tree'>[],
-): QueryResult<'tree'>[] {
-  return markHidden(tree, (node) => node.isHidden);
-}
-
-/**
  * The cards an export holds, from the tree query run with the same options.
  * A card is hidden in a project export when it is hidden from the tree view. In
  * an export from a card it is hidden the same way when the card is visible; when

@@ -24,8 +24,7 @@ import { Checkout } from '../state/checkout/checkout.js';
 import { ROOT } from '../shared/utils/constants.js';
 import { read } from '../infra/tx/rw-lock.js';
 import { sortItems } from '../shared/utils/lexorank.js';
-import { exportedTree } from '../shared/utils/card-utils.js';
-import { findCard } from '../domain/cards/index.js';
+import { findCard, visibleCardTree } from '../domain/cards/index.js';
 import { LogicUnavailableError } from '../infra/logic/logic-backend.js';
 
 // The document the PDF is rendered from.
@@ -423,17 +422,11 @@ export class Export {
     cardKey?: string,
     options: { includeHidden?: boolean } = {},
   ): Promise<AdocFiles> {
-    // An unknown key is refused before it reaches the logic program.
-    if (cardKey) findCard(this.checkout, cardKey);
-
-    const tree = exportedTree(
-      await this.checkout.calculationEngine.runQuery(
-        'tree',
-        'exportedDocument',
-        cardKey ? { cardKey, recursive: true } : {},
-      ),
-      { cardKey, includeHidden: options.includeHidden },
-    );
+    const tree = await visibleCardTree(this.checkout, 'exportedDocument', {
+      cardKey,
+      recursive: true,
+      includeHidden: options.includeHidden,
+    });
     let cards: CardWithChildrenCards[] = [];
     for (const treeQueryResult of tree) {
       cards.push(await this.treeQueryResultToCard(treeQueryResult));

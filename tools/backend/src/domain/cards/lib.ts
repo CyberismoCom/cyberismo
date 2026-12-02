@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { QueryResult } from '@cyberismo/model';
-import { exportedTree, type Workspace } from '@cyberismo/data-handler';
+import type { Workspace } from '@cyberismo/data-handler';
 import type { TreeOptions } from '../../types.js';
 
 /** Routes exported per card: data, content and source. */
@@ -23,14 +23,12 @@ export async function allCards(
   if (cardKey && !ws.cards.has(cardKey)) {
     return [];
   }
-  const fetchedCards = exportedTree(
-    await ws.queries.runQuery('tree', {
-      context: 'exportedSite',
-      cardKey,
-      recursive,
-    }),
-    { cardKey, includeHidden },
-  );
+  const fetchedCards = await ws.cards.tree({
+    context: 'exportedSite',
+    cardKey,
+    recursive,
+    includeHidden,
+  });
 
   function flattenCards(cards: QueryResult<'tree'>[]): QueryResult<'tree'>[] {
     return cards.reduce<QueryResult<'tree'>[]>((acc, curr) => {

@@ -2,11 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { convert } from '@asciidoctor/core';
-import {
-  type Workspace,
-  macroErrorText,
-  omitHiddenCards,
-} from '@cyberismo/data-handler';
+import { type Workspace, macroErrorText } from '@cyberismo/data-handler';
 import type { QueryResult } from '@cyberismo/model';
 
 import { resolvingParts } from './part-source.js';
@@ -391,15 +387,4 @@ function transformNotifications(
     title: n.title,
     message: n.message,
   }));
-}
-
-/**
- * Get card tree with basic info (no content rendering).
- * Wraps operations in a consistent lock.
- */
-export async function getCardTree(ws: Workspace): Promise<unknown> {
-  return ws.consistent(async () => {
-    const result = await ws.queries.runQuery('tree');
-    return omitHiddenCards(result);
-  });
 }

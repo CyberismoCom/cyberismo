@@ -8,7 +8,6 @@ import {
   isExternalItemKey,
   moduleNameFromCardKey,
   exportedTree,
-  omitHiddenCards,
   sortCards,
 } from '../../../src/shared/utils/card-utils.js';
 import type { Card, QueryResult } from '@cyberismo/model';
@@ -154,7 +153,7 @@ const node = (
   children?: QueryResult<'tree'>[],
 ) => ({ key, isHidden, children }) as unknown as QueryResult<'tree'>;
 
-describe('omitHiddenCards', () => {
+describe('exportedTree without a start card', () => {
   const keys = (nodes: QueryResult<'tree'>[]): string[] =>
     nodes.flatMap((n) => [n.key, ...keys(n.children ?? [])]);
 
@@ -167,7 +166,7 @@ describe('omitHiddenCards', () => {
       ]),
     ];
 
-    expect(keys(omitHiddenCards(tree))).toEqual(['root', 'a']);
+    expect(keys(exportedTree(tree))).toEqual(['root', 'a']);
   });
 });
 
