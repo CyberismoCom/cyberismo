@@ -7,6 +7,7 @@ import { assertAllowed } from './guard.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { updateCardMetadataKey } from './update.js';
 import { findCard } from './read.js';
+import { settleAll } from '../../shared/utils/settle.js';
 import { ReadOnlyContainerError } from '../../shared/exceptions/index.js';
 
 const logger = getChildLogger({ module: 'Project' });
@@ -94,7 +95,7 @@ export async function deleteCards(checkout: Checkout, cards: Card[]) {
       );
     }
   }
-  await Promise.all(linkUpdates);
+  await settleAll(linkUpdates);
 
   // Remove the subtrees. handleCardDeleted cascades children, so any card
   // already removed as part of an earlier subtree is skipped here.

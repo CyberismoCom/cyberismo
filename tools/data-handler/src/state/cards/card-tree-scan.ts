@@ -10,6 +10,7 @@ import type { CardMetadata, MetadataContent } from '@cyberismo/model';
 import { CardNameRegEx } from '@cyberismo/model';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { ROOT } from '../../shared/utils/constants.js';
+import { settleAll } from '../../shared/utils/settle.js';
 
 // A card's own files, inside its folder.
 export const CARD_CONTENT_FILE = 'index.adoc';
@@ -205,19 +206,4 @@ export async function scanCardTree(
   });
 
   return settleAll(cardPromises);
-}
-
-/**
- * Like Promise.all, but settles only once every promise has: a rejection is
- * thrown after the other reads have finished and closed their files. Promise.all
- * rejects at once and leaves them open, and on Windows a file that is still open
- * keeps its folder from being removed until it closes.
- */
-async function settleAll<T>(promises: Promise<T>[]): Promise<T[]> {
-  const results = await Promise.allSettled(promises);
-  const failed = results.find((result) => result.status === 'rejected');
-  if (failed) {
-    throw failed.reason;
-  }
-  return results.map((result) => (result as PromiseFulfilledResult<T>).value);
 }
