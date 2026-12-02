@@ -22,12 +22,17 @@ class VegaMacro extends BaseMacro {
 
   handleStatic = async (context: MacroGenerationContext, input: unknown) => {
     const options = this.validate(input) as VegaMacroInput;
-    const vega = await import('vega');
+    const [vega, { expressionInterpreter }] = await Promise.all([
+      import('vega'),
+      import('vega-interpreter'),
+    ]);
     const loader = new InlineOnlyLoader();
-    const view = new vega.View(vega.parse(options.spec), {
-      renderer: 'none',
-      loader,
-    });
+    // ast and expr: interpret the spec's expressions instead of compiling
+    // them into JavaScript functions.
+    const view = new vega.View(
+      vega.parse(options.spec, undefined, { ast: true }),
+      { renderer: 'none', loader, expr: expressionInterpreter },
+    );
     let svg: string;
     try {
       svg = await view.toSVG();

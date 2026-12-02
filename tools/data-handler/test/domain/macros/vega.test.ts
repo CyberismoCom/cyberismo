@@ -212,4 +212,103 @@ describe('vega macros rendered on the server', () => {
       finalize.mockRestore();
     }
   });
+  describe('expressions', () => {
+    // Unique names, to find code generated from this spec.
+    const vegaSpec = {
+      width: 100,
+      height: 100,
+      signals: [{ name: 'limitSignalXq', value: 2 }],
+      data: [
+        {
+          name: 'table',
+          values: [
+            { label: 'kept', amountFieldXq: 3 },
+            { label: 'dropped', amountFieldXq: 1 },
+          ],
+          transform: [
+            { type: 'filter', expr: 'datum.amountFieldXq > limitSignalXq' },
+            {
+              type: 'formula',
+              as: 'shown',
+              expr: "datum.label + '-' + datum.amountFieldXq * 10",
+            },
+          ],
+        },
+      ],
+      marks: [
+        {
+          type: 'text',
+          from: { data: 'table' },
+          encode: {
+            enter: {
+              text: { field: 'shown' },
+              x: { signal: 'limitSignalXq * 7' },
+            },
+          },
+        },
+      ],
+    };
+    const vegaLiteSpec = {
+      data: {
+        values: [
+          { label: 'kept', amountFieldXq: 3 },
+          { label: 'dropped', amountFieldXq: 1 },
+        ],
+      },
+      params: [{ name: 'limitSignalXq', value: 2 }],
+      transform: [
+        { filter: 'datum.amountFieldXq > limitSignalXq' },
+        {
+          calculate: "datum.label + '-' + datum.amountFieldXq * 10",
+          as: 'shown',
+        },
+      ],
+      mark: 'text',
+      encoding: { text: { field: 'shown' } },
+    };
+
+    // Vega compiles expressions and field accessors with the Function
+    // constructor unless it interprets them. Handlebars compiles its
+    // templates with it too; they hold the card content as a string, so
+    // they are left out.
+    async function renderWatchingFunction(
+      macro: 'vega' | 'vegaLite',
+      spec: object,
+    ) {
+      const compiled: string[] = [];
+      const original = globalThis.Function;
+      const spy = vi.spyOn(globalThis, 'Function').mockImplementation(function (
+        ...args: string[]
+      ) {
+        if (args[0] !== 'container') compiled.push(args.join('\n'));
+        return original(...args);
+      } as FunctionConstructor);
+      try {
+        return { result: await renderStatic(macro, spec), compiled };
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    for (const [macro, spec] of [
+      ['vega', vegaSpec],
+      ['vegaLite', vegaLiteSpec],
+    ] as const) {
+      it(`render ${macro} expressions without compiling them`, async () => {
+        const { result, compiled } = await renderWatchingFunction(macro, spec);
+        expect(result).not.toContain('Macro Error');
+        const svg = decoded(result);
+        expect(svg).toContain('kept-30');
+        expect(svg).not.toContain('dropped');
+        expect(
+          compiled.filter((code) => /amountFieldXq|limitSignalXq/.test(code)),
+        ).toEqual([]);
+      });
+    }
+
+    it('place marks with signal expressions', async () => {
+      const { result } = await renderWatchingFunction('vega', vegaSpec);
+      expect(decoded(result)).toContain('translate(14,');
+    });
+  });
 });
