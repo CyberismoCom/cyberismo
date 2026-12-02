@@ -70,6 +70,7 @@ import type { StoredAttachment, StoredCard } from './card-tree-scan.js';
 import type { RankChange, RankedCard } from './rank-plan.js';
 import type { CardFactContext } from '../engine/clingo-facts.js';
 import type { CardKeyRegistry } from './card-keys.js';
+import { settleAll } from '../../shared/utils/settle.js';
 
 /**
  * Which kind of cards a tree holds. Project cards take part in workflow
@@ -746,7 +747,7 @@ export class CardTree {
         if (card.attachments.length > 0) {
           const folder = join(path, ATTACHMENT_FOLDER);
           await mkdir(folder, { recursive: true });
-          await Promise.all(
+          await settleAll(
             card.attachments.map((attachment) =>
               copyFile(attachment.source, join(folder, attachment.fileName)),
             ),
@@ -755,7 +756,7 @@ export class CardTree {
       }
     } catch (error) {
       this.options.keys.release(keys);
-      await Promise.all(
+      await settleAll(
         roots.map((path) => rm(path, { recursive: true, force: true })),
       );
       throw error;

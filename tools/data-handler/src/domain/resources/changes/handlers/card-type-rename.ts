@@ -11,6 +11,7 @@ import {
 } from '../cascades/rewrite-refs.js';
 import type { Card, ChangeOperation, LinkType } from '@cyberismo/model';
 import { updateCardMetadata } from '../../../cards/update.js';
+import { settleAll } from '../../../../shared/utils/settle.js';
 
 export class CardTypeRenameHandler implements Handler<RenameInput> {
   async apply(ctx: MutationContext<RenameInput>): Promise<void> {
@@ -69,7 +70,7 @@ export class CardTypeRenameHandler implements Handler<RenameInput> {
       keyof Pick<LinkType, 'destinationCardTypes' | 'sourceCardTypes'>
     > = ['destinationCardTypes', 'sourceCardTypes'];
 
-    await Promise.all(
+    await settleAll(
       linkTypes.map(async (object) => {
         const data = object.data;
         const updates: Promise<void>[] = [];
@@ -84,7 +85,7 @@ export class CardTypeRenameHandler implements Handler<RenameInput> {
           }
         }
         if (updates.length > 0) {
-          await Promise.all(updates);
+          await settleAll(updates);
         }
       }),
     );

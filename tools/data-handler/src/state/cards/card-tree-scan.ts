@@ -10,6 +10,7 @@ import type { CardMetadata, MetadataContent } from '@cyberismo/model';
 import { CardNameRegEx } from '@cyberismo/model';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { ROOT } from '../../shared/utils/constants.js';
+import { settleAll } from '../../shared/utils/settle.js';
 
 // A card's own files, inside its folder.
 export const CARD_CONTENT_FILE = 'index.adoc';
@@ -171,7 +172,7 @@ export async function scanCardTree(
       );
     }
 
-    const [cardContent, cardMetadata] = await Promise.all([
+    const [cardContent, cardMetadata] = await settleAll([
       fetchContent(currentPath),
       fetchMetadata(currentPath),
     ]);
@@ -204,5 +205,5 @@ export async function scanCardTree(
     };
   });
 
-  return Promise.all(cardPromises);
+  return settleAll(cardPromises);
 }

@@ -7,6 +7,7 @@ import { resourceNameToString } from '../../../../shared/utils/resource-utils.js
 import { ResourcesFrom } from '../../../../state/resources/resources-from.js';
 import type { Card, RemoveOperation, EnumDefinition } from '@cyberismo/model';
 import { updateCardMetadata } from '../../../cards/update.js';
+import { settleAll } from '../../../../shared/utils/settle.js';
 
 // An enum value from either recorded shape: a full EnumDefinition object or
 // a bare string.
@@ -57,7 +58,7 @@ export class FieldTypeEnumRemoveHandler implements Handler<EditInput> {
       (card) => card.metadata?.[fieldName] === removedValue,
     );
 
-    await Promise.all(
+    await settleAll(
       cardsToUpdate.map((card) => {
         card.metadata![fieldName] = replacement;
         // Non-validating write: replay applies entries mechanically and the
