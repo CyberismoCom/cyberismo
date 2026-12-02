@@ -4,6 +4,7 @@
 import { Stack, Typography, Textarea, IconButton, Tooltip } from '@mui/joy';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import type { GenericNode } from '@/lib/api/types';
 import {
@@ -31,6 +32,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
   const { publicKey } = usePublicKey();
   const { isUpdating, updateProject } = useProjectSettingsMutations();
   const isAdmin = useHasMinRole(UserRole.Admin);
+  const navigate = useNavigate();
 
   const isDisabled = Boolean(node.readOnly) || !isAdmin;
 
@@ -49,8 +51,17 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     readOnly: isDisabled,
     isLoading,
     isUpdating,
-    saveValue: (value) =>
-      updateProject({ cardKeyPrefix: value }, 'update-cardKeyPrefix'),
+    saveValue: async (value) => {
+      const project = await updateProject(
+        { cardKeyPrefix: value },
+        'update-cardKeyPrefix',
+      );
+      // The old prefix no longer exists, so stay on this page under the new one.
+      navigate(
+        `/projects/${encodeURIComponent(project.cardKeyPrefix)}/configuration/general`,
+        { replace: true },
+      );
+    },
   });
 
   const categoryField = useEditableField({
