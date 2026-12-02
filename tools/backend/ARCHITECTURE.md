@@ -68,7 +68,8 @@ Authorization).
   away at once, and losing `project.read` ends the stream; `/mcp` takes a user whose `policy.directory(...)` covers
   `cards.write` (editors and admins by `defaultPolicy`, only admins while
   the instance is frozen), hides frozen projects (`writableProjects` in
-  `overlay.ts`) and opens the projects with every action allowed.
+  `overlay.ts`) and offers every tool, and data-handler refuses each call
+  the user may not make in the project (see `@cyberismo/mcp`).
 - The static export publishes what readers see: routes that prepare a
   change to the configuration or reach the network (hubs, importable
   modules, module versions and update plans) are left out of it with
