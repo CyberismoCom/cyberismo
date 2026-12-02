@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import * as cardService from './service.js';
+import { linkEnds } from '@cyberismo/data-handler';
+import {
+  getCardContent,
+  getCardData,
+  getCardSource,
+  getProjectInfo,
+} from './mapping.js';
 import { exportedKeys } from '../../export.js';
 import { isSSGContext, ssgParams } from 'hono/ssg';
 import type { AppContext } from '../../types.js';
@@ -44,7 +50,7 @@ const router = new Hono();
 router.get('/', requireRole(UserRole.Reader), async (c) => {
   const ws = c.get('ws');
 
-  const response = await cardService.getProjectInfo(ws);
+  const response = await getProjectInfo(ws);
   return c.json(response);
 });
 
@@ -95,7 +101,7 @@ router.post(
   async (c) => {
     const ws = c.get('ws');
     const body = (await c.req.json()) as ExportCardPdfRequestBody;
-    const result = await cardService.exportCard(ws, {
+    const { pdf } = await ws.export.pdf({
       cardKey: body.cardKey,
       title: body.title,
       name: body.name,
@@ -103,7 +109,7 @@ router.post(
       includeHidden: body.includeHidden,
       version: body.version,
     });
-    return new Response(result, {
+    return new Response(pdf, {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
@@ -143,7 +149,8 @@ router.post(
   zValidator('json', cardBatchSchema),
   async (c) => {
     const { keys } = c.req.valid('json');
-    return c.json(await cardService.getCardBatch(c.get('ws'), keys));
+    // One solve for many cards; keys the project does not hold are left out.
+    return c.json(await c.get('ws').cards.views(keys));
   },
 );
 
@@ -182,9 +189,7 @@ router.get(
   zValidator('param', cardKeyParamSchema),
   async (c) => {
     const { key } = c.req.valid('param');
-    return c.json(
-      await cardService.getCardData(c.get('ws'), key, isSSGContext(c)),
-    );
+    return c.json(await getCardData(c.get('ws'), key, isSSGContext(c)));
   },
 );
 
@@ -215,12 +220,7 @@ router.get(
   async (c) => {
     const { key } = c.req.valid('param');
     return c.json(
-      await cardService.getCardContent(
-        c.get('ws'),
-        key,
-        isSSGContext(c),
-        c.get('tree'),
-      ),
+      await getCardContent(c.get('ws'), key, isSSGContext(c), c.get('tree')),
     );
   },
 );
@@ -250,9 +250,7 @@ router.get(
   zValidator('param', cardKeyParamSchema),
   async (c) => {
     const { key } = c.req.valid('param');
-    return c.json(
-      await cardService.getCardSource(c.get('ws'), key, isSSGContext(c)),
-    );
+    return c.json(await getCardSource(c.get('ws'), key, isSSGContext(c)));
   },
 );
 
@@ -292,7 +290,7 @@ router.put(
     const { key } = c.req.valid('param');
     const { content } = c.req.valid('json');
 
-    await cardService.editCardContent(ws, key, content);
+    await ws.cards.edit(key, content);
     return c.body(null, 204);
   },
 );
@@ -348,7 +346,7 @@ router.patch(
 
     const { field, value } = c.req.valid('json');
 
-    await cardService.editCardField(ws, key, field, value);
+    await ws.cards.editField(key, field, value);
     return c.body(null, 204);
   },
 );
@@ -390,7 +388,7 @@ router.post(
     const { key } = c.req.valid('param');
     const { transition } = c.req.valid('json');
 
-    await cardService.transitionCard(ws, key, transition);
+    await ws.cards.transition(key, transition);
     return c.body(null, 204);
   },
 );
@@ -436,7 +434,7 @@ router.post(
     const { key } = c.req.valid('param');
     const { parent, index } = c.req.valid('json');
 
-    await cardService.moveCard(ws, key, parent, index);
+    await ws.cards.move(key, parent, index);
     return c.body(null, 204);
   },
 );
@@ -468,7 +466,7 @@ router.delete('/:key', requireRole(UserRole.Editor), async (c) => {
     return c.text('No search key', 400);
   }
 
-  await cardService.deleteCard(ws, key);
+  await ws.cards.remove(key);
   return new Response(null, { status: 204 });
 });
 
@@ -506,7 +504,12 @@ router.post('/:key', requireRole(UserRole.Editor), async (c) => {
     return c.text('template is required', 400);
   }
 
-  const result = await cardService.createCard(c.get('ws'), body.template, key);
+  const result = await c
+    .get('ws')
+    .cards.create(body.template, key === 'root' ? undefined : key);
+  if (result.length === 0) {
+    throw new Error('No cards created');
+  }
   return c.json(result);
 });
 
@@ -569,7 +572,7 @@ router.post(
   async (c) => {
     const { key } = c.req.valid('param');
     const { programs } = c.req.valid('json');
-    return c.json(await cardService.runAction(c.get('ws'), key, programs));
+    return c.json(await c.get('ws').cards.runAction(key, programs));
   },
 );
 
@@ -613,8 +616,19 @@ router.post('/:key/attachments', requireRole(UserRole.Editor), async (c) => {
     return c.json({ error: 'No files uploaded' }, 400);
   }
 
-  const result = await cardService.uploadAttachments(ws, key, files as File[]);
-  return c.json(result);
+  const attachments = await Promise.all(
+    files
+      .filter((file) => file instanceof File)
+      .map(async (file) => ({
+        name: file.name,
+        buffer: Buffer.from(await file.arrayBuffer()),
+      })),
+  );
+  await ws.cards.addAttachments(key, attachments);
+  return c.json({
+    message: 'Attachments uploaded successfully',
+    files: attachments.map(({ name }) => name),
+  });
 });
 
 /**
@@ -648,8 +662,8 @@ router.delete(
     const ws = c.get('ws');
     const { key, filename } = c.req.param();
 
-    const result = await cardService.removeAttachment(ws, key, filename);
-    return c.json(result);
+    await ws.cards.removeAttachment(key, filename);
+    return c.json({ message: 'Attachment removed successfully' });
   },
 );
 
@@ -692,8 +706,8 @@ router.post('/:key/parse', requireRole(UserRole.Reader), async (c) => {
     return c.json({ error: 'Content is required' }, 400);
   }
 
-  const result = await cardService.parseContent(ws, key, content);
-  return c.json(result);
+  const rendered = await ws.render.card(key, { content, mermaid: 'html' });
+  return c.json({ adocContent: rendered.content, parts: rendered.parts });
 });
 
 /**
@@ -736,15 +750,19 @@ router.post(
     const key = c.req.param('key');
     const { toCard, linkType, description, direction } = c.req.valid('json');
 
-    const result = await cardService.createLink(
-      ws,
-      key,
-      toCard,
+    const [source, destination] = linkEnds(key, {
+      target: toCard,
       linkType,
       direction,
+    });
+    await ws.cards.addLink(
+      source,
+      destination,
+      linkType,
       description,
+      direction,
     );
-    return c.json(result);
+    return c.json({ message: 'Link created successfully' });
   },
 );
 
@@ -788,15 +806,19 @@ router.delete(
     const key = c.req.param('key');
     const { toCard, linkType, description, direction } = c.req.valid('json');
 
-    const result = await cardService.removeLink(
-      ws,
-      key,
-      toCard,
+    const [source, destination] = linkEnds(key, {
+      target: toCard,
       linkType,
       direction,
+    });
+    await ws.cards.removeLink(
+      source,
+      destination,
+      linkType,
       description,
+      direction,
     );
-    return c.json(result);
+    return c.json({ message: 'Link removed successfully' });
   },
 );
 
@@ -860,8 +882,7 @@ router.put(
       previousDescription,
     } = c.req.valid('json');
 
-    const result = await cardService.updateLink(
-      ws,
+    await ws.cards.editLink(
       key,
       {
         target: previousToCard,
@@ -871,7 +892,7 @@ router.put(
       },
       { target: toCard, linkType, direction, linkDescription: description },
     );
-    return c.json(result);
+    return c.json({ message: 'Link updated successfully' });
   },
 );
 
@@ -908,11 +929,7 @@ router.get(
     const { key, attachment } = c.req.valid('param');
     const filename = decodeURI(attachment);
 
-    const attachmentResponse = await cardService.getAttachment(
-      ws,
-      key,
-      filename,
-    );
+    const attachmentResponse = await ws.cards.attachment(key, filename);
     return new Response(attachmentResponse.fileBuffer, {
       headers: {
         'Content-Type': attachmentResponse.mimeType,

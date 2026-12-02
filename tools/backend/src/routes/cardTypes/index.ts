@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import * as cardTypeService from './service.js';
 import {
   createCardTypeSchema,
   cardTypeNameParamSchema,
@@ -31,7 +30,7 @@ const router = new Hono();
 router.get('/', requireRole(UserRole.Reader), async (c) => {
   const ws = c.get('ws');
 
-  const cardTypes = await cardTypeService.getCardTypes(ws);
+  const cardTypes = await ws.resources.contents('cardTypes');
   return c.json(cardTypes);
 });
 
@@ -71,7 +70,9 @@ router.post(
     const ws = c.get('ws');
     const { identifier, workflowName } = c.req.valid('json');
 
-    await cardTypeService.createCardType(ws, identifier, workflowName);
+    await ws.resources.create(identifier, 'cardTypes', {
+      workflow: workflowName,
+    });
     return c.json({ message: 'Card type created successfully' });
   },
 );
@@ -127,9 +128,14 @@ router.patch(
   async (c) => {
     const ws = c.get('ws');
     const { cardTypeName } = c.req.valid('param');
-    const body = c.req.valid('json');
+    const { fieldName, group, index } = c.req.valid('json');
 
-    await cardTypeService.updateFieldVisibility(ws, cardTypeName, body);
+    await ws.resources.setFieldVisibility(
+      cardTypeName,
+      fieldName,
+      group,
+      index,
+    );
     return c.json({ message: 'Field visibility updated successfully' });
   },
 );

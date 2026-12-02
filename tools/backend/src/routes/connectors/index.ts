@@ -3,7 +3,7 @@
 
 import { Hono } from 'hono';
 import { isSSGContext } from 'hono/ssg';
-import * as connectorsService from './service.js';
+import { toConnectors } from './mapping.js';
 import { UserRole } from '../../types.js';
 import { requireRole } from '../../middleware/auth.js';
 
@@ -23,8 +23,8 @@ router.get('/', requireRole(UserRole.Reader), async (c) => {
     return c.json([]);
   }
   const ws = c.get('ws');
-  const connectors = await connectorsService.getConnectors(ws);
-  return c.json(connectors);
+  const rows = await ws.queries.runQuery('connectors');
+  return c.json(toConnectors(rows));
 });
 
 export default router;
