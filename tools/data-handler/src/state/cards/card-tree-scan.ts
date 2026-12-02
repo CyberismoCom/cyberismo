@@ -171,7 +171,7 @@ export async function scanCardTree(
       );
     }
 
-    const [cardContent, cardMetadata] = await Promise.all([
+    const [cardContent, cardMetadata] = await settleAll([
       fetchContent(currentPath),
       fetchMetadata(currentPath),
     ]);
@@ -204,5 +204,20 @@ export async function scanCardTree(
     };
   });
 
-  return Promise.all(cardPromises);
+  return settleAll(cardPromises);
+}
+
+/**
+ * Like Promise.all, but settles only once every promise has: a rejection is
+ * thrown after the other reads have finished and closed their files. Promise.all
+ * rejects at once and leaves them open, and on Windows a file that is still open
+ * keeps its folder from being removed until it closes.
+ */
+async function settleAll<T>(promises: Promise<T>[]): Promise<T[]> {
+  const results = await Promise.allSettled(promises);
+  const failed = results.find((result) => result.status === 'rejected');
+  if (failed) {
+    throw failed.reason;
+  }
+  return results.map((result) => (result as PromiseFulfilledResult<T>).value);
 }
