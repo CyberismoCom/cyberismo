@@ -15,6 +15,7 @@ import { resourceName } from '../../shared/utils/resource-utils.js';
 import { ResourcesFrom } from '../../state/resources/resources-from.js';
 import { renameCardAttachment } from '../../domain/cards/index.js';
 import { updateCardMetadata as saveCardMetadata } from '../../domain/cards/index.js';
+import { settleAll } from '../../shared/utils/settle.js';
 
 const FILE_TYPES_WITH_PREFIX_REFERENCES = ['adoc', 'hbs', 'json', 'lp'];
 
@@ -135,7 +136,7 @@ async function updateCardAttachments(
 ): Promise<string | undefined> {
   if (checkout.treeOf(card.key).kind === 'project') {
     const fileNames = (card.attachments ?? []).map((item) => item.fileName);
-    await Promise.all(
+    await settleAll(
       fileNames.map(async (fileName) => {
         // NOTE: file contents are rewritten by updateFiles.
         await renameCardAttachment(
@@ -218,7 +219,7 @@ async function updateFiles(
       item.isFile() && item.name !== '.schema' && scanExtensions(item.name),
   );
 
-  await Promise.all(
+  await settleAll(
     files.map(async (item) => {
       const target = join(item.parentPath, item.name);
       let fileContent = await readFile(target, { encoding: 'utf-8' });

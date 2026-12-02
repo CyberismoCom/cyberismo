@@ -6,6 +6,7 @@ import { filename } from '@cyberismo/model';
 
 import type { Checkout } from '../../../../state/checkout/checkout.js';
 import { updateCardContent } from '../../../cards/update.js';
+import { settleAll } from '../../../../shared/utils/settle.js';
 
 /**
  * Update the content files of every local folder resource (calculations,
@@ -37,7 +38,7 @@ export async function rewriteContentFileRefs(
     ...checkout.resources.reports(ResourcesFrom.localOnly),
   ];
 
-  await Promise.all(
+  await settleAll(
     resources.map(async (resource) => {
       const content = resource.contentData() as Record<string, unknown>;
       for (const [key, value] of Object.entries(content)) {
@@ -81,7 +82,7 @@ export async function rewriteCardContentRefs(
     return;
   }
 
-  await Promise.all(
+  await settleAll(
     cardsToUpdate.map(async (card) => {
       if (card.content) {
         const updatedContent = card.content.replaceAll(from, to);
