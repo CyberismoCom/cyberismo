@@ -141,6 +141,7 @@ describe('modules/inventory', () => {
     ]);
     await writeInstalledModule(projectDir, 'foo', {
       cardKeyPrefix: 'foo',
+      name: 'foo',
       version: 'not-semver',
     });
 
@@ -242,7 +243,7 @@ describe('modules/inventory', () => {
     );
   });
 
-  it('withSources ignores module dependency declarations without a location', async () => {
+  it('withSources refuses a module dependency declaration without a location', async () => {
     const checkout = makeStub(projectDir, [
       { name: 'parent', location: 'https://example.com/parent.git' },
     ]);
@@ -258,11 +259,35 @@ describe('modules/inventory', () => {
       version: '2.0.0',
     });
 
-    const installations = await installedModulesWithSources(checkout);
-
-    const child = installations.find((i) => i.name === 'child');
-    expect(child?.source.location).toBe('');
+    await expect(installedModulesWithSources(checkout)).rejects.toThrow(
+      /Invalid configuration '.*parent.cardsConfig\.json': modules\.0\.location/,
+    );
   });
+
+  it.each([
+    ['a numeric version', { version: 1 }, /version/],
+    ['a module entry that is not an object', { modules: [null] }, /modules\.0/],
+    [
+      'a dependency name with a traversal',
+      { modules: [{ name: '../evil', location: 'x' }] },
+      /modules\.0\.name/,
+    ],
+  ])(
+    'installed refuses an installation config with %s, naming the file',
+    async (_, override, issue) => {
+      const checkout = makeStub(projectDir, []);
+      await writeInstalledModule(projectDir, 'foo', {
+        cardKeyPrefix: 'foo',
+        name: 'foo',
+        ...override,
+      });
+
+      await expect(installedModules(checkout)).rejects.toThrow(
+        /Invalid configuration '.*foo.cardsConfig\.json'/,
+      );
+      await expect(installedModules(checkout)).rejects.toThrow(issue);
+    },
+  );
 
   it('installed flags an untracked installation with an empty source.location', async () => {
     // No declaration for "trans" — it was pulled in by another installation.

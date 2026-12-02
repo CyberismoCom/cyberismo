@@ -4,23 +4,7 @@
 import { readJsonFile, readJsonFileSync } from '../../shared/utils/json.js';
 import { ProjectPaths } from './project-paths.js';
 
-import type { ProjectSettings } from '@cyberismo/model';
-
-/**
- * Filesystem-safe component: alphanumerics, underscore and hyphen, starting
- * with an alphanumeric. Rejects path separators, `.`, `..`, null bytes, and
- * anything else that could escape a join() when the value is used as a
- * path fragment (a `cardKeyPrefix` for a project, or a child module name).
- */
-const SAFE_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
-
-function assertSafeName(name: string): void {
-  if (typeof name !== 'string' || !SAFE_NAME_PATTERN.test(name)) {
-    throw new Error(
-      `Invalid name '${name}': must match ${SAFE_NAME_PATTERN.source}`,
-    );
-  }
-}
+import { projectSettingsSchema, type ProjectSettings } from '@cyberismo/model';
 
 /**
  * Shared reader for any `cardsConfig.json` — the project's own, an installed
@@ -28,32 +12,28 @@ function assertSafeName(name: string): void {
  * across all three; only the write semantics differ (only the project's
  * own config is mutable, via `ProjectConfiguration`).
  *
- * Enforces the universal contract: `cardKeyPrefix` and `name` must be
- * present, and any name (including child module names) must be a
- * filesystem-safe component so the value can be trusted as a path fragment.
+ * Enforces the contract of {@link parseCardsConfig}.
  *
  * Callers pass the explicit path to `cardsConfig.json` because the file's
  * location relative to a project root differs by context: the project's
  * own and fetched-module copies live under `.cards/local/`, while
  * installed modules have it directly under `.cards/modules/<name>/`.
  *
- * @throws if the file is missing, empty, or not valid JSON; if `cardKeyPrefix`
- *         or `name` is missing; or if any name fails the safe-name check.
+ * @throws if the file is missing, empty, or not valid JSON, or if
+ *         {@link parseCardsConfig} refuses its content.
  */
 export async function readCardsConfig(
   configPath: string,
 ): Promise<ProjectSettings> {
-  const settings = (await readJsonFile(configPath)) as
-    ProjectSettings | undefined;
-  return validate(settings, configPath);
+  return parseCardsConfig(await readJsonFile(configPath), configPath);
 }
 
 /**
  * Read a fetched or installed module's `cardsConfig.json` from its base
  * directory, resolving the path that {@link readCardsConfig} expects.
  *
- * @throws if the file does not exist or is empty, or if any name fails
- *         filesystem-safety validation.
+ * @throws if the file does not exist or is empty, or if
+ *         {@link parseCardsConfig} refuses its content.
  */
 export async function readModuleConfig(
   basePath: string,
@@ -63,27 +43,33 @@ export async function readModuleConfig(
 
 /** Synchronous variant of {@link readCardsConfig}. */
 export function readCardsConfigSync(configPath: string): ProjectSettings {
-  const settings = readJsonFileSync(configPath) as ProjectSettings | undefined;
-  return validate(settings, configPath);
+  return parseCardsConfig(readJsonFileSync(configPath), configPath);
 }
 
-function validate(
-  settings: ProjectSettings | undefined,
-  configPath: string,
+/**
+ * Checks parsed `cardsConfig.json` content against `projectSettingsSchema`,
+ * for every reader of the file and for a caller that read it some other way
+ * (e.g. from git).
+ *
+ * The prefix and every module name must be valid project prefixes, so they
+ * can be trusted as path segments. Fields older configs lack get their
+ * defaults, and unknown fields are kept.
+ *
+ * @param content parsed JSON content
+ * @param origin where the content came from, for error messages
+ * @returns the settings, with defaults filled in
+ * @throws if the content does not match the schema
+ */
+export function parseCardsConfig(
+  content: unknown,
+  origin: string,
 ): ProjectSettings {
-  if (!settings) {
-    throw new Error(`File at '${configPath}' is not a valid JSON file`);
-  }
-  if (!settings.cardKeyPrefix || !settings.name) {
-    throw new Error(
-      `Configuration file '${configPath}' is missing required 'cardKeyPrefix' or 'name'`,
+  const result = projectSettingsSchema.safeParse(content);
+  if (!result.success) {
+    const issues = result.error.issues.map(
+      (issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`,
     );
+    throw new Error(`Invalid configuration '${origin}': ${issues.join('; ')}`);
   }
-  assertSafeName(settings.cardKeyPrefix);
-  for (const child of settings.modules ?? []) {
-    if (child.name) {
-      assertSafeName(child.name);
-    }
-  }
-  return settings;
+  return result.data;
 }

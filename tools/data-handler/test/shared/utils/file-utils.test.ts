@@ -21,9 +21,10 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { join, posix, sep, win32 } from 'node:path';
 
 import {
+  childPath,
   copyDir,
   deleteDir,
   deleteFile,
@@ -195,5 +196,49 @@ describe('file utils', () => {
     for (const filename of filenamesWithoutExtensions) {
       expect(stripExtension(filename)).toBe(filename);
     }
+  });
+
+  describe('childPath', () => {
+    it('joins a plain folder name onto the parent', () => {
+      expect(childPath(testDir, 'abc')).toBe(join(testDir, 'abc'));
+    });
+
+    it.each([
+      '..',
+      '.',
+      '',
+      '../evil',
+      '../../evil',
+      'a/../../evil',
+      'a/b',
+      'abc/',
+      `${sep}abs`,
+    ])('refuses %j', (name) => {
+      expect(() => childPath(testDir, name)).toThrow(
+        'is not a valid folder name inside',
+      );
+    });
+
+    it.each([
+      ['/', '', posix],
+      ['/', '.', posix],
+      ['/', '..', posix],
+      ['C:\\', '', win32],
+      ['C:\\', '.', win32],
+      ['C:\\', '..', win32],
+      ['C:\\', '..\\evil', win32],
+      ['C:\\', 'a\\b', win32],
+    ])('refuses %j + %j at a filesystem root', (parent, name, paths) => {
+      expect(() => childPath(parent, name, paths)).toThrow(
+        'is not a valid folder name inside',
+      );
+    });
+
+    it.each([
+      ['/', posix, '/abc'],
+      ['C:\\', win32, 'C:\\abc'],
+    ])('joins a folder name onto the root %j', (parent, paths, expected) => {
+      expect(childPath(parent, 'abc', paths)).toBe(expected);
+    });
   });
 });
