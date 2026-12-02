@@ -113,12 +113,12 @@ describe('project settings', () => {
 
   it('should remove a module successfully', async () => {
     const configPath = createTestConfig('test-config-remove-module.json', {
-      modules: [{ name: 'test-module', location: 'https://example.com' }],
+      modules: [{ name: 'testmod', location: 'https://example.com' }],
     });
     const projectSettings = new ProjectConfiguration(configPath);
     expect(projectSettings.modules.length).toBe(1);
 
-    await projectSettings.removeModule('test-module');
+    await projectSettings.removeModule('testmod');
     expect(projectSettings.modules.length).toBe(0);
 
     const savedConfig = readJsonFileSync(configPath);

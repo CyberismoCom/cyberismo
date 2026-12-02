@@ -15,6 +15,7 @@ export * from './interfaces/mutation-input.js';
 export * from './interfaces/operations.js';
 export * from './interfaces/parts.js';
 export * from './interfaces/project-interfaces.js';
+export * from './interfaces/project-settings.js';
 export * from './interfaces/resource-interfaces.js';
 export * from './interfaces/resource-name.js';
 export * from './interfaces/verbs.js';
