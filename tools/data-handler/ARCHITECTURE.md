@@ -26,6 +26,8 @@ domain operations on the checkout.
 
 No relative `import()` in `src/`: it hides a cycle from these rules.
 
+Logging goes through `@cyberismo/node-common/log`; see `tools/node-common/ARCHITECTURE.md`.
+
 Inside `domain/`, `cards`, `actions` and `hooks` are layers. `cards` has
 the plain card writes and knows nothing of the other two; `actions` has the
 effects and their executor, and takes what applied effects set off as a
