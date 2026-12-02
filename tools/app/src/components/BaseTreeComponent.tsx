@@ -93,12 +93,24 @@ export function BaseTreeComponent<T>({
     [onMove],
   );
 
-  // react-arborist remounts rows when this ref changes, aborting in-progress drags.
+  // react-arborist renders `renderNode` as a component, so a new function
+  // remounts the contents of every row. A remount between a mousedown and its
+  // mouseup loses the click, and one during a drag aborts it. Parents pass new
+  // click handlers on every render (for example while a card loads), so call
+  // the latest handler through a ref rather than depending on it.
+  const onNodeClickRef = useRef(onNodeClick);
+  useEffect(() => {
+    onNodeClickRef.current = onNodeClick;
+  });
+  const handleNodeClick = useCallback(
+    (node: NodeApi<T>) => onNodeClickRef.current?.(node),
+    [],
+  );
   const renderNode = useCallback(
     (props: NodeRendererProps<T>) => (
-      <NodeRenderer {...props} onNodeClick={onNodeClick} />
+      <NodeRenderer {...props} onNodeClick={handleNodeClick} />
     ),
-    [NodeRenderer, onNodeClick],
+    [NodeRenderer, handleNodeClick],
   );
 
   return (
