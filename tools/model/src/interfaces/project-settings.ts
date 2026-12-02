@@ -3,6 +3,8 @@
 
 import { z } from 'zod';
 
+import type { Credentials } from './project-interfaces.js';
+
 /**
  * Project prefix: 3–10 lowercase letters (`projectPrefix` in
  * `cardsConfigSchema.json`). A module's name is its prefix, and it is used
@@ -14,17 +16,10 @@ export const projectPrefixSchema = z
   .min(3)
   .max(10);
 
-// Credentials for a private module; held in memory, never stored.
-const credentialsSchema = z.object({
-  username: z.string().optional(),
-  token: z.string().optional(),
-});
-
 const moduleSettingShape = {
   name: projectPrefixSchema,
   location: z.string(),
   private: z.boolean().optional(),
-  credentials: credentialsSchema.optional(),
   version: z.string().optional(),
 };
 
@@ -49,7 +44,10 @@ const projectSettingsShape = <M extends z.ZodType, H extends z.ZodType>(
   hubs: z.array(hub).default([]),
 });
 
-/** Module configuration. Unknown keys (e.g. a legacy `branch`) are kept. */
+/**
+ * Module configuration as stored in `cardsConfig.json`. Unknown keys (e.g. a
+ * legacy `branch`) are kept.
+ */
 export const moduleSettingSchema = z.looseObject(moduleSettingShape);
 
 /** Hub configuration. Unknown keys are kept. */
@@ -64,13 +62,26 @@ export const projectSettingsSchema = z.looseObject(
 );
 
 // The types list the known fields only; unknown keys the schemas keep are
-// not typed.
-const moduleSettingType = z.object(moduleSettingShape);
-const hubSettingType = z.object(hubSettingShape);
-const projectSettingsType = z.object(
-  projectSettingsShape(moduleSettingType, hubSettingType),
-);
+// not typed. These are type-level only: parsing always uses the loose
+// schemas above.
+type ModuleSettingObject = z.ZodObject<typeof moduleSettingShape>;
+type HubSettingObject = z.ZodObject<typeof hubSettingShape>;
+type ProjectSettingsObject = z.ZodObject<
+  ReturnType<typeof projectSettingsShape<ModuleSettingObject, HubSettingObject>>
+>;
 
-export type ModuleSetting = z.infer<typeof moduleSettingType>;
-export type HubSetting = z.infer<typeof hubSettingType>;
-export type ProjectSettings = z.infer<typeof projectSettingsType>;
+/** A module declaration as stored in `cardsConfig.json`. */
+export type StoredModuleSetting = z.output<ModuleSettingObject>;
+
+/** A module declaration in memory; credentials are not part of the stored format. */
+export type ModuleSetting = StoredModuleSetting & { credentials?: Credentials };
+
+export type HubSetting = z.output<HubSettingObject>;
+
+/** Project's settings (= `cardsConfig.json`), in memory. */
+export type ProjectSettings = Omit<
+  z.output<ProjectSettingsObject>,
+  'modules'
+> & {
+  modules: ModuleSetting[];
+};
