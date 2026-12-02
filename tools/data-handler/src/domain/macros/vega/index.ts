@@ -9,6 +9,7 @@ import { createImage, validateMacroContent } from '../registry.js';
 import { placeMacro } from '../parts.js';
 import { sanitizeSvgBase64 } from '../../../shared/utils/sanitize-svg.js';
 import type { VegaMacroInput } from '@cyberismo/model';
+import { InlineOnlyLoader } from './loader.js';
 
 class VegaMacro extends BaseMacro {
   constructor(tasksQueue: TaskQueue) {
@@ -21,9 +22,29 @@ class VegaMacro extends BaseMacro {
 
   handleStatic = async (context: MacroGenerationContext, input: unknown) => {
     const options = this.validate(input) as VegaMacroInput;
-    const vega = await import('vega');
-    const view = new vega.View(vega.parse(options.spec), { renderer: 'none' });
-    const svg = await view.toSVG();
+    const [vega, { expressionInterpreter }] = await Promise.all([
+      import('vega'),
+      import('vega-interpreter'),
+    ]);
+    const loader = new InlineOnlyLoader();
+    // ast and expr: interpret the spec's expressions instead of compiling
+    // them into JavaScript functions.
+    const view = new vega.View(
+      vega.parse(options.spec, undefined, { ast: true }),
+      { renderer: 'none', loader, expr: expressionInterpreter },
+    );
+    let svg: string;
+    try {
+      svg = await view.toSVG();
+    } finally {
+      // Stops the view's timers, which would otherwise run on after the render.
+      view.finalize();
+    }
+    if (loader.refused.length > 0) {
+      throw new Error(
+        `A chart rendered on the server can only use data written into its spec ('values'). Not loaded: ${loader.refused.join(', ')}`,
+      );
+    }
     return createImage(await sanitizeSvgBase64(svg), context.mode, false);
   };
 
