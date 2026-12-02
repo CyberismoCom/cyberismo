@@ -96,7 +96,6 @@ describe('template', () => {
     const template = templateOf('decision/templates/empty');
     const nonExistingCard: Card = {
       key: '1111',
-      path: '',
       content: '',
       parent: ROOT,
       children: [],
@@ -113,7 +112,6 @@ describe('template', () => {
     const template = templateOf('decision/templates/simplepage');
     const nonExistingCard: Card = {
       key: '1111',
-      path: '',
       content: '',
       parent: ROOT,
       children: [],
@@ -185,7 +183,6 @@ describe('template', () => {
     const template = templateOf('decision/templates/decision');
     const parentCard: Card = {
       key: 'decision_1',
-      path: join(template.templateCardsFolder(), 'decision_1'),
       parent: ROOT,
       children: [],
       attachments: [],
@@ -233,7 +230,6 @@ describe('template', () => {
     const template = templateOf('decision/templates/decision');
     const parentCard: Card = {
       key: 'i-dont-exist',
-      path: join(template.templateCardsFolder(), 'decision_1'),
       parent: ROOT,
       children: [],
       attachments: [],
@@ -270,8 +266,6 @@ describe('template', () => {
     const cardAttachments = templateCard.attachments;
     expect(cardAttachments.at(0)!.card).toBe('decision_1');
     expect(cardAttachments.at(0)!.fileName).toBe('the-needle.heic');
-    expect(cardAttachments.at(0)!.path).toContain('decision_1');
-    expect(cardAttachments.at(0)!.path).toContain(sep + 'a');
   });
   it('check if template is created', () => {
     const template = templateOf('decision/templates/decision');

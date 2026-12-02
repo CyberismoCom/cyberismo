@@ -254,7 +254,11 @@ export class Export {
       if (card.attachments) {
         const attachments = await Promise.all(
           card.attachments.map((attachment) =>
-            readFile(join(attachment.path, attachment.fileName)),
+            readFile(
+              this.checkout
+                .treeOf(attachment.card)
+                .attachmentPathOf(attachment.card, attachment.fileName),
+            ),
           ),
         );
         card.attachments.forEach((attachment, index) => {
@@ -316,7 +320,6 @@ export class Export {
   ): Promise<CardWithChildrenCards> {
     const card: CardWithChildrenCards = {
       key: treeQueryResult.key,
-      path: '',
       parent: ROOT,
       children: [],
       childrenCards: [],
@@ -341,7 +344,6 @@ export class Export {
       asciiDocContent = `Macro error: ${error instanceof Error ? error.message : 'Unknown error'}\n\n${asciiDocContent}`;
     }
 
-    card.path = cardDetailsResponse.path;
     card.metadata = cardDetailsResponse.metadata;
     card.metadata!.progress = treeQueryResult.progress;
     card.content = asciiDocContent;

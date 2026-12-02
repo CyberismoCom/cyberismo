@@ -276,7 +276,9 @@ function instantiate(
     const fileName = `${key}-${attachment.fileName}`;
     attachments.push({
       fileName,
-      source: join(attachment.path, attachment.fileName),
+      source: checkout
+        .treeOf(templateCard.key)
+        .attachmentPathOf(templateCard.key, attachment.fileName),
     });
     content = renamedAttachmentReferences(content, attachment, fileName);
   }

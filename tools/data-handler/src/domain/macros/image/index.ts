@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 
 import BaseMacro from '../base-macro.js';
 import macroMetadata from '@cyberismo/model/macros/image/metadata';
@@ -75,7 +74,9 @@ export default class ImageMacro extends BaseMacro {
     const cardAttachment = this.attachment(context, cardKey, options.fileName);
 
     // Convert to base64
-    const attachmentPath = join(cardAttachment?.path, cardAttachment?.fileName);
+    const attachmentPath = context.checkout
+      .treeOf(cardKey)
+      .attachmentPathOf(cardKey, cardAttachment.fileName);
     const fileBuffer = readFileSync(attachmentPath);
     const base64Data = fileBuffer.toString('base64');
 

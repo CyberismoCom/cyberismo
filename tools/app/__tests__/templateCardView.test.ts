@@ -30,7 +30,6 @@ const cardType = {
 
 const source = {
   key: 'c1',
-  path: '/p/c1',
   content: '== Body',
   attachments: [],
   metadata: {
@@ -111,7 +110,6 @@ describe('templateCardView', () => {
   it('falls back to empty values for a sparse source', () => {
     const sparse = {
       key: 'c2',
-      path: '/p/c2',
       content: undefined,
       attachments: [{ fileName: 'a.png' }],
       metadata: { rank: '0|b' },
@@ -129,7 +127,6 @@ describe('templateCardView', () => {
       labels: [],
       rawContent: '',
       attachments: [{ fileName: 'a.png' }],
-      path: '/p/c2',
     });
   });
 

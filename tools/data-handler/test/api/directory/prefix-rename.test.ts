@@ -57,7 +57,7 @@ describe('renameProjectPrefix', { timeout: 20_000 }, () => {
     await renameProjectPrefix(checkout, newPrefix);
 
     for (const card of checkout.cardTree.cards()) {
-      const adoc = join(card.path, 'index.adoc');
+      const adoc = join(checkout.cardTree.pathOf(card.key), 'index.adoc');
       let content: string;
       try {
         content = await readFile(adoc, 'utf-8');

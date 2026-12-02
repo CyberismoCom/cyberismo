@@ -67,6 +67,5 @@ export function templateCardView(
     adocContent: '',
     parts: {},
     attachments: source.attachments,
-    path: source.path,
   };
 }

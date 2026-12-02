@@ -57,7 +57,6 @@ const mockResourceData = {
 
 const mockTemplateCard: Card = {
   key: 'test_card1',
-  path: '',
   content: 'Content',
   attachments: [],
   metadata: {
@@ -72,7 +71,6 @@ const mockTemplateCard: Card = {
 
 const mockTemplateCardWithChildren: CardWithChildrenCards = {
   key: 'test_parent1',
-  path: '',
   content: 'Parent content',
   attachments: [],
   metadata: {
@@ -86,7 +84,6 @@ const mockTemplateCardWithChildren: CardWithChildrenCards = {
   childrenCards: [
     {
       key: 'test_child1',
-      path: '',
       content: 'Child content',
       attachments: [],
       metadata: {
@@ -294,7 +291,6 @@ describe('Resources Service', () => {
     test('orders template cards by rank', async () => {
       const rootLaterByRank: CardWithChildrenCards = {
         key: 'aa_card',
-        path: '',
         content: 'AA content',
         attachments: [],
         metadata: {
@@ -308,7 +304,6 @@ describe('Resources Service', () => {
         childrenCards: [
           {
             key: 'child_b',
-            path: '',
             content: 'Child B',
             attachments: [],
             metadata: {
@@ -323,7 +318,6 @@ describe('Resources Service', () => {
           },
           {
             key: 'child_a',
-            path: '',
             content: 'Child A',
             attachments: [],
             metadata: {
@@ -340,7 +334,6 @@ describe('Resources Service', () => {
       };
       const rootSoonerByRank: CardWithChildrenCards = {
         key: 'zz_card',
-        path: '',
         content: 'ZZ content',
         attachments: [],
         metadata: {

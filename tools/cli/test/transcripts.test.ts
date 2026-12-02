@@ -168,7 +168,6 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
       expect(await cli('show', 'card', '<card1>')).toEqual(
         ok(`{
   "key": "<card1>",
-  "path": "<project>/cardRoot/<card1>",
   "children": [
     "<card2>"
   ],

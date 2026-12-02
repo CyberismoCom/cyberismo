@@ -15,7 +15,6 @@ import { ROOT } from '../../../src/shared/utils/constants.js';
 function makeCard(key: string, title: string): CardNode {
   return {
     key,
-    path: '',
     parent: ROOT,
     metadata: {
       title,

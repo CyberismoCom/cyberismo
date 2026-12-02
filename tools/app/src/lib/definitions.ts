@@ -34,24 +34,6 @@ export type AppConfig = {
   extensionUrl?: string;
 };
 
-// Single card with metadata and children, but no content.
-// Used in displaying the tree menu view.
-export interface Card {
-  key: string;
-  path: string;
-  metadata?: CardMetadata;
-  children?: Card[];
-}
-
-// Card's metadata as a record.
-export type CardMetadata = {
-  title: string;
-  workflowState: string;
-  cardType: string;
-  rank: string;
-  links: Link[];
-} & Record<string, MetadataValue>;
-
 // Card usage mode.
 export enum CardMode {
   VIEW,

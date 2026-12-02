@@ -3,6 +3,7 @@
 
 import type { QueryResult } from '@cyberismo/model';
 import type { AnyNode } from './api/types';
+import { findResourceNodeById } from './configTreeMove';
 
 export const TEMPLATE_PREFIX = '__template__/';
 export const PROJECT_ROOT_KEY = '__project_root__';
@@ -64,6 +65,14 @@ export function collectLocalTemplateNodes(
       collectLocalTemplateNodes(node.children, templates, insideReadOnlyModule);
     }
   }
+}
+
+/** Whether the resource tree holds the card, as a template card. */
+export function isTemplateCard(
+  nodes: readonly AnyNode[] | undefined,
+  cardKey: string,
+): boolean {
+  return findResourceNodeById(nodes, cardKey)?.type === 'card';
 }
 
 export function buildTemplateMoveTree(
