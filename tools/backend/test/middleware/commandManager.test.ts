@@ -12,7 +12,7 @@ import {
 } from '@cyberismo/data-handler';
 import { attachProjectDirectory } from '../../src/middleware/commandManager.js';
 import { errorResponse } from '../../src/common/errors.js';
-import { EventsByProject } from '../../src/domain/events/events-by-project.js';
+import { EventsByProject } from '../../src/routes/events/events-by-project.js';
 import { UserRole } from '../../src/types.js';
 import type { UserInfo } from '../../src/types.js';
 

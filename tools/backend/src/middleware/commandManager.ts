@@ -6,8 +6,8 @@ import type { ActorRef } from '@cyberismo/model';
 import type { ProjectDirectory, Workspace } from '@cyberismo/data-handler';
 import { getCurrentUser } from './auth.js';
 import { UserRole, type UserInfo } from '../types.js';
-import type { ProjectEvents } from '../domain/events/project-events.js';
-import type { EventsByProject } from '../domain/events/events-by-project.js';
+import type { ProjectEvents } from '../routes/events/project-events.js';
+import type { EventsByProject } from '../routes/events/events-by-project.js';
 
 // Extend Hono Context type to include our custom properties
 declare module 'hono' {

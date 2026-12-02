@@ -24,8 +24,8 @@ import {
   findAllCards,
   findRelevantAttachments,
   getAttachment,
-} from './domain/cards/service.js';
-import { allCards, CARD_ROUTES_PER_KEY } from './domain/cards/lib.js';
+} from './routes/cards/service.js';
+import { allCards, CARD_ROUTES_PER_KEY } from './routes/cards/lib.js';
 
 export interface ExportSiteOptions extends TreeOptions {
   defaultProject?: string;
