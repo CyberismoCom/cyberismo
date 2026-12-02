@@ -78,7 +78,7 @@ describe('app', () => {
     cpSync(minimal, join(root, 'con'), { recursive: true });
     writeFileSync(
       join(root, 'con', '.cards', 'local', 'cardsConfig.json'),
-      JSON.stringify({ schemaVersion: 7, cardKeyPrefix: 'con', name: 'Con' }),
+      JSON.stringify({ schemaVersion: 8, cardKeyPrefix: 'con', name: 'Con' }),
     );
 
     await app(root);
