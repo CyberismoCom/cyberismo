@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { mkdir } from 'node:fs/promises';
-import { join, resolve as pathResolve } from 'node:path';
+import { resolve as pathResolve } from 'node:path';
 
 import { ProjectPaths } from '../paths/project-paths.js';
 import {
+  childPath,
   copyDir,
   deleteDir,
   isValidFolderName,
@@ -64,7 +65,7 @@ export class FileSourceLayer implements SourceLayer {
       );
     }
 
-    const stagedPath = join(destRoot, nameHint);
+    const stagedPath = childPath(destRoot, nameHint);
     // Idempotent re-stage: callers may invoke fetch repeatedly within a
     // single operation (prefetch + resolve), and a leftover from an
     // earlier run must not bleed into the new staging.

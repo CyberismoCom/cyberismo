@@ -14,12 +14,16 @@ import type { ProjectSettings } from '@cyberismo/model';
  */
 const SAFE_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
 
-function assertSafeName(name: string): void {
+function assertSafeName(name: unknown, origin: string): void {
   if (typeof name !== 'string' || !SAFE_NAME_PATTERN.test(name)) {
     throw new Error(
-      `Invalid name '${name}': must match ${SAFE_NAME_PATTERN.source}`,
+      `Invalid name ${JSON.stringify(name)} in '${origin}': must match ${SAFE_NAME_PATTERN.source}`,
     );
   }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -28,24 +32,20 @@ function assertSafeName(name: string): void {
  * across all three; only the write semantics differ (only the project's
  * own config is mutable, via `ProjectConfiguration`).
  *
- * Enforces the universal contract: `cardKeyPrefix` and `name` must be
- * present, and any name (including child module names) must be a
- * filesystem-safe component so the value can be trusted as a path fragment.
+ * Enforces the contract of {@link parseCardsConfig}.
  *
  * Callers pass the explicit path to `cardsConfig.json` because the file's
  * location relative to a project root differs by context: the project's
  * own and fetched-module copies live under `.cards/local/`, while
  * installed modules have it directly under `.cards/modules/<name>/`.
  *
- * @throws if the file is missing, empty, or not valid JSON; if `cardKeyPrefix`
- *         or `name` is missing; or if any name fails the safe-name check.
+ * @throws if the file is missing, empty, or not valid JSON, or if
+ *         {@link parseCardsConfig} refuses its content.
  */
 export async function readCardsConfig(
   configPath: string,
 ): Promise<ProjectSettings> {
-  const settings = (await readJsonFile(configPath)) as
-    ProjectSettings | undefined;
-  return validate(settings, configPath);
+  return parseCardsConfig(await readJsonFile(configPath), configPath);
 }
 
 /**
@@ -63,27 +63,56 @@ export async function readModuleConfig(
 
 /** Synchronous variant of {@link readCardsConfig}. */
 export function readCardsConfigSync(configPath: string): ProjectSettings {
-  const settings = readJsonFileSync(configPath) as ProjectSettings | undefined;
-  return validate(settings, configPath);
+  return parseCardsConfig(readJsonFileSync(configPath), configPath);
 }
 
-function validate(
-  settings: ProjectSettings | undefined,
-  configPath: string,
+/**
+ * Checks parsed `cardsConfig.json` content, for a caller that read it some
+ * other way than from a file (e.g. from git).
+ *
+ * Enforces the universal contract: the content is an object, `cardKeyPrefix`
+ * and `name` are present, and every name (including child module names) is
+ * a filesystem-safe component so the value can be trusted as a path
+ * fragment.
+ *
+ * @param content parsed JSON content
+ * @param origin where the content came from, for error messages
+ * @throws if the content breaks the contract
+ */
+export function parseCardsConfig(
+  content: unknown,
+  origin: string,
 ): ProjectSettings {
-  if (!settings) {
-    throw new Error(`File at '${configPath}' is not a valid JSON file`);
+  if (!isObject(content)) {
+    throw new Error(`Configuration '${origin}' is not a JSON object`);
   }
-  if (!settings.cardKeyPrefix || !settings.name) {
+  if (
+    typeof content.cardKeyPrefix !== 'string' ||
+    !content.cardKeyPrefix ||
+    typeof content.name !== 'string' ||
+    !content.name
+  ) {
     throw new Error(
-      `Configuration file '${configPath}' is missing required 'cardKeyPrefix' or 'name'`,
+      `Configuration file '${origin}' is missing required 'cardKeyPrefix' or 'name'`,
     );
   }
-  assertSafeName(settings.cardKeyPrefix);
-  for (const child of settings.modules ?? []) {
+  assertSafeName(content.cardKeyPrefix, origin);
+  const modules = content.modules ?? [];
+  if (!Array.isArray(modules)) {
+    throw new Error(
+      `Configuration '${origin}' has a 'modules' that is not a list`,
+    );
+  }
+  for (const child of modules) {
+    if (!isObject(child)) {
+      throw new Error(
+        `Configuration '${origin}' has a module entry that is not an object`,
+      );
+    }
+    // An entry without a name declares no module and is skipped by readers.
     if (child.name) {
-      assertSafeName(child.name);
+      assertSafeName(child.name, origin);
     }
   }
-  return settings;
+  return content as unknown as ProjectSettings;
 }

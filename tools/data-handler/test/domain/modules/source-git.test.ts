@@ -10,7 +10,8 @@ import {
   it,
   vi,
 } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -124,6 +125,31 @@ describe('modules/source-git', () => {
       );
 
       expect(result).toBe(join(tmpRoot, 'my-module'));
+    });
+
+    it('refuses a name outside the destination folder before removing anything', async () => {
+      const { __cloneMock } = (await import('simple-git')) as unknown as {
+        __cloneMock: ReturnType<typeof vi.fn>;
+      };
+      __cloneMock.mockClear();
+      const destRoot = join(tmpRoot, 'dest');
+      const keep = join(tmpRoot, 'evil', 'keep.txt');
+      await mkdir(join(tmpRoot, 'evil'), { recursive: true });
+      await writeFile(keep, 'keep');
+
+      const layer = new GitSourceLayer();
+      await expect(
+        layer.fetch(
+          {
+            location: 'https://example.com/repo.git',
+            remoteUrl: 'https://example.com/repo.git',
+          },
+          destRoot,
+          '../evil',
+        ),
+      ).rejects.toThrow('is not a valid folder name inside');
+      expect(existsSync(keep)).toBe(true);
+      expect(__cloneMock).not.toHaveBeenCalled();
     });
   });
 });

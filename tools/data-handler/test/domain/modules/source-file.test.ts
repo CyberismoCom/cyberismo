@@ -209,4 +209,22 @@ describe('modules/source-file', () => {
       ),
     ).rejects.toThrow(/cannot find project/);
   });
+
+  it('fetch refuses a name outside the destination folder before removing anything', async () => {
+    const layer: SourceLayer = new FileSourceLayer();
+    const sourcePath = join(tmpRoot, 'source-tree');
+    await makeProjectAt(sourcePath, { 'marker.txt': 'hello' });
+    const keep = join(tmpRoot, 'evil', 'keep.txt');
+    await mkdir(join(tmpRoot, 'evil'), { recursive: true });
+    await writeFile(keep, 'keep');
+
+    await expect(
+      layer.fetch(
+        { location: sourcePath, remoteUrl: sourcePath },
+        join(tmpRoot, 'dest'),
+        '../evil',
+      ),
+    ).rejects.toThrow('is not a valid folder name inside');
+    expect(existsSync(keep)).toBe(true);
+  });
 });

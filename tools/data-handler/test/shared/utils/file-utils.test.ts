@@ -8,6 +8,7 @@ import { access, mkdir, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
 import {
+  childPath,
   copyDir,
   deleteDir,
   deleteFile,
@@ -142,5 +143,27 @@ describe('file utils', () => {
     for (const filename of filenamesWithoutExtensions) {
       expect(stripExtension(filename)).toBe(filename);
     }
+  });
+
+  describe('childPath', () => {
+    it('joins a plain folder name onto the parent', () => {
+      expect(childPath(testDir, 'abc')).toBe(join(testDir, 'abc'));
+    });
+
+    it.each([
+      '..',
+      '.',
+      '',
+      '../evil',
+      '../../evil',
+      'a/../../evil',
+      'a/b',
+      'abc/',
+      `${sep}abs`,
+    ])('refuses %j', (name) => {
+      expect(() => childPath(testDir, name)).toThrow(
+        'is not a valid folder name inside',
+      );
+    });
   });
 });
