@@ -180,8 +180,10 @@ export function writableProjects(
       }
       return directory.openAsSystem(prefix);
     },
-    list: async () =>
-      (await directory.list()).filter((p) => !isProjectReadOnly(p.prefix)),
+    list: async (permitsFor) =>
+      (await directory.list(permitsFor)).filter(
+        (p) => !isProjectReadOnly(p.prefix),
+      ),
     create: (params, actor, permits, identity) =>
       directory.create(params, actor, permits, identity),
     clone: (url, permits) => directory.clone(url, permits),

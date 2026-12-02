@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
+  PERMIT_ALL,
   queryOptions,
   resourceName,
   type ProjectDirectory,
@@ -91,7 +92,7 @@ export function registerTools(
     async (extra) => {
       try {
         callerOf(extra);
-        const projects = await directory.list();
+        const projects = await directory.list(() => PERMIT_ALL);
         return toolResult({ projects });
       } catch (error) {
         return toolError('listing projects', error);

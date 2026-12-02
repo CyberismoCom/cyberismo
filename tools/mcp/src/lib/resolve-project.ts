@@ -78,7 +78,9 @@ export async function resolveWorkspace(
     if (!(error instanceof ProjectNotFoundError)) {
       throw error;
     }
-    const available = (await directory.list()).map((p) => p.prefix);
+    const available = (await directory.list(() => PERMIT_ALL)).map(
+      (p) => p.prefix,
+    );
     throw new Error(
       available.length === 0
         ? 'No projects available.'

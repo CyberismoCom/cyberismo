@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { Checkout } from '../../../src/state/checkout/checkout.js';
 import { copyDir } from '../../../src/shared/utils/file-utils.js';
-import { renameProjectPrefix } from '../../../src/api/directory/prefix-rename.js';
+import { renameProjectPrefix } from '../../../src/domain/project/index.js';
 import { DHValidationError } from '../../../src/shared/exceptions/index.js';
 
 const FIXTURE_PATH = join(

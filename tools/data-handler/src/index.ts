@@ -70,7 +70,7 @@ export {
   queryOptions,
   type QueryOptions,
 } from './state/engine/query-options.js';
-export type { CommitIdentity } from './infra/tx/tx-record.js';
+export { SYSTEM_ACTOR, type CommitIdentity } from './infra/tx/tx-record.js';
 export {
   LogicError,
   LogicInternalError,

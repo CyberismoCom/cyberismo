@@ -64,7 +64,7 @@ export function registerPrompts(
     async (_request, extra): Promise<ListPromptsResult> => {
       callerOf(extra);
       const perProject = await Promise.all(
-        (await directory.list()).map(async ({ prefix }) => {
+        (await directory.list(() => PERMIT_ALL)).map(async ({ prefix }) => {
           const ws = await listedWorkspace(directory, prefix, extra, server);
           return ws ? ws.resources.skills() : [];
         }),
@@ -101,7 +101,7 @@ export function registerPrompts(
       // imported into as a module, whose prefix differs from the project's), so
       // resolve by asking each project rather than parsing the name's prefix.
       let anyDisabled = false;
-      for (const { prefix } of await directory.list()) {
+      for (const { prefix } of await directory.list(() => PERMIT_ALL)) {
         const ws = await listedWorkspace(directory, prefix, extra, server);
         if (!ws) {
           continue;

@@ -4,7 +4,7 @@
 import { type Command } from 'commander';
 
 import { formatProjectErrors } from '@cyberismo/model';
-import { localFolder } from '@cyberismo/data-handler';
+import { localFolder, PERMIT_READ } from '@cyberismo/data-handler';
 import { resolveTilde } from '@cyberismo/data-handler/utils/file-utils';
 import { serveStdio, type McpUser } from '@cyberismo/mcp';
 
@@ -66,7 +66,7 @@ export function registerMcp(program: Command) {
     if (failed.length > 0) {
       console.error(formatProjectErrors(failed));
     }
-    if ((await directory.list()).length === 0) {
+    if ((await directory.list(() => PERMIT_READ)).length === 0) {
       console.error(`No projects found in '${basePath}'.`);
     }
 

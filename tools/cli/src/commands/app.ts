@@ -9,6 +9,7 @@ import { MockAuthProvider, createServer } from '@cyberismo/backend';
 import { formatProjectErrors, type ProjectErrors } from '@cyberismo/model';
 import {
   localFolder,
+  PERMIT_READ,
   Validate,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
@@ -33,7 +34,7 @@ async function invalidProjects(
       error.replace(/^Failed to load project \(.*?\): /, ''),
     ),
   }));
-  for (const { prefix } of await directory.list()) {
+  for (const { prefix } of await directory.list(() => PERMIT_READ)) {
     const ws = await directory.openAsSystem(prefix);
     const message = Validate.validateFolder(ws.path)
       ? await validation(ws)
@@ -85,7 +86,8 @@ export function registerApp(program: Command) {
     // Single-project mode: basePath is itself a project (not a collection)
     const isSingleProject = isProjectFolder(resolve(basePath));
 
-    const projectCount = (await directory.list()).length + failed.length;
+    const projectCount =
+      (await directory.list(() => PERMIT_READ)).length + failed.length;
     if (projectCount === 0) {
       console.log('No projects found. Starting with empty project collection.');
     }
