@@ -16,7 +16,6 @@ import {
   type LinkEnd,
   type Workspace,
 } from '@cyberismo/data-handler';
-import { allCards } from './lib.js';
 import {
   addExportWarning,
   exportedKeys,
@@ -267,36 +266,6 @@ export async function getAttachment(
   filename: string,
 ): Promise<AttachmentContent> {
   return ws.cards.attachment(key, filename);
-}
-
-/**
- * Used for exporting cards, thus static mode is assumed
- * @param commandsthe command manager used for the query
- * @param options optional tree query options
- * @returns all cards in a flattened array
- */
-export async function findAllCards(
-  ws: Workspace,
-  options?: TreeOptions,
-): ReturnType<typeof allCards> {
-  return allCards(ws, options);
-}
-/**
- * Gets all attachments of the wanted cards, for copying into the static site
- * @param ws the command manager used for the query
- * @param options optional tree query options
- * @returns all attachments for cards returned by the tree query
- */
-export async function findRelevantAttachments(
-  ws: Workspace,
-  options?: TreeOptions,
-) {
-  const cards = new Set<string>(
-    (await allCards(ws, options)).map((c) => c.key),
-  );
-  return (await ws.cards.attachments())
-    .filter(({ card }) => cards.has(card))
-    .map(({ card, fileName }) => ({ key: card, fileName }));
 }
 
 export async function exportCard(

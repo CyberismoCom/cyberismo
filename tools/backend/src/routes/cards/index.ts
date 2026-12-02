@@ -3,6 +3,7 @@
 
 import { Hono } from 'hono';
 import * as cardService from './service.js';
+import { exportedKeys } from '../../export.js';
 import { isSSGContext, ssgParams } from 'hono/ssg';
 import type { AppContext } from '../../types.js';
 import { UserRole } from '../../types.js';
@@ -149,8 +150,8 @@ router.post(
 const cardKeyParams = ssgParams(async (c: AppContext) => {
   const ws = c.get('ws');
   const opts = c.get('tree');
-  const cards = await cardService.findAllCards(ws, opts);
-  return cards.map((card) => ({ key: card.key }));
+  const keys = await exportedKeys(ws, opts);
+  return [...keys].map((key) => ({ key }));
 });
 
 /**
