@@ -19,7 +19,9 @@ const FIXTURE_PATH = join(
 );
 const tmpDir = join(import.meta.dirname, 'tmp-project-rename');
 
-describe('renameProjectPrefix', () => {
+// Each test copies a project and rewrites every file in it; slow CI runners
+// have taken over the 5 s default.
+describe('renameProjectPrefix', { timeout: 20_000 }, () => {
   let checkout: Checkout;
 
   beforeEach(async () => {
