@@ -32,6 +32,7 @@ vi.mock('@/lib/api/actions', async (importOriginal) => ({
 
 import {
   ActionLostError,
+  createCard,
   deleteCard,
   runAction,
   updateCard,
@@ -66,17 +67,35 @@ beforeEach(() => {
   mutate.mockReset();
 });
 
+// Mounted card keys are matched by a function; the rest by name.
+const mutated = () =>
+  mutate.mock.calls.map(([key]) =>
+    typeof key === 'function' ? 'mounted cards' : key,
+  );
+const matcher = () =>
+  mutate.mock.calls.find(([key]) => typeof key === 'function')![0] as (
+    key: unknown,
+  ) => boolean;
+
 describe('card mutations', () => {
   it.each([
     {
+      // The page's card and every card it shows: either can depend on the
+      // other by calculation.
       action: 'updateCard metadata',
       run: () => updateCard('TST_1', { metadata: { title: 'x' } }, 'TST'),
-      keys: [card, content, source, tree, resourceTree],
+      keys: [card, 'mounted cards', tree, resourceTree],
     },
     {
       action: 'deleteCard',
       run: () => deleteCard('TST_1', 'TST'),
-      keys: [card, content, source, tree, resourceTree],
+      keys: [card, content, source, 'mounted cards', tree, resourceTree],
+    },
+    {
+      // The parent can show values calculated from its children.
+      action: 'createCard',
+      run: () => createCard('TST_1', 'test/templates/page', 'TST'),
+      keys: ['mounted cards', tree],
     },
     {
       action: 'createLink',
@@ -85,7 +104,7 @@ describe('card mutations', () => {
           'TST_2',
           'relates',
         ),
-      keys: [card, content],
+      keys: ['mounted cards'],
     },
     {
       action: 'addAttachments',
@@ -98,15 +117,26 @@ describe('card mutations', () => {
   ])('$action revalidates its card entries', async ({ run, keys }) => {
     await run();
 
-    expect(mutate.mock.calls.map((call) => call[0]).sort()).toEqual(
-      [...keys].sort(),
-    );
+    expect(mutated().sort()).toEqual([...keys].sort());
+  });
+
+  it("refetches every mounted card's data, content and source", async () => {
+    await updateCard('TST_1', { metadata: { title: 'x' } }, 'TST');
+
+    const mounted = matcher();
+    expect(mounted(card)).toBe(true);
+    expect(mounted(content)).toBe(true);
+    expect(mounted(source)).toBe(true);
+    expect(mounted(`${base}/cards/TST_2`)).toBe(true);
+    expect(mounted(`${card}/action`)).toBe(false);
+    expect(mounted(tree)).toBe(false);
+    expect(mounted('/api/projects/OTHER/cards/TST_1')).toBe(false);
   });
 
   it('resolves a content save only after the new body is fetched', async () => {
     let fetched!: () => void;
-    mutate.mockImplementation((key: string) =>
-      key === content
+    mutate.mockImplementation((key: unknown) =>
+      typeof key === 'function'
         ? new Promise<void>((resolve) => (fetched = resolve))
         : Promise.resolve(),
     );
@@ -122,11 +152,6 @@ describe('card mutations', () => {
 
 describe('runAction', () => {
   const action = `${card}/action`;
-  // Mounted card keys are matched by a function; the rest by name.
-  const mutated = () =>
-    mutate.mock.calls.map(([key]) =>
-      typeof key === 'function' ? 'mounted cards' : key,
-    );
 
   it('posts the programs and refreshes the tree and the cards', async () => {
     callApi.mockResolvedValueOnce({ created: [] });
