@@ -1,10 +1,26 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, afterAll, describe, it, beforeAll } from 'vitest';
+import {
+  expect,
+  afterAll,
+  describe,
+  it,
+  beforeAll,
+  onTestFinished,
+} from 'vitest';
 
 import { rmSync } from 'node:fs';
-import { access, mkdir, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 
 import {
@@ -16,6 +32,7 @@ import {
   resolveTilde,
   stripExtension,
 } from '../../../src/shared/utils/file-utils.js';
+import { canSymlink } from '../../helpers/symlink-repo.js';
 
 describe('file utils', () => {
   const baseDir = import.meta.dirname;
@@ -46,6 +63,42 @@ describe('file utils', () => {
     await copyDir('test/test-data/valid/minimal/', destination);
     await expect(access(destination)).resolves.toBeUndefined();
   });
+  it('copyDir copies nested files and empty folders', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'copydir-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const source = join(root, 'source');
+    await mkdir(join(source, 'a', 'b'), { recursive: true });
+    await mkdir(join(source, 'empty'));
+    await writeFile(join(source, 'top.txt'), 'top');
+    await writeFile(join(source, 'a', 'b', 'deep.txt'), 'deep');
+
+    await copyDir(source, join(root, 'dest'));
+
+    expect(await readFile(join(root, 'dest', 'top.txt'), 'utf8')).toBe('top');
+    expect(
+      await readFile(join(root, 'dest', 'a', 'b', 'deep.txt'), 'utf8'),
+    ).toBe('deep');
+    await expect(access(join(root, 'dest', 'empty'))).resolves.toBeUndefined();
+  });
+  it.skipIf(!canSymlink)(
+    'copyDir rejects a symlink before copying anything',
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'copydir-'));
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+      const source = join(root, 'source');
+      await mkdir(join(source, 'nested'), { recursive: true });
+      await writeFile(join(source, 'a.txt'), 'a');
+      await writeFile(join(root, 'secret.txt'), 'outside');
+      await symlink(join(root, 'secret.txt'), join(source, 'nested', 'link'));
+      const destination = join(root, 'dest');
+      await mkdir(destination);
+
+      await expect(copyDir(source, destination)).rejects.toThrow(
+        `Cannot copy '${join(source, 'nested', 'link')}': it is a symbolic link`,
+      );
+      expect(await readdir(destination)).toEqual([]);
+    },
+  );
   it('deleteDir (success)', async () => {
     const targetDir = join(testDir, 'this-temp');
     await mkdir(targetDir, { recursive: true });

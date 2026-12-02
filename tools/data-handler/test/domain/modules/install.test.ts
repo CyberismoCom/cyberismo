@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { execFile } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -12,6 +20,7 @@ import type { ModuleSettingOptions } from '@cyberismo/model';
 import { Fetch } from '../../../src/state/checkout/hub-store.js';
 import { projects } from '../cards/fixture.js';
 import { readJson } from '../resources/fixture.js';
+import { canSymlink } from '../../helpers/symlink-repo.js';
 
 const open = projects();
 const minimal = join(
@@ -100,6 +109,36 @@ describe('installing a module by its hub name', () => {
     );
   });
 });
+
+describe.skipIf(!canSymlink)(
+  'installing a local module through a symlink',
+  () => {
+    const dirs: string[] = [];
+    afterEach(() => {
+      for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true });
+    });
+
+    it('refuses a configuration file that is a symlink, without reading its target', async () => {
+      const { ws, path } = await open();
+      const root = mkdtempSync(join(tmpdir(), 'linked-module-'));
+      dirs.push(root);
+      writeFileSync(join(root, 'secret.txt'), 'outside the module');
+      const source = join(root, 'module');
+      cpSync(minimal, source, { recursive: true });
+      const config = join(source, '.cards', 'local', 'cardsConfig.json');
+      rmSync(config);
+      symlinkSync(join(root, 'secret.txt'), config);
+
+      const error = await ws.modules.install(source).catch((e: Error) => e);
+
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe(
+        `Cannot read '${config}': it is a symbolic link`,
+      );
+      expect(existsSync(join(path, '.cards', 'modules'))).toBe(false);
+    });
+  },
+);
 
 describe('the install result', () => {
   const dirs: string[] = [];

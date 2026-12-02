@@ -41,7 +41,6 @@ import {
   FILE_PROTOCOL,
   isFileLocation,
   isGitLocation,
-  stripFileProtocol,
   pickVersion,
   toDeclaredRange,
   toVersionRange,
@@ -330,21 +329,27 @@ export class Modules {
     );
     // For file: sources we can read `cardsConfig.json` directly from the
     // user's checkout — no need to stage twice (here and again from the
-    // resolver). Git sources still need the prefetch clone to discover
-    // the prefix before the resolver runs.
-    const prefetchPath = isFileLocation(location)
-      ? pathResolve(stripFileProtocol(location))
-      : await sourceLayer
-          .fetch(
-            { location, remoteUrl },
-            tempDir,
-            freshRootStagingName(location),
-          )
-          .catch((error) => {
-            throw unreachable(redactUserinfo(location), error, 'fetch module');
-          });
-
-    const prefetchConfig = await readModuleConfig(prefetchPath);
+    // resolver). The source layer reads it, refusing one reached through
+    // a symbolic link. Git sources still need the prefetch clone to
+    // discover the prefix before the resolver runs.
+    const prefetchConfig = isFileLocation(location)
+      ? (await sourceLayer.readMetadata({ location, private: isPrivate }, null))
+          .config
+      : await readModuleConfig(
+          await sourceLayer
+            .fetch(
+              { location, remoteUrl },
+              tempDir,
+              freshRootStagingName(location),
+            )
+            .catch((error) => {
+              throw unreachable(
+                redactUserinfo(location),
+                error,
+                'fetch module',
+              );
+            }),
+        );
     const resolvedName = prefetchConfig.cardKeyPrefix;
 
     // Resolve the declared range. An explicit caller range wins; otherwise

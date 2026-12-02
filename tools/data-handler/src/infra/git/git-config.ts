@@ -38,6 +38,9 @@ export function createGit(options?: {
     // otherwise, and nested cards in a module checked out under a project's
     // .temp exceed that. Other platforms ignore the setting.
     config: ['core.longpaths=true', ...(options?.config ?? [])],
+    // Clones pass `-c core.symlinks=false`, which is not on simple-git's
+    // list of known-safe keys.
+    allowConfig: ['core.symlinks'],
   };
   return options?.baseDir
     ? simpleGit(options.baseDir, settings)
