@@ -46,6 +46,7 @@ describe('SourceLayer.readMetadata', () => {
       repo,
       {
         cardKeyPrefix: 'A',
+        name: 'A',
         version: '1.0.0',
         modules: [{ name: 'B', location: 'x/B', version: '^1.0.0' }],
       },
@@ -101,7 +102,7 @@ describe('SourceLayer.readMetadata', () => {
 
   it('git: null version reads config + seals from HEAD', async () => {
     const repo = join(dir, 'repo-null');
-    await layoutModule(repo, { cardKeyPrefix: 'Z', modules: [] }, [
+    await layoutModule(repo, { cardKeyPrefix: 'Z', name: 'Z', modules: [] }, [
       ['1.0.0', '2.0.0'],
     ]);
     const git = testGit(repo);

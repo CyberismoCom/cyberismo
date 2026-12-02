@@ -7,7 +7,11 @@ import { join } from 'node:path';
 
 import { ProjectPaths } from '../../infra/paths/project-paths.js';
 import { readModuleConfig } from '../../infra/paths/cards-config.js';
-import { deleteDir, pathExists } from '../../shared/utils/file-utils.js';
+import {
+  childPath,
+  deleteDir,
+  pathExists,
+} from '../../shared/utils/file-utils.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 
 import type { ResolvedModule } from '../resources/changes/replay/module-types.js';
@@ -161,7 +165,7 @@ async function applyOne(
   checkout: Checkout,
   stage: StagedModule,
 ): Promise<void> {
-  const destinationPath = join(checkout.paths.modulesFolder, stage.name);
+  const destinationPath = childPath(checkout.paths.modulesFolder, stage.name);
   await mkdir(checkout.paths.modulesFolder, { recursive: true });
 
   const trashPath = `${destinationPath}.removing-${randomBytes(4).toString('hex')}`;

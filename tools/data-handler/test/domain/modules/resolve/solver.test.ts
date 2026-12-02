@@ -3,9 +3,10 @@
 
 import { expect, it, describe, beforeAll, afterAll, beforeEach } from 'vitest';
 
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve as pathResolve } from 'node:path';
+import { simpleGit } from 'simple-git';
 
 import { copyDir } from '../../../../src/shared/utils/file-utils.js';
 import { getTestProject } from '../../../helpers/test-utils.js';
@@ -15,11 +16,13 @@ import {
   resolveForApply,
 } from '../../../../src/domain/modules/resolve/solver.js';
 import { conflictReason } from '../../../../src/domain/modules/resolve/format.js';
+import { GitSourceLayer } from '../../../../src/infra/modules/source-git.js';
+import type { FetchTarget } from '../../../../src/infra/modules/source.js';
 import type {
   Version,
   VersionRange,
 } from '../../../../src/shared/utils/version.js';
-import type { ModuleSetting } from '@cyberismo/model';
+import type { ModuleSetting, Source } from '@cyberismo/model';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-resolve-solver-tests');
@@ -1962,6 +1965,120 @@ describe('resolve solver', () => {
       expect(plan.ok).toBe(false);
       expect(resolved).toEqual([]);
       expect(backfill).toEqual([]);
+    });
+  });
+
+  describe('module names that would escape their folder', () => {
+    /**
+     * Clears the staging folder before writing, as the git and file
+     * sources do, so a name that escapes the staging folder would take
+     * whatever it points at with it.
+     */
+    class ClearingSource extends InMemorySource {
+      async fetch(target: FetchTarget, destRoot: string, nameHint: string) {
+        await rm(join(destRoot, nameHint), { recursive: true, force: true });
+        return super.fetch(target, destRoot, nameHint);
+      }
+    }
+
+    const tempDir = () => join(minimalPath, '.temp', 'resolve');
+
+    /** A folder with a file in it where `../evil` points from the temp dir. */
+    async function sentinel(): Promise<string> {
+      const dir = pathResolve(tempDir(), '../evil');
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'keep.txt'), 'keep');
+      return join(dir, 'keep.txt');
+    }
+
+    it('refuses a dependency name read from an installed module', async () => {
+      const checkout = buildProjectWithModules([
+        {
+          name: 'A',
+          location: 'https://x/A.git',
+          version: '^1.0.0',
+          private: false,
+        },
+      ]);
+      await installModule(checkout, {
+        name: 'A',
+        version: '1.0.0',
+        modules: [{ name: '../evil', location: 'https://x/evil.git' }],
+      });
+      const keep = await sentinel();
+      const source = new ClearingSource(
+        new Map(),
+        new Map([
+          ['https://x/A.git', ['1.0.0']],
+          ['https://x/evil.git', ['1.0.0']],
+        ]),
+      );
+
+      await expect(
+        resolveForApply(
+          checkout,
+          { kind: 'updateAll' },
+          { sourceLayer: source, tempDir: tempDir() },
+        ),
+      ).rejects.toThrow(/Invalid name "\.\.\/evil"/);
+      expect(source.fetchLog).toEqual([]);
+      expect(existsSync(keep)).toBe(true);
+    });
+
+    it('refuses a dependency name read from a git source', async () => {
+      // The metadata comes from a real git repository through the git
+      // source layer; only the location and staging are faked.
+      const repo = join(testDir, 'evil-repo');
+      rmSync(repo, { recursive: true, force: true });
+      mkdirSync(join(repo, '.cards', 'local'), { recursive: true });
+      await writeFile(
+        join(repo, '.cards', 'local', 'cardsConfig.json'),
+        JSON.stringify({
+          cardKeyPrefix: 'A',
+          name: 'A',
+          modules: [{ name: '../evil', location: 'https://x/evil.git' }],
+        }),
+      );
+      const git = simpleGit(repo, {
+        config: ['user.name=Test', 'user.email=test@test.com'],
+      });
+      await git.init().add('.').commit('init');
+      await git.addTag('v1.0.0');
+
+      const gitLayer = new GitSourceLayer();
+      class GitBackedSource extends ClearingSource {
+        async readMetadata(_: Source, version: Version | null) {
+          return gitLayer.readMetadata({ location: repo }, version, repo);
+        }
+      }
+      const checkout = buildProjectWithModules([]);
+      const keep = await sentinel();
+      const source = new GitBackedSource(
+        new Map(),
+        new Map([
+          ['https://x/A.git', ['1.0.0']],
+          ['https://x/evil.git', ['1.0.0']],
+        ]),
+      );
+
+      try {
+        await expect(
+          resolveForApply(
+            checkout,
+            {
+              kind: 'add',
+              name: 'A',
+              source: { location: 'https://x/A.git', private: false },
+              range: undefined,
+            },
+            { sourceLayer: source, tempDir: tempDir() },
+          ),
+        ).rejects.toThrow('Cannot read the module configuration');
+      } finally {
+        await gitLayer.dispose();
+      }
+      expect(source.fetchLog).toEqual([]);
+      expect(existsSync(keep)).toBe(true);
     });
   });
 });

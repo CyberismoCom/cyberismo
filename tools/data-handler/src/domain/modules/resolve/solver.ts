@@ -8,7 +8,7 @@ import {
   ModuleRequestError,
   unreachable,
 } from '../../../shared/exceptions/index.js';
-import { readJsonFile } from '../../../shared/utils/json.js';
+import { readCardsConfig } from '../../../infra/paths/cards-config.js';
 import {
   checkLinearity,
   computeChain,
@@ -238,7 +238,7 @@ export async function solve(
       req.kind === 'updateAll' && v === null && n.installed === null;
     if (n.installed === v && n.path && !refreshUnversioned) {
       edges = toEdges(
-        await readJsonFile(checkout.paths.moduleConfigurationFile(n.name)),
+        await readCardsConfig(checkout.paths.moduleConfigurationFile(n.name)),
       );
       seals = await listSealFiles(join(n.path, 'migrations'));
     } else {

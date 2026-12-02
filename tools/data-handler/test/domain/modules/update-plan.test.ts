@@ -97,6 +97,7 @@ async function install(
     join(modDir, 'cardsConfig.json'),
     JSON.stringify({
       cardKeyPrefix: name,
+      name,
       version,
       modules: modules.map((m) => ({ ...m, location: loc(m.name) })),
     }),
