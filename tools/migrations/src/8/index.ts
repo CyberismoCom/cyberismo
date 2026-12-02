@@ -6,9 +6,16 @@ import { join } from 'node:path';
 
 import type { Migration } from '../migration-interfaces.js';
 
-// A call of the helper: `{{{clingoEscape x}}}`, `{{clingoEscape x}}`,
-// `{{~clingoEscape x}}` or the subexpression `(clingoEscape x)`.
-const HELPER_CALL = /(\{\{\{?~?\s*|\(\s*)clingoEscape\b/g;
+// A mustache, `{{...}}` or `{{{...}}}`. Text outside mustaches is left alone.
+const MUSTACHE = /\{\{[\s\S]*?\}\}/g;
+// The helper name, called with an argument: not part of a longer name or a
+// path such as `clingoEscape.value` or `this.clingoEscape`.
+const HELPER_CALL = /(?<![\w./-])clingoEscape(?=\s)/g;
+
+const renameHelper = (content: string) =>
+  content.replace(MUSTACHE, (mustache) =>
+    mustache.replace(HELPER_CALL, 'logicEscape'),
+  );
 
 /**
  * Migration from schema version 7 to 8
@@ -48,7 +55,7 @@ const migration: Migration = async (context) => {
   for (const root of roots) {
     for (const file of await templates(root)) {
       const content = await readFile(file, 'utf-8');
-      const updated = content.replace(HELPER_CALL, '$1logicEscape');
+      const updated = renameHelper(content);
       if (updated !== content) {
         await writeFile(file, updated, 'utf-8');
         console.log(`Renamed clingoEscape to logicEscape in '${file}'.`);

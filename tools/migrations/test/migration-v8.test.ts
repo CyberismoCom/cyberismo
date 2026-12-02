@@ -58,6 +58,8 @@ describe('migration v8 (logicEscape, action macro)', () => {
         'owner("{{{clingoEscape owner}}}").',
         'name("{{clingoEscape name}}").',
         'trimmed("{{{~ clingoEscape name}}}").',
+        'raw("{{&clingoEscape name}}").',
+        'rawTrimmed("{{~&clingoEscape name}}").',
         '{{#if (clingoEscape title)}}title.{{/if}}',
       ].join('\n'),
     );
@@ -71,6 +73,8 @@ describe('migration v8 (logicEscape, action macro)', () => {
         'owner("{{{logicEscape owner}}}").',
         'name("{{logicEscape name}}").',
         'trimmed("{{{~ logicEscape name}}}").',
+        'raw("{{&logicEscape name}}").',
+        'rawTrimmed("{{~&logicEscape name}}").',
         '{{#if (logicEscape title)}}title.{{/if}}',
       ].join('\n'),
     );
@@ -79,7 +83,11 @@ describe('migration v8 (logicEscape, action macro)', () => {
 
   it('leaves text outside helper calls and non-template files alone', async () => {
     const content = join(reportDir, 'index.adoc.hbs');
-    const text = 'Use clingoEscape, not {{clingoEscapeX y}}.';
+    const text = [
+      'Call (clingoEscape x) in a template.',
+      '{{clingoEscapeX y}} {{clingoEscape.value}} {{this.clingoEscape}}',
+      '{{clingoEscape}}',
+    ].join('\n');
     writeFileSync(content, text);
     const schema = join(reportDir, 'parameterSchema.json');
     const json = '{"description": "{{{clingoEscape x}}}"}';
