@@ -48,14 +48,17 @@ esac
 
 # 3. The commit to install, and whether its build is already here. For a pull
 #    request it is the newest commit; for main, the newest one CI has built
-#    successfully (a push to main cancels the build of the one before it).
-#    Runs are filtered by status here, not with --status: GitHub's status
-#    filter leaves out some finished runs.
+#    successfully (a push to main cancels the build of the one before it),
+#    together with that build's run. Runs are filtered by status here, not
+#    with --status: GitHub's status filter leaves out some finished runs.
+run=
 if [ "$target" = main ]; then
-  sha=$(gh run list -R "$REPO" --workflow binary.yml --branch main --event push \
-    --limit 20 --json headSha,conclusion \
-    -q 'map(select(.conclusion == "success"))[0].headSha // empty')
-  [ -n "$sha" ] || die "no build of main yet"
+  newest=$(gh run list -R "$REPO" --workflow binary.yml --branch main --event push \
+    --limit 100 --json headSha,databaseId,conclusion \
+    -q 'map(select(.conclusion == "success"))[0] // empty | "\(.headSha) \(.databaseId)"')
+  [ -n "$newest" ] || die "no build of main yet"
+  sha=${newest% *}
+  run=${newest#* }
 else
   sha=$(gh pr view "$target" -R "$REPO" --json headRefOid -q .headRefOid) ||
     die "pull request $target not found in $REPO"
@@ -67,15 +70,18 @@ dest="$VERSIONS_DIR/$build"
 if [ -x "$dest/cyberismo-dev" ]; then
   echo "$build is already downloaded"
 else
-  # 4. The CI run for that commit, and this platform's binary from it. A run
-  #    can fail on the other platform and still have the binary for this one.
-  latest=$(gh run list -R "$REPO" --workflow binary.yml --commit "$sha" --limit 1 \
-    --json databaseId,status -q '.[] | "\(.databaseId) \(.status)"')
-  [ -n "$latest" ] ||
-    die "no build of $what at $short. One starts within a minute of a push, but only for pull requests into main that have no merge conflicts"
-  run=${latest% *}
-  [ "${latest#* }" = completed ] ||
-    die "the build of $what at $short is still running: gh run watch $run -R $REPO"
+  # 4. For a pull request, the newest CI run for that commit. Then this
+  #    platform's binary from the run: a run can fail on the other platform
+  #    and still have the binary for this one.
+  if [ -z "$run" ]; then
+    latest=$(gh run list -R "$REPO" --workflow binary.yml --commit "$sha" --limit 1 \
+      --json databaseId,status -q '.[] | "\(.databaseId) \(.status)"')
+    [ -n "$latest" ] ||
+      die "no build of $what at $short. One starts within a minute of a push, but only for pull requests into main that have no merge conflicts"
+    run=${latest% *}
+    [ "${latest#* }" = completed ] ||
+      die "the build of $what at $short is still running: gh run watch $run -R $REPO"
+  fi
   found=$(gh api "repos/$REPO/actions/runs/$run/artifacts" \
     -q ".artifacts[] | select(.name == \"$artifact\" and (.expired | not)) | \"\\(.id) \\(.size_in_bytes)\"")
   [ -n "$found" ] ||
