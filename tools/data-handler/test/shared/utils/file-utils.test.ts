@@ -32,6 +32,7 @@ import {
   resolveTilde,
   stripExtension,
 } from '../../../src/shared/utils/file-utils.js';
+import { canSymlink } from '../../helpers/symlink-repo.js';
 
 describe('file utils', () => {
   const baseDir = import.meta.dirname;
@@ -79,22 +80,25 @@ describe('file utils', () => {
     ).toBe('deep');
     await expect(access(join(root, 'dest', 'empty'))).resolves.toBeUndefined();
   });
-  it('copyDir rejects a symlink before copying anything', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'copydir-'));
-    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-    const source = join(root, 'source');
-    await mkdir(join(source, 'nested'), { recursive: true });
-    await writeFile(join(source, 'a.txt'), 'a');
-    await writeFile(join(root, 'secret.txt'), 'outside');
-    await symlink(join(root, 'secret.txt'), join(source, 'nested', 'link'));
-    const destination = join(root, 'dest');
-    await mkdir(destination);
+  it.skipIf(!canSymlink)(
+    'copyDir rejects a symlink before copying anything',
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'copydir-'));
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+      const source = join(root, 'source');
+      await mkdir(join(source, 'nested'), { recursive: true });
+      await writeFile(join(source, 'a.txt'), 'a');
+      await writeFile(join(root, 'secret.txt'), 'outside');
+      await symlink(join(root, 'secret.txt'), join(source, 'nested', 'link'));
+      const destination = join(root, 'dest');
+      await mkdir(destination);
 
-    await expect(copyDir(source, destination)).rejects.toThrow(
-      `Cannot copy '${join(source, 'nested', 'link')}': it is a symbolic link`,
-    );
-    expect(await readdir(destination)).toEqual([]);
-  });
+      await expect(copyDir(source, destination)).rejects.toThrow(
+        `Cannot copy '${join(source, 'nested', 'link')}': it is a symbolic link`,
+      );
+      expect(await readdir(destination)).toEqual([]);
+    },
+  );
   it('deleteDir (success)', async () => {
     const targetDir = join(testDir, 'this-temp');
     await mkdir(targetDir, { recursive: true });

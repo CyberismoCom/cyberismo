@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { FileSourceLayer } from '../../../src/infra/modules/source-file.js';
 import type { SourceLayer } from '../../../src/infra/modules/source.js';
 import { ProjectPaths } from '../../../src/infra/paths/project-paths.js';
+import { canSymlink } from '../../helpers/symlink-repo.js';
 
 /**
  * Create a project layout at `root` whose resources folder contains
@@ -174,7 +175,7 @@ describe('modules/source-file', () => {
     expect(existsSync(join(stagedResources, 'stale.txt'))).toBe(false);
   });
 
-  it.each([
+  it.skipIf(!canSymlink).each([
     ['file', 'secret.txt', 'leak.txt'],
     ['directory', 'secret-dir', 'leak-dir'],
   ])(
@@ -210,12 +211,14 @@ describe('modules/source-file', () => {
     },
   );
 
-  describe.each([
-    ['.cards'],
-    ['.cards/local'],
-    ['.cards/local/cardsConfig.json'],
-    ['.cards/local/migrations'],
-  ])('a source whose %s is a symlink', (linked) => {
+  describe
+    .skipIf(!canSymlink)
+    .each([
+      ['.cards'],
+      ['.cards/local'],
+      ['.cards/local/cardsConfig.json'],
+      ['.cards/local/migrations'],
+    ])('a source whose %s is a symlink', (linked) => {
     let sourcePath: string;
     let link: string;
 
