@@ -97,6 +97,8 @@ export const cards: ApiSerializable<Cards> = {
   list: true,
   details: true,
   tree: true,
+  view: true,
+  views: true,
   has: true,
   roots: true,
   templateCards: true,

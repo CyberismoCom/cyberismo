@@ -3,6 +3,7 @@
 
 import type { Card } from '@cyberismo/model';
 import type { Checkout } from '../../../state/checkout/checkout.js';
+import { resourceExists } from '../../../shared/utils/resource-utils.js';
 import { refuse } from './define.js';
 
 /** A card of the project, not of a template or a module. */
@@ -15,21 +16,6 @@ export function projectCard(checkout: Checkout, cardKey: string): Card {
     );
   }
   return tree.card(cardKey);
-}
-
-/** Whether a resource of the type exists; a malformed name does not. */
-export function resourceExists(
-  checkout: Checkout,
-  name: string,
-  type: string,
-): boolean {
-  const parts = name.split('/');
-  return (
-    parts.length === 3 &&
-    parts.every(Boolean) &&
-    parts[1] === type &&
-    checkout.resources.exists(name)
-  );
 }
 
 /**

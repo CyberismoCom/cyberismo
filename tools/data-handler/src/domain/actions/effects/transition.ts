@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { performTransition } from '../../cards/transition.js';
-import { cardTypeOf, projectCard, resourceExists } from './checks.js';
+import { resourceExists } from '../../../shared/utils/resource-utils.js';
+import { cardTypeOf, projectCard } from './checks.js';
 import { defineEffect, refuse } from './define.js';
 
 /** transition(Card, Transition): makes a workflow transition of a card. */

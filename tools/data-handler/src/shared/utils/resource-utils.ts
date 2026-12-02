@@ -32,6 +32,22 @@ const RESOURCE_FOLDER_TYPES = [
 export function isResourceFolderType(type: string): boolean {
   return RESOURCE_FOLDER_TYPES.includes(type);
 }
+
+/** Whether a resource of the type exists; a malformed name does not. */
+export function resourceExists(
+  checkout: Checkout,
+  name: string,
+  type: string,
+): boolean {
+  const parts = name.split('/');
+  return (
+    parts.length === RESOURCE_NAME_PARTS &&
+    parts.every(Boolean) &&
+    parts[TYPE_INDEX] === type &&
+    checkout.resources.exists(name)
+  );
+}
+
 // Checks if name is valid (3 parts, separated by '/').
 export function isResourceName(name: string): boolean {
   const partsCount = name.split('/').length;

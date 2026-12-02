@@ -5,7 +5,8 @@ import { isEmptyFieldValue } from '../../../shared/utils/constants.js';
 import { findCard } from '../../cards/read.js';
 import { editCardMetadata } from '../../cards/update.js';
 import { quoted } from '../facts.js';
-import { cardTypeOf, projectCard, resourceExists } from './checks.js';
+import { resourceExists } from '../../../shared/utils/resource-utils.js';
+import { cardTypeOf, projectCard } from './checks.js';
 import { defineEffect, refuse } from './define.js';
 import { coerce } from './value.js';
 
