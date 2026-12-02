@@ -1,5 +1,55 @@
 # Changelog
 
+## [1.5.0] — 2026-12-02
+
+### Highlights
+
+Report templates can now place buttons with the new `{{#action}}` macro: a click runs logic programs that create, move, link, label, rank, transition or edit cards in one write. `cyberismo mcp` serves the MCP server over stdio, so AI agents can use a project without a running `cyberismo app`. The schema version is now 8, so run `cyberismo migrate` on existing projects; it renames the `clingoEscape` helper to `logicEscape` in your templates.
+
+### Breaking changes
+
+- The `clingoEscape` Handlebars helper is now `logicEscape`; `cyberismo migrate` rewrites calls in report and graph view templates (#1741, #1780)
+- `templateCardKey` facts hold the template card key as a constant instead of a string, so rules can match it against card keys directly; rules that compare it to a quoted string must drop the quotes (#1707)
+- Schema version 8: projects can no longer be opened by older Cyberismo versions; run `cyberismo migrate` to upgrade (#1780)
+- In static renders (PDF export, query and export APIs), `vega` charts no longer load data from URLs or files; put the data in the spec's `values` (#1768)
+- Local module installs refuse modules that contain symbolic links, and cloned projects and modules check symlinks out as plain files (#1774)
+- Every `cardsConfig.json` is validated when read, so a project or module with an invalid prefix or name is refused (#1773)
+
+### Features
+
+- New `{{#action}}` macro for report templates: a button that runs logic programs whose effects (create, move, setField, setContent, copyContent, addLabel, removeLabel, addLink, removeLink, transition, rank, rankFirst) are checked and applied as one write; created cards are listed as links (#1730, #1732, #1733)
+- Transition and creation hooks run through the same checks and write path as actions (#1731)
+- `cyberismo mcp` serves the MCP server over stdio, so MCP clients can start it themselves (#1704)
+- Enum, boolean, list, date and dateTime fields have a "Clear" button; the "None" option of enum and boolean editors is gone (#1709)
+- A checklist with the role `steps` is shown as numbered steps, with the next open step highlighted (#1735)
+- Corners, spacing and the selected row in the sidebar trees look the same across the app (#1725)
+
+### Fixes
+
+- A field change refreshes every card on screen, so field macros that show another card update without a reload (#1742)
+- "View workflow" and the other resource views work for resources that come from modules (#1708)
+- MCP `run_graph` and `run_query` work; `run_graph` returns SVG with the right type (#1700)
+- MCP tools reject arguments they don't declare instead of ignoring them (#1699)
+- MCP `update_file_resource` can be called by clients, and editing an unknown key names the editable keys (#1701)
+- Module paths always stay inside their folder under `.cards/modules/` (#1773)
+- Clicks on cards in the navigation tree are no longer lost (#1769)
+- Scrolling is instant when the system asks for reduced motion (#1771)
+- Logic queries inside one write see the card changes made earlier in that write (#1727)
+
+### Dependencies
+
+- 8 dependency updates (#1744, #1745, #1746, #1747, #1748, #1749, #1750, #1751)
+
+### Internal
+
+- The project's logic programs sit behind a logic backend port (#1676)
+- Interactive macros reach the app as referenced content parts (#1740)
+- `cyberismo-dev`, a single-binary build of a pull request's CLI, and its installer (#1697, #1715, #1736, #1739, #1778)
+- docs.cyberismo.com is built from the docs project and the base module (#1705, #1712)
+- Review agents and the review-pr skill (#1706, #1710)
+- CI: git long paths and copied packages on Windows, Docker layer cache only from main, test timeouts and settling of parallel file operations (#1713, #1714, #1770, #1775, #1776)
+- Removed `.github/CODEOWNERS` (#1743)
+
 ## [1.4.0] — 2026-11-19
 
 ### Highlights
