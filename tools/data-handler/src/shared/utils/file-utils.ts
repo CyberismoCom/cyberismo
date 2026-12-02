@@ -10,7 +10,14 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { existsSync, readdirSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import nodePath, {
+  basename,
+  dirname,
+  join,
+  relative,
+  sep,
+  type PlatformPath,
+} from 'node:path';
 import { homedir } from 'node:os';
 
 /**
@@ -196,13 +203,26 @@ export function isValidFolderName(path: string): boolean {
  * @returns `join(parent, name)`
  * @throws if the joined path is not an immediate child of `parent`
  */
-export function childPath(parent: string, name: string): string {
-  const root = resolve(parent);
-  const target = resolve(root, name);
-  if (dirname(target) !== root || basename(target) !== name) {
+export function childPath(
+  parent: string,
+  name: string,
+  paths: PlatformPath = nodePath,
+): string {
+  const root = paths.resolve(parent);
+  const target = paths.resolve(root, name);
+  // At a filesystem root, dirname(root) is root itself, so the name and the
+  // target are checked on their own too.
+  if (
+    name === '' ||
+    name === '.' ||
+    name === '..' ||
+    target === root ||
+    paths.dirname(target) !== root ||
+    paths.basename(target) !== name
+  ) {
     throw new Error(`'${name}' is not a valid folder name inside '${parent}'`);
   }
-  return join(parent, name);
+  return paths.join(parent, name);
 }
 
 /**

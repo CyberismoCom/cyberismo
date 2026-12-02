@@ -58,59 +58,69 @@ describe('modules/orphans', () => {
   });
 
   it('returns 0 and touches nothing when every installation is referenced', async () => {
-    await installModule(projectDir, 'A', [{ name: 'B' }]);
-    await installModule(projectDir, 'B', [{ name: 'C' }]);
-    await installModule(projectDir, 'C', []);
+    await installModule(projectDir, 'aaa', [{ name: 'bbb' }]);
+    await installModule(projectDir, 'bbb', [{ name: 'ccc' }]);
+    await installModule(projectDir, 'ccc', []);
 
     const { checkout, refreshAfterModuleChange } = makeProject(projectDir, [
-      { name: 'A', location: 'https://example.com/A.git' },
+      { name: 'aaa', location: 'https://example.com/aaa.git' },
     ]);
 
     const removed = await cleanOrphans(checkout);
     expect(removed).toBe(0);
-    expect(existsSync(join(projectDir, '.cards', 'modules', 'A'))).toBe(true);
-    expect(existsSync(join(projectDir, '.cards', 'modules', 'B'))).toBe(true);
-    expect(existsSync(join(projectDir, '.cards', 'modules', 'C'))).toBe(true);
+    expect(existsSync(join(projectDir, '.cards', 'modules', 'aaa'))).toBe(true);
+    expect(existsSync(join(projectDir, '.cards', 'modules', 'bbb'))).toBe(true);
+    expect(existsSync(join(projectDir, '.cards', 'modules', 'ccc'))).toBe(true);
     // No deletions => no cache invalidation.
     expect(refreshAfterModuleChange).not.toHaveBeenCalled();
   });
 
   it('cascades A → B → C removal when A is no longer declared', async () => {
-    await installModule(projectDir, 'A', [{ name: 'B' }]);
-    await installModule(projectDir, 'B', [{ name: 'C' }]);
-    await installModule(projectDir, 'C', []);
+    await installModule(projectDir, 'aaa', [{ name: 'bbb' }]);
+    await installModule(projectDir, 'bbb', [{ name: 'ccc' }]);
+    await installModule(projectDir, 'ccc', []);
 
     const { checkout, refreshAfterModuleChange } = makeProject(projectDir, []);
 
     const removed = await cleanOrphans(checkout);
     expect(removed).toBe(3);
-    expect(existsSync(join(projectDir, '.cards', 'modules', 'A'))).toBe(false);
-    expect(existsSync(join(projectDir, '.cards', 'modules', 'B'))).toBe(false);
-    expect(existsSync(join(projectDir, '.cards', 'modules', 'C'))).toBe(false);
+    expect(existsSync(join(projectDir, '.cards', 'modules', 'aaa'))).toBe(
+      false,
+    );
+    expect(existsSync(join(projectDir, '.cards', 'modules', 'bbb'))).toBe(
+      false,
+    );
+    expect(existsSync(join(projectDir, '.cards', 'modules', 'ccc'))).toBe(
+      false,
+    );
     expect(refreshAfterModuleChange).toHaveBeenCalledTimes(1);
   });
 
   it('removes untracked installations nobody references', async () => {
     // Project only declares A. A declares no children. B and C exist
     // but nothing reaches them — they are orphaned.
-    await installModule(projectDir, 'A', []);
-    await installModule(projectDir, 'B', []);
-    await installModule(projectDir, 'C', []);
+    await installModule(projectDir, 'aaa', []);
+    await installModule(projectDir, 'bbb', []);
+    await installModule(projectDir, 'ccc', []);
 
     const { checkout } = makeProject(projectDir, [
-      { name: 'A', location: 'https://example.com/A.git' },
+      { name: 'aaa', location: 'https://example.com/aaa.git' },
     ]);
 
     const removed = await cleanOrphans(checkout);
     expect(removed).toBe(2);
-    expect(existsSync(join(projectDir, '.cards', 'modules', 'A'))).toBe(true);
-    expect(existsSync(join(projectDir, '.cards', 'modules', 'B'))).toBe(false);
-    expect(existsSync(join(projectDir, '.cards', 'modules', 'C'))).toBe(false);
+    expect(existsSync(join(projectDir, '.cards', 'modules', 'aaa'))).toBe(true);
+    expect(existsSync(join(projectDir, '.cards', 'modules', 'bbb'))).toBe(
+      false,
+    );
+    expect(existsSync(join(projectDir, '.cards', 'modules', 'ccc'))).toBe(
+      false,
+    );
   });
 
   it('invokes onRemove exactly once per removed installation', async () => {
-    await installModule(projectDir, 'A', [{ name: 'B' }]);
-    await installModule(projectDir, 'B', []);
+    await installModule(projectDir, 'aaa', [{ name: 'bbb' }]);
+    await installModule(projectDir, 'bbb', []);
 
     const { checkout } = makeProject(projectDir, []);
     const removed: ModuleInstallation[] = [];
@@ -120,24 +130,24 @@ describe('modules/orphans', () => {
     });
 
     expect(count).toBe(2);
-    expect(removed.map((i) => i.name).sort()).toEqual(['A', 'B']);
+    expect(removed.map((i) => i.name).sort()).toEqual(['aaa', 'bbb']);
   });
 
   it('does not mutate the persisted top-level declarations', async () => {
     // cleanOrphans is file-system-only; configuration.modules stays
     // exactly what the caller passed in.
-    await installModule(projectDir, 'A', []);
-    await installModule(projectDir, 'Ghost', []);
+    await installModule(projectDir, 'aaa', []);
+    await installModule(projectDir, 'ghost', []);
 
     const declarations: ModuleSetting[] = [
-      { name: 'A', location: 'https://example.com/A.git' },
+      { name: 'aaa', location: 'https://example.com/aaa.git' },
     ];
     const { checkout } = makeProject(projectDir, declarations);
 
     const removed = await cleanOrphans(checkout);
     expect(removed).toBe(1);
     expect(declarations).toEqual([
-      { name: 'A', location: 'https://example.com/A.git' },
+      { name: 'aaa', location: 'https://example.com/aaa.git' },
     ]);
   });
 });

@@ -209,6 +209,7 @@ describe('update plan', () => {
         join(dir, '.cards', 'modules', 'parent', 'cardsConfig.json'),
         JSON.stringify({
           cardKeyPrefix: 'parent',
+          name: 'parent',
           version: '1.0.0',
           modules: [{ name: 'kid', location: loc('kid') }],
         }),
@@ -216,7 +217,12 @@ describe('update plan', () => {
       await mkdir(join(dir, '.cards', 'modules', 'kid'), { recursive: true });
       await writeFile(
         join(dir, '.cards', 'modules', 'kid', 'cardsConfig.json'),
-        JSON.stringify({ cardKeyPrefix: 'kid', version: '1.0.0', modules: [] }),
+        JSON.stringify({
+          cardKeyPrefix: 'kid',
+          name: 'kid',
+          version: '1.0.0',
+          modules: [],
+        }),
       );
       await expect(
         planFor(checkout, { module: 'kid' }, { source: fakeRemote({}) }),

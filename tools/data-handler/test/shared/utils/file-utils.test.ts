@@ -21,7 +21,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { join, posix, sep, win32 } from 'node:path';
 
 import {
   childPath,
@@ -217,6 +217,28 @@ describe('file utils', () => {
       expect(() => childPath(testDir, name)).toThrow(
         'is not a valid folder name inside',
       );
+    });
+
+    it.each([
+      ['/', '', posix],
+      ['/', '.', posix],
+      ['/', '..', posix],
+      ['C:\\', '', win32],
+      ['C:\\', '.', win32],
+      ['C:\\', '..', win32],
+      ['C:\\', '..\\evil', win32],
+      ['C:\\', 'a\\b', win32],
+    ])('refuses %j + %j at a filesystem root', (parent, name, paths) => {
+      expect(() => childPath(parent, name, paths)).toThrow(
+        'is not a valid folder name inside',
+      );
+    });
+
+    it.each([
+      ['/', posix, '/abc'],
+      ['C:\\', win32, 'C:\\abc'],
+    ])('joins a folder name onto the root %j', (parent, paths, expected) => {
+      expect(childPath(parent, 'abc', paths)).toBe(expected);
     });
   });
 });
