@@ -49,7 +49,11 @@ jobs:
         path: .tmp/cyberismo-docs
         ref: main
         set-safe-directory: false
-    - run: pnpm install --ignore-scripts
+    # Copy the packages into node_modules instead of linking them from pnpm's
+    # store. On runners whose D: drive is ReFS, the real path of a linked file
+    # (fs.realpathSync.native) is its extension-less file in the store, so tsc
+    # compiles .d.ts files there as ordinary TypeScript and the build fails.
+    - run: pnpm install --ignore-scripts --package-import-method=copy
     - name: Resolve clingo submodule SHA
       id: clingo-sha
       shell: bash
