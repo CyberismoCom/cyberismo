@@ -1,11 +1,19 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { afterEach, expect, test } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { afterEach, expect, test, vi } from 'vitest';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmdirSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { configureLogging, getLogger } from '../../src/log/index.js';
+import { configureLogging, getLogger } from '../../src/log/logging.js';
 
 const sink = () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -13,7 +21,10 @@ const sink = () => {
   return { lines, stream: { write: (s: string) => lines.push(JSON.parse(s)) } };
 };
 
-afterEach(() => configureLogging([]));
+afterEach(() => {
+  configureLogging([]);
+  vi.useRealTimers();
+});
 
 test('a logger obtained before configuration logs after it', () => {
   const logger = getLogger({ module: 'early' });
@@ -24,21 +35,21 @@ test('a logger obtained before configuration logs after it', () => {
   expect(lines).toMatchObject([{ module: 'early', msg: 'kept', level: 30 }]);
 });
 
-test('a file destination creates its own folder and is readable right after the call', () => {
+test('a file destination creates its folders and is readable right after the call', () => {
   const dir = mkdtempSync(join(tmpdir(), 'log-'));
-  const file = join(dir, '.logs', 'x.log');
-  configureLogging([{ file }]);
+  const file = join(dir, 'state', 'cyberismo', 'logs', 'x.log');
+  configureLogging([{ file: () => file }]);
   getLogger().info('on disk');
   expect(readFileSync(file, 'utf8')).toContain('"msg":"on disk"');
 });
 
-test('a file destination whose parent folder is missing is dropped and nothing is created', () => {
+test('a file destination that cannot be opened stays quiet and the others still log', () => {
   const dir = mkdtempSync(join(tmpdir(), 'log-'));
-  const missing = join(dir, 'typo');
+  const blocker = join(dir, 'not-a-folder');
+  writeFileSync(blocker, '');
   const { lines, stream } = sink();
-  configureLogging([{ file: join(missing, '.logs', 'x.log') }, { stream }]);
+  configureLogging([{ file: () => join(blocker, 'x.log') }, { stream }]);
   getLogger().info('still');
-  expect(existsSync(missing)).toBe(false);
   expect(lines).toHaveLength(1);
 });
 
@@ -51,3 +62,57 @@ test('an Error under err or error is written with its message and stack', () => 
   expect(lines[1].error).toMatchObject({ message: 'second', type: 'Error' });
   expect(lines[1].error.stack).toContain('second');
 });
+
+test('a file that fails to open on a new name is retried after a minute', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const dir = mkdtempSync(join(tmpdir(), 'log-'));
+  let name = join(dir, 'day1.log');
+  configureLogging([{ file: () => name }]);
+  name = join(dir, 'day2.log');
+  // A folder in the way makes the open fail, or on Windows the first write.
+  mkdirSync(name);
+  getLogger().info('lost');
+  rmdirSync(name);
+  getLogger().info('too soon');
+  vi.advanceTimersByTime(60_000);
+  getLogger().info('recovered');
+  const text = readFileSync(name, 'utf8');
+  expect(text).toContain('"msg":"recovered"');
+  expect(text).not.toContain('too soon');
+});
+
+test('a file that fails to open at the start is retried after a minute', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const dir = mkdtempSync(join(tmpdir(), 'log-'));
+  const name = join(dir, 'day.log');
+  mkdirSync(name);
+  configureLogging([{ file: () => name }]);
+  getLogger().info('lost');
+  rmdirSync(name);
+  getLogger().info('too soon');
+  vi.advanceTimersByTime(60_000);
+  getLogger().info('recovered');
+  const text = readFileSync(name, 'utf8');
+  expect(text).toContain('"msg":"recovered"');
+  expect(text).not.toContain('too soon');
+});
+
+// /dev/full opens but fails every write, as a folder does on Windows.
+test.runIf(process.platform === 'linux')(
+  'a file whose write fails is retried after a minute',
+  () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const dir = mkdtempSync(join(tmpdir(), 'log-'));
+    const name = join(dir, 'day.log');
+    symlinkSync('/dev/full', name);
+    configureLogging([{ file: () => name }]);
+    getLogger().info('lost');
+    unlinkSync(name);
+    getLogger().info('too soon');
+    vi.advanceTimersByTime(60_000);
+    getLogger().info('recovered');
+    const text = readFileSync(name, 'utf8');
+    expect(text).toContain('"msg":"recovered"');
+    expect(text).not.toContain('too soon');
+  },
+);
