@@ -349,24 +349,30 @@ test('/api/projects/decision/resources/decision/cardTypes/decision/operation ret
   expect(response.status).toBe(400);
 });
 
-test('POST /operation allows Connector role', async () => {
-  const response = await app.request(
-    '/api/projects/decision/resources/decision/cardTypes/decision/operation',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        cookie: `${MOCK_ROLE_COOKIE}=connector`,
+test.each([
+  ['calculations/test', 200],
+  ['cardTypes/decision', 403],
+])(
+  'POST /operation lets a connector change only calculations (%s)',
+  async (resource, status) => {
+    const response = await app.request(
+      `/api/projects/decision/resources/decision/${resource}/operation`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: `${MOCK_ROLE_COOKIE}=connector`,
+        },
+        body: JSON.stringify({
+          updateKey: { key: 'displayName' },
+          operation: { name: 'change', to: 'Connector Updated' },
+        }),
       },
-      body: JSON.stringify({
-        updateKey: { key: 'displayName' },
-        operation: { name: 'change', to: 'Connector Updated' },
-      }),
-    },
-  );
+    );
 
-  expect(response.status).toBe(200);
-});
+    expect(response.status).toBe(status);
+  },
+);
 
 test('POST /operation blocks Editor role', async () => {
   const response = await app.request(

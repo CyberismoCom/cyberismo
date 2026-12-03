@@ -6,8 +6,6 @@ import { resourceName } from '@cyberismo/data-handler';
 import { createTemplateSchema, addTemplateCardSchema } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
 import { isSSGContext } from 'hono/ssg';
-import { UserRole } from '../../types.js';
-import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
@@ -25,7 +23,7 @@ const router = new Hono();
  *       500:
  *         description: project_path not set or other internal error
  */
-router.get('/', requireRole(UserRole.Reader), async (c) => {
+router.get('/', async (c) => {
   // We do not need templates in ssg context
   if (isSSGContext(c)) {
     return c.json([]);
@@ -61,18 +59,13 @@ router.get('/', requireRole(UserRole.Reader), async (c) => {
  *       500:
  *         description: Server error
  */
-router.post(
-  '/',
-  requireRole(UserRole.Admin),
-  zValidator('json', createTemplateSchema),
-  async (c) => {
-    const ws = c.get('ws');
-    const { identifier } = c.req.valid('json');
+router.post('/', zValidator('json', createTemplateSchema), async (c) => {
+  const ws = c.get('ws');
+  const { identifier } = c.req.valid('json');
 
-    await ws.resources.create(identifier, 'templates', {});
-    return c.json({ message: 'Template created successfully' });
-  },
-);
+  await ws.resources.create(identifier, 'templates', {});
+  return c.json({ message: 'Template created successfully' });
+});
 
 /**
  * @swagger
@@ -107,29 +100,24 @@ router.post(
  *       500:
  *         description: Server error
  */
-router.post(
-  '/card',
-  requireRole(UserRole.Admin),
-  zValidator('json', addTemplateCardSchema),
-  async (c) => {
-    const ws = c.get('ws');
-    const { template, cardType, parentKey, count } = c.req.valid('json');
+router.post('/card', zValidator('json', addTemplateCardSchema), async (c) => {
+  const ws = c.get('ws');
+  const { template, cardType, parentKey, count } = c.req.valid('json');
 
-    const { identifier, type } = resourceName(template);
-    if (type !== 'templates') {
-      throw new Error('Invalid template resource');
-    }
-    const added = await ws.cards.addToTemplate(
-      cardType,
-      identifier,
-      parentKey,
-      count,
-    );
-    if (added.length === 0) {
-      throw new Error('No cards created');
-    }
-    return c.json({ cards: added });
-  },
-);
+  const { identifier, type } = resourceName(template);
+  if (type !== 'templates') {
+    throw new Error('Invalid template resource');
+  }
+  const added = await ws.cards.addToTemplate(
+    cardType,
+    identifier,
+    parentKey,
+    count,
+  );
+  if (added.length === 0) {
+    throw new Error('No cards created');
+  }
+  return c.json({ cards: added });
+});
 
 export default router;

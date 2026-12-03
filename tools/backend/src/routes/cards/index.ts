@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import { linkEnds } from '@cyberismo/data-handler';
+import { demand, linkEnds } from '@cyberismo/data-handler';
 import {
   getCardContent,
   getCardData,
@@ -12,8 +12,6 @@ import {
 import { exportedKeys } from '../../export.js';
 import { isSSGContext, ssgParams } from 'hono/ssg';
 import type { AppContext } from '../../types.js';
-import { UserRole } from '../../types.js';
-import { requireRole } from '../../middleware/auth.js';
 import { zValidator } from '../../middleware/zvalidator.js';
 import {
   attachmentParamSchema,
@@ -47,7 +45,7 @@ const router = new Hono();
  *       500:
  *         description: project_path not set.
  */
-router.get('/', requireRole(UserRole.Reader), async (c) => {
+router.get('/', async (c) => {
   const ws = c.get('ws');
 
   const response = await getProjectInfo(ws);
@@ -96,7 +94,6 @@ router.get('/', requireRole(UserRole.Reader), async (c) => {
  */
 router.post(
   '/export-pdf',
-  requireRole(UserRole.Reader),
   zValidator('json', exportCardPdfSchema),
   async (c) => {
     const ws = c.get('ws');
@@ -143,16 +140,11 @@ router.post(
  *       400:
  *         description: Missing keys or more than 100 keys.
  */
-router.post(
-  '/batch',
-  requireRole(UserRole.Reader),
-  zValidator('json', cardBatchSchema),
-  async (c) => {
-    const { keys } = c.req.valid('json');
-    // One solve for many cards; keys the project does not hold are left out.
-    return c.json(await c.get('ws').cards.views(keys));
-  },
-);
+router.post('/batch', zValidator('json', cardBatchSchema), async (c) => {
+  const { keys } = c.req.valid('json');
+  // One solve for many cards; keys the project does not hold are left out.
+  return c.json(await c.get('ws').cards.views(keys));
+});
 
 const cardKeyParams = ssgParams(async (c: AppContext) => {
   const ws = c.get('ws');
@@ -184,7 +176,6 @@ const cardKeyParams = ssgParams(async (c: AppContext) => {
  */
 router.get(
   '/:key',
-  requireRole(UserRole.Reader),
   cardKeyParams,
   zValidator('param', cardKeyParamSchema),
   async (c) => {
@@ -214,7 +205,6 @@ router.get(
  */
 router.get(
   '/:key/content',
-  requireRole(UserRole.Reader),
   cardKeyParams,
   zValidator('param', cardKeyParamSchema),
   async (c) => {
@@ -245,7 +235,6 @@ router.get(
  */
 router.get(
   '/:key/source',
-  requireRole(UserRole.Reader),
   cardKeyParams,
   zValidator('param', cardKeyParamSchema),
   async (c) => {
@@ -282,7 +271,6 @@ router.get(
  */
 router.put(
   '/:key/content',
-  requireRole(UserRole.Editor),
   zValidator('param', cardKeyParamSchema),
   zValidator('json', editContentSchema),
   async (c) => {
@@ -337,7 +325,6 @@ router.put(
  */
 router.patch(
   '/:key/fields',
-  requireRole(UserRole.Editor),
   zValidator('param', cardKeyParamSchema),
   zValidator('json', editFieldSchema),
   async (c) => {
@@ -380,7 +367,6 @@ router.patch(
  */
 router.post(
   '/:key/transition',
-  requireRole(UserRole.Editor),
   zValidator('param', cardKeyParamSchema),
   zValidator('json', transitionSchema),
   async (c) => {
@@ -426,7 +412,6 @@ router.post(
  */
 router.post(
   '/:key/move',
-  requireRole(UserRole.Editor),
   zValidator('param', cardKeyParamSchema),
   zValidator('json', moveCardSchema),
   async (c) => {
@@ -459,7 +444,7 @@ router.post(
  *       500:
  *         description: project_path not set.
  */
-router.delete('/:key', requireRole(UserRole.Editor), async (c) => {
+router.delete('/:key', async (c) => {
   const ws = c.get('ws');
   const key = c.req.param('key');
   if (!key) {
@@ -493,7 +478,7 @@ router.delete('/:key', requireRole(UserRole.Editor), async (c) => {
  *       500:
  *         description: project_path not set
  */
-router.post('/:key', requireRole(UserRole.Editor), async (c) => {
+router.post('/:key', async (c) => {
   const key = c.req.param('key');
   if (!key) {
     return c.text('No search key', 400);
@@ -549,7 +534,7 @@ router.post('/:key', requireRole(UserRole.Editor), async (c) => {
  *                      program (code `logic-invalid`), or an effect refused by
  *                      the check.
  *       403:
- *         description: The user does not have the Editor role.
+ *         description: The user may not change the project's cards (cards.write).
  *       404:
  *         description: Card not found with given key
  *       422:
@@ -566,7 +551,6 @@ router.post('/:key', requireRole(UserRole.Editor), async (c) => {
  */
 router.post(
   '/:key/action',
-  requireRole(UserRole.Editor),
   zValidator('param', cardKeyParamSchema),
   zValidator('json', runActionSchema),
   async (c) => {
@@ -606,9 +590,12 @@ router.post(
  *       500:
  *         description: Server error
  */
-router.post('/:key/attachments', requireRole(UserRole.Editor), async (c) => {
+router.post('/:key/attachments', async (c) => {
   const ws = c.get('ws');
   const key = c.req.param('key');
+  // Refused before the body is read: it is held in memory whole, and
+  // addAttachments would refuse only once it all had been.
+  demand(c.get('permits'), { action: 'cards.write' });
 
   const formData = await c.req.formData();
   const files = formData.getAll('files');
@@ -655,17 +642,13 @@ router.post('/:key/attachments', requireRole(UserRole.Editor), async (c) => {
  *       500:
  *         description: Server error
  */
-router.delete(
-  '/:key/attachments/:filename',
-  requireRole(UserRole.Editor),
-  async (c) => {
-    const ws = c.get('ws');
-    const { key, filename } = c.req.param();
+router.delete('/:key/attachments/:filename', async (c) => {
+  const ws = c.get('ws');
+  const { key, filename } = c.req.param();
 
-    await ws.cards.removeAttachment(key, filename);
-    return c.json({ message: 'Attachment removed successfully' });
-  },
-);
+  await ws.cards.removeAttachment(key, filename);
+  return c.json({ message: 'Attachment removed successfully' });
+});
 
 /**
  * @swagger
@@ -697,7 +680,7 @@ router.delete(
  *       500:
  *         description: Server error
  */
-router.post('/:key/parse', requireRole(UserRole.Reader), async (c) => {
+router.post('/:key/parse', async (c) => {
   const ws = c.get('ws');
   const key = c.req.param('key');
   const { content } = await c.req.json();
@@ -741,30 +724,19 @@ router.post('/:key/parse', requireRole(UserRole.Reader), async (c) => {
  *       500:
  *         description: Server error
  */
-router.post(
-  '/:key/links',
-  requireRole(UserRole.Editor),
-  zValidator('json', createLinkSchema),
-  async (c) => {
-    const ws = c.get('ws');
-    const key = c.req.param('key');
-    const { toCard, linkType, description, direction } = c.req.valid('json');
+router.post('/:key/links', zValidator('json', createLinkSchema), async (c) => {
+  const ws = c.get('ws');
+  const key = c.req.param('key');
+  const { toCard, linkType, description, direction } = c.req.valid('json');
 
-    const [source, destination] = linkEnds(key, {
-      target: toCard,
-      linkType,
-      direction,
-    });
-    await ws.cards.addLink(
-      source,
-      destination,
-      linkType,
-      description,
-      direction,
-    );
-    return c.json({ message: 'Link created successfully' });
-  },
-);
+  const [source, destination] = linkEnds(key, {
+    target: toCard,
+    linkType,
+    direction,
+  });
+  await ws.cards.addLink(source, destination, linkType, description, direction);
+  return c.json({ message: 'Link created successfully' });
+});
 
 /**
  * @swagger
@@ -799,7 +771,6 @@ router.post(
  */
 router.delete(
   '/:key/links',
-  requireRole(UserRole.Editor),
   zValidator('json', removeLinkSchema),
   async (c) => {
     const ws = c.get('ws');
@@ -863,38 +834,33 @@ router.delete(
  *       500:
  *         description: Server error
  */
-router.put(
-  '/:key/links',
-  requireRole(UserRole.Editor),
-  zValidator('json', updateLinkSchema),
-  async (c) => {
-    const ws = c.get('ws');
-    const key = c.req.param('key');
+router.put('/:key/links', zValidator('json', updateLinkSchema), async (c) => {
+  const ws = c.get('ws');
+  const key = c.req.param('key');
 
-    const {
-      toCard,
-      linkType,
-      description,
-      direction,
-      previousToCard,
-      previousLinkType,
-      previousDirection,
-      previousDescription,
-    } = c.req.valid('json');
+  const {
+    toCard,
+    linkType,
+    description,
+    direction,
+    previousToCard,
+    previousLinkType,
+    previousDirection,
+    previousDescription,
+  } = c.req.valid('json');
 
-    await ws.cards.editLink(
-      key,
-      {
-        target: previousToCard,
-        linkType: previousLinkType,
-        direction: previousDirection,
-        linkDescription: previousDescription,
-      },
-      { target: toCard, linkType, direction, linkDescription: description },
-    );
-    return c.json({ message: 'Link updated successfully' });
-  },
-);
+  await ws.cards.editLink(
+    key,
+    {
+      target: previousToCard,
+      linkType: previousLinkType,
+      direction: previousDirection,
+      linkDescription: previousDescription,
+    },
+    { target: toCard, linkType, direction, linkDescription: description },
+  );
+  return c.json({ message: 'Link updated successfully' });
+});
 
 /**
  * @swagger
@@ -922,7 +888,6 @@ router.put(
  */
 router.get(
   '/:key/a/:attachment',
-  requireRole(UserRole.Reader),
   zValidator('param', attachmentParamSchema),
   async (c) => {
     const ws = c.get('ws');

@@ -5,10 +5,10 @@ import { Hono } from 'hono';
 import { randomUUID } from 'node:crypto';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { createMcpServer, type McpUser } from '@cyberismo/mcp';
-import type { ProjectDirectory } from '@cyberismo/data-handler';
+import { demand, type ProjectDirectory } from '@cyberismo/data-handler';
+import type { AccessPolicy } from '../../auth/policy.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { requireRole } from '../../middleware/auth.js';
 import { UserRole, type AppVars, type UserInfo } from '../../types.js';
 
 const MAX_SESSIONS = 100;
@@ -77,10 +77,12 @@ function authInfoOf(user: UserInfo): AuthInfo {
 }
 
 /**
- * Create an MCP HTTP router that serves all projects of the given directory.
+ * Create an MCP HTTP router that serves the projects of the given directory.
+ * A user connects only when the policy lets them change cards.
  */
 export function createMcpRouter(
   directory: ProjectDirectory,
+  policy: AccessPolicy,
 ): Hono<{ Variables: AppVars }> {
   const router = new Hono<{ Variables: AppVars }>();
 
@@ -88,8 +90,10 @@ export function createMcpRouter(
    * MCP HTTP endpoint handler.
    * Supports POST (messages) and DELETE (session cleanup).
    */
-  router.all('/', requireRole(UserRole.Editor), async (c) => {
+  router.all('/', async (c) => {
     const user = c.get('user')!;
+    // MCP is a tool for changing cards: who may not, may not connect.
+    demand(policy.directory(user), { action: 'cards.write' });
     const sessionId = c.req.header('mcp-session-id');
     // Another user's session is answered as if it did not exist.
     const found = sessionId ? sessions.get(sessionId) : undefined;
