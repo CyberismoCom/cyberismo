@@ -4,7 +4,6 @@
 import type { ActorRef } from '@cyberismo/model';
 import {
   localFolder,
-  SYSTEM_ACTOR,
   type CommitIdentity,
   type ProjectDirectory,
   type Workspace,
@@ -23,7 +22,7 @@ const directories = new WeakMap<Workspace, ProjectDirectory>();
 export async function openTestWorkspace(
   path: string,
   {
-    actor = SYSTEM_ACTOR,
+    actor,
     identity,
     ...options
   }: WorkspaceOptions & { actor?: ActorRef; identity?: CommitIdentity } = {},
@@ -33,7 +32,9 @@ export async function openTestWorkspace(
     throw new Error(failed.flatMap(({ errors }) => errors).join('\n'));
   }
   const [project] = await directory.list();
-  const ws = await directory.open(project.prefix, actor, identity);
+  const ws = actor
+    ? await directory.open(project.prefix, actor, identity)
+    : await directory.openAsSystem(project.prefix);
   directories.set(ws, directory);
   return ws;
 }

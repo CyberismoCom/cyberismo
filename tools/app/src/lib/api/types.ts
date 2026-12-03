@@ -3,20 +3,29 @@
 
 import type { Project, FieldTypes } from '../definitions';
 import type {
-  Calculation,
+  CalculationTreeNode,
+  CardTreeNode,
   CardType,
+  CardTypeTreeNode,
   LinkType,
-  FieldType,
-  GraphModel,
-  GraphView,
-  Report,
-  Skill,
+  FieldTypeTreeNode,
+  FileTreeNode,
+  GeneralTreeNode,
+  GraphModelTreeNode,
+  GraphViewTreeNode,
+  LinkTypeTreeNode,
+  ModuleTreeNode,
+  ReportTreeNode,
+  ResourceGroupTreeNode,
+  ResourceItemTreeNode,
+  ResourceTreeNode,
+  SkillTreeNode,
   TemplateConfiguration,
-  Workflow,
+  TemplateTreeNode,
+  WorkflowTreeNode,
   Card,
   CardAttachment,
   ProjectModuleInfo,
-  ResourceFolderType,
   QueryResult,
   RenderedCardContent,
   RenderedParts,
@@ -101,14 +110,6 @@ export type SwrResult<T extends ResourceName, InitialData = null> = {
 } & Omit<SWRResponse<Resources[T]>, 'data'> &
   AdditionalProperties;
 
-// Base resource node type
-interface BaseResourceNode {
-  id: string;
-  name: string;
-  children?: AnyNode[];
-  readOnly?: boolean;
-}
-
 // An installed module; `name` is the display name, `parents` are key prefixes.
 export type ProjectModule = ProjectModuleInfo & { cardKeyPrefix: string };
 
@@ -151,135 +152,33 @@ export interface HubFetchResult {
   unreachable?: UnreachableHub[];
 }
 
-interface GeneralNode extends BaseResourceNode {
-  type: 'general';
-  data: GeneralSettings;
-  readonly: false;
-}
-
-// Resource group node (e.g., "cardTypes", "templates")
-interface ResourceGroupNode extends BaseResourceNode {
-  type: 'resourceGroup';
-  name: ResourceFolderType;
-}
-
-// Module node (e.g., "decision", "project")
-interface ModuleNode extends BaseResourceNode {
-  type: 'module';
-  name: string;
-  prefix: string;
-}
-
-// Individual resource nodes with proper data types
-interface CardTypeNode extends BaseResourceNode {
-  type: 'cardTypes';
-  data: CardType;
-}
-
-interface FieldTypeNode extends BaseResourceNode {
-  type: 'fieldTypes';
-  data: FieldType;
-}
-
-interface LinkTypeNode extends BaseResourceNode {
-  type: 'linkTypes';
-  data: LinkType;
-}
-
-interface CardNode extends BaseResourceNode {
-  type: 'card';
-  data: Card;
-}
-
-interface WorkflowNode extends BaseResourceNode {
-  type: 'workflows';
-  data: Workflow;
-}
-
-interface TemplateNode extends BaseResourceNode {
-  type: 'templates';
-  data: TemplateConfiguration; // Templates can be either resource metadata or card data
-}
-
-interface ReportNode extends BaseResourceNode {
-  type: 'reports';
-  data: Report;
-}
-
-interface SkillNode extends BaseResourceNode {
-  type: 'skills';
-  data: Skill;
-}
-
-interface GraphModelNode extends BaseResourceNode {
-  type: 'graphModels';
-  data: GraphModel;
-}
-
-interface GraphViewNode extends BaseResourceNode {
-  type: 'graphViews';
-  data: GraphView;
-}
-
-export interface CalculationNode extends BaseResourceNode {
-  type: 'calculations';
-  data: Calculation;
-}
-
-// File node for static sub-editors
-export interface FileNode extends BaseResourceNode {
-  type: 'file';
-  name: string;
-  displayName: string;
-  resourceName: string;
-  fileName: string;
-  data: {
-    content: string;
-  };
-}
-
-// Union type for all possible resource nodes
-export type AnyNode =
-  | CardNode
-  | FileNode
-  | GeneralNode
-  | ModuleNode
-  | ResourceGroupNode
-  | ResourceNode;
+// The resource tree's nodes, as the data handler builds them.
+export type FileNode = FileTreeNode;
+export type AnyNode = ResourceTreeNode;
 
 export type NodeKey = AnyNode['type'];
 // map key to node type
 export type NodeTypeMap = {
-  calculations: CalculationNode;
-  card: CardNode;
-  cardTypes: CardTypeNode;
-  fieldTypes: FieldTypeNode;
-  file: FileNode;
-  general: GeneralNode;
-  graphModels: GraphModelNode;
-  graphViews: GraphViewNode;
-  linkTypes: LinkTypeNode;
-  module: ModuleNode;
-  reports: ReportNode;
-  resourceGroup: ResourceGroupNode;
-  skills: SkillNode;
-  templates: TemplateNode;
-  workflows: WorkflowNode;
+  calculations: CalculationTreeNode;
+  card: CardTreeNode;
+  cardTypes: CardTypeTreeNode;
+  fieldTypes: FieldTypeTreeNode;
+  file: FileTreeNode;
+  general: GeneralTreeNode;
+  graphModels: GraphModelTreeNode;
+  graphViews: GraphViewTreeNode;
+  linkTypes: LinkTypeTreeNode;
+  module: ModuleTreeNode;
+  reports: ReportTreeNode;
+  resourceGroup: ResourceGroupTreeNode;
+  skills: SkillTreeNode;
+  templates: TemplateTreeNode;
+  workflows: WorkflowTreeNode;
 };
 
 export type GenericNode<T extends NodeKey> = NodeTypeMap[T];
 
-export type ResourceNode =
-  | CalculationNode
-  | CardTypeNode
-  | FieldTypeNode
-  | GraphModelNode
-  | GraphViewNode
-  | LinkTypeNode
-  | ReportNode
-  | SkillNode
-  | WorkflowNode
-  | TemplateNode;
+export type ResourceNode = ResourceItemTreeNode;
 export type NodeType = AnyNode['type'];
 
 // Type guard helpers for working with ResourceNode

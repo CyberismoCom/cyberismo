@@ -9,7 +9,7 @@ import { resolveTilde } from '@cyberismo/data-handler/utils/file-utils';
 import { serveStdio, type McpUser } from '@cyberismo/mcp';
 
 import { CommandWithPath } from '../lib/args.js';
-import { gitUser } from '../lib/git-user.js';
+import { gitAuthorConfig } from '../lib/git-author.js';
 import type { StartCommandOptions } from '../options.js';
 
 // The local user. Name and email default as in `cyberismo app`.
@@ -70,7 +70,7 @@ export function registerMcp(program: Command) {
       console.error(`No projects found in '${basePath}'.`);
     }
 
-    const git = await gitUser(basePath);
+    const git = await gitAuthorConfig(basePath);
     const user: McpUser = {
       id: LOCAL_USER_ID,
       name: git.name ?? DEFAULT_NAME,

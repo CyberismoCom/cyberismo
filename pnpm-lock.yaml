@@ -473,9 +473,6 @@ importers:
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
-      simple-git:
-        specifier: ^4.1.0
-        version: 4.1.0(supports-color@7.2.0)
     devDependencies:
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2

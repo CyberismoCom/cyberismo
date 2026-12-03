@@ -6,7 +6,6 @@ import { dirname, join } from 'node:path';
 
 import {
   notExportedWarning,
-  SYSTEM_ACTOR,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
@@ -202,7 +201,7 @@ export async function exportSite(
     }
   >();
   for (const prefix of prefixes) {
-    const ws = await directory.open(prefix, SYSTEM_ACTOR);
+    const ws = await directory.openAsSystem(prefix);
     const cards = await findAllCards(ws, opts);
     const attachments = await findRelevantAttachments(ws, opts);
     attachmentsByPrefix.set(prefix, { ws, attachments });
@@ -298,10 +297,7 @@ export async function exportSite(
     }
   }
   for (const prefix of prefixes) {
-    await warnLinksOutsideExport(
-      await directory.open(prefix, SYSTEM_ACTOR),
-      opts,
-    );
+    await warnLinksOutsideExport(await directory.openAsSystem(prefix), opts);
   }
   const warnings = prefixes
     .filter((prefix) => _warnings.has(prefix))

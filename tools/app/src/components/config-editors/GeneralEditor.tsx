@@ -90,7 +90,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
   });
 
   const categoryField = useEditableField({
-    initialValue: general?.category ?? node.data.category ?? '',
+    initialValue: general?.category ?? '',
     actionKey: 'update-category',
     readOnly: isDisabled,
     isLoading,
@@ -100,7 +100,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
   });
 
   const descriptionField = useEditableField({
-    initialValue: general?.description ?? node.data.description ?? '',
+    initialValue: general?.description ?? '',
     actionKey: 'update-description',
     readOnly: isDisabled,
     isLoading,

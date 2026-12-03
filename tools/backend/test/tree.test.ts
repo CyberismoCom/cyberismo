@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { QueryResult } from '@cyberismo/model';
+import type { QueryResult, ResourceTreeNode } from '@cyberismo/model';
 import { createApp } from '../src/app.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
@@ -47,4 +47,44 @@ test('GET /tree gives the app the hidden cards too, marked as hidden', async () 
   expect(
     Object.fromEntries(cards.map((card) => [card.key, card.isHidden])),
   ).toMatchObject({ decision_5: false, decision_6: true });
+});
+
+test('GET /resources/tree gives the project, its resources and template cards', async () => {
+  const response = await app.request('/api/projects/decision/resources/tree');
+  expect(response.status).toBe(200);
+
+  const tree = (await response.json()) as ResourceTreeNode[];
+  expect(tree[0]).toMatchObject({
+    type: 'general',
+    data: { cardKeyPrefix: 'decision' },
+  });
+  const group = (name: string) =>
+    tree.find((node) => node.type === 'resourceGroup' && node.name === name);
+  expect(group('workflows')).toMatchObject({
+    children: [
+      {
+        type: 'module',
+        name: 'project',
+        readOnly: false,
+        children: expect.arrayContaining([
+          expect.objectContaining({
+            name: 'decision/workflows/decision',
+            type: 'workflows',
+          }),
+        ]),
+      },
+    ],
+  });
+  expect(group('templates')).toMatchObject({
+    children: [
+      {
+        children: expect.arrayContaining([
+          expect.objectContaining({
+            name: 'decision/templates/decision',
+            children: [expect.objectContaining({ type: 'card' })],
+          }),
+        ]),
+      },
+    ],
+  });
 });

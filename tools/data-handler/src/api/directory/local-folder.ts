@@ -240,6 +240,10 @@ class LocalFolder implements ProjectDirectory {
     return Workspace.over(await this.lookup(prefix), actor, identity);
   }
 
+  async openAsSystem(prefix: string): Promise<Workspace> {
+    return this.open(prefix, SYSTEM_ACTOR);
+  }
+
   async create(
     params: CreateProjectParams,
     actor: ActorRef,

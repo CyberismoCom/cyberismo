@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { SYSTEM_ACTOR, type ProjectDirectory } from '@cyberismo/data-handler';
+import type { ProjectDirectory } from '@cyberismo/data-handler';
 import { ProjectEvents } from './project-events.js';
 
 /**
@@ -22,7 +22,7 @@ export class EventsByProject {
     if (known) {
       return known;
     }
-    const ws = await this.directory.open(prefix, SYSTEM_ACTOR);
+    const ws = await this.directory.openAsSystem(prefix);
     // Another request may have created them while this one waited.
     let events = this.events.get(prefix);
     if (!events) {

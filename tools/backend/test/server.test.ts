@@ -57,6 +57,9 @@ const empty: ProjectDirectory = {
   open: async (prefix) => {
     throw new dataHandler.ProjectNotFoundError(prefix);
   },
+  openAsSystem: async (prefix) => {
+    throw new dataHandler.ProjectNotFoundError(prefix);
+  },
   create: async () => {
     throw new Error('not supported');
   },
