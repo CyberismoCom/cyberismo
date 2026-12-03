@@ -34,14 +34,18 @@ async function expectDraftGuarded(page: Page) {
   await expect(page.locator('.cm-content')).toHaveText('Unsaved draft');
 
   const dialog = page.waitForEvent('dialog', { timeout: 10_000 });
-  // Open another card from the tree, which the in-app guard intercepts.
-  await page
+  // Open another card from the tree, which the in-app guard intercepts. The
+  // guard's confirm() is modal and can open before click() returns, and then
+  // click() waits for it to close: dismiss it before awaiting the click.
+  const click = page
     .locator('p')
     .filter({ hasText: /^Untitled page content$/ })
     .click();
   const guard = await dialog;
-  expect(guard.message()).toBe(t.navigationDialogMsg);
+  const message = guard.message();
   await guard.dismiss();
+  await click;
+  expect(message).toBe(t.navigationDialogMsg);
   await expect(page).toHaveURL(new RegExp(`/cards/${cardKey}$`));
   await expect(page.locator('.cm-content')).toHaveText('Unsaved draft');
 }
