@@ -11,7 +11,8 @@ import {
   type Trigger,
 } from './effects/define.js';
 import type { CreatedCard } from './facts.js';
-import { compareKeys, compareText, treeOrder } from './order.js';
+import { compareText } from '../../shared/utils/common-utils.js';
+import { compareKeys, treeOrder } from './order.js';
 
 /** An effect the check refused, and why. */
 export interface Refusal {

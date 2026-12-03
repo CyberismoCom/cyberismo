@@ -166,7 +166,7 @@ describe('resources.validate', () => {
 
 describe('listing resources', () => {
   it.each(resourceTypes)(
-    'lists the %s resources of the project and its modules by name',
+    "lists the project's %s resources by name, then its modules'",
     async (type) => {
       const { ws } = await open(spec);
       await ws.resources.create('x', type, newParams[type]);
@@ -174,7 +174,11 @@ describe('listing resources', () => {
       const names = await ws.resources.list(type);
 
       expect(names).toContain(`test/${type}/x`);
-      expect(names).toEqual([...names].sort());
+      const own = (name: string) => name.startsWith('test/');
+      expect(names).toEqual([
+        ...names.filter(own).sort(),
+        ...names.filter((name) => !own(name)).sort(),
+      ]);
       expect(names.every((name) => name.split('/')[1] === type)).toBe(true);
     },
   );
@@ -183,9 +187,9 @@ describe('listing resources', () => {
     const { ws } = await open(spec);
 
     expect(await ws.resources.list('workflows')).toEqual([
-      'mod/workflows/mflow',
       'test/workflows/flow',
       'test/workflows/other',
+      'mod/workflows/mflow',
     ]);
   });
 
@@ -226,6 +230,20 @@ describe('listing resources', () => {
     ).toEqual([3, 3, 3]);
     expect(await ws.resources.contents('templates')).toEqual([
       expect.objectContaining({ name: 'test/templates/tpl', numberOfCards: 1 }),
+    ]);
+  });
+
+  it("gives the project's contents in name order, then its modules'", async () => {
+    const { ws } = await open(spec);
+
+    expect(
+      (await ws.resources.contents('fieldTypes')).map((item) => item.name),
+    ).toEqual([
+      'test/fieldTypes/level',
+      'test/fieldTypes/note',
+      'test/fieldTypes/size',
+      'test/fieldTypes/spare',
+      'mod/fieldTypes/mfield',
     ]);
   });
 

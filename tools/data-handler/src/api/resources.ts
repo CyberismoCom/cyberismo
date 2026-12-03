@@ -163,7 +163,8 @@ export class Resources {
   }
 
   /**
-   * The sorted names of the resources of `type`.
+   * The names of the resources of `type`: the project's own first, then the
+   * modules', each in name order.
    * @throws DHValidationError if `type` is no resource type.
    */
   @read
@@ -173,7 +174,7 @@ export class Resources {
         `Unknown resource type '${type}'. Must be one of: ${Object.keys(this.resourceFunctions).join(', ')}`,
       );
     }
-    return this.resourceFunctions[type]().sort();
+    return this.resourceFunctions[type]();
   }
 
   /**
@@ -195,7 +196,10 @@ export class Resources {
     return [...usage];
   }
 
-  /** Copies of the contents of every readable resource of `type`. */
+  /**
+   * Copies of the contents of every readable resource of `type`: the
+   * project's own first, then the modules', each in name order.
+   */
   @read
   public async contents<T extends ResourceType>(
     type: T,
