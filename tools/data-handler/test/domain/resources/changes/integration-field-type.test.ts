@@ -13,6 +13,7 @@ import { resourceName } from '../../../../src/shared/utils/resource-utils.js';
 import { Workspace } from '../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../src/infra/tx/tx-record.js';
 import { updateCardMetadata } from '../../../../src/domain/cards/update.js';
+import { PERMIT_ALL } from '../../../../src/api/authorization.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-field-type-integration');
@@ -35,7 +36,7 @@ describe('FieldType mutation engine end-to-end', () => {
     await checkout.resources
       .byType(name, 'fieldTypes')
       .createFieldType('shortText');
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(name),
     });
@@ -57,7 +58,7 @@ describe('FieldType mutation engine end-to-end', () => {
       .byType(name, 'fieldTypes')
       .createFieldType('shortText');
     const target = resourceName(name);
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename',
       target,
       newIdentifier: 'spareRenamed',
@@ -75,7 +76,7 @@ describe('FieldType mutation engine end-to-end', () => {
     const target = resourceName(
       `${checkout.projectPrefix}/fieldTypes/finished`,
     );
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target,
       updateKey: { key: 'dataType' },
@@ -96,7 +97,7 @@ describe('FieldType mutation engine end-to-end', () => {
     // 'finished' is referenced by the decision card type's customFields.
     const name = `${checkout.projectPrefix}/fieldTypes/finished`;
     const cardTypeName = `${checkout.projectPrefix}/cardTypes/decision`;
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(name),
     });
@@ -150,7 +151,7 @@ describe('FieldType mutation engine end-to-end', () => {
       card.metadata![fieldName] = 'low';
       await updateCardMetadata(freshProject, card, card.metadata!);
     }
-    await Workspace.over(freshProject, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(freshProject, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(fieldName),
       updateKey: { key: 'enumValues' },
@@ -195,7 +196,7 @@ describe('FieldType mutation engine end-to-end', () => {
     );
     const freshProject = getTestProject(decisionRecordsPath);
     await freshProject.populateCaches();
-    await Workspace.over(freshProject, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(freshProject, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(`${freshProject.projectPrefix}/fieldTypes/testEnum`),
       updateKey: { key: 'enumValues' },
@@ -207,7 +208,7 @@ describe('FieldType mutation engine end-to-end', () => {
   });
 
   it('display-only changes route to the plain handler (no log entry)', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(`${checkout.projectPrefix}/fieldTypes/finished`),
       updateKey: { key: 'displayName' },

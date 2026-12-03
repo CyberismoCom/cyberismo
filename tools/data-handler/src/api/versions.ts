@@ -16,6 +16,7 @@ import { entryToMutationInput } from '../domain/resources/index.js';
 import { recordSettingsChange } from '../infra/tx/change-feed.js';
 import { write } from '../infra/tx/rw-lock.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
+import type { Permits } from './authorization.js';
 import { tagVersion } from '../domain/versions/index.js';
 import { errorFunction } from '../shared/utils/error-utils.js';
 
@@ -74,6 +75,7 @@ export class Versions {
     private readonly checkout: Checkout,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    private readonly permits: Permits,
   ) {}
 
   /**

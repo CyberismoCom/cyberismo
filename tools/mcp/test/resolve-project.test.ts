@@ -6,6 +6,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   ProjectNotFoundError,
   type CommitIdentity,
+  type Permits,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
@@ -21,6 +22,7 @@ function makeDirectory(projects: { prefix: string; name: string }[]) {
     open: async (
       prefix: string,
       actor: ActorRef,
+      _permits: Permits,
       identity?: CommitIdentity,
     ) => {
       if (!projects.some((p) => p.prefix === prefix)) {

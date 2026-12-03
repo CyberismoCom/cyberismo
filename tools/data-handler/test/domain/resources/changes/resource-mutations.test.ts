@@ -10,6 +10,7 @@ import { resourceName } from '../../../../src/shared/utils/resource-utils.js';
 import { copyDir, deleteDir } from '../../../../src/shared/utils/file-utils.js';
 import { Workspace } from '../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../src/api/authorization.js';
 
 const testDir = join(import.meta.dirname, 'tmp-resource-mutations');
 const fixturePath = join(testDir, 'valid', 'decision-records');
@@ -39,7 +40,7 @@ describe('ResourceMutations.apply', () => {
       },
     };
     await expect(
-      Workspace.over(checkout, SYSTEM_ACTOR).changes.apply(input),
+      Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply(input),
     ).resolves.toBeUndefined();
   });
 });

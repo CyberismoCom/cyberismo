@@ -15,6 +15,7 @@ import {
   SYSTEM_FRAME,
 } from '../../../../../src/infra/tx/tx-record.js';
 import { updateCardMetadata } from '../../../../../src/domain/cards/update.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const FIXTURE_PATH = join(
   import.meta.dirname,
@@ -56,7 +57,7 @@ describe('WorkflowRemoveStateHandler', () => {
   }
 
   it('apply removes the state and strips transitions referencing it', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(WF),
       updateKey: { key: 'states' },
@@ -75,7 +76,7 @@ describe('WorkflowRemoveStateHandler', () => {
 
   it('apply with explicit replacementValue migrates cards to that state', async () => {
     const cardKey = await seedCardInState('Rejected');
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(WF),
       updateKey: { key: 'states' },
@@ -156,7 +157,7 @@ describe('WorkflowRemoveStateHandler', () => {
 
   it('apply without replacementValue migrates cards to the new-card state', async () => {
     const cardKey = await seedCardInState('Rejected');
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(WF),
       updateKey: { key: 'states' },

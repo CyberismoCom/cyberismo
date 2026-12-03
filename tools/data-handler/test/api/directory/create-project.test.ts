@@ -17,6 +17,7 @@ import {
   isolatedGitEnv,
   projectSnapshot,
 } from '../../helpers/project-snapshot.js';
+import { PERMIT_ALL } from '../../../src/api/authorization.js';
 
 let root: string;
 
@@ -34,10 +35,16 @@ afterEach(async () => {
 
 // Offline: no default hub.
 const createOffline = (path: string, params: CreateProjectParams) =>
-  createProject(path, { ...params, skipDefaultHub: true }, SYSTEM_ACTOR, {
-    name: 'Bea',
-    email: 'bea@example.com',
-  });
+  createProject(
+    path,
+    { ...params, skipDefaultHub: true },
+    SYSTEM_ACTOR,
+    PERMIT_ALL,
+    {
+      name: 'Bea',
+      email: 'bea@example.com',
+    },
+  );
 
 const config = (path: string) =>
   JSON.parse(

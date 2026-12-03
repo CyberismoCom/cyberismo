@@ -23,6 +23,7 @@ import type {
 } from '@cyberismo/model';
 import { updateCardMetadata } from '../domain/cards/index.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
+import type { Permits } from './authorization.js';
 
 // The logger is initialized while the project loads, so the child logger is
 // taken at call time; binding it at module scope would keep the silent default.
@@ -40,6 +41,7 @@ export class Clean {
     private readonly checkout: Checkout,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    private readonly permits: Permits,
   ) {}
 
   /**

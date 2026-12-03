@@ -12,6 +12,7 @@ import { resourceName } from '../../../../../src/shared/utils/resource-utils.js'
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
 import { updateCardMetadata } from '../../../../../src/domain/cards/update.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-field-type-delete');
@@ -80,7 +81,7 @@ describe('FieldTypeDeleteHandler', () => {
       .createFieldType('shortText');
     expect(checkout.resources.exists(name)).toBe(true);
 
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(name),
     });
@@ -88,7 +89,7 @@ describe('FieldTypeDeleteHandler', () => {
   });
 
   it('deletes an in-use field type resource from disk', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(fieldName()),
     });
@@ -102,7 +103,7 @@ describe('FieldTypeDeleteHandler', () => {
         .data?.customFields?.some((f) => f.name === fieldName()),
     ).toBe(true);
 
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(fieldName()),
     });
@@ -123,7 +124,7 @@ describe('FieldTypeDeleteHandler', () => {
       .filter((c) => c.metadata?.[fieldName()] === 'a value');
     expect(before.length).toBeGreaterThan(0);
 
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(fieldName()),
     });
@@ -136,7 +137,7 @@ describe('FieldTypeDeleteHandler', () => {
 
   it('rejects deleting a module-owned field type', async () => {
     await expect(
-      Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+      Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
         kind: 'delete',
         target: resourceName('mymod/fieldTypes/dummy'),
       }),

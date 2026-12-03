@@ -10,6 +10,7 @@ import { resourceName } from '../../../../../src/shared/utils/resource-utils.js'
 import { copyDir } from '../../../../../src/shared/utils/file-utils.js';
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const FIXTURE_PATH = join(
   import.meta.dirname,
@@ -46,7 +47,7 @@ describe('WorkflowDeleteHandler', () => {
     await checkout.populateCaches();
     expect(checkout.resources.exists(unusedName)).toBe(true);
 
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(unusedName),
     });
@@ -57,7 +58,7 @@ describe('WorkflowDeleteHandler', () => {
   it('cascade-deletes dependent card types when deleting an in-use workflow', async () => {
     expect(checkout.resources.exists(DEPENDENT_CT)).toBe(true);
 
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(WF),
     });
@@ -73,7 +74,7 @@ describe('WorkflowDeleteHandler', () => {
       .filter((c) => c.metadata?.cardType === DEPENDENT_CT);
     expect(before.length).toBeGreaterThan(0);
 
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(WF),
     });
@@ -87,7 +88,7 @@ describe('WorkflowDeleteHandler', () => {
 
   it('rejects deleting a module-owned workflow', async () => {
     await expect(
-      Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+      Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
         kind: 'delete',
         target: resourceName('mymod/workflows/dummy'),
       }),
@@ -98,7 +99,7 @@ describe('WorkflowDeleteHandler', () => {
 
   it('throws when the workflow does not exist', async () => {
     await expect(
-      Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+      Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
         kind: 'delete',
         target: resourceName('decision/workflows/does-not-exist'),
       }),

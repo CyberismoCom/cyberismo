@@ -12,6 +12,7 @@ import { ConfigurationLogger } from '../../../../src/infra/replay-log/configurat
 import { resourceName } from '../../../../src/shared/utils/resource-utils.js';
 import { Workspace } from '../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../src/api/authorization.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-workflow-integration');
@@ -32,7 +33,7 @@ describe('Workflow mutation engine end-to-end', () => {
   });
 
   it('apply → log entry for a workflow rename, dependent card types rewritten', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename',
       target: resourceName(WF),
       newIdentifier: 'decision-v2',
@@ -52,7 +53,7 @@ describe('Workflow mutation engine end-to-end', () => {
   });
 
   it('apply → state removal records a log entry', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(WF),
       updateKey: { key: 'states' },
@@ -77,7 +78,7 @@ describe('Workflow mutation engine end-to-end', () => {
   });
 
   it('apply → state rename records a log entry', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(WF),
       updateKey: { key: 'states' },
@@ -103,7 +104,7 @@ describe('Workflow mutation engine end-to-end', () => {
   });
 
   it('apply → add state records NO log entry', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(WF),
       updateKey: { key: 'states' },
@@ -121,7 +122,7 @@ describe('Workflow mutation engine end-to-end', () => {
   });
 
   it('apply → transition change records NO log entry', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(WF),
       updateKey: { key: 'transitions' },
@@ -136,7 +137,7 @@ describe('Workflow mutation engine end-to-end', () => {
   });
 
   it('display-only changes route to the plain handler (no log entry)', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(WF),
       updateKey: { key: 'displayName' },
@@ -155,7 +156,7 @@ describe('Workflow mutation engine end-to-end', () => {
   });
 
   it('apply → deleting an in-use workflow cascade-deletes dependent card types and logs', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(WF),
     });

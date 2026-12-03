@@ -20,6 +20,7 @@ import { GitManager } from '../../infra/git/git-manager.js';
 import { writeJsonFile } from '../../shared/utils/json.js';
 import type { CommitIdentity } from '../../infra/tx/tx-record.js';
 import { Workspace } from '../workspace.js';
+import { PERMIT_ALL, type Permits } from '../authorization.js';
 
 // todo: Is there a easy to way to make JSON schema into a TypeScript interface/type?
 //       Check this out: https://www.npmjs.com/package/json-schema-to-ts
@@ -63,6 +64,7 @@ const gitIgnoreContent: string[] = [
  * Creates a project at `projectPath` as the actor: its files, a repository
  * with an initial commit, and unless `params.skipDefaultHub` the default hub
  * and its module list.
+ * @param permits The host's policy for the actor.
  * @param identity Git author of the actor's commits; unset makes the initial
  *   commit the Cyberismo Bot's.
  * @throws if `params` or the path is invalid, a project is there already, or
@@ -72,6 +74,7 @@ export async function createProject(
   projectPath: string,
   params: CreateProjectParams,
   actor: ActorRef,
+  permits: Permits,
   identity?: CommitIdentity,
   options?: Omit<OpenOptions, 'watchResourceChanges'>,
 ): Promise<CreateProjectResult> {
@@ -112,7 +115,10 @@ export async function createAndOpen(
 
   const outcome = params.skipDefaultHub
     ? { failures: [], warnings: [] }
-    : await addDefaultHub(Workspace.over(checkout, actor, identity));
+    : // Part of creating the project, which the actor was allowed.
+      await addDefaultHub(
+        Workspace.over(checkout, actor, PERMIT_ALL, identity),
+      );
   return {
     checkout,
     result: { path, prefix: params.prefix, ...outcome },

@@ -11,6 +11,7 @@ import { getTestProject } from '../../../../helpers/test-utils.js';
 import { resourceName } from '../../../../../src/shared/utils/resource-utils.js';
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-card-type-workflow');
@@ -34,7 +35,7 @@ describe('CardTypeWorkflowChangeHandler', () => {
 
   it('rejects incomplete mappings the same way verifyStateMapping does', async () => {
     await expect(
-      Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+      Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
         kind: 'edit' as const,
         target: resourceName(cardTypeName()),
         updateKey: { key: 'workflow' },
@@ -51,7 +52,7 @@ describe('CardTypeWorkflowChangeHandler', () => {
   });
 
   it('applies the state mapping when provided', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit' as const,
       target: resourceName(cardTypeName()),
       updateKey: { key: 'workflow' },
@@ -90,7 +91,7 @@ describe('CardTypeWorkflowChangeHandler', () => {
         .filter((c) => c.metadata?.cardType === cardTypeName())
         .map((c) => [c.key, c.metadata!.workflowState]),
     );
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit' as const,
       target: resourceName(cardTypeName()),
       updateKey: { key: 'workflow' },

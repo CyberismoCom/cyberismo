@@ -16,6 +16,7 @@ import type { ActorRef } from '@cyberismo/model';
 import { runWithCommitContext } from '../infra/tx/commit-context.js';
 import type { CommitIdentity, WriteFrame } from '../infra/tx/tx-record.js';
 import { setCheckout } from '../state/checkout/internal.js';
+import type { Permits } from './authorization.js';
 
 /** How a workspace's checkout is opened. */
 export type WorkspaceOptions = OpenOptions;
@@ -41,6 +42,7 @@ export class Workspace {
   private constructor(
     checkout: Checkout,
     public readonly actor: ActorRef,
+    private readonly permits: Permits,
     public readonly identity: CommitIdentity | undefined,
   ) {
     this.#checkout = checkout;
@@ -53,20 +55,27 @@ export class Workspace {
    * @internal
    * @param checkout Checkout the handle works on.
    * @param actor Who acts through the handle.
+   * @param permits The host's policy for the actor on this project.
    * @param identity Git author of the actor's commits; unset lets git
    *   resolve it.
    */
   public static over(
     checkout: Checkout,
     actor: ActorRef,
+    permits: Permits,
     identity?: CommitIdentity,
   ): Workspace {
-    return new Workspace(checkout, actor, identity);
+    return new Workspace(checkout, actor, permits, identity);
   }
 
   /** Card operations, as this handle's actor. */
   get cards(): Cards {
-    this.cardsFacade ??= new Cards(this.#checkout, this.actor, this.identity);
+    this.cardsFacade ??= new Cards(
+      this.#checkout,
+      this.actor,
+      this.identity,
+      this.permits,
+    );
     return this.cardsFacade;
   }
 
@@ -76,6 +85,7 @@ export class Workspace {
       this.#checkout,
       this.actor,
       this.identity,
+      this.permits,
     );
     return this.settingsFacade;
   }
@@ -86,6 +96,7 @@ export class Workspace {
       this.#checkout,
       this.actor,
       this.identity,
+      this.permits,
     );
     return this.changesFacade;
   }
@@ -97,25 +108,31 @@ export class Workspace {
       this.changes,
       this.actor,
       this.identity,
+      this.permits,
     );
     return this.resourcesFacade;
   }
 
   /** Queries and logic programs. */
   get queries(): Queries {
-    this.queriesFacade ??= new Queries(this.#checkout);
+    this.queriesFacade ??= new Queries(this.#checkout, this.permits);
     return this.queriesFacade;
   }
 
   /** Exports of cards and the project. */
   get export(): Export {
-    this.exportFacade ??= new Export(this.#checkout);
+    this.exportFacade ??= new Export(this.#checkout, this.permits);
     return this.exportFacade;
   }
 
   /** Dormant field values, as this handle's actor. */
   get clean(): Clean {
-    this.cleanFacade ??= new Clean(this.#checkout, this.actor, this.identity);
+    this.cleanFacade ??= new Clean(
+      this.#checkout,
+      this.actor,
+      this.identity,
+      this.permits,
+    );
     return this.cleanFacade;
   }
 
@@ -125,13 +142,14 @@ export class Workspace {
       this.#checkout,
       this.actor,
       this.identity,
+      this.permits,
     );
     return this.versionsFacade;
   }
 
   /** Card content rendering. */
   get render(): Render {
-    this.renderFacade ??= new Render(this.#checkout);
+    this.renderFacade ??= new Render(this.#checkout, this.permits);
     return this.renderFacade;
   }
 
@@ -141,6 +159,7 @@ export class Workspace {
       this.#checkout,
       this.actor,
       this.identity,
+      this.permits,
     );
     return this.modulesFacade;
   }

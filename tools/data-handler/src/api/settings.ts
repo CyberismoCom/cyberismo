@@ -9,6 +9,7 @@ import { recordSettingsChange } from '../infra/tx/change-feed.js';
 import { read, write } from '../infra/tx/rw-lock.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
 import { DHValidationError } from '../shared/exceptions/index.js';
+import type { Permits } from './authorization.js';
 
 /** Project settings to change; those left out stay as they are. */
 export interface SettingsUpdate {
@@ -48,6 +49,7 @@ export class Hubs {
     private readonly checkout: Checkout,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    private readonly permits: Permits,
   ) {}
 
   /**
@@ -87,8 +89,9 @@ export class Settings {
     private readonly checkout: Checkout,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    private readonly permits: Permits,
   ) {
-    this.hubs = new Hubs(checkout, actor, identity);
+    this.hubs = new Hubs(checkout, actor, identity, permits);
   }
 
   /** Project name. */

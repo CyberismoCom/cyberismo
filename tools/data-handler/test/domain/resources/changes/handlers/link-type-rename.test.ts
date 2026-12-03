@@ -14,6 +14,7 @@ import {
 import { createLinkSeededProject } from '../helpers.js';
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const tmpDir = join(import.meta.dirname, 'tmp-link-type-rename');
 
@@ -28,7 +29,7 @@ describe('LinkTypeRenameHandler', () => {
   });
 
   it('applying rewrites every card that referenced the old link type', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename' as const,
       target: resourceName(`${checkout.projectPrefix}/linkTypes/test`),
       newIdentifier: 'is-caused-by',
@@ -113,7 +114,7 @@ describe('LinkTypeRenameHandler module scope', () => {
   });
 
   it('leaves module template card links untouched by the cascade', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename' as const,
       target: resourceName(`${checkout.projectPrefix}/linkTypes/test`),
       newIdentifier: 'is-caused-by',
