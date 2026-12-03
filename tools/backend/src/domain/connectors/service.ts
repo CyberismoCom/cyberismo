@@ -15,7 +15,7 @@ export interface Connector {
 }
 
 export async function getConnectors(ws: Workspace): Promise<Connector[]> {
-  const results = await ws.queries.runQuery('connectors', 'localApp');
+  const results = await ws.queries.runQuery('connectors');
 
   // Separate connectors from items based on type field
   const connectorsMap = new Map<string, Connector>();

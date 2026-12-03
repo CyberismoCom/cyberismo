@@ -5,7 +5,7 @@ import { Command, Option } from 'commander';
 
 import { DEFAULT_HUB } from '@cyberismo/assets';
 import { resourceName } from '@cyberismo/data-handler';
-import { validContexts } from '@cyberismo/model';
+import { validContexts, type ResourceType } from '@cyberismo/model';
 
 // Resource types that have commands affecting them.
 export const Resources = [
@@ -22,7 +22,7 @@ export const Resources = [
 ];
 
 // Lookup table for plural forms for command targets that have plural form commands.
-const pluralLookUpForResources = new Map([
+const pluralLookUpForResources = new Map<string, ResourceType>([
   ['calculation', 'calculations'],
   ['cardType', 'cardTypes'],
   ['fieldType', 'fieldTypes'],
@@ -34,6 +34,15 @@ const pluralLookUpForResources = new Map([
   ['template', 'templates'],
   ['workflow', 'workflows'],
 ]);
+
+// The plural resource type of a singular one, e.g. 'workflows' for 'workflow'.
+export function pluralResourceType(singular: string): ResourceType {
+  const plural = pluralLookUpForResources.get(singular);
+  if (!plural) {
+    throw new Error(`Unknown resource type '${singular}'`);
+  }
+  return plural;
+}
 
 // Default 'sort' puts Uppercase before lowercase.
 // Make sorting case-independent.

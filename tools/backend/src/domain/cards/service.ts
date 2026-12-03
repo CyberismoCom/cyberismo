@@ -70,7 +70,7 @@ export async function getCardData(
     await ws.cards.details(key);
     const card = staticMode
       ? await getCardQueryResult(ws, key)
-      : await ws.queries.runQuery('card', 'localApp', { cardKey: key });
+      : await ws.queries.runQuery('card', { cardKey: key });
     if (card.length !== 1) {
       throw new Error('Query failed. Check card-query syntax');
     }
@@ -94,7 +94,7 @@ export async function getCardBatch(
     if (cardKeys.length === 0) {
       return {};
     }
-    const cards = await ws.queries.runQuery('card', 'localApp', { cardKeys });
+    const cards = await ws.queries.runQuery('card', { cardKeys });
     return Object.fromEntries(cards.map((card) => [card.key, card]));
   });
 }

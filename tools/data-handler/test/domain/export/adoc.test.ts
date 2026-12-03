@@ -238,11 +238,10 @@ describe('exportedTree on the site tree query', () => {
       const cardKey = start ? keyOf(keys, start) : undefined;
 
       const tree = exportedTree(
-        await ws.queries.runQuery(
-          'tree',
-          'exportedSite',
-          cardKey ? { cardKey, recursive } : {},
-        ),
+        await ws.queries.runQuery('tree', {
+          context: 'exportedSite',
+          ...(cardKey ? { cardKey, recursive } : {}),
+        }),
         { cardKey, includeHidden },
       );
 

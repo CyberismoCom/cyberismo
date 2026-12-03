@@ -49,10 +49,9 @@ export function registerCalc(program: Command) {
       const result = await onProject(
         Object.assign({}, options, program.opts()),
         (ws) =>
-          ws.queries.runLogicProgram(
-            readFileSync(filePath, 'utf-8'),
-            (options.context || 'commandLine') as Context,
-          ),
+          ws.queries.runLogicProgram(readFileSync(filePath, 'utf-8'), {
+            context: (options.context || 'commandLine') as Context,
+          }),
       );
       printJson(result);
     });

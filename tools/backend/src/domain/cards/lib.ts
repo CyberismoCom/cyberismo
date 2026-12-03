@@ -24,7 +24,11 @@ export async function allCards(
     return [];
   }
   const fetchedCards = exportedTree(
-    await ws.queries.runQuery('tree', 'exportedSite', { cardKey, recursive }),
+    await ws.queries.runQuery('tree', {
+      context: 'exportedSite',
+      cardKey,
+      recursive,
+    }),
     { cardKey, includeHidden },
   );
 

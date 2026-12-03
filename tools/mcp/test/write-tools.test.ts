@@ -417,7 +417,7 @@ describe('MCP resource write tools', () => {
 
   test('delete_resource', async () => {
     await write('delete_resource', {
-      resourceType: 'calculation',
+      resourceType: 'calculations',
       name: 'test/calculations/extra',
     });
     expect(await resourceNames('calculations')).not.toContain(

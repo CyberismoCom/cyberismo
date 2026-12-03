@@ -187,7 +187,7 @@ export async function renderCard(
 
       // Run the card query to get full details
       try {
-        const results = await ws.queries.runQuery('card', 'localApp', {
+        const results = await ws.queries.runQuery('card', {
           cardKey,
         });
         if (results.length > 0) {
@@ -400,7 +400,7 @@ function transformNotifications(
  */
 export async function getCardTree(ws: Workspace): Promise<unknown> {
   return ws.consistent(async () => {
-    const result = await ws.queries.runQuery('tree', 'localApp', {});
+    const result = await ws.queries.runQuery('tree');
     return omitHiddenCards(result);
   });
 }
