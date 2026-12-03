@@ -180,7 +180,7 @@ describe('the CLI and the backend', () => {
     return {
       status: response.status,
       body: await response.json(),
-      created: await snapshot(join(root, 'gold')),
+      created: await projectSnapshot(join(root, 'gold')),
     };
   }
 
@@ -196,17 +196,9 @@ describe('the CLI and the backend', () => {
       params.description,
       ...options.filter((option) => option !== '--autocommit'),
     ]);
-    return { output, created: await snapshot(join(folder, 'cli', 'gold')) };
-  }
-
-  // Only the CLI logs to the project.
-  async function snapshot(path: string) {
-    const { files, ...rest } = await projectSnapshot(path);
     return {
-      files: Object.fromEntries(
-        Object.entries(files).filter(([name]) => !name.startsWith('.logs/')),
-      ),
-      ...rest,
+      output,
+      created: await projectSnapshot(join(folder, 'cli', 'gold')),
     };
   }
 

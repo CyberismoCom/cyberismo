@@ -28,12 +28,7 @@ let state: { root: Logger; generation: number } = {
 let openFiles: Closable[] = [];
 
 function openFile(file: string): DestinationStream & Closable {
-  // Never create the parent: a mistyped project path must not appear on disk.
-  try {
-    mkdirSync(dirname(file));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-  }
+  mkdirSync(dirname(file), { recursive: true });
   const destination = pino.destination({
     dest: file,
     sync: true,
