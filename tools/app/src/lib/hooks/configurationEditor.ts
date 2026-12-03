@@ -24,8 +24,9 @@ type EditableFieldOptions = {
   actionKey: string;
   readOnly: boolean;
   isLoading?: boolean;
-  saveValue: (value: string) => Promise<void>;
+  saveValue: (value: string) => Promise<unknown>;
   isUpdating: (action?: string) => boolean;
+  initialDraft?: string;
 };
 
 export function useEditableField({
@@ -35,8 +36,13 @@ export function useEditableField({
   isLoading = false,
   saveValue,
   isUpdating,
+  initialDraft,
 }: EditableFieldOptions) {
-  const [value, setValue] = useSavedDraft(initialValue);
+  const [value, setValue] = useSavedDraft(
+    initialValue,
+    Object.is,
+    initialDraft,
+  );
   const dispatch = useAppDispatch();
   const { t } = useTranslation();
 

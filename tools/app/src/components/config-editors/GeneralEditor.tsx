@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Stack, Typography, Textarea, IconButton, Tooltip } from '@mui/joy';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import type { GenericNode } from '@/lib/api/types';
 import {
@@ -25,12 +26,28 @@ type GeneralEditorProps = {
   node: GenericNode<'general'>;
 };
 
+type DraftField = 'name' | 'category' | 'description' | 'gitRemoteUrl';
+type CarriedDrafts = Partial<Record<DraftField, string>>;
+
 export function GeneralEditor({ node }: GeneralEditorProps) {
   const { t } = useTranslation();
   const { general, isLoading } = useProjectSettings(undefined);
   const { publicKey } = usePublicKey();
   const { isUpdating, updateProject } = useProjectSettingsMutations();
   const isAdmin = useHasMinRole(UserRole.Admin);
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  // A prefix rename remounts this editor, so it carries unsaved edits over.
+  const [carried] = useState<CarriedDrafts>(
+    () => (location.state as { drafts?: CarriedDrafts } | null)?.drafts ?? {},
+  );
+  useEffect(() => {
+    // Without this, a reload would bring the carried edits back.
+    if (location.state) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location, navigate]);
 
   const isDisabled = Boolean(node.readOnly) || !isAdmin;
 
@@ -41,6 +58,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     isLoading,
     isUpdating,
     saveValue: (value) => updateProject({ name: value }, 'update-name'),
+    initialDraft: carried.name,
   });
 
   const cardKeyPrefixField = useEditableField({
@@ -49,8 +67,27 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     readOnly: isDisabled,
     isLoading,
     isUpdating,
-    saveValue: (value) =>
-      updateProject({ cardKeyPrefix: value }, 'update-cardKeyPrefix'),
+    saveValue: async (value) => {
+      const project = await updateProject(
+        { cardKeyPrefix: value },
+        'update-cardKeyPrefix',
+      );
+      const fields: [DraftField, typeof nameField][] = [
+        ['name', nameField],
+        ['category', categoryField],
+        ['description', descriptionField],
+        ['gitRemoteUrl', gitRemoteUrlField],
+      ];
+      const drafts: CarriedDrafts = {};
+      for (const [key, field] of fields) {
+        if (field.dirty) drafts[key] = field.value;
+      }
+      // The old prefix no longer exists, so stay on this page under the new one.
+      navigate(
+        `/projects/${encodeURIComponent(project.cardKeyPrefix)}/configuration/general`,
+        { replace: true, state: { drafts } },
+      );
+    },
   });
 
   const categoryField = useEditableField({
@@ -60,6 +97,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     isLoading,
     isUpdating,
     saveValue: (value) => updateProject({ category: value }, 'update-category'),
+    initialDraft: carried.category,
   });
 
   const descriptionField = useEditableField({
@@ -70,6 +108,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     isUpdating,
     saveValue: (value) =>
       updateProject({ description: value }, 'update-description'),
+    initialDraft: carried.description,
   });
 
   const isGitRepo = general != null && general.gitRemoteUrl !== null;
@@ -82,6 +121,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     isUpdating,
     saveValue: (value) =>
       updateProject({ gitRemoteUrl: value }, 'update-gitRemoteUrl'),
+    initialDraft: carried.gitRemoteUrl,
   });
 
   const [copied, setCopied] = useState(false);
