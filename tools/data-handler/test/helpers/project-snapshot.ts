@@ -42,9 +42,7 @@ export async function projectSnapshot(path: string) {
       .split(sep)
       .join('/');
     if (name.startsWith('.git/')) continue;
-    files[name] = name.startsWith('.logs/')
-      ? '<log>'
-      : await readFile(join(path, name), 'utf-8');
+    files[name] = await readFile(join(path, name), 'utf-8');
   }
   const commits = existsSync(join(path, '.git'))
     ? (

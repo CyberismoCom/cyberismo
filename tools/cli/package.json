@@ -35,6 +35,7 @@
     "@cyberismo/data-handler": "workspace:*",
     "@cyberismo/mcp": "workspace:*",
     "@cyberismo/model": "workspace:*",
+    "@cyberismo/node-common": "workspace:*",
     "@inquirer/confirm": "^6.4.1",
     "@inquirer/prompts": "^8.8.1",
     "cli-progress": "^3.12.0",

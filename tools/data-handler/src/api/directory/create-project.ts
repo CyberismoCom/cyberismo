@@ -13,7 +13,10 @@ import type {
   ProjectFile,
 } from '@cyberismo/model';
 import { Validate } from '../../domain/validation/index.js';
-import { Checkout, type OpenOptions } from '../../state/checkout/checkout.js';
+import {
+  Checkout,
+  type CheckoutOptions,
+} from '../../state/checkout/checkout.js';
 import { errorFunction } from '../../shared/utils/error-utils.js';
 import { isValidFolderName } from '../../shared/utils/file-utils.js';
 import { GitManager } from '../../infra/git/git-manager.js';
@@ -77,7 +80,7 @@ export async function createProject(
   actor: ActorRef,
   permits: Permits,
   identity?: CommitIdentity,
-  options?: Omit<OpenOptions, 'watchResourceChanges'>,
+  options?: Omit<CheckoutOptions, 'watchResourceChanges'>,
 ): Promise<CreateProjectResult> {
   demand(permits, { action: 'projects.create' });
   const { result } = await createAndOpen(
@@ -99,7 +102,7 @@ export async function createAndOpen(
   params: CreateProjectParams,
   actor: ActorRef,
   identity?: CommitIdentity,
-  options?: OpenOptions,
+  options?: CheckoutOptions,
 ): Promise<{ checkout: Checkout; result: CreateProjectResult }> {
   const path = resolve(projectPath);
   await writeProjectFiles(path, params);

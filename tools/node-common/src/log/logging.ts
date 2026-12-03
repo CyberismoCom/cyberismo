@@ -9,8 +9,13 @@ import type { DestinationStream, Level as LogLevel, Logger } from 'pino';
 export type { Logger, LogLevel };
 
 export type LogDestination =
-  | { file: string; level?: LogLevel }
+  /** `file` names the file per record; a new name opens it. */
+  | { file: () => string; level?: LogLevel }
   | { stream: 'stdout' | 'stderr' | DestinationStream; level?: LogLevel };
+
+interface Failable {
+  failed(): boolean;
+}
 
 interface Closable {
   end(): void;
@@ -22,34 +27,84 @@ let state: { root: Logger; generation: number } = {
 };
 let openFiles: Closable[] = [];
 
-function openFile(file: string): DestinationStream & Closable {
-  // Never create the parent: a mistyped project path must not appear on disk.
-  try {
-    mkdirSync(dirname(file));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-  }
+function openOne(file: string): DestinationStream & Closable & Failable {
+  mkdirSync(dirname(file), { recursive: true });
   const destination = pino.destination({
     dest: file,
     sync: true,
     append: true,
   });
-  // Logging must never take the process down; a failed write switches the
-  // file off so records do not pile up in memory on a failing disk.
+  // Logging must never take the process down. A failed write marks the
+  // file failed, so that `openFile` closes it and tries again later.
   let failed = false;
   destination.on('error', () => {
     failed = true;
   });
   return {
     write: (chunk) => {
-      if (!failed) destination.write(chunk);
+      if (failed) return;
+      try {
+        destination.write(chunk);
+      } catch {
+        failed = true;
+      }
     },
     end: () => destination.end(),
+    failed: () => failed,
   };
 }
 
-/** Replaces the process's log destinations. `level` defaults to 'trace'. */
-export function configureLogging(destinations: LogDestination[]): void {
+const closed: DestinationStream & Closable & Failable = {
+  write: () => {},
+  end: () => {},
+  failed: () => false,
+};
+
+// How long a file that failed stays closed before a write retries it. A file
+// fails when it cannot be opened or, where the open succeeds (Windows opens a
+// folder), when a write to it fails.
+const REOPEN_DELAY_MS = 60_000;
+
+function openFile(file: () => string): DestinationStream & Closable {
+  let name = file();
+  let current = closed;
+  let reopenAt = 0;
+  const open = () => {
+    try {
+      current = openOne(name);
+    } catch {
+      current = closed;
+      reopenAt = Date.now() + REOPEN_DELAY_MS;
+    }
+  };
+  open();
+  return {
+    write: (chunk) => {
+      const next = file();
+      if (next !== name || (current === closed && Date.now() >= reopenAt)) {
+        current.end();
+        name = next;
+        open();
+      }
+      current.write(chunk);
+      if (current.failed()) {
+        current.end();
+        current = closed;
+        reopenAt = Date.now() + REOPEN_DELAY_MS;
+      }
+    },
+    end: () => current.end(),
+  };
+}
+
+/**
+ * Replaces the process's log destinations. `level` defaults to 'trace'.
+ * Every record carries `base`, alongside pino's `pid` and `hostname`.
+ */
+export function configureLogging(
+  destinations: LogDestination[],
+  base?: Record<string, unknown>,
+): void {
   for (const file of openFiles) file.end();
   openFiles = [];
 
@@ -100,7 +155,10 @@ export function configureLogging(destinations: LogDestination[]): void {
           },
           pino.multistream(streams),
         );
-  state = { root, generation: state.generation + 1 };
+  state = {
+    root: base ? root.child(base) : root,
+    generation: state.generation + 1,
+  };
 }
 
 /** A handle that resolves the current destinations each time it logs. */

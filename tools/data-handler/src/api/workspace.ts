@@ -13,7 +13,7 @@ import { Queries } from './queries.js';
 import { Changes } from './changes.js';
 import { Resources } from './resources.js';
 import { Settings } from './settings.js';
-import type { Checkout, OpenOptions } from '../state/checkout/checkout.js';
+import type { Checkout, CheckoutOptions } from '../state/checkout/checkout.js';
 import type { ActorRef } from '@cyberismo/model';
 import { runWithCommitContext } from '../infra/tx/commit-context.js';
 import type { CommitIdentity, WriteFrame } from '../infra/tx/tx-record.js';
@@ -22,7 +22,7 @@ import { requires, type Permits } from './authorization.js';
 import { containerOf } from '../domain/cards/index.js';
 
 /** How a workspace's checkout is opened. */
-export type WorkspaceOptions = OpenOptions;
+export type WorkspaceOptions = CheckoutOptions;
 
 /**
  * One actor's handle over a shared checkout. Writes through it are the
