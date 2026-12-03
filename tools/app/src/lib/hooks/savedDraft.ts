@@ -17,13 +17,15 @@ export const deepEqual = (a: unknown, b: unknown) =>
 
 /**
  * Draft state seeded from `saved`, which follows `saved` when it changes unless
- * the draft holds an unsaved edit.
+ * the draft holds an unsaved edit. An `initialDraft` starts the draft with an
+ * unsaved edit carried over from an earlier mount.
  */
 export function useSavedDraft<T>(
   saved: T,
   equals: (a: T, b: T) => boolean = Object.is,
+  initialDraft?: T,
 ): [T, Dispatch<SetStateAction<T>>] {
-  const [draft, setDraft] = useState(saved);
+  const [draft, setDraft] = useState(initialDraft ?? saved);
   const [prevSaved, setPrevSaved] = useState(saved);
   if (!Object.is(prevSaved, saved)) {
     setPrevSaved(saved);
