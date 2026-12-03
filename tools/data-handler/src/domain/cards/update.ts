@@ -12,9 +12,13 @@ import { Validate } from '../validation/validate.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import { assertAllowed } from './guard.js';
 import { isExternalItemKey } from '../../shared/utils/card-utils.js';
-import { isPredefinedField } from '../../shared/utils/constants.js';
+import {
+  isEmptyFieldValue,
+  isPredefinedField,
+} from '../../shared/utils/constants.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { findCard } from './read.js';
+import { DHValidationError } from '../../shared/exceptions/index.js';
 
 const logger = getChildLogger({ module: 'edit' });
 
@@ -94,9 +98,11 @@ export async function updateCardMetadataKey(
     return;
   }
 
-  // Clearing a custom field removes the key entirely: absent and null both
-  // mean "no value". Predefined fields keep their stored representation.
-  const removeKey = newValue == null && !isPredefinedField(changedKey);
+  // Clearing a custom field removes the key entirely: absent, null and an empty
+  // string all mean "no value". Predefined fields keep their stored
+  // representation.
+  const removeKey =
+    isEmptyFieldValue(newValue) && !isPredefinedField(changedKey);
   if (removeKey) {
     if (!(changedKey in card.metadata)) {
       return;
@@ -119,12 +125,13 @@ export async function updateCardMetadataKey(
       ? await validateCard(checkout, card)
       : '';
   if (invalidCard.length !== 0) {
-    throw new Error(invalidCard);
+    throw new DHValidationError(invalidCard);
   }
 
-  // A metadata write cannot relocate a card, so there is nothing structural
-  // to follow up here; moving a card is moveCard's job.
+  // A metadata write cannot relocate a card, so the card's own facts are all
+  // there is to follow up here; moving a card is moveCard's job.
   await saveCardMetadata(checkout, card);
+  await checkout.handleCardChanged(card);
 }
 
 /**
@@ -175,7 +182,7 @@ export async function editCardMetadata(
   newValue: MetadataContent,
 ) {
   if (!changedKey) {
-    throw new Error(`Changed key cannot be empty`);
+    throw new DHValidationError(`Changed key cannot be empty`);
   }
 
   const card = findCard(checkout, cardKey);
@@ -208,7 +215,7 @@ function assertFieldIsEditable(
   // Clearing is always allowed: removing a stored value can only move the
   // card towards validity, and it is the only way out when a card type
   // change has turned an existing value into a validation error.
-  if (newValue == null) {
+  if (isEmptyFieldValue(newValue)) {
     return;
   }
   if (!card.metadata?.cardType) {
@@ -229,7 +236,7 @@ function assertFieldIsEditable(
     return;
   }
   if (customField?.isCalculated && !customField.enableOverride) {
-    throw new Error(
+    throw new DHValidationError(
       `Cannot edit calculated field '${fieldName}'; the card type does not enable override for it`,
     );
   }
@@ -246,14 +253,14 @@ export async function addLabel(
   label: string,
 ) {
   if (!Validate.isValidLabelName(label)) {
-    throw new Error(`Not a valid label name'`);
+    throw new DHValidationError(`Not a valid label name'`);
   }
 
   const card = findCard(checkout, cardKey);
   const labels = structuredClone(card.metadata?.labels) ?? [];
 
   if (labels.includes(label)) {
-    throw new Error('Label already exists');
+    throw new DHValidationError('Label already exists');
   }
 
   labels.push(label);
@@ -270,13 +277,15 @@ export async function removeLabel(
   let labels = card.metadata?.labels ?? [];
 
   if (!label && labels.length !== 1) {
-    throw new Error(
+    throw new DHValidationError(
       `No label given and ${labels.length === 0 ? 'there are no labels' : 'there are multiple labels'}`,
     );
   }
 
   if (labels.length !== 1 && !labels.includes(label)) {
-    throw new Error(`Label '${label}' does not exist in card ${cardKey}`);
+    throw new DHValidationError(
+      `Label '${label}' does not exist in card ${cardKey}`,
+    );
   }
   // remove all labels if there is only 1, otherwise remove all given labels
   labels =
@@ -304,14 +313,14 @@ export async function addLink(
   direction?: 'outbound' | 'inbound',
 ) {
   if (source === destination) {
-    throw new Error('Cannot link card to itself');
+    throw new DHValidationError('Cannot link card to itself');
   }
 
   const isExternalSource = isExternalItemKey(source);
   const isExternalDestination = isExternalItemKey(destination);
 
   if (isExternalSource && isExternalDestination) {
-    throw new Error(
+    throw new DHValidationError(
       'Cannot create link between two external items. One must be a card.',
     );
   }
@@ -383,7 +392,7 @@ async function createLocalLink(
       l.linkDescription === linkDescription,
   );
   if (existingLink) {
-    throw new Error(
+    throw new DHValidationError(
       `Link from card '${source}' to card '${destination}' already exists`,
     );
   }
@@ -401,7 +410,7 @@ async function createLocalLink(
 /**
  * Gets the link type object and validates link description is allowed.
  */
-function getLinkTypeWithValidation(
+export function getLinkTypeWithValidation(
   checkout: Checkout,
   linkType: string,
   linkDescription?: string,
@@ -411,7 +420,9 @@ function getLinkTypeWithValidation(
     .show();
 
   if (!linkTypeObject.enableLinkDescription && linkDescription !== undefined) {
-    throw new Error(`Link type '${linkType}' does not allow link description`);
+    throw new DHValidationError(
+      `Link type '${linkType}' does not allow link description`,
+    );
   }
 
   return linkTypeObject;
@@ -420,7 +431,7 @@ function getLinkTypeWithValidation(
 /**
  * Validates that a card type is allowed as source or destination for a link type.
  */
-function validateCardTypeForLink(
+export function validateCardTypeForLink(
   checkout: Checkout,
   cardType: string,
   linkTypeObject: {
@@ -436,7 +447,7 @@ function validateCardTypeForLink(
       : linkTypeObject.destinationCardTypes;
 
   if (allowedTypes.length > 0 && !allowedTypes.includes(cardType)) {
-    throw new Error(
+    throw new DHValidationError(
       `Card type '${cardType}' cannot be used as ${role} with link type '${linkType}'`,
     );
   }
@@ -463,7 +474,7 @@ async function createExternalLink(
   const externalItemKey = rest.join(':');
 
   if (!connector || !externalItemKey) {
-    throw new Error(
+    throw new DHValidationError(
       `Invalid external item format: '${externalItem}'. Expected 'connector:itemKey'.`,
     );
   }
@@ -491,7 +502,7 @@ async function createExternalLink(
     linkTypeObject.destinationConnectors.length > 0 &&
     !linkTypeObject.destinationConnectors.includes(connector)
   ) {
-    throw new Error(
+    throw new DHValidationError(
       `Link type '${linkType}' does not support links to connector '${connector}'`,
     );
   }
@@ -506,7 +517,7 @@ async function createExternalLink(
       l.linkDescription === linkDescription,
   );
   if (existingLink) {
-    throw new Error(
+    throw new DHValidationError(
       `External link from card '${cardKey}' to '${connector}:${externalItemKey}' already exists`,
     );
   }
@@ -542,7 +553,7 @@ export async function removeLink(
   const isExternalDestination = isExternalItemKey(destination);
 
   if (isExternalSource && isExternalDestination) {
-    throw new Error(
+    throw new DHValidationError(
       'Cannot remove link between two external items. One must be a card.',
     );
   }
@@ -588,10 +599,23 @@ async function removeLocalLink(
       (l.linkDescription ?? '') === (linkDescription ?? ''),
   );
   if (!link) {
-    throw new Error(
-      linkType
-        ? `Link from '${source}' to '${destination}' with link type '${linkType}' not found`
-        : `Link from '${source}' to '${destination}' not found`,
+    const described =
+      !linkDescription &&
+      sourceCard.metadata?.links.some(
+        (l) =>
+          l.cardKey === destination &&
+          l.linkType === (linkType ?? '') &&
+          l.linkDescription,
+      );
+    throw new DHValidationError(
+      (linkType
+        ? `Link from '${source}' to '${destination}' with link type '${linkType}'`
+        : `Link from '${source}' to '${destination}'`) +
+        (linkDescription ? ` and description '${linkDescription}'` : '') +
+        ' not found' +
+        (described
+          ? '. A link of this type has a description; pass it to remove the link'
+          : ''),
     );
   }
 
@@ -619,7 +643,7 @@ async function removeExternalLink(
   const externalItemKey = rest.join(':');
 
   if (!connector || !externalItemKey) {
-    throw new Error(
+    throw new DHValidationError(
       `Invalid external item format: '${externalItem}'. Expected 'connector:itemKey'.`,
     );
   }
@@ -636,7 +660,7 @@ async function removeExternalLink(
   const extLink = card.metadata?.externalLinks?.find(matches);
 
   if (!extLink) {
-    throw new Error(
+    throw new DHValidationError(
       `External link from '${cardKey}' to '${connector}:${externalItemKey}' ${linkType ? `with link type '${linkType}' ` : ''}not found`,
     );
   }

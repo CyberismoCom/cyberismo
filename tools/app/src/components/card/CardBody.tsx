@@ -30,8 +30,8 @@ import { isEdited } from '@/lib/slices/pageState';
 import { addNotification } from '@/lib/slices/notifications';
 
 import { renderCardHtml } from '@/components/card/renderCardContent';
-import type { CardResponse } from '@/lib/api/types';
-import type { CardAttachment } from '@cyberismo/model';
+import type { CardView } from '@/lib/api/types';
+import type { CardAttachment, RenderedParts } from '@cyberismo/model';
 import {
   addAttachment,
   handleAttachmentDrop,
@@ -55,7 +55,7 @@ const editorExtensions = [
 ];
 
 type CardBodyProps = {
-  card: CardResponse;
+  card: CardView;
   /** The card's content, already converted from AsciiDoc by the owning layout. */
   htmlContent: string;
   preview?: boolean;
@@ -90,7 +90,10 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
     const [cmView, setCmView] = useState<EditorView | null>(null);
     const [cmEditor, setCmEditor] = useState<HTMLDivElement | null>(null);
     const [previewing, setPreviewing] = useState(false);
-    const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+    const [previewHtml, setPreviewHtml] = useState<{
+      html: string;
+      parts: RenderedParts;
+    } | null>(null);
 
     const canEdit = !preview && !!onContentSave && canEditRole;
 
@@ -167,8 +170,11 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
       setPreviewing(true);
       setPreviewHtml(null);
       try {
-        const adoc = await parseContent(card.key, editContentRef.current);
-        setPreviewHtml(await adocToHtml(adoc, card.key));
+        const parsed = await parseContent(card.key, editContentRef.current);
+        setPreviewHtml({
+          html: await adocToHtml(parsed.adocContent, card.key),
+          parts: parsed.parts,
+        });
       } catch {
         setPreviewing(false);
         dispatch(addNotification({ message: t('error'), type: 'error' }));
@@ -201,14 +207,15 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
       setContentRef(node);
     }, []);
 
-    const renderHtml = (html: string) =>
+    const renderHtml = (html: string, parts: RenderedParts) =>
       renderCardHtml(html, {
+        parts,
         macroKey: card.key,
         preview,
         downloadName: card.title,
       });
 
-    const renderedBody = renderHtml(htmlContent);
+    const renderedBody = renderHtml(htmlContent, card.parts);
     const isEmpty = !htmlContent.trim();
 
     return (
@@ -217,7 +224,7 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
           <Box
             border="1px solid"
             borderColor="primary.outlinedBorder"
-            borderRadius={6}
+            borderRadius="sm"
             padding={{ xs: 1, sm: 1.5 }}
             sx={{
               '& .cm-gutters': {
@@ -257,7 +264,7 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
                   </Tooltip>
                 </Box>
                 <Box sx={{ gridArea: 'toolbar', minWidth: 0 }}>
-                  <AsciiDocToolbar view={cmView} />
+                  <AsciiDocToolbar view={cmView} cardKey={card.key} />
                 </Box>
                 <Stack
                   direction="row"
@@ -292,7 +299,9 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
                       <CircularProgress size="sm" />
                     </Stack>
                   ) : (
-                    <div className="doc">{renderHtml(previewHtml)}</div>
+                    <div className="doc">
+                      {renderHtml(previewHtml.html, previewHtml.parts)}
+                    </div>
                   )}
                 </Box>
               ) : (
@@ -329,7 +338,7 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
           <Box
             border="1px solid"
             borderColor="neutral.outlinedBorder"
-            borderRadius={6}
+            borderRadius="sm"
             padding={{ xs: 1, sm: 1.5 }}
             position="relative"
             minHeight={56}
@@ -346,6 +355,7 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
                 <IconButton
                   className="edit-icon-button"
                   data-cy="editBodyButton"
+                  aria-label={t('editContent')}
                   size="sm"
                   variant="soft"
                   color="primary"

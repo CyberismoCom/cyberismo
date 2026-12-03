@@ -15,12 +15,16 @@ import { join } from 'node:path';
 import { mkdirSync, rmSync } from 'node:fs';
 
 import Handlebars from 'handlebars';
+import { schemas } from '@cyberismo/assets';
+import {
+  MAX_ACTION_PROGRAM_LENGTH,
+  MAX_ACTION_PROGRAMS,
+} from '@cyberismo/model';
 import BaseMacro from '../../../src/domain/macros/base-macro.js';
 import { copyDir } from '../../../src/shared/utils/file-utils.js';
 import { getTestProject } from '../../helpers/test-utils.js';
 import {
   createAdmonition,
-  createHtmlPlaceholder,
   createMacro,
   evaluateMacros,
   registerMacros,
@@ -28,6 +32,7 @@ import {
 } from '../../../src/domain/macros/registry.js';
 import type { Checkout } from '../../../src/state/checkout/checkout.js';
 import TaskQueue from '../../../src/domain/macros/task-queue.js';
+import { RenderParts } from '../../../src/domain/macros/parts.js';
 
 import { MAX_LEVEL_OFFSET, ROOT } from '../../../src/shared/utils/constants.js';
 
@@ -46,7 +51,6 @@ class TestMacro extends BaseMacro {
     super(
       {
         name: 'testName',
-        tagName: 'test-tag-name',
         schema,
       },
       new TaskQueue(),
@@ -143,13 +147,18 @@ describe('macros', () => {
     });
     describe('createCards', () => {
       it('createCards inject (success)', async () => {
-        const result = await evaluateMacros(validAdoc, {
-          mode: 'inject',
-          checkout,
-          cardKey: '',
-          context: 'localApp',
-        });
-        expect(result).toContain('<create-cards');
+        const parts = new RenderParts();
+        const { content: result } = parts.finish(
+          await evaluateMacros(validAdoc, {
+            mode: 'inject',
+            checkout,
+            cardKey: '',
+            context: 'localApp',
+            parts,
+          }),
+        );
+        expect(result).toMatch(/\ncyberismo-part::[0-9a-f]{64}\[\]\n/);
+        expect(result).not.toContain('<create-cards');
       });
       it('createCards static (success)', async () => {
         const result = await evaluateMacros(validAdoc, {
@@ -158,7 +167,7 @@ describe('macros', () => {
           cardKey: '',
           context: 'localApp',
         });
-        expect(result).not.toContain('<create-cards>');
+        expect(result).not.toContain('cyberismo-part');
       });
       it('createCards exportSite (success)', async () => {
         const result = await evaluateMacros(validAdoc, {
@@ -167,7 +176,169 @@ describe('macros', () => {
           cardKey: '',
           context: 'localApp',
         });
-        expect(result).not.toContain('<create-cards');
+        expect(result).not.toContain('cyberismo-part');
+      });
+    });
+    describe('createLinks', () => {
+      const query =
+        'result(X) :- projectCard(X).\nselect(1, "results", "title").';
+      const linksAdoc = (body: string, q: string) => `
+{{#createLinks}}
+  ${body},
+  "query": {{#quoted}}
+${q}
+{{/quoted}}
+{{/createLinks}}`;
+      const run = (
+        mode: Mode,
+        body: string,
+        q = query,
+        parts = new RenderParts(),
+      ) =>
+        evaluateMacros(linksAdoc(body, q), {
+          mode,
+          checkout,
+          cardKey: '',
+          context: 'localApp',
+          parts,
+        });
+      const valid = '"linkType": "decision/linkTypes/testTypes"';
+
+      it.each(['static', 'staticSite'] as const)(
+        'renders nothing in %s mode',
+        async (mode) => {
+          expect((await run(mode, valid)).trim()).toBe('');
+        },
+      );
+
+      it('passes the query through quoted in the part', async () => {
+        const parts = new RenderParts();
+        const finished = parts.finish(await run('inject', valid, query, parts));
+        const id = /cyberismo-part::([0-9a-f]{64})\[\]/.exec(
+          finished.content,
+        )![1];
+        expect(finished.parts[id]).toEqual({
+          kind: 'macro',
+          macro: 'createLinks',
+          options: { linkType: 'decision/linkTypes/testTypes', query },
+        });
+      });
+
+      it.each([
+        [
+          'unknown link type',
+          '"linkType": "decision/linkTypes/nope"',
+          /does not exist/,
+        ],
+        [
+          'description on a link type that does not allow one',
+          `${valid}, "linkDescription": "why"`,
+          /does not allow link description/,
+        ],
+        ['an empty query', valid, /query/, ''],
+      ])('rejects %s', async (_, body, message, q = query) => {
+        await expect(run('validate', body, q)).rejects.toThrow(message);
+      });
+
+      it('shows a macro error instead of the button when viewed', async () => {
+        const result = await run(
+          'inject',
+          '"linkType": "decision/linkTypes/nope"',
+        );
+        expect(result).not.toContain('<create-links');
+        expect(result).toMatch(/does not exist/);
+      });
+
+      it('accepts an empty description', async () => {
+        await expect(
+          run('validate', `${valid}, "linkDescription": ""`),
+        ).resolves.toBeDefined();
+      });
+
+      // testTypes: decision cards as source, simplepage cards as destination
+      it.each([
+        ['an outbound link from a decision card', '"cardKey": "decision_6"'],
+        [
+          'an inbound link to a simplepage card',
+          '"cardKey": "decision_5", "direction": "inbound"',
+        ],
+      ])('accepts %s', async (_, card) => {
+        await expect(
+          run('validate', `${valid}, ${card}`),
+        ).resolves.toBeDefined();
+      });
+
+      it.each([
+        [
+          'a card that does not exist',
+          '"cardKey": "decision_999"',
+          /card 'decision_999' does not exist/,
+        ],
+        [
+          'a card type the link type does not allow as source',
+          '"cardKey": "decision_5"',
+          /cannot be used as source/,
+        ],
+        [
+          'a card type the link type does not allow as destination',
+          '"cardKey": "decision_6", "direction": "inbound"',
+          /cannot be used as destination/,
+        ],
+      ])('rejects %s', async (_, card, message) => {
+        await expect(run('validate', `${valid}, ${card}`)).rejects.toThrow(
+          message,
+        );
+      });
+
+      it('checks the card holding the macro when cardKey is left out', async () => {
+        await expect(
+          evaluateMacros(linksAdoc(valid, query), {
+            mode: 'validate',
+            checkout,
+            cardKey: 'decision_5',
+            context: 'localApp',
+          }),
+        ).rejects.toThrow(/cannot be used as source/);
+      });
+    });
+    describe('action', () => {
+      const actionAdoc = `
+{{#action}}
+  "buttonLabel": "Go",
+  "actions": [{{#quoted}}a.{{/quoted}}]
+{{/action}}`;
+      const run = (mode: Mode) =>
+        evaluateMacros(actionAdoc, {
+          mode,
+          checkout,
+          cardKey: 'decision_5',
+          context: 'localApp',
+        });
+
+      it("the action macro's schema holds the limits of an action", () => {
+        const schema = schemas.find(
+          (schema) => schema.$id === 'actionMacroSchema',
+        );
+        expect(schema?.properties).toMatchObject({
+          actions: {
+            minItems: 1,
+            maxItems: MAX_ACTION_PROGRAMS,
+            items: { minLength: 1, maxLength: MAX_ACTION_PROGRAM_LENGTH },
+          },
+        });
+      });
+
+      it('action in card content is a validation error', async () => {
+        await expect(run('validate')).rejects.toThrow(
+          /only in report templates/,
+        );
+      });
+
+      it('action in card content renders a warning in inject mode', async () => {
+        const result = await run('inject');
+        expect(result).not.toContain('<action-button');
+        expect(result).toContain('[WARNING]');
+        expect(result).toMatch(/only in report templates/);
       });
     });
     describe('raw', () => {
@@ -1017,7 +1188,7 @@ Some content here`;
         },
         {
           mode: 'staticSite',
-          expected: 'link:/cards/xref-test-card[Test Card for Cross Reference]',
+          expected: 'xref:xref-test-card.adoc[]',
         },
       ].forEach(({ mode, expected }) => {
         it(`xrefMacro ${mode} (success)`, async () => {
@@ -1036,23 +1207,26 @@ Some content here`;
         });
       });
 
-      it('xrefMacro with non-existent card should return warning message', async () => {
-        const macro = `{{#xref}}"cardKey": "non-existent-card"{{/xref}}`;
-        const result = await evaluateMacros(macro, {
-          mode: 'static',
-          checkout,
-          cardKey: '',
-          context: 'localApp',
-        });
+      it.each(['static', 'staticSite'] as const)(
+        'xrefMacro %s with non-existent card should return warning message',
+        async (mode) => {
+          const macro = `{{#xref}}"cardKey": "non-existent-card"{{/xref}}`;
+          const result = await evaluateMacros(macro, {
+            mode,
+            checkout,
+            cardKey: '',
+            context: 'localApp',
+          });
 
-        expect(result).toContain('.Macro Error');
-        expect(result).toContain('Card key non-existent-card not found');
+          expect(result).toContain('.Macro Error');
+          expect(result).toContain('Card key non-existent-card not found');
 
-        // Should have attempted to fetch the non-existent card
-        expect(cardDetailsByIdStub.calledWith('non-existent-card')).toEqual(
-          true,
-        );
-      });
+          // Should have attempted to fetch the non-existent card
+          expect(cardDetailsByIdStub.calledWith('non-existent-card')).toEqual(
+            true,
+          );
+        },
+      );
 
       it('xrefMacro error in the middle of text renders warning as its own block', async () => {
         const content = `tekstiä {{#xref}}"cardKey": "non-existent-card"{{/xref}} lisää tekstiä`;
@@ -1303,54 +1477,6 @@ Some content here`;
     });
   });
   describe('adoc helpers', () => {
-    it('createHtmlPlaceholder (success)', () => {
-      const options = {
-        test: 'test-data',
-      };
-
-      const result = createHtmlPlaceholder(macro.metadata, options);
-      expect(result).toContain('test-tag-name');
-      expect(result).toContain('key="macro-');
-      expect(result).toContain('options="');
-
-      const optionsBase64 = Buffer.from(
-        JSON.stringify(options),
-        'utf-8',
-      ).toString('base64');
-
-      expect(result).toContain(optionsBase64);
-    });
-    it('createHtmlPlaceholder (success) without data', () => {
-      // note: depends on the order of execution
-      const result = createHtmlPlaceholder(macro.metadata, {});
-      expect(result).toContain('test-tag-name');
-      expect(result).toContain('key="macro-');
-      expect(result).toContain('options="');
-
-      const optionsBase64 = Buffer.from(JSON.stringify({}), 'utf-8').toString(
-        'base64',
-      );
-      expect(result).toContain(optionsBase64);
-    });
-    it('createHtmlPlaceholder with nested objects (dot notation)', () => {
-      const options = {
-        key: 'test',
-        anotherKey: {
-          key1: 'test',
-          key2: 'test2',
-          nested: {
-            deepValue: 'deep',
-          },
-        },
-      };
-      const result = createHtmlPlaceholder(macro.metadata, options);
-
-      const optionsBase64 = Buffer.from(
-        JSON.stringify(options),
-        'utf-8',
-      ).toString('base64');
-      expect(result).toContain(optionsBase64);
-    });
     it('createAdmonition (success)', () => {
       const result = createAdmonition('WARNING', 'test-title', 'test-content');
       expect(result).toEqual(

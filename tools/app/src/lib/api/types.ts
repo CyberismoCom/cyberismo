@@ -18,16 +18,21 @@ import type {
   ProjectModuleInfo,
   ResourceFolderType,
   QueryResult,
+  RenderedCardContent,
+  RenderedParts,
 } from '@cyberismo/model';
 import type { SWRResponse } from 'swr';
 import { RESOURCES } from '@/lib/constants';
 
-export type CardResponse = {
+/** The card query result joined with its rendered content and stored source. */
+export type CardView = QueryResult<'card'> & {
   adocContent: string;
+  /** The parts the server sent with `adocContent`, by id. */
+  parts: RenderedParts;
   rawContent: string;
   attachments: CardAttachment[];
   path: string;
-} & QueryResult<'card'>;
+};
 
 export type LogicProgramResponse = {
   logicProgram: string;
@@ -61,7 +66,9 @@ export type WorkflowGraphResponse = {
 
 export type Resources = {
   project: Project;
-  card: CardResponse;
+  card: QueryResult<'card'>;
+  cardContent: RenderedCardContent;
+  cardSource: Card;
   connectors: Connector[];
   fieldTypes: FieldTypes;
   cardType: CardType;
@@ -84,6 +91,8 @@ export type AdditionalState = {
 };
 
 export type AdditionalProperties = {
+  /** `error` when there is nothing to show in its place; see loadError. */
+  loadError: SWRResponse['error'];
   callUpdate: <T>(fn: () => Promise<T>, key2?: string) => Promise<T>;
   isUpdating: (key2?: string) => boolean;
 };

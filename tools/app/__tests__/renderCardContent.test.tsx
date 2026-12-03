@@ -10,6 +10,41 @@ vi.mock('@/lib/hooks/theme', () => ({
   useIsDarkMode: vi.fn(() => false),
 }));
 
+vi.mock('@/lib/api', () => ({
+  useCard: () => ({
+    card: {
+      key: 'k_1',
+      title: 'Card',
+      cardType: 'm/cardTypes/t',
+      workflowState: 'Draft',
+      fields: ['a', 'b'].map((key) => ({
+        key: `m/fieldTypes/${key}`,
+        value: key.toUpperCase(),
+        dataType: 'shortText',
+        fieldDisplayName: key,
+        fieldDescription: '',
+        isCalculated: false,
+        isOverridable: false,
+        enumValues: [],
+      })),
+      deniedOperations: { editField: [], transition: [] },
+    },
+    error: undefined,
+  }),
+  useCardMutations: () => ({ updateCard: vi.fn(), isUpdating: () => false }),
+  useProject: () => ({ project: undefined }),
+}));
+vi.mock('@/lib/auth', () => ({
+  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
+  useHasMinRole: () => true,
+}));
+vi.mock('@/lib/hooks', async (importOriginal) => ({
+  ...(await importOriginal<typeof HooksModule>()),
+  useAppDispatch: () => vi.fn(),
+  useErrorNotification: () => async (fn: () => Promise<unknown>) => fn(),
+}));
+import type * as HooksModule from '@/lib/hooks';
+
 vi.mock('mermaid', () => ({
   default: {
     initialize: vi.fn(),
@@ -18,6 +53,7 @@ vi.mock('mermaid', () => ({
 }));
 
 import { renderCardHtml } from '@/components/card/renderCardContent';
+import type { RenderedParts } from '@cyberismo/model';
 
 const graphWrapper = (id: string) =>
   `<div class="cyberismo-svg-wrapper" data-type="cyberismo-svg-wrapper"><svg id="${id}" viewBox="0 0 10 10"></svg></div>`;
@@ -37,11 +73,15 @@ const CARD_B = `
 <div class="paragraph"><p>Another card</p></div>
 ${graphWrapper('graph-b1')}`;
 
+// The parts the server sent, as the macros in the HTML refer to them.
+const PARTS: RenderedParts = {};
+
 function Content({ html }: { html: string }) {
   return (
     <BrowserRouter>
       <div className="doc">
         {renderCardHtml(html, {
+          parts: PARTS,
           macroKey: 'test_card',
           preview: false,
           downloadName: 'Test card',
@@ -59,6 +99,52 @@ describe('renderCardHtml', () => {
     expect(container.querySelectorAll('[data-cy="svg-controls"]')).toHaveLength(
       2,
     );
+  });
+
+  describe('macro identity', () => {
+    const field = (name: string) => {
+      const id = name.charCodeAt(0).toString(16).padStart(64, '0');
+      PARTS[id] = {
+        kind: 'macro',
+        macro: 'field',
+        options: {
+          cardKey: 'k_1',
+          field: `m/fieldTypes/${name}`,
+          showLabel: false,
+          display: 'row',
+        },
+      };
+      return `<cyberismo-part data-part-id="${id}"></cyberismo-part>`;
+    };
+    const A = field('a');
+    const B = field('b');
+
+    // A draft is state in the macro, so a remount on re-render loses it.
+    it.each([
+      {
+        name: 'a macro inserted before the open one',
+        before: [A],
+        after: [B, A],
+        open: 'A',
+      },
+      {
+        name: 'identical macros re-rendered unchanged',
+        before: [A, A],
+        after: [A, A],
+        open: 'A',
+        index: 1,
+      },
+    ])('keeps a draft across $name', ({ before, after, open, index = 0 }) => {
+      const { rerender } = render(<Content html={before.join('')} />);
+      fireEvent.click(screen.getAllByText(open)[index]);
+      fireEvent.change(screen.getByRole('textbox'), {
+        target: { value: 'draft' },
+      });
+
+      rerender(<Content html={after.join('')} />);
+
+      expect(screen.getByRole('textbox', { name: 'a' })).toHaveValue('draft');
+    });
   });
 
   // Regression: navigating A -> B -> A leaked orphaned control bars because
@@ -95,6 +181,57 @@ describe('renderCardHtml', () => {
     expect(container.querySelectorAll('[data-cy="svg-controls"]')).toHaveLength(
       1,
     );
+  });
+
+  it('wraps tables in a scroll container and keeps their attributes', () => {
+    const { container } = render(
+      <Content
+        html={
+          '<table class="tableblock frame-all grid-all stretch">' +
+          '<colgroup><col width="50%"><col width="50%"></colgroup>' +
+          '<tbody><tr><td>a</td><td>b</td></tr></tbody></table>'
+        }
+      />,
+    );
+
+    const table = container.querySelector('.tablecontainer > table');
+    expect(table).toHaveClass('tableblock', 'frame-all', 'grid-all', 'stretch');
+    expect(table?.querySelector('col')).toHaveAttribute('width', '50%');
+    expect(container.querySelectorAll('.tablecontainer')).toHaveLength(1);
+  });
+
+  // Asciidoctor output of a checklist with the role "steps":
+  // [.steps]
+  // * [x] Done
+  // * [ ] Next
+  //   ** [ ] Nested
+  it('marks checklist items as checked or unchecked, and keeps the role', () => {
+    const { container } = render(
+      <Content
+        html={
+          '<div class="ulist checklist steps"><ul class="checklist">' +
+          '<li><p><i class="fa fa-check-square-o"></i> Done</p></li>' +
+          '<li><p><i class="fa fa-square-o"></i> Next</p>' +
+          '<div class="ulist checklist"><ul class="checklist">' +
+          '<li><p><i class="fa fa-square-o"></i> Nested</p></li>' +
+          '</ul></div></li>' +
+          '</ul></div>'
+        }
+      />,
+    );
+
+    const steps = container.querySelector('.ulist.checklist.steps');
+    expect(steps).not.toBeNull();
+    const items = steps!.querySelectorAll(':scope > ul > li');
+    expect(items).toHaveLength(2);
+    expect(
+      items[0].querySelector(':scope > p > .checklist-marker--checked'),
+    ).not.toBeNull();
+    expect(
+      items[1].querySelector(':scope > p > .checklist-marker--unchecked'),
+    ).not.toBeNull();
+    expect(container.querySelectorAll('.checklist-marker')).toHaveLength(3);
+    expect(container.querySelector('i.fa')).toBeNull();
   });
 
   // Passthrough blocks put author-written HTML straight into the card, so the

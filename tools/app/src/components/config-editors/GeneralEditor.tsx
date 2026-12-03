@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Stack, Typography, Textarea, IconButton, Tooltip } from '@mui/joy';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import type { GenericNode } from '@/lib/api/types';
 import {
@@ -19,10 +20,14 @@ import ModulesSection from './ModulesSection';
 import TextInput from './fields/TextInput';
 import TextareaInput from './fields/TextareaInput';
 import { UserRole, useHasMinRole } from '@/lib/auth';
+import { FORM_FIELD_MAX_WIDTH } from '@/lib/constants';
 
 type GeneralEditorProps = {
   node: GenericNode<'general'>;
 };
+
+type DraftField = 'name' | 'category' | 'description' | 'gitRemoteUrl';
+type CarriedDrafts = Partial<Record<DraftField, string>>;
 
 export function GeneralEditor({ node }: GeneralEditorProps) {
   const { t } = useTranslation();
@@ -30,6 +35,19 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
   const { publicKey } = usePublicKey();
   const { isUpdating, updateProject } = useProjectSettingsMutations();
   const isAdmin = useHasMinRole(UserRole.Admin);
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  // A prefix rename remounts this editor, so it carries unsaved edits over.
+  const [carried] = useState<CarriedDrafts>(
+    () => (location.state as { drafts?: CarriedDrafts } | null)?.drafts ?? {},
+  );
+  useEffect(() => {
+    // Without this, a reload would bring the carried edits back.
+    if (location.state) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location, navigate]);
 
   const isDisabled = Boolean(node.readOnly) || !isAdmin;
 
@@ -40,6 +58,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     isLoading,
     isUpdating,
     saveValue: (value) => updateProject({ name: value }, 'update-name'),
+    initialDraft: carried.name,
   });
 
   const cardKeyPrefixField = useEditableField({
@@ -48,8 +67,27 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     readOnly: isDisabled,
     isLoading,
     isUpdating,
-    saveValue: (value) =>
-      updateProject({ cardKeyPrefix: value }, 'update-cardKeyPrefix'),
+    saveValue: async (value) => {
+      const project = await updateProject(
+        { cardKeyPrefix: value },
+        'update-cardKeyPrefix',
+      );
+      const fields: [DraftField, typeof nameField][] = [
+        ['name', nameField],
+        ['category', categoryField],
+        ['description', descriptionField],
+        ['gitRemoteUrl', gitRemoteUrlField],
+      ];
+      const drafts: CarriedDrafts = {};
+      for (const [key, field] of fields) {
+        if (field.dirty) drafts[key] = field.value;
+      }
+      // The old prefix no longer exists, so stay on this page under the new one.
+      navigate(
+        `/projects/${encodeURIComponent(project.cardKeyPrefix)}/configuration/general`,
+        { replace: true, state: { drafts } },
+      );
+    },
   });
 
   const categoryField = useEditableField({
@@ -59,6 +97,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     isLoading,
     isUpdating,
     saveValue: (value) => updateProject({ category: value }, 'update-category'),
+    initialDraft: carried.category,
   });
 
   const descriptionField = useEditableField({
@@ -69,6 +108,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     isUpdating,
     saveValue: (value) =>
       updateProject({ description: value }, 'update-description'),
+    initialDraft: carried.description,
   });
 
   const isGitRepo = general != null && general.gitRemoteUrl !== null;
@@ -81,6 +121,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     isUpdating,
     saveValue: (value) =>
       updateProject({ gitRemoteUrl: value }, 'update-gitRemoteUrl'),
+    initialDraft: carried.gitRemoteUrl,
   });
 
   const [copied, setCopied] = useState(false);
@@ -95,7 +136,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
 
   return (
     <BaseEditor node={node}>
-      <Stack>
+      <Stack spacing={3} sx={{ maxWidth: FORM_FIELD_MAX_WIDTH }}>
         <FieldRow
           dirty={nameField.dirty}
           onSave={() => nameField.save()}
@@ -161,7 +202,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
         </FieldRow>
 
         {isGitRepo && publicKey && (
-          <Stack spacing={0.5} mb={4.5}>
+          <Stack spacing={0.5}>
             <Stack direction="row" alignItems="center" spacing={1}>
               <Typography level="title-md">
                 {t('general.gitPushPublicKey')}

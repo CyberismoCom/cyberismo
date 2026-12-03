@@ -55,6 +55,18 @@ export interface BaseResult extends Record<string, unknown> {
   key: string;
 }
 
+/** An item a createLinks dialog offers: a card, or an item of a connector. */
+export type LinkCandidate =
+  | { kind: 'card'; key: string; title: string; cardType: string }
+  | {
+      kind: 'external';
+      /** `connector:itemKey` */
+      key: string;
+      title: string;
+      connector: string;
+      itemKey: string;
+    };
+
 export interface ParseResult<T extends BaseResult> {
   results: T[];
   error: string | null;
@@ -64,14 +76,7 @@ export interface ParseResult<T extends BaseResult> {
  * Generic types for named queries
  */
 
-export const queries = [
-  'card',
-  'connectors',
-  'enabledSkills',
-  'onCreation',
-  'onTransition',
-  'tree',
-] as const;
+export const queries = ['card', 'connectors', 'enabledSkills', 'tree'] as const;
 
 export type QueryName = (typeof queries)[number];
 
@@ -79,8 +84,6 @@ export type QueryMap = {
   card: CardQueryResult;
   connectors: ConnectorQueryResult;
   enabledSkills: EnabledSkillQueryResult;
-  onCreation: FieldsToUpdateQueryResult;
-  onTransition: FieldsToUpdateQueryResult;
   tree: TreeQueryResult;
 };
 export type QueryResult<T extends QueryName> = QueryMap[T];
@@ -114,28 +117,15 @@ interface ConnectorQueryResult extends BaseResult {
 interface EnabledSkillQueryResult extends BaseResult {
   scope: 'global' | 'card';
 }
-interface FieldsToUpdateQueryResult extends BaseResult {
-  updateFields?: UpdateField[];
-  executeTransition?: ExecuteTransition[];
-}
 interface TreeQueryResult extends BaseResult {
   progress?: string;
   rank: string;
   title: string;
   cardType: string;
   statusIndicator?: StatusIndicator;
+  /** True when the card or an ancestor is hiddenInTreeView; hidden cards are still returned. */
+  isHidden: boolean;
   children?: TreeQueryResult[];
-}
-
-export interface UpdateField {
-  card: string;
-  field: string;
-  newValue: string;
-}
-
-export interface ExecuteTransition {
-  card: string;
-  transitionToExecute: string;
 }
 
 interface EnumValue {
@@ -154,8 +144,8 @@ type CardFieldValue =
   string | number | boolean | null | EnumValue | ListValueItem[];
 
 interface CardQueryField extends BaseResult {
-  visibility: 'always' | 'optional';
-  index: number;
+  visibility?: 'always' | 'optional';
+  index?: number;
   fieldDisplayName: string;
   fieldDescription: string;
   dataType: DataType;

@@ -8,6 +8,8 @@ In Cyberismo, you can use the `vegaLite` and `vega` macros to insert a Vega-Lite
 
 Both macros work similarly: you need to include a `spec` macro parameter that contains the JSON object in Vega-Lite or Vega format. 
 
+NOTE: Write the data into the spec, with `values`. When Cyberismo renders a chart on the server, for example in a PDF export, it does not load data or images from URLs or files, and shows a macro error instead.
+
 == Implementing visualisations
 
 TIP: In general, we recommend starting with Vega-Lite, and resorting to Vega only if the capabilities of Vega-Lite are not sufficient for your use case.

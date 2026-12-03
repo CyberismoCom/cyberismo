@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono, type MiddlewareHandler } from 'hono';
-import { staticFrontendDirRelative } from './utils.js';
-import { serveStatic } from '@hono/node-server/serve-static';
+import { staticFrontendDir, staticFrontendDirRelative } from './utils.js';
+import { frontendFallback, serveFrontend } from './frontend.js';
 import { attachProjectDirectory } from './middleware/commandManager.js';
 import { errorResponse } from './common/errors.js';
 import calculationsRouter from './domain/calculations/index.js';
@@ -14,6 +14,7 @@ import eventsRouter from './domain/events/index.js';
 import fieldTypesRouter from './domain/fieldTypes/index.js';
 import graphModelsRouter from './domain/graphModels/index.js';
 import graphViewsRouter from './domain/graphViews/index.js';
+import linkCandidatesRouter from './domain/linkCandidates/index.js';
 import linkTypesRouter from './domain/linkTypes/index.js';
 import reportsRouter from './domain/reports/index.js';
 import skillsRouter from './domain/skills/index.js';
@@ -58,6 +59,7 @@ function createProjectScopedRoutes(
   projectScoped.route('/fieldTypes', fieldTypesRouter);
   projectScoped.route('/graphModels', graphModelsRouter);
   projectScoped.route('/graphViews', graphViewsRouter);
+  projectScoped.route('/linkCandidates', linkCandidatesRouter);
   projectScoped.route('/linkTypes', linkTypesRouter);
   projectScoped.route('/reports', reportsRouter);
   projectScoped.route('/skills', skillsRouter);
@@ -204,7 +206,7 @@ export function createApp(
 
   if (exportPrefixes) {
     // Export mode: mount at each concrete prefix so SSG sees
-    // static routes instead of dynamic :prefix patterns it would skip.
+    // static routes instead of dynamic :projectPrefix patterns it would skip.
     for (const prefix of exportPrefixes) {
       const scoped = createProjectScopedRoutes(
         attachProjectDirectory(directory, events, prefix),
@@ -212,22 +214,17 @@ export function createApp(
       app.route(`/api/projects/${prefix}`, scoped);
     }
   } else {
-    // Normal mode: dynamic :prefix param
+    // Normal mode: dynamic :projectPrefix param
     const scoped = createProjectScopedRoutes(
       attachProjectDirectory(directory, events),
     );
-    app.route('/api/projects/:prefix', scoped);
+    app.route('/api/projects/:projectPrefix', scoped);
   }
 
   // MCP endpoint for AI assistant integration
   app.route('/mcp', createMcpRouter(writableProjects(directory)));
 
-  app.use(
-    '*',
-    serveStatic({
-      root: staticFrontendDirRelative,
-    }),
-  );
+  app.use('*', serveFrontend(staticFrontendDirRelative));
 
   // serve index.html for all other routes
   app.notFound(async (c) => {
@@ -237,20 +234,16 @@ export function createApp(
     ) {
       return c.text('Not Found', 404);
     }
-    const file = await readFile(
-      path.join(import.meta.dirname, 'public', 'index.html'),
-    );
-    return c.html(file.toString());
+    return frontendFallback(c, path.join(staticFrontendDir, 'index.html'));
   });
   // Error handling
+  // Only server faults are logged; client errors are answered, not logged.
   app.onError((err, c) => {
-    if (!isSSGContext(c)) {
-      if (process.env.NODE_ENV !== 'test') {
-        console.error(err.stack);
-      }
+    const { status, body, headers } = errorResponse(err);
+    if (status >= 500 && !isSSGContext(c) && process.env.NODE_ENV !== 'test') {
+      console.error(err.stack);
     }
-    const { status, body } = errorResponse(err);
-    return c.json(body, status);
+    return c.json(body, status, headers);
   });
 
   return app;

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { FieldRow } from '@/components/card/metadata-section/FieldRow';
+import type { MetadataValue } from '@/lib/definitions';
 
 describe('FieldRow', () => {
   it('renders an empty value for a null boolean field', () => {
@@ -62,6 +63,81 @@ describe('FieldRow', () => {
     });
   });
 
+  describe('overrideMode without a calculated value', () => {
+    const cases = [
+      { name: 'null', dataType: 'shortText', calculated: null, own: 'mine' },
+      {
+        name: 'empty text',
+        dataType: 'shortText',
+        calculated: '',
+        own: 'mine',
+      },
+      { name: 'empty list', dataType: 'list', calculated: [], own: ['mine'] },
+    ] as const;
+
+    it('marks an override that replaces a calculated value', () => {
+      render(
+        <FieldRow
+          value="mine"
+          overrideValue="mine"
+          calculatedValue="calc"
+          overrideMode
+          label="Field"
+          dataType="shortText"
+        />,
+      );
+
+      expect(
+        document.querySelector('[data-cy="overriddenMarker"]'),
+      ).toBeInTheDocument();
+    });
+
+    it.each(cases)(
+      'shows no override marker ($name)',
+      ({ dataType, calculated, own }) => {
+        render(
+          <FieldRow
+            value={own as MetadataValue}
+            overrideValue={own as MetadataValue}
+            calculatedValue={calculated as MetadataValue}
+            overrideMode
+            label="Field"
+            dataType={dataType}
+          />,
+        );
+
+        expect(
+          document.querySelector('[data-cy="overriddenMarker"]'),
+        ).not.toBeInTheDocument();
+      },
+    );
+
+    it.each(cases)(
+      'edits like a regular field ($name)',
+      ({ dataType, calculated }) => {
+        render(
+          <FieldRow
+            value={null}
+            overrideValue={null}
+            calculatedValue={calculated as MetadataValue}
+            overrideMode
+            label="Field"
+            dataType={dataType}
+            isEditing
+            expanded
+            onSave={vi.fn()}
+          />,
+        );
+
+        expect(screen.queryByText(/Calculated value/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Override/)).not.toBeInTheDocument();
+        expect(
+          document.querySelector('[data-cy="fieldClearOverrideButton"]'),
+        ).not.toBeInTheDocument();
+      },
+    );
+  });
+
   describe('overrideMode (edit mode)', () => {
     it('does not prefill the editor from the calculated value', () => {
       render(
@@ -81,6 +157,40 @@ describe('FieldRow', () => {
       expect(screen.getByText('person1@example.com')).toBeInTheDocument();
       const input = screen.getByRole('textbox') as HTMLInputElement;
       expect(input.value).toBe('');
+    });
+
+    it('shows one Clear button for an enum override, not the editor one too', () => {
+      render(
+        <FieldRow
+          value="high"
+          overrideValue="high"
+          calculatedValue="low"
+          overrideMode
+          label="Priority"
+          dataType="enum"
+          enumValues={[
+            {
+              key: 'low',
+              index: 0,
+              enumValue: 'low',
+              enumDisplayValue: 'Low',
+              enumDescription: '',
+            },
+            {
+              key: 'high',
+              index: 1,
+              enumValue: 'high',
+              enumDisplayValue: 'High',
+              enumDescription: '',
+            },
+          ]}
+          isEditing
+          expanded
+          onSave={vi.fn()}
+        />,
+      );
+
+      expect(screen.getAllByText('Clear')).toHaveLength(1);
     });
 
     it('disables Clear when there is no existing override and nothing has been typed', () => {
@@ -392,5 +502,21 @@ describe('FieldRow', () => {
         'v2',
       );
     });
+  });
+
+  it('shows disabledReason on hover of a disabled row', async () => {
+    render(
+      <FieldRow
+        value="v"
+        label="Short text"
+        dataType="shortText"
+        expanded
+        disabled
+        disabledReason="Calculated, no edits"
+      />,
+    );
+
+    fireEvent.mouseOver(screen.getByText('v'));
+    expect(await screen.findByText('Calculated, no edits')).toBeInTheDocument();
   });
 });

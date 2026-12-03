@@ -13,8 +13,6 @@ import commonQueryLanguage from './calculations/common/queryLanguage.lp';
 import commonUtils from './calculations/common/utils.lp';
 import queriesCard from './calculations/queries/card.lp';
 import queriesEnabledSkills from './calculations/queries/enabledSkills.lp';
-import queriesOnCreation from './calculations/queries/onCreation.lp';
-import queriesOnTransition from './calculations/queries/onTransition.lp';
 import queriesConnectors from './calculations/queries/connectors.lp';
 import queriesTree from './calculations/queries/tree.lp';
 import testModel from './calculations/test/model.lp';
@@ -51,8 +49,6 @@ export const lpFiles = {
     card: queriesCard,
     connectors: queriesConnectors,
     enabledSkills: queriesEnabledSkills,
-    onCreation: queriesOnCreation,
-    onTransition: queriesOnTransition,
     tree: queriesTree,
   },
   test: {
@@ -68,6 +64,8 @@ export async function getStaticDirectoryPath(): Promise<string> {
       '@cyberismo/assets: getStaticDirectoryPath can only be called in Node.js',
     );
   }
+  // Set by the single-binary build, which ships these files embedded.
+  if (process.env.CYBERISMO_STATIC_DIR) return process.env.CYBERISMO_STATIC_DIR;
   const { join } = await import('node:path');
 
   // Get the directory of the current module

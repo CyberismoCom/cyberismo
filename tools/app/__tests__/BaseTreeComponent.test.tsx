@@ -66,3 +66,37 @@ describe('BaseTreeComponent back button', () => {
     expect(onBackClick).toHaveBeenCalledTimes(1);
   });
 });
+
+const ClickRenderer = ({
+  node,
+  onNodeClick,
+}: NodeRendererProps<Node> & {
+  onNodeClick?: (node: NodeApi<Node>) => void;
+}) => <p onClick={() => onNodeClick?.(node)}>{node.data.name}</p>;
+
+describe('BaseTreeComponent node clicks', () => {
+  const data = [{ id: 'a', name: 'Card A' }];
+  const tree = (onNodeClick: (node: NodeApi<Node>) => void) => (
+    <BrowserRouter>
+      <BaseTreeComponent<Node>
+        data={data}
+        nodeRenderer={ClickRenderer}
+        idAccessor="id"
+        onNodeClick={onNodeClick}
+      />
+    </BrowserRouter>
+  );
+
+  // A remount between a mousedown and its mouseup loses the click. Parents
+  // pass a new handler on every render, for example while a card loads.
+  it('keeps the rows mounted when the click handler changes', () => {
+    const { rerender } = render(tree(vi.fn()));
+    const row = screen.getByText('Card A');
+    const latest = vi.fn();
+    rerender(tree(latest));
+    expect(screen.getByText('Card A')).toBe(row);
+    fireEvent.click(row);
+    expect(latest).toHaveBeenCalledTimes(1);
+    expect(latest.mock.calls[0][0].id).toBe('a');
+  });
+});

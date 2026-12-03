@@ -1,4 +1,17 @@
 {
+  "action": {
+    "preview": "Running actions with this macro is not supported in the preview mode",
+    "ran": "The action ran",
+    "created_one": "The action created {{count}} card:",
+    "created_other": "The action created {{count}} cards:",
+    "more": "and {{count}} more",
+    "busy": "The server is busy. Try again in a moment.",
+    "busyIn_one": "The server is busy. Try again in {{count}} second.",
+    "busyIn_other": "The server is busy. Try again in {{count}} seconds.",
+    "maybeApplied": "{{reason}} The changes of the action may have been applied. Check the cards before clicking again.",
+    "lostRefreshed": "The request did not reach the server, or its answer was lost, so the action may or may not have run. The page was refreshed to show the current state. Check it before clicking again.",
+    "lostNotRefreshed": "The request did not reach the server, or its answer was lost, so the action may or may not have run. The page could not be refreshed either. Reload the page and check the cards before clicking again."
+  },
   "add": "Add",
   "addAttachment": "Add attachment",
   "addAttachmentModal": {
@@ -24,10 +37,13 @@
       "highlight": "Highlight",
       "insertTable": "Insert table",
       "mermaidDiagram": "Insert Mermaid diagram",
+      "insertMacro": "Insert macro",
       "macros": {
         "include": "Include a card",
         "xref": "Cross reference",
         "createCards": "Create cards",
+        "createLinks": "Create links",
+        "field": "Field",
         "report": "Report",
         "graph": "Graph"
       }
@@ -86,6 +102,32 @@
         "buttonLabel": "Button text",
         "buttonPlaceholder": "Enter button text"
       },
+      "createLinks": {
+        "title": "Create links",
+        "linkTypeLabel": "Link type",
+        "linkTypePlaceholder": "Select a link type",
+        "directionLabel": "Direction",
+        "directionOutbound": "Outbound",
+        "directionInbound": "Inbound",
+        "linkDescriptionLabel": "Link description",
+        "buttonLabel": "Button text (optional)",
+        "queryLabel": "Query",
+        "queryPlaceholder": "Logic program that lists the items to pick from"
+      },
+      "field": {
+        "dialogTitle": "Field",
+        "cardLabel": "Card",
+        "cardPlaceholder": "This card",
+        "fieldLabel": "Field",
+        "fieldPlaceholder": "Select a field",
+        "title": "Title",
+        "workflowState": "Workflow state",
+        "displayLabel": "Display",
+        "displayRow": "Row",
+        "displayInline": "Inline",
+        "displayHelp": "Row shows a labelled row like the metadata panel. Inline puts the value in the sentence or table cell.",
+        "showLabel": "Show label"
+      },
       "report": {
         "title": "Report",
         "reportLabel": "Report",
@@ -102,6 +144,7 @@
   },
   "attachment": "Attachment",
   "attachments": "Attachments",
+  "calculatedField": "This field is calculated and cannot be edited",
   "calculatedForEachCard": "calculated for each card",
   "calculatedValue": "Calculated value",
   "cancel": "Cancel",
@@ -122,14 +165,36 @@
   "cleanPromptMessage_other": "This project has {{count}} dormant field values on {{cards}} — stored, but not shown and not visible to logic programs. Remove them now?",
   "cleanPromptTitle": "Dormant field values in this project",
   "cleanSuccess": "Dormant field values removed",
-  "clearOverride": "Clear",
+  "clear": "Clear",
+  "clearNamed": "Clear {{field}}",
   "close": "Close",
   "configMove": {
     "invalidTarget": "Cannot drop the card here.",
     "moduleReadOnly": "Cards in imported modules cannot be moved."
   },
+  "configOverview": {
+    "intro": "Card types, workflows, and templates define how work is recorded in this project. Choose a resource type to see or change its resources.",
+    "resourceTypes": "Resource types",
+    "inProject": "{{count}} in this project",
+    "fromModule": "{{count}} from {{module}}",
+    "fromModules": "{{count}} from {{modules}} modules",
+    "none": "None yet",
+    "noModules": "None",
+    "descriptions": {
+      "calculations": "Logic programs that derive field values, links, and policy checks.",
+      "cardTypes": "The kinds of cards, with their fields and workflow.",
+      "fieldTypes": "The fields that cards can have, with their data types.",
+      "graphModels": "Logic programs that draw cards and links as diagrams.",
+      "graphViews": "Filters that choose what a graph model shows.",
+      "linkTypes": "The kinds of links between cards, and the card types they connect.",
+      "reports": "Lists and summaries of cards that card content can show.",
+      "skills": "Instructions for AI assistants that work in this project.",
+      "templates": "Starting points for new cards, with their content and child cards.",
+      "workflows": "The states of a card and the transitions between them."
+    }
+  },
   "configTree": {
-    "backToCards": "Back to cards",
+    "backToProject": "Back to project",
     "files": {
       "calculation": "Calculation",
       "model": "Model",
@@ -156,10 +221,23 @@
     "success": "Card created successfully"
   },
   "createLink": {
-    "success": "{{count}} link created successfully",
-    "success_plural": "{{count}} links created successfully",
-    "partialFailure": "{{count}} link failed to create",
-    "partialFailure_plural": "{{count}} links failed to create"
+    "success_one": "{{count}} link created successfully",
+    "success_other": "{{count}} links created successfully",
+    "partialFailure_one": "{{count}} link failed to create",
+    "partialFailure_other": "{{count}} links failed to create"
+  },
+  "createLinks": {
+    "buttonLabel": "Create links",
+    "search": "Search by title or key",
+    "noResults": "Nothing to link",
+    "description": "Description",
+    "create": "Create",
+    "page": "Page {{page}} / {{pages}}",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "preview": "Creating links with this macro is not supported in the preview mode",
+    "unavailable": "The card has no such link type in this direction",
+    "loadFailed": "Could not load the card or its link types"
   },
   "createOnTopLevel": "Create on top level",
   "createUnder": "Create under \"{{parent}}\"",
@@ -221,6 +299,7 @@
   "destinationCardTypes": "Destination card types",
   "displayName": "Display name",
   "edit": "Edit",
+  "editContent": "Edit content",
   "emptyCardBody": "No content yet.",
   "emptyProject": "Project is empty",
   "enableLinkDescription": "Enable link description",
@@ -239,6 +318,8 @@
   "exportCardTitleDescription": "Title of the exported document",
   "exportCardVersionDescription": "Version number to display in the exported pdf (optional)",
   "exportChildCards": "Export child cards",
+  "exportIncludeHidden": "Include hidden cards",
+  "exportIncludeHiddenDescription": "Exported, but left out of the table of contents and navigation",
   "exportProject": "Export Project",
   "exportShowMetadata": "Include card metadata",
   "exportTocLevels": "Table of contents depth",
@@ -246,6 +327,18 @@
   "failedPolicyChecks": "Failed policy checks",
   "failedToLoad": "Failed to load",
   "false": "False",
+  "fieldMacro": {
+    "calculated": "calculated",
+    "calculatedMark": "ƒ",
+    "empty": "—",
+    "enter": "Enter {{label}}",
+    "enterEmail": "Enter email",
+    "error": "Error: {{message}}",
+    "errorTitle": "Macro Error",
+    "notOnCardType": "Error: field '{{field}}' is not a field of card type '{{cardType}}'",
+    "selectDate": "Select date",
+    "selectDateTime": "Select date and time"
+  },
   "fieldSaved": "Field saved",
   "fieldType": "Field type",
   "general": {
@@ -442,6 +535,7 @@
     "createNew": "Create New {{resourceType}}",
     "filter": "Filter",
     "localProject": "Local project",
+    "none": "None yet",
     "viewMore": "View more"
   },
   "passedPolicyChecks": "Passed policy checks",
@@ -521,6 +615,7 @@
     "browseProjects": "Browse projects"
   },
   "recents": "Recents",
+  "refreshFailed": "Couldn't refresh. Showing the last loaded data.",
   "relatedTool": "Related tool",
   "relatedToolAdded": "Related tool added",
   "relatedToolDeleted": "Related tool deleted",

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Box, Button, IconButton, Stack, Typography } from '@mui/joy';
 import { CountBadge } from '@/components/CountBadge';
@@ -9,9 +9,9 @@ import Edit from '@mui/icons-material/Edit';
 import AddLink from '@mui/icons-material/AddLink';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import type { ExpandedLinkType } from '@/lib/definitions';
-import type { CardResponse, Connector } from '@/lib/api/types';
+import type { CardView, Connector } from '@/lib/api/types';
 import type { CalculationLink, QueryResult } from '@cyberismo/model';
-import { useModals } from '@/lib/utils';
+import { findCard, getConfig, useModals } from '@/lib/utils';
 import { UserRole, useHasMinRole } from '@/lib/auth';
 import { useCard } from '@/lib/api';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks/redux';
@@ -20,12 +20,13 @@ import { GenericConfirmModal } from '@/components/modals';
 import { EditMode } from './EditMode';
 import { LinkRow } from './LinkRow';
 import type { LinkFormSubmitData, LinkFormState } from './EditMode';
+import { scrollBehavior } from '@/lib/scroll';
 
 export type { LinkFormState, LinkFormSubmitData };
 export { LinkForm } from './EditMode';
 
 type LinkedCardSectionProps = {
-  card: CardResponse;
+  card: CardView;
   cards: QueryResult<'tree'>[];
   linkTypes: ExpandedLinkType[];
   connectors?: Connector[];
@@ -62,6 +63,7 @@ export default function LinkedCardsSection({
   });
 
   const sectionRef = useRef<HTMLDivElement>(null);
+  const headingId = useId();
 
   useEffect(() => {
     if (linkFormState === 'add' || linkFormState === 'add-from-toolbar') {
@@ -73,7 +75,7 @@ export default function LinkedCardsSection({
     }
     if (linkFormState === 'add-from-toolbar') {
       sectionRef.current?.scrollIntoView({
-        behavior: 'smooth',
+        behavior: scrollBehavior(),
         block: 'start',
       });
     }
@@ -86,11 +88,13 @@ export default function LinkedCardsSection({
     <>
       <Box
         ref={sectionRef}
+        role="region"
+        aria-labelledby={headingId}
         border="1px solid"
         borderColor={
           editing ? 'primary.outlinedBorder' : 'neutral.outlinedBorder'
         }
-        borderRadius={6}
+        borderRadius="sm"
         padding={{ xs: 1, sm: 1.5 }}
         onClick={
           headerClickable
@@ -119,6 +123,7 @@ export default function LinkedCardsSection({
             </Box>
           )}
           <Typography
+            id={headingId}
             level="title-sm"
             component="h2"
             fontWeight="bold"
@@ -252,7 +257,14 @@ export default function LinkedCardsSection({
         ) : expanded && linkCount > 0 ? (
           <>
             {card.links.map((link, index) => (
-              <LinkRow key={link.key + index} link={link} />
+              <LinkRow
+                key={link.key + index}
+                link={link}
+                // A static site holds only the exported cards, which `cards` lists.
+                exported={
+                  !getConfig().staticMode || findCard(cards, link.key) != null
+                }
+              />
             ))}
             <Box display="flex" justifyContent="flex-end">
               <Button

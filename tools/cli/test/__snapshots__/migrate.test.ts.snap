@@ -4,7 +4,7 @@ exports[`migrate > leaves a current project as it is 1`] = `
 {
   "code": 0,
   "stderr": "",
-  "stdout": "Project is already at version 5. No migration needed.
+  "stdout": "Project is already at version 8. No migration needed.
 ",
 }
 `;
@@ -13,9 +13,13 @@ exports[`migrate > migrates an older project 1`] = `
 {
   "code": 0,
   "stderr": "",
-  "stdout": "Migrating from schema version 4 to 5
-No pre-replay migration log snapshots found.
-Successfully migrated from version 4 to 5. Run 'cyberismo validate' to check the project.
+  "stdout": "Migrating from schema version 7 to 8
+Schema changes:
+  - Added the action macro
+  - Renamed the clingoEscape helper to logicEscape
+  - templateCardKey facts hold the key as a constant; rules that compare it to a quoted string must drop the quotes
+No templates call clingoEscape.
+Successfully migrated from version 7 to 8. Run 'cyberismo validate' to check the project.
 ",
 }
 `;

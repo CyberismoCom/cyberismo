@@ -31,6 +31,9 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   use: {
     testIdAttribute: 'data-cy',
+    // Smooth scrolling moves elements between mousedown and mouseup, which
+    // loses clicks; the app scrolls instantly when reduced motion is asked for.
+    reducedMotion: 'reduce',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

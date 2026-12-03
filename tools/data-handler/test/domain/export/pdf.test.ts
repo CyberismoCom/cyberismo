@@ -1,25 +1,30 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AsciidoctorPdfError, Export } from '../../../src/api/export.js';
+import { notExportedWarning } from '../../../src/domain/macros/index.js';
+import {
+  asciidoctorPdfInstalled as installed,
+  holdsCard,
+  outline,
+} from '../../helpers/pdf.js';
 import { projects } from '../cards/fixture.js';
+import {
+  hiddenCaseSpec,
+  hiddenCases,
+  keyOf,
+  titlesOf,
+} from './hidden-cases.js';
 
 const open = projects();
 
 // Each case spawns the asciidoctor-pdf CLI, which is slow when files run together.
 const SPAWN_TIMEOUT = 60000;
-// CI installs the gem on every OS, so a missing binary there is a failure, not a skip.
-const installed =
-  spawnSync('asciidoctor-pdf', ['--version'], {
-    shell: process.platform === 'win32',
-  }).status === 0;
-
 // Top(Sub), Other.
 const spec = {
   cards: [
@@ -27,17 +32,6 @@ const spec = {
     { title: 'Other', content: 'Other body.' },
   ],
 };
-
-// The section headings of the document as its outline numbers them.
-const outline = (pdf: Uint8Array) =>
-  [
-    ...Buffer.from(pdf)
-      .toString('latin1')
-      .matchAll(/\/Title <feff([0-9a-f]+)>/g),
-  ]
-    .map((match) => Buffer.from(match[1], 'hex').swap16().toString('utf16le'))
-    .slice(1) // the document title
-    .filter((heading) => heading !== 'Table of Contents');
 
 // The section headings of the document, without their numbers.
 const headings = (pdf: Uint8Array) =>
@@ -97,6 +91,75 @@ describe.skipIf(!installed && !process.env.CI)('export.pdf', () => {
       expect(await render({ cardKey: keys[0], recursive: true })).toEqual([
         'Sub',
       ]);
+    },
+    SPAWN_TIMEOUT,
+  );
+
+  // Early, the first chapter, and Gone, with Gone leaf, are hidden.
+  const hiddenSpec = {
+    cards: [
+      { title: 'Early' },
+      {
+        title: 'Top',
+        children: [
+          { title: 'Kid' },
+          {
+            title: 'Gone',
+            children: [{ title: 'Gone leaf' }],
+          },
+          { title: 'After' },
+        ],
+      },
+      { title: 'Other' },
+    ],
+    calculations: {
+      hide: 'hiddenInTreeView(C) :- field(C, "title", "Early").\nhiddenInTreeView(C) :- field(C, "title", "Gone").\n',
+    },
+  };
+
+  it(
+    'holds the hidden cards when asked, unnumbered and out of the table of contents and bookmarks',
+    async () => {
+      const { ws, keys } = await open(hiddenSpec);
+      const [early, , kid, gone, goneLeaf] = keys;
+
+      const { pdf, warnings } = await ws.export.pdf({ includeHidden: true });
+
+      // Numbered without a gap where the hidden cards are
+      expect(outline(pdf)).toEqual([
+        '1. Top',
+        '1.1. Kid',
+        '1.2. After',
+        '2. Other',
+      ]);
+      // A card in the document has a named destination; the table of contents
+      // and the bookmarks each link to it.
+      const bytes = Buffer.from(pdf).toString('latin1');
+      const links = (id: string) => bytes.split(`/Dest (${id})`).length - 1;
+      for (const id of [early, gone, goneLeaf]) {
+        expect(holdsCard(pdf, id)).toBe(true);
+        expect(links(id)).toBe(0);
+      }
+      expect(links(kid)).toBe(2);
+      expect(warnings).toEqual([]);
+    },
+    SPAWN_TIMEOUT,
+  );
+
+  it(
+    'numbers the subtree of a hidden card exported as the document as visible chapters',
+    async () => {
+      const { ws, keys } = await open(hiddenSpec);
+
+      const { pdf, warnings } = await ws.export.pdf({
+        cardKey: keys[3],
+        recursive: true,
+        includeHidden: true,
+      });
+
+      // Gone is the document, so its child is the first chapter
+      expect(outline(pdf)).toEqual(['1. Gone leaf']);
+      expect(warnings).toEqual([]);
     },
     SPAWN_TIMEOUT,
   );
@@ -372,6 +435,296 @@ describe.skipIf(!installed && !process.env.CI)('export.pdf', () => {
       SPAWN_TIMEOUT,
     );
   });
+});
+
+// The cards the report query puts in the document, read from the AsciiDoc
+// source; asciidoctor-pdf itself is not run.
+describe('export.pdf cards', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // The AsciiDoc source the PDF would be rendered from.
+  const sourceOf = async (render: () => Promise<unknown>) => {
+    const run = vi
+      .spyOn(
+        Export.prototype as unknown as {
+          runAsciidoctorPdf: (content: string) => Promise<unknown>;
+        },
+        'runAsciidoctorPdf',
+      )
+      .mockResolvedValue({ pdf: Buffer.from(''), warnings: [] });
+    await render();
+    return run.mock.calls[0][0];
+  };
+
+  it.each(hiddenCases)(
+    '$name',
+    async ({
+      hidden,
+      start,
+      recursive = true,
+      includeHidden,
+      exported,
+      markedHidden = [],
+    }) => {
+      const { ws, keys } = await open(hiddenCaseSpec(hidden));
+
+      const source = await sourceOf(() =>
+        ws.export.pdf({
+          ...(start ? { cardKey: keyOf(keys, start), recursive } : {}),
+          includeHidden,
+        }),
+      );
+      // Each card starts at its anchor, a hidden one after its attribute list.
+      const anchors = (pattern: RegExp) =>
+        titlesOf(
+          keys,
+          [...source.matchAll(pattern)].map((match) => match[1]),
+        );
+      expect(anchors(/^\[\[(\S+)\]\]$/gm)).toEqual([...exported].sort());
+      expect(
+        anchors(/^\[toclevels=0,outlinelevels=0\]\n+\[\[(\S+)\]\]$/gm),
+      ).toEqual([...markedHidden].sort());
+      // Numbering is turned off right before each hidden card and back on right
+      // before each visible one; without hidden cards it is left alone.
+      if (!includeHidden) {
+        expect(source).not.toContain(':sectnums');
+      } else {
+        const marks = [
+          ...source.matchAll(/^(:sectnums!?:)$|^\[\[(\S+)\]\]$/gm),
+        ].map(([, mark, key]) => mark ?? titlesOf(keys, [key])[0]);
+        expect(marks).toEqual(
+          marks
+            .filter((mark) => !mark.startsWith(':'))
+            .flatMap((title) => [
+              markedHidden.includes(title) ? ':sectnums!:' : ':sectnums:',
+              title,
+            ]),
+        );
+      }
+    },
+  );
+
+  it('orders children with the same rank by key, each before its own children', async () => {
+    // Top(S1(C1), ..., S6(C6)), the children all of one rank.
+    const subs = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
+    const { ws, keys } = await open({
+      cards: [
+        {
+          title: 'Top',
+          children: subs.map((title) => ({
+            title,
+            fields: { rank: '0|a' },
+            children: [{ title: `C${title}` }],
+          })),
+        },
+      ],
+    });
+    const byKey = subs
+      .map((_, index) => [keys[1 + 2 * index], keys[2 + 2 * index]])
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .flat();
+
+    const source = await sourceOf(() => ws.export.pdf({}));
+
+    // Each card starts at its anchor.
+    expect(
+      [...source.matchAll(/^\[\[(\S+)\]\]$/gm)].map((match) => match[1]),
+    ).toEqual([keys[0], ...byKey]);
+  });
+
+  it('makes a card below the top the document, its children chapters', async () => {
+    const { ws, keys } = await open(hiddenCaseSpec([]));
+
+    const source = await sourceOf(() =>
+      ws.export.pdf({ cardKey: keyOf(keys, 'Gone'), recursive: true }),
+    );
+
+    // The document title, then the card titles at their levels, in document order.
+    expect(source.match(/^=+ (Gone|GoneLeaf)$/gm)).toEqual([
+      '= Gone',
+      '== GoneLeaf',
+    ]);
+  });
+});
+
+// Links to a card the document does not hold, read from the AsciiDoc source.
+describe('export.pdf links outside the document', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('renders them as text and warns once', async () => {
+    // Top(Sub) links to Other.
+    const { ws, keys } = await open({
+      linkTypes: [{ name: 'rel' }],
+      cards: [
+        {
+          title: 'Top',
+          links: [{ linkType: 'rel', to: 2 }],
+          children: [{ title: 'Sub' }],
+        },
+        { title: 'Other' },
+      ],
+    });
+    const [, sub, other] = keys;
+    await ws.cards.edit(
+      keys[0],
+      `See xref:${other}.adoc[that], xref:${other}.adoc[], ` +
+        `{{#xref}}"cardKey": "${other}"{{/xref}} and xref:${sub}.adoc[Sub].`,
+    );
+    const run = vi
+      .spyOn(
+        Export.prototype as unknown as {
+          runAsciidoctorPdf: (content: string) => Promise<unknown>;
+        },
+        'runAsciidoctorPdf',
+      )
+      .mockResolvedValue({ pdf: Buffer.from(''), warnings: [] });
+
+    const { warnings } = await ws.export.pdf({
+      cardKey: keys[0],
+      recursive: true,
+    });
+
+    const source: string = run.mock.calls[0][0];
+    expect(source).toContain(`See that, Other, Other and <<${sub},Sub>>.`);
+    expect(source).toMatch(/^\| rel out \| Other$/m);
+    expect(source).not.toContain(other);
+    expect(warnings).toEqual([notExportedWarning(other)]);
+  });
+
+  it('shows a link to a connector item with no address as its title', async () => {
+    const { ws, keys } = await open({
+      linkTypes: [{ name: 'rel' }],
+      cards: [
+        {
+          title: 'Top',
+          fields: {
+            externalLinks: [
+              {
+                linkType: 'test/linkTypes/rel',
+                connector: 'jira',
+                externalItemKey: 'P-1',
+                direction: 'outbound',
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const run = vi
+      .spyOn(
+        Export.prototype as unknown as {
+          runAsciidoctorPdf: (content: string) => Promise<unknown>;
+        },
+        'runAsciidoctorPdf',
+      )
+      .mockResolvedValue({ pdf: Buffer.from(''), warnings: [] });
+
+    const { warnings } = await ws.export.pdf({ cardKey: keys[0] });
+
+    const source: string = run.mock.calls[0][0];
+    const row = source.split('\n').find((line) => line.startsWith('| rel out'));
+    expect(row).toBeDefined();
+    expect(row).not.toMatch(/xref:|<<|P-1\[/);
+    expect(warnings).toEqual([]);
+  });
+
+  it('keeps links to a card the document includes', async () => {
+    // Top(Sub) links to Other, and includes it.
+    const { ws, keys } = await open({
+      linkTypes: [{ name: 'rel' }],
+      cards: [
+        {
+          title: 'Top',
+          links: [{ linkType: 'rel', to: 2 }],
+          children: [{ title: 'Sub' }],
+        },
+        { title: 'Other' },
+      ],
+    });
+    const other = keys[2];
+    await ws.cards.edit(
+      keys[0],
+      `See xref:${other}.adoc[that].\n\n` +
+        `{{#include}}"cardKey": "${other}"{{/include}}\n`,
+    );
+    const run = vi
+      .spyOn(
+        Export.prototype as unknown as {
+          runAsciidoctorPdf: (content: string) => Promise<unknown>;
+        },
+        'runAsciidoctorPdf',
+      )
+      .mockResolvedValue({ pdf: Buffer.from(''), warnings: [] });
+
+    const { warnings } = await ws.export.pdf({
+      cardKey: keys[0],
+      recursive: true,
+    });
+
+    const source: string = run.mock.calls[0][0];
+    expect(source).toContain(`[[${other}]]`);
+    expect(source).toContain(`See <<${other},that>>.`);
+    expect(source).toMatch(
+      new RegExp(`^\\| rel out \\| <<${other},Other>>$`, 'm'),
+    );
+    expect(warnings).toEqual([]);
+  });
+
+  it.each([
+    { includeHidden: true, kept: true },
+    { includeHidden: false, kept: false },
+  ])(
+    'with includeHidden $includeHidden, keeps links to a hidden child only when the document holds it',
+    async ({ includeHidden, kept }) => {
+      // Top(Hidden) links to Hidden.
+      const { ws, keys } = await open({
+        linkTypes: [{ name: 'rel' }],
+        cards: [
+          {
+            title: 'Top',
+            links: [{ linkType: 'rel', to: 1 }],
+            children: [{ title: 'Hidden' }],
+          },
+        ],
+        calculations: {
+          hide: 'hiddenInTreeView(C) :- field(C, "title", "Hidden").\n',
+        },
+      });
+      const hidden = keys[1];
+      await ws.cards.edit(keys[0], `See xref:${hidden}.adoc[that].`);
+      const run = vi
+        .spyOn(
+          Export.prototype as unknown as {
+            runAsciidoctorPdf: (content: string) => Promise<unknown>;
+          },
+          'runAsciidoctorPdf',
+        )
+        .mockResolvedValue({ pdf: Buffer.from(''), warnings: [] });
+
+      const { warnings } = await ws.export.pdf({
+        cardKey: keys[0],
+        recursive: true,
+        includeHidden,
+      });
+
+      const source: string = run.mock.calls[0][0];
+      if (kept) {
+        expect(source).toContain(`See <<${hidden},that>>.`);
+        expect(source).toMatch(
+          new RegExp(`^\\| rel out \\| <<${hidden},Hidden>>$`, 'm'),
+        );
+        expect(warnings).toEqual([]);
+      } else {
+        expect(source).toContain('See that.');
+        expect(source).toMatch(/^\| rel out \| Hidden$/m);
+        expect(warnings).toEqual([notExportedWarning(hidden)]);
+      }
+    },
+  );
 });
 
 // A stand-in for asciidoctor-pdf found first on the PATH.

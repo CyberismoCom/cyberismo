@@ -3,13 +3,135 @@
 
 import type {
   AttachmentContent,
+  Card,
   ExportPdfOptions,
   MetadataContent,
+  QueryResult,
+  RenderedCardContent,
 } from '@cyberismo/model';
 import { AsciidoctorPdfError, type Workspace } from '@cyberismo/data-handler';
 import { preprocessMermaidBlocksForHtml } from './mermaid.js';
 import { allCards } from './lib.js';
+import {
+  addExportWarning,
+  exportedKeys,
+  getCardQueryResult,
+} from '../../export.js';
 import type { TreeOptions } from '../../types.js';
+
+type RenderMode = 'inject' | 'staticSite';
+
+async function renderAdoc(
+  ws: Workspace,
+  key: string,
+  content: string,
+  mode: RenderMode,
+  fallback?: string,
+  tree?: TreeOptions,
+): Promise<RenderedCardContent> {
+  const rendered = await ws.render.macros(content, {
+    context: mode === 'staticSite' ? 'exportedSite' : 'localApp',
+    mode,
+    cardKey: key,
+    fallback,
+  });
+
+  const { parts } = rendered;
+  // Convert [mermaid] AsciiDoc blocks to passthrough HTML before asciidoctor processes them
+  const asciidocContent = preprocessMermaidBlocksForHtml(rendered.content);
+
+  // Rewrite native AsciiDoc xrefs that target other cards into
+  // /projects/<prefix>/cards/<key> links. On the static site, an xref to a
+  // card the site does not hold becomes text, and the warning is kept for the
+  // export's result.
+  if (mode === 'staticSite') {
+    const prefix = ws.settings.prefix;
+    const adocContent = await ws.render.xrefs(asciidocContent, mode, {
+      exported: await exportedKeys(ws, tree),
+      onWarning: (message) => addExportWarning(prefix, message),
+    });
+    return { adocContent, parts };
+  }
+  return { adocContent: await ws.render.xrefs(asciidocContent, mode), parts };
+}
+
+export async function getCardData(
+  ws: Workspace,
+  key: string,
+  staticMode: boolean,
+): Promise<QueryResult<'card'>> {
+  return ws.consistent(async () => {
+    // The key reaches the logic program unchecked; details() rejects unknown keys first.
+    await ws.cards.details(key);
+    const card = staticMode
+      ? await getCardQueryResult(ws, key)
+      : await ws.queries.runQuery('card', 'localApp', { cardKey: key });
+    if (card.length !== 1) {
+      throw new Error('Query failed. Check card-query syntax');
+    }
+    // Hidden fields stay off the static site; the card view never shows them.
+    const data = staticMode
+      ? { ...card[0], fields: card[0].fields.filter((f) => f.visibility) }
+      : card[0];
+    return data;
+  });
+}
+
+/** One solve for many cards; keys the project does not hold are left out. */
+export async function getCardBatch(
+  ws: Workspace,
+  keys: string[],
+): Promise<Record<string, QueryResult<'card'>>> {
+  return ws.consistent(async () => {
+    // The keys reach the logic program unchecked; only known ones go through.
+    const cardKeys = [...new Set(keys)].filter((key) => ws.cards.has(key));
+    // The card query reads an empty list as no list and answers every card.
+    if (cardKeys.length === 0) {
+      return {};
+    }
+    const cards = await ws.queries.runQuery('card', 'localApp', { cardKeys });
+    return Object.fromEntries(cards.map((card) => [card.key, card]));
+  });
+}
+
+export async function getCardContent(
+  ws: Workspace,
+  key: string,
+  staticMode: boolean,
+  tree?: TreeOptions,
+): Promise<RenderedCardContent> {
+  return ws.consistent(async () => {
+    const card = await ws.cards.details(key);
+    return renderAdoc(
+      ws,
+      key,
+      card.content || '',
+      staticMode ? 'staticSite' : 'inject',
+      '',
+      tree,
+    );
+  });
+}
+
+// The static site publishes no more of the stored card than its card view reads.
+type StaticCardSource = Pick<Card, 'key' | 'path' | 'content' | 'attachments'>;
+
+export async function getCardSource(
+  ws: Workspace,
+  key: string,
+  staticMode: boolean,
+): Promise<Card | StaticCardSource> {
+  const card = await ws.cards.details(key);
+  if (!staticMode) {
+    return card;
+  }
+  return {
+    key: card.key,
+    path: card.path,
+    content: card.content,
+    attachments: card.attachments,
+  };
+}
 
 export async function getProjectInfo(ws: Workspace) {
   return ws.consistent(async () => {
@@ -87,6 +209,14 @@ export async function createCard(
   return result;
 }
 
+export async function runAction(
+  ws: Workspace,
+  key: string,
+  programs: string[],
+) {
+  return ws.cards.runAction(key, programs);
+}
+
 export async function uploadAttachments(
   ws: Workspace,
   key: string,
@@ -109,19 +239,11 @@ export async function uploadAttachments(
   };
 }
 
-function validateAttachmentFileName(filename: string): void {
-  const decoded = decodeURIComponent(filename);
-  if (/(^|[/\\])\.\.([/\\]|$)/.test(decoded)) {
-    throw new Error('Invalid attachment filename');
-  }
-}
-
 export async function removeAttachment(
   ws: Workspace,
   key: string,
   filename: string,
 ) {
-  validateAttachmentFileName(filename);
   await ws.cards.removeAttachment(key, filename);
   return { message: 'Attachment removed successfully' };
 }
@@ -130,23 +252,8 @@ export async function parseContent(
   ws: Workspace,
   key: string,
   content: string,
-) {
-  return ws.consistent(async () => {
-    let { content: asciidocContent } = await ws.render.macros(content, {
-      context: 'localApp',
-      mode: 'inject',
-      cardKey: key,
-    });
-
-    // Convert [mermaid] AsciiDoc blocks to passthrough HTML before asciidoctor processes them
-    asciidocContent = preprocessMermaidBlocksForHtml(asciidocContent);
-
-    // Rewrite native AsciiDoc xrefs that target other cards into
-    // /projects/<prefix>/cards/<key> links.
-    asciidocContent = await ws.render.xrefs(asciidocContent, 'inject');
-
-    return { adocContent: asciidocContent };
-  });
+): Promise<RenderedCardContent> {
+  return ws.consistent(() => renderAdoc(ws, key, content, 'inject'));
 }
 
 export async function createLink(
@@ -218,7 +325,6 @@ export async function getAttachment(
   key: string,
   filename: string,
 ): Promise<AttachmentContent> {
-  validateAttachmentFileName(filename);
   return ws.cards.attachment(key, filename);
 }
 
@@ -235,7 +341,7 @@ export async function findAllCards(
   return allCards(ws, options);
 }
 /**
- * Gets all attachments that are required for rendering the wanted cards
+ * Gets all attachments of the wanted cards, for copying into the static site
  * @param ws the command manager used for the query
  * @param options optional tree query options
  * @returns all attachments for cards returned by the tree query
@@ -247,16 +353,9 @@ export async function findRelevantAttachments(
   const cards = new Set<string>(
     (await allCards(ws, options)).map((c) => c.key),
   );
-  const attachments = await ws.cards.attachments();
-  return attachments
-    .filter(
-      (attachment) =>
-        cards.has(attachment.card) && attachment.mimeType?.startsWith('image/'),
-    )
-    .map((attachment) => ({
-      key: attachment.card,
-      attachment: attachment.fileName,
-    }));
+  return (await ws.cards.attachments())
+    .filter(({ card }) => cards.has(card))
+    .map(({ card, fileName }) => ({ key: card, fileName }));
 }
 
 export async function exportCard(

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { localFolder } from '@cyberismo/data-handler';
-import { startServer } from './index.js';
-import { exportSite } from './export.js';
+import { createServer } from './index.js';
+import { exportSite, formatExportWarnings } from './export.js';
 import { MockAuthProvider } from './auth/mock.js';
 import { KeycloakAuthProvider } from './auth/keycloak.js';
 import type { AuthProvider } from './auth/types.js';
@@ -59,13 +59,7 @@ const { values: args } = parseArgs({
   strict: false,
 });
 
-let opened;
-try {
-  opened = await localFolder(
-    projectPath,
-    args.export ? undefined : gitOptionsFromEnv(),
-  );
-} catch (error) {
+function failToStart(error: unknown): never {
   console.error(
     error instanceof Error
       ? error.message
@@ -73,9 +67,15 @@ try {
   );
   process.exit(1);
 }
-const { directory, failed } = opened;
 
 if (args.export) {
+  let opened;
+  try {
+    opened = await localFolder(projectPath);
+  } catch (error) {
+    failToStart(error);
+  }
+  const { directory, failed } = opened;
   const projects = await directory.list();
   if (projects.length === 0 && failed.length === 0) {
     console.error('No projects found to export.');
@@ -92,18 +92,33 @@ if (args.export) {
     console.error(formatProjectErrors(failed));
     process.exit(1);
   }
-  const { errors: exportErrors } = await exportSite(directory, undefined, {
-    defaultProject,
-  });
+  const { errors: exportErrors, warnings } = await exportSite(
+    directory,
+    undefined,
+    { defaultProject },
+  );
+  // Warnings are reported, but do not fail the export.
+  const warningText = formatExportWarnings(warnings);
+  if (warningText) {
+    console.warn(warningText);
+  }
   const errors = [...failed, ...exportErrors];
   if (errors.length > 0) {
     console.error(formatProjectErrors(errors));
     process.exit(1);
   }
 } else {
+  const auth = createAuthProvider();
+  let failed;
+  try {
+    ({ failed } = await createServer(
+      { projectPath, multiProject: true, ...gitOptionsFromEnv() },
+      { auth },
+    ));
+  } catch (error) {
+    failToStart(error);
+  }
   if (failed.length > 0) {
     console.error(formatProjectErrors(failed));
   }
-  const authProvider = createAuthProvider();
-  await startServer(authProvider, directory, true, projectPath);
 }

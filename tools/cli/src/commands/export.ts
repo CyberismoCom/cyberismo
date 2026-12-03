@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import cliProgress from 'cli-progress';
 import { Argument, type Command } from 'commander';
 
-import { exportSite } from '@cyberismo/backend';
+import { exportSite, formatExportWarnings } from '@cyberismo/backend';
 import { formatProjectErrors } from '@cyberismo/model';
 import {
   AsciidoctorPdfError,
@@ -31,14 +31,16 @@ async function exportPdf(
 ): Promise<string> {
   let rendered;
   try {
-    // 'recursive' is not passed, and 'version' is read rather than
-    // '--doc-version'; both kept as they were under the dispatcher.
+    // 'version' is read rather than '--doc-version', kept as it was under
+    // the dispatcher.
     rendered = await ws.export.pdf({
       title: options.title,
       name: options.name,
       version: options.version,
       revremark: options.revremark,
       cardKey,
+      recursive: options.recursive,
+      includeHidden: options.includeHidden,
       date: options.date,
       showMetadata: options.metadata,
       tocLevels:
@@ -54,13 +56,16 @@ async function exportPdf(
   }
   const { pdf, warnings } = rendered;
   await writeFile(destination, pdf);
-  const summary =
-    warnings.length === 1
-      ? ' with 1 rendering warning'
-      : warnings.length > 1
-        ? ` with ${warnings.length} rendering warnings`
-        : '';
-  return `Content exported as PDF to ${destination}${summary}`;
+  return `Content exported as PDF to ${destination}${warningSummary(warnings.length)}`;
+}
+
+// ' with N rendering warnings' (or another kind), or nothing when there are none.
+function warningSummary(count: number, kind = 'rendering warning'): string {
+  return count === 1
+    ? ` with 1 ${kind}`
+    : count > 1
+      ? ` with ${count} ${kind}s`
+      : '';
 }
 
 // Writes the AsciiDoc export of a card (or the project) into 'destination'.
@@ -68,8 +73,9 @@ async function exportAdoc(
   ws: Workspace,
   destination: string,
   cardKey: string | undefined,
+  includeHidden: boolean | undefined,
 ): Promise<string> {
-  const files: AdocFiles = await ws.export.adoc(cardKey);
+  const files: AdocFiles = await ws.export.adoc(cardKey, { includeHidden });
   // The document's imagesdir exists even when no card has attachments.
   await mkdir(join(destination, 'a'), { recursive: true });
   const document = join(destination, 'index.adoc');
@@ -107,6 +113,10 @@ export function registerExport(program: Command) {
     .option(
       '-r, --recursive',
       'Export cards under the specified card recursively',
+    )
+    .option(
+      '--include-hidden',
+      'Export the cards hidden from the tree view too; a pdf leaves them out of its table of contents and a site out of its navigation. From a card, a pdf or site export needs -r to hold its descendants',
     )
     .option(
       '-t, --title [title]',
@@ -175,12 +185,13 @@ export function registerExport(program: Command) {
               });
               return;
             }
-            const { errors: exportErrors } = await exportSite(
+            const { errors: exportErrors, warnings } = await exportSite(
               directory,
               output,
               {
                 recursive: options.recursive,
                 cardKey: cardKey,
+                includeHidden: options.includeHidden,
                 defaultProject: options.defaultProject,
               },
               (current?: number, total?: number) => {
@@ -196,6 +207,10 @@ export function registerExport(program: Command) {
               },
             );
             progress.stop();
+            const warningText = formatExportWarnings(warnings);
+            if (warningText) {
+              console.warn(warningText);
+            }
             const errors = [...failed, ...exportErrors];
             if (errors.length > 0) {
               handleResponse({
@@ -204,7 +219,13 @@ export function registerExport(program: Command) {
               });
               return;
             }
-            console.log('Exported site to', output);
+            const warningCount = warnings.reduce(
+              (count, project) => count + project.warnings.length,
+              0,
+            );
+            console.log(
+              `Exported site to ${output}${warningSummary(warningCount, 'warning')}`,
+            );
             console.log(`Run 'cyberismo preview ${output}' to view the site`);
             return;
           } catch (e) {
@@ -221,7 +242,7 @@ export function registerExport(program: Command) {
           await onProject(merged, (ws) =>
             format === 'pdf'
               ? exportPdf(ws, output, cardKey, merged)
-              : exportAdoc(ws, output, cardKey),
+              : exportAdoc(ws, output, cardKey, merged.includeHidden),
           ),
         );
       },

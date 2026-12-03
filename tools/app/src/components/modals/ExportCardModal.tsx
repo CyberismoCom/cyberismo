@@ -52,6 +52,7 @@ const ExportModal = ({
   const { card } = useCard(cardKey);
   const { exportCard } = useCardExport();
   const [exportChildCards, setExportChildCards] = useState(forceChildExport);
+  const [includeHidden, setIncludeHidden] = useState(false);
   const [showMetadata, setShowMetadata] = useState(true);
   const [tocLevels, setTocLevels] = useState(DEFAULT_TOC_LEVELS);
   const [title, setTitle] = useState(card?.title ?? defaultTitle);
@@ -67,6 +68,7 @@ const ExportModal = ({
 
   const handleClose = () => {
     setExportChildCards(forceChildExport);
+    setIncludeHidden(false);
     setShowMetadata(true);
     setTocLevels(DEFAULT_TOC_LEVELS);
     setTitle(card?.title ?? defaultTitle);
@@ -138,6 +140,18 @@ const ExportModal = ({
               label={t('exportChildCards')}
             />
           )}
+          <FormControl>
+            <Checkbox
+              // Hidden cards are descendants of the card, so only exported with them
+              disabled={!exportChildCards}
+              checked={includeHidden && exportChildCards}
+              onChange={(e) => setIncludeHidden(e.target.checked)}
+              label={t('exportIncludeHidden')}
+            />
+            <FormHelperText>
+              {t('exportIncludeHiddenDescription')}
+            </FormHelperText>
+          </FormControl>
           <Checkbox
             checked={showMetadata}
             onChange={(e) => setShowMetadata(e.target.checked)}
@@ -152,6 +166,7 @@ const ExportModal = ({
                 title,
                 name,
                 exportChildCards,
+                includeHidden: includeHidden && exportChildCards,
                 showMetadata,
                 tocLevels,
                 ...(version && { version }),

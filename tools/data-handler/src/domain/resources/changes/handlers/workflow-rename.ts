@@ -10,6 +10,7 @@ import {
   rewriteContentFileRefs,
 } from '../cascades/rewrite-refs.js';
 import type { ChangeOperation } from '@cyberismo/model';
+import { settleAll } from '../../../../shared/utils/settle.js';
 
 /**
  * Renaming a workflow rewrites dependent card types' workflow reference and
@@ -37,7 +38,7 @@ export class WorkflowRenameHandler implements Handler<RenameInput> {
     const oldName = resourceNameToString(ctx.input.target);
     const newName = `${ctx.input.target.prefix}/workflows/${ctx.input.newIdentifier}`;
 
-    await Promise.all([
+    await settleAll([
       rewriteContentFileRefs(ctx.checkout, oldName, newName),
       rewriteCardContentRefs(ctx.checkout, oldName, newName),
       this.updateCardTypes(ctx, oldName, newName),

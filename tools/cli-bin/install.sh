@@ -1,0 +1,147 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Installs the `cyberismo-dev` binary that CI built for a pull request, or
+# for main:
+#
+#   install.sh 1234
+#   install.sh          (or: install.sh main)
+#
+# The binary is an artifact of the "Binary" workflow run for the pull
+# request's newest commit, or of its newest finished run on main. Builds are
+# kept in ~/.cyberismo-dev/versions, one directory per pull request and one
+# for main, and ~/.local/bin/cyberismo-dev links to the active one.
+# `cyberismo-dev self install 1234` runs this script.
+
+set -eu
+
+REPO="CyberismoCom/cyberismo"
+VERSIONS_DIR="${CYBERISMO_DEV_HOME:-$HOME/.cyberismo-dev}/versions"
+BIN_DIR="${CYBERISMO_DEV_BIN_DIR:-$HOME/.local/bin}"
+
+die() {
+  echo "cyberismo-dev install: $*" >&2
+  exit 1
+}
+
+target="${1:-main}"
+case "$target" in
+  main) name="main" what="main" ;;
+  *[!0-9]*) die "usage: install.sh [<pull request number> | main]" ;;
+  *) name="pr-$target" what="pull request $target" ;;
+esac
+
+# 1. Tools. Actions artifacts cannot be downloaded anonymously, so the GitHub
+#    CLI provides the login.
+for tool in gh curl unzip; do
+  command -v "$tool" >/dev/null 2>&1 || die "$tool is required"
+done
+gh auth status >/dev/null 2>&1 || die "log in to GitHub first: gh auth login"
+
+# 2. Platform.
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) artifact="cyberismo-dev-linux-x64" ;;
+  Darwin-arm64) artifact="cyberismo-dev-darwin-arm64" ;;
+  *) die "no build for $(uname -s) $(uname -m) (only Linux x86_64 and macOS arm64)" ;;
+esac
+
+# 3. The commit to install, and whether its build is already here. For a pull
+#    request it is the newest commit; for main, the newest one CI has built
+#    successfully (a push to main cancels the build of the one before it),
+#    together with that build's run. Runs are filtered by status here, not
+#    with --status: GitHub's status filter leaves out some finished runs.
+run=
+if [ "$target" = main ]; then
+  newest=$(gh run list -R "$REPO" --workflow binary.yml --branch main --event push \
+    --limit 100 --json headSha,databaseId,conclusion \
+    -q 'map(select(.conclusion == "success"))[0] // empty | "\(.headSha) \(.databaseId)"')
+  [ -n "$newest" ] || die "no build of main yet"
+  sha=${newest% *}
+  run=${newest#* }
+else
+  sha=$(gh pr view "$target" -R "$REPO" --json headRefOid -q .headRefOid) ||
+    die "pull request $target not found in $REPO"
+fi
+short=$(printf '%s' "$sha" | cut -c1-9)
+build="$name-$short"
+dest="$VERSIONS_DIR/$build"
+
+if [ -x "$dest/cyberismo-dev" ]; then
+  echo "$build is already downloaded"
+else
+  # 4. For a pull request, the newest CI run for that commit. Then this
+  #    platform's binary from the run: a run can fail on the other platform
+  #    and still have the binary for this one.
+  if [ -z "$run" ]; then
+    latest=$(gh run list -R "$REPO" --workflow binary.yml --commit "$sha" --limit 1 \
+      --json databaseId,status -q '.[] | "\(.databaseId) \(.status)"')
+    [ -n "$latest" ] ||
+      die "no build of $what at $short. One starts within a minute of a push, but only for pull requests into main that have no merge conflicts"
+    run=${latest% *}
+    [ "${latest#* }" = completed ] ||
+      die "the build of $what at $short is still running: gh run watch $run -R $REPO"
+  fi
+  found=$(gh api "repos/$REPO/actions/runs/$run/artifacts" \
+    -q ".artifacts[] | select(.name == \"$artifact\" and (.expired | not)) | \"\\(.id) \\(.size_in_bytes)\"")
+  [ -n "$found" ] ||
+    die "the build of $what at $short failed or has expired: gh run view $run -R $REPO"
+  artifact_id=${found% *}
+  size=${found#* }
+
+  # 5. Download it and check that it runs.
+  mkdir -p "$VERSIONS_DIR"
+  tmp=$(mktemp -d "$VERSIONS_DIR/.tmp.XXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  echo "Downloading $build ($((size / 1000000)) MB)"
+  # The API redirects to blob storage, which serves each connection at about
+  # 1 MB/s, so the zip is fetched as byte ranges over parallel connections
+  # and joined in order.
+  url=$(curl -fsS -o /dev/null -w '%{redirect_url}' \
+    -H "Authorization: Bearer $(gh auth token)" \
+    "https://api.github.com/repos/$REPO/actions/artifacts/$artifact_id/zip") ||
+    die "download failed"
+  [ -n "$url" ] || die "download failed: GitHub gave no download address"
+  parts=32
+  chunk=$(((size + parts - 1) / parts))
+  pids=""
+  i=0
+  while [ "$i" -lt "$parts" ] && [ $((i * chunk)) -lt "$size" ]; do
+    from=$((i * chunk))
+    to=$((from + chunk - 1))
+    [ "$to" -lt "$size" ] || to=$((size - 1))
+    curl -fsS --retry 3 -r "$from-$to" -o "$tmp/part.$i" "$url" &
+    pids="$pids $!"
+    i=$((i + 1))
+  done
+  failed=""
+  for pid in $pids; do
+    wait "$pid" || failed=1
+  done
+  [ -z "$failed" ] || die "download failed"
+  j=0
+  while [ "$j" -lt "$i" ]; do
+    cat "$tmp/part.$j"
+    rm "$tmp/part.$j"
+    j=$((j + 1))
+  done >"$tmp/artifact.zip"
+  [ $(($(wc -c <"$tmp/artifact.zip"))) -eq "$size" ] || die "download failed: incomplete"
+  unzip -q "$tmp/artifact.zip" -d "$tmp"
+  rm "$tmp/artifact.zip"
+  chmod +x "$tmp/cyberismo-dev"
+  "$tmp/cyberismo-dev" --version >/dev/null || die "the downloaded binary does not run"
+  mv "$tmp" "$dest"
+fi
+
+# 6. Make it the active build, and drop older builds of the same pull request (or of main).
+mkdir -p "$BIN_DIR"
+ln -sfn "$dest/cyberismo-dev" "$BIN_DIR/cyberismo-dev"
+for old in "$VERSIONS_DIR/$name-"*; do
+  [ "$old" = "$dest" ] || rm -rf "$old"
+done
+echo "cyberismo-dev is now $build"
+
+case ":$PATH:" in
+  *":$BIN_DIR:"*) ;;
+  *) echo "Note: $BIN_DIR is not on your PATH" ;;
+esac

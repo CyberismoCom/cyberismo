@@ -3,7 +3,10 @@
 
 import Handlebars from 'handlebars';
 
+import action from './action/index.js';
 import createCards from './createCards/index.js';
+import createLinks from './createLinks/index.js';
+import field from './field/index.js';
 import graph from './graph/index.js';
 import image from './image/index.js';
 import include from './include/index.js';
@@ -27,8 +30,13 @@ import type {
 } from '../../shared/interfaces/macros.js';
 import type { MacroMetadata, MacroName } from '@cyberismo/model';
 import type BaseMacro from './base-macro.js';
+import { RenderParts } from './parts.js';
 import TaskQueue from './task-queue.js';
-import { ClingoError } from '@cyberismo/node-clingo';
+import { registerQuotedHelper } from '../queries/handlebars-helpers.js';
+import {
+  LogicError,
+  LogicUnavailableError,
+} from '../../infra/logic/logic-backend.js';
 import type { SchemaObject } from 'ajv';
 const CURLY_LEFT = '&#123;';
 const CURLY_RIGHT = '&#125;';
@@ -131,7 +139,10 @@ export type MacroConstructor = SimpleMacroConstructor | ReportMacroConstructor;
 export const macros: {
   [K in MacroName]: MacroConstructor;
 } = {
+  action,
   createCards,
+  createLinks,
+  field,
   graph,
   image,
   include,
@@ -188,6 +199,7 @@ export async function registerMacros(
   context: MacroGenerationContext,
   tasks: TaskQueue,
 ) {
+  registerQuotedHelper(instance);
   const macroInstances: BaseMacro[] = [];
   for (const macro of Object.keys(macros) as MacroName[]) {
     const MacroClass = macros[macro];
@@ -237,6 +249,11 @@ export async function evaluateMacros(
   context: MacroGenerationContext,
   preserveRawBlocks: boolean = false,
 ) {
+  context = {
+    ...context,
+    cardQueries: context.cardQueries ?? new Map(),
+    parts: context.parts ?? new RenderParts(),
+  };
   const handlebars = Handlebars.create();
   const tasks = new TaskQueue();
   await registerMacros(handlebars, context, tasks);
@@ -348,6 +365,10 @@ export function handleMacroError(
   macro: string,
   context: MacroGenerationContext,
 ): string {
+  // Not the macro's failure: the render fails as a whole.
+  if (error instanceof LogicUnavailableError) {
+    throw error;
+  }
   let message = `Error: ${error instanceof Error ? error.message : 'Unknown error'}`;
   if (error instanceof DHValidationError) {
     message = `Check json syntax of macro ${macro}: ${error.errors?.map((e) => e.message).join(', ')}`;
@@ -358,8 +379,8 @@ export function handleMacroError(
     if (dependency) {
       message += `\n\nParameters:\n\n${context.mode === 'validate' ? dependency.parameters : createCodeBlock(dependency.parameters)}.\n\n${dependency.output ? `Output:\n\n${context.mode === 'validate' ? dependency.output : createCodeBlock(dependency.output)}` : ''}`;
     }
-  } else if (error instanceof ClingoError) {
-    message = `Error running logic program in macro '${macro}':${error.details.errors.join('\n')}`;
+  } else if (error instanceof LogicError) {
+    message = `Error running logic program in macro '${macro}':${error.errors.join('\n')}`;
   }
 
   if (
@@ -370,35 +391,14 @@ export function handleMacroError(
   ) {
     message += ` at line ${error.lineNumber}`;
   }
+  // The message can repeat a macro's input, with the references placed in it;
+  // a failed macro leaves no part.
+  message = context.parts?.plain(message) ?? message;
   if (context.mode === 'validate') {
     throw new Error(message);
   } else {
     return createAdmonition('WARNING', 'Macro Error', message);
   }
-}
-
-// This is used to generate unique keys for macros
-// TODO: There might be a better way to do this
-let macroCounter = 0;
-
-/**
- * Converts object to base64
- * @param obj Object to convert
- * @returns base64 conversion (as a Buffer)
- */
-function objectToBase64(obj: unknown): string {
-  return Buffer.from(JSON.stringify(obj), 'utf-8').toString('base64');
-}
-/**
- * Creates a placeholder for a macro
- * Options are encoded as base64
- * @param macro - The macro to create a placeholder for
- * @param options - The options for the macro
- * @returns The placeholder for the macro
- */
-export function createHtmlPlaceholder(macro: MacroMetadata, options: unknown) {
-  const optionsBase64 = objectToBase64(options);
-  return `\n\n++++\n<${macro.tagName} options="${optionsBase64}" key="macro-${macroCounter++}"></${macro.tagName}>\n++++\n\n`;
 }
 
 /**

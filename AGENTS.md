@@ -13,7 +13,7 @@ Use `pnpm`, never `npm` or `yarn`.
 - `pnpm install` — install deps
 - `pnpm build` — build all packages
 - `pnpm test` — run all tests
-- `pnpm test-<package>` — one package's tests (e.g. `pnpm test-data-handler`, `test-cli`, `test-app`, `test-backend`, `test-clingo`, `test-mcp`)
+- `pnpm test-<package>` — one package's tests (e.g. `pnpm test-data-handler`, `test-cli`, `test-app`, `test-backend`, `test-clingo`, `test-mcp`, `test-model`)
 - `pnpm lint` — check SPDX headers and eslint all packages
 - `pnpm prettier-check` / `pnpm prettier-fix` — formatting
 - `pnpm dev` — run all packages in dev/watch mode
@@ -27,13 +27,21 @@ pnpm workspaces under `tools/`:
 - `app` — React 19 + Vite frontend
 - `backend` — Hono server
 - `cli` — CLI (`cyberismo` command)
+- `cli-bin` — development tool: single-binary build of the CLI of a pull request (`cyberismo-dev`)
 - `data-handler` — core business logic
 - `mcp` — Model Context Protocol server
 - `node-clingo` — native Clingo bindings
 - `assets` — shared JSON schemas and static content
 - `migrations` — schema migrations
+- `model` — browser-safe shared types and code (the app imports these, never Node code)
 
 Internal deps use `"workspace:*"` and are imported as `@cyberismo/<package>`.
+
+Before changing a package, read its `tools/<pkg>/ARCHITECTURE.md`: structure, allowed dependencies and invariants.
+
+## Public repository
+
+This repository is open source. Never link to or name internal Cyberismo material in code, comments, docs, skills, commit messages, or pull requests. Internal material is anything that only the Cyberismo organisation can open, such as claude.ai artifacts (design systems, canvases, and documents). Write what a reader needs into the repository instead.
 
 ## Code style
 

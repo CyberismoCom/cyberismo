@@ -6,6 +6,7 @@ import Handlebars from 'handlebars';
 import {
   registerClingoHelpers,
   registerMathHelpers,
+  registerQuotedHelper,
 } from '../../../src/domain/queries/handlebars-helpers.js';
 
 describe('registerClingoHelpers', () => {
@@ -20,32 +21,32 @@ describe('registerClingoHelpers', () => {
     handlebars.compile(template)(context);
 
   it('passes through plain strings unchanged', () => {
-    expect(render('"{{{clingoEscape value}}}"', { value: 'simple' })).toBe(
+    expect(render('"{{{logicEscape value}}}"', { value: 'simple' })).toBe(
       '"simple"',
     );
   });
 
   it('escapes embedded double quotes', () => {
-    expect(render('"{{{clingoEscape value}}}"', { value: 'has "quote"' })).toBe(
+    expect(render('"{{{logicEscape value}}}"', { value: 'has "quote"' })).toBe(
       '"has \\"quote\\""',
     );
   });
 
   it('escapes backslashes', () => {
-    expect(render('"{{{clingoEscape value}}}"', { value: 'a\\b' })).toBe(
+    expect(render('"{{{logicEscape value}}}"', { value: 'a\\b' })).toBe(
       '"a\\\\b"',
     );
   });
 
   it('escapes newlines', () => {
-    expect(render('"{{{clingoEscape value}}}"', { value: 'a\nb' })).toBe(
+    expect(render('"{{{logicEscape value}}}"', { value: 'a\nb' })).toBe(
       '"a\\nb"',
     );
   });
 
   it('returns empty string for non-string values', () => {
-    expect(render('"{{{clingoEscape value}}}"', { value: 42 })).toBe('""');
-    expect(render('"{{{clingoEscape value}}}"', { value: undefined })).toBe(
+    expect(render('"{{{logicEscape value}}}"', { value: 42 })).toBe('""');
+    expect(render('"{{{logicEscape value}}}"', { value: undefined })).toBe(
       '""',
     );
   });
@@ -183,5 +184,21 @@ describe('registerMathHelpers', () => {
     it('throws when a variadic helper gets fewer than two operands', () => {
       expect(() => render('{{add 1}}')).toThrow();
     });
+  });
+});
+
+describe('registerQuotedHelper', () => {
+  const handlebars = Handlebars.create();
+  registerQuotedHelper(handlebars);
+  const render = (template: string, context: unknown = {}) =>
+    handlebars.compile(template)(context);
+
+  it.each([
+    ['CRLF', 'a\r\nb', 'a\nb'],
+    ['tab', 'a\tb', 'a  b'],
+    ['surrounding whitespace', '\n  a  \n', 'a'],
+  ])('renders %s as a string valid in Clingo and JSON', (_, body, expected) => {
+    const out = render('{{#quoted}}{{{x}}}{{/quoted}}', { x: body });
+    expect(JSON.parse(out)).toBe(expected);
   });
 });

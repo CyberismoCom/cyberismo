@@ -410,4 +410,27 @@ describe('modules/applier', () => {
     );
     expect(JSON.parse(configContent).cardKeyPrefix).toBe('A');
   });
+
+  it('refuses to install a module outside the modules folder', async () => {
+    const stagedPath = await stage(tempDir, 'evil', {});
+    // Without a readable config the identity check steps aside, so the
+    // name reaches the install step itself.
+    await rm(
+      join(new ProjectPaths(stagedPath).resourcesFolder, 'cardsConfig.json'),
+    );
+    const { checkout, modules } = makeProjectStub({ basePath: projectDir });
+    const keep = join(projectDir, '.cards', 'evil', 'keep.txt');
+    await mkdir(join(projectDir, '.cards', 'evil'), { recursive: true });
+    await writeFile(keep, 'keep');
+
+    const applied = await applyModules(
+      checkout,
+      [buildResolved('../evil', 'https://example.com/evil.git', stagedPath)],
+      { tempDir },
+    );
+
+    expect(applied).toEqual([]);
+    expect(await readFile(keep, 'utf-8')).toBe('keep');
+    expect(modules).toHaveLength(0);
+  });
 });

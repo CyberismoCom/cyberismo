@@ -8,7 +8,7 @@ import {
   getDefaultValue,
   metadataFieldRowId,
 } from '@/lib/utils';
-import type { CardResponse } from '@/lib/api/types';
+import type { CardView } from '@/lib/api/types';
 import type { MetadataValue } from '@/lib/definitions';
 import { MetadataFieldRow } from './MetadataFieldRow';
 import { LABELS_KEY } from './draft';
@@ -21,7 +21,7 @@ export function MetadataFields({
   onSave,
   onCancel,
 }: {
-  card: CardResponse;
+  card: CardView;
   draft: Record<string, MetadataValue>;
   editable: boolean;
   onChange: (key: string, value: MetadataValue) => void;
@@ -39,7 +39,7 @@ export function MetadataFields({
       data-cy="metadataView"
       border="1px solid"
       borderColor="neutral.outlinedBorder"
-      borderRadius={6}
+      borderRadius="sm"
       padding={{ xs: 1, sm: 1.5 }}
     >
       <Stack>

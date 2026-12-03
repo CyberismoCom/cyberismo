@@ -9,7 +9,6 @@ import {
   ModuleRequestError,
   redactUserinfo,
   unreachable,
-  WorkspaceDisposedError,
 } from '../shared/exceptions/index.js';
 import { isValidFolderName, pathExists } from '../shared/utils/file-utils.js';
 import { readJsonFile } from '../shared/utils/json.js';
@@ -42,7 +41,6 @@ import {
   FILE_PROTOCOL,
   isFileLocation,
   isGitLocation,
-  stripFileProtocol,
   pickVersion,
   toDeclaredRange,
   toVersionRange,
@@ -169,19 +167,13 @@ export class Modules {
     }
   }
 
-  private assertLive() {
-    if (this.checkout.disposed) throw new WorkspaceDisposedError();
-  }
-
   // Phase 1: the module state the network work is based on.
   private async fingerprint(): Promise<string> {
-    this.assertLive();
     return moduleFingerprint(this.checkout);
   }
 
   // Phase 3: that state must still hold; no retry.
   private async assertUnchanged(fingerprint: string) {
-    this.assertLive();
     if ((await moduleFingerprint(this.checkout)) !== fingerprint) {
       throw new ModuleConflictError();
     }
@@ -314,7 +306,6 @@ export class Modules {
       } finally {
         await sourceLayer.dispose?.();
       }
-      this.assertLive();
       return this.applyInstall(source, { fingerprint, tempDir, ...staged });
     });
   }
@@ -338,21 +329,27 @@ export class Modules {
     );
     // For file: sources we can read `cardsConfig.json` directly from the
     // user's checkout — no need to stage twice (here and again from the
-    // resolver). Git sources still need the prefetch clone to discover
-    // the prefix before the resolver runs.
-    const prefetchPath = isFileLocation(location)
-      ? pathResolve(stripFileProtocol(location))
-      : await sourceLayer
-          .fetch(
-            { location, remoteUrl },
-            tempDir,
-            freshRootStagingName(location),
-          )
-          .catch((error) => {
-            throw unreachable(redactUserinfo(location), error, 'fetch module');
-          });
-
-    const prefetchConfig = await readModuleConfig(prefetchPath);
+    // resolver). The source layer reads it, refusing one reached through
+    // a symbolic link. Git sources still need the prefetch clone to
+    // discover the prefix before the resolver runs.
+    const prefetchConfig = isFileLocation(location)
+      ? (await sourceLayer.readMetadata({ location, private: isPrivate }, null))
+          .config
+      : await readModuleConfig(
+          await sourceLayer
+            .fetch(
+              { location, remoteUrl },
+              tempDir,
+              freshRootStagingName(location),
+            )
+            .catch((error) => {
+              throw unreachable(
+                redactUserinfo(location),
+                error,
+                'fetch module',
+              );
+            }),
+        );
     const resolvedName = prefetchConfig.cardKeyPrefix;
 
     // Resolve the declared range. An explicit caller range wins; otherwise
@@ -484,7 +481,6 @@ export class Modules {
       // Ensure module list is up to date before updating
       await this.fetchCmd.ensureModuleListUpToDate();
       const staged = await this.stageUpdate(checked, tempDir, credentials);
-      this.assertLive();
       return this.applyUpdate(target, { fingerprint, tempDir, ...staged });
     });
   }
@@ -546,7 +542,6 @@ export class Modules {
 
   @write((moduleName: string) => `Remove module ${moduleName}`)
   private async removeDeclared(moduleName: string) {
-    this.assertLive();
     const declaration = declaredModules(this.checkout).find(
       (d) => d.name === moduleName,
     );
@@ -768,5 +763,6 @@ function replayedModule(step: ReplayStep): ReplayedModule {
     seals: step.seals.length,
     retired: step.seals.flatMap((s) => s.skipped.retired),
     unknown: step.seals.flatMap((s) => s.skipped.unknown),
+    foreign: step.seals.flatMap((s) => s.skipped.foreign),
   };
 }

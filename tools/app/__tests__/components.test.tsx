@@ -7,6 +7,8 @@ import type * as reactRouterModule from 'react-router';
 import { TreeMenu } from '../src/components/TreeMenu';
 import { SearchableTreeMenu } from '../src/components/SearchableTreeMenu';
 import { LabelEditorField } from '@/components/LabelEditor';
+import MetadataSection from '@/components/card/metadata-section/MetadataSection';
+import type { CardView } from '@/lib/api/types';
 import type { Project } from '@/lib/definitions';
 import StateSelector from '@/components/StateSelector';
 import { LABEL_SPLITTER } from '@/lib/constants';
@@ -16,6 +18,7 @@ import { expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { BrowserRouter } from 'react-router';
+import { StrictMode } from 'react';
 
 vi.mock('react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof reactRouterModule>();
@@ -129,6 +132,24 @@ describe('TreeMenu', () => {
     expect(node).toBeVisible();
     expect(node).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('keeps the card selected when effects run twice', () => {
+    // StrictMode mounts the tree twice in development; react-arborist
+    // clears its selection on mount unless the tree is given one.
+    render(
+      <StrictMode>
+        <BrowserRouter>
+          <TreeMenu
+            title={testProject.name}
+            selectedCardKey={'usdl_46'}
+            tree={treeQueryResult}
+          />
+        </BrowserRouter>
+      </StrictMode>,
+    );
+    const node = screen.getByText('Demand phase').parentNode?.parentNode;
+    expect(node).toHaveAttribute('aria-selected', 'true');
+  });
 });
 
 describe('StateSelector', () => {
@@ -153,6 +174,36 @@ describe('StateSelector', () => {
     const node2 = screen.getByText('Not OK');
     expect(node2).toBeVisible();
   });
+
+  it.each([
+    { name: 'Archive', denied: true },
+    { name: 'Reopen', denied: false },
+  ])(
+    'transition $name: disabled with the message when denied=$denied',
+    async ({ name, denied }) => {
+      render(
+        <StateSelector
+          currentState={testProject.workflows[0].states[1]}
+          workflow={testProject.workflows[0]}
+          onTransition={() => null}
+          deniedTransitions={[
+            { transitionName: 'Archive', errorMessage: 'Not allowed now' },
+          ]}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Approved/ }));
+      const item = (await screen.findByText(name)).closest(
+        '[role="menuitem"]',
+      )!;
+      if (denied) {
+        expect(item).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.mouseOver(item.parentElement!);
+        expect(await screen.findByText('Not allowed now')).toBeInTheDocument();
+      } else {
+        expect(item).not.toHaveAttribute('aria-disabled', 'true');
+      }
+    },
+  );
 
   it('fails gracefully if currentState and workflow do not match', () => {
     const { container } = render(
@@ -396,6 +447,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
     rank: '0|i',
     title: 'SDL Decision',
     cardType: 'test/cardTypes/decision',
+    isHidden: false,
     children: [
       {
         key: 'usdl_44',
@@ -404,6 +456,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
         rank: '0|i',
         title: 'SDL Project',
         cardType: 'test/cardTypes/simplePage',
+        isHidden: false,
         children: [
           {
             key: 'usdl_45',
@@ -412,6 +465,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|a',
             title: 'Untitled',
             cardType: 'test/cardTypes/controlledDocument',
+            isHidden: false,
           },
           {
             key: 'usdl_46',
@@ -420,6 +474,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|b',
             title: 'Demand phase',
             cardType: 'test/cardTypes/simplePage',
+            isHidden: false,
           },
           {
             key: 'usdl_47',
@@ -428,6 +483,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|d',
             title: 'Design phase',
             cardType: 'test/cardTypes/simplePage',
+            isHidden: false,
             children: [
               {
                 key: 'usdl_53',
@@ -436,6 +492,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
                 rank: '0|c',
                 title: 'Threat model',
                 cardType: 'test/cardTypes/controlledDocument',
+                isHidden: false,
               },
             ],
           },
@@ -446,6 +503,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|e',
             title: 'Implementation phase',
             cardType: 'test/cardTypes/simplePage',
+            isHidden: false,
           },
           {
             key: 'usdl_49',
@@ -454,6 +512,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '',
             title: '',
             cardType: '',
+            isHidden: false,
           },
           {
             key: 'usdl_50',
@@ -462,6 +521,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|f',
             title: 'Release phase',
             cardType: 'test/cardTypes/simplePage',
+            isHidden: false,
           },
           {
             key: 'usdl_51',
@@ -470,6 +530,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|g',
             title: 'Operations phase',
             cardType: 'test/cardTypes/simplePage',
+            isHidden: false,
           },
           {
             key: 'usdl_52',
@@ -478,6 +539,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|h',
             title: 'Meetings',
             cardType: 'test/cardTypes/simplePage',
+            isHidden: false,
           },
         ],
       },
@@ -742,5 +804,34 @@ describe('SearchableTreeMenu', () => {
     fireEvent.change(searchInput, { target: { value: 'design' } });
     expect(screen.queryByText('Demand phase')).not.toBeInTheDocument();
     expect(screen.getByText('Design phase')).toBeInTheDocument();
+  });
+});
+
+describe('MetadataSection', () => {
+  it('does not render fields without visibility, even when expanded', () => {
+    const field = (key: string, visibility?: 'always' | 'optional') => ({
+      key,
+      fieldDisplayName: `Name of ${key}`,
+      dataType: 'shortText',
+      value: 'v',
+      visibility,
+      enumValues: [],
+    });
+    const card = {
+      key: 'decision_1',
+      labels: [],
+      deniedOperations: { editFields: [] },
+      fields: [
+        field('always', 'always'),
+        field('optional', 'optional'),
+        field('hidden'),
+      ],
+    } as unknown as CardView;
+
+    render(<MetadataSection card={card} initialExpanded />);
+
+    expect(screen.getByText('Name of always')).toBeInTheDocument();
+    expect(screen.getByText('Name of optional')).toBeInTheDocument();
+    expect(screen.queryByText('Name of hidden')).not.toBeInTheDocument();
   });
 });

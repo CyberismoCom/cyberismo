@@ -13,6 +13,20 @@
 
 toc::[]
 {{#each results}}
+{{#if @root.includeHidden}}
+{{!-- A hidden card is unnumbered and left out of the table of contents and the
+bookmarks, and so are its descendants, which are hidden too; numbering resumes
+at the next visible card. The lines start at column 0 after a blank line, as the
+content before may not end with a newline. --}}
+
+
+{{#if this.isHidden}}
+:sectnums!:
+[toclevels=0,outlinelevels=0]
+{{else}}
+:sectnums:
+{{/if}}
+{{/if}}
 {{!-- An exported card is the document, titled by it, so only its anchor is kept --}}
 {{#if (eq this.key @root.cardKey)}}
 [[{{this.key}}]]
@@ -49,7 +63,7 @@ toc::[]
 [cols="1,4",frame=none,grid=none]
 |===
 {{#each this.links}}
-| {{displayName}} | {{#if this.url}}{{this.url}}[{{this.title}}]{{else}}xref:{{this.key}}[{{this.title}}]{{/if}}{{#if this.linkDescription}} - {{this.linkDescription}}{{/if}}
+| {{displayName}} | {{#if this.url}}{{this.url}}[{{this.title}}]{{else if this.connector}}{{this.title}}{{else}}xref:{{this.key}}.adoc[{{this.title}}]{{/if}}{{#if this.linkDescription}} - {{this.linkDescription}}{{/if}}
 {{/each}}
 |===
 {empty} +

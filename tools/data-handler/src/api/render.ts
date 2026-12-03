@@ -5,7 +5,8 @@ import type { RenderedContent, RenderOptions } from '@cyberismo/model';
 import type { Checkout } from '../state/checkout/checkout.js';
 import { rewriteAsciidocCardXrefs } from '../domain/macros/index.js';
 import { read } from '../infra/tx/rw-lock.js';
-import { evaluateMacros } from '../domain/macros/index.js';
+import { evaluateMacros, RenderParts } from '../domain/macros/index.js';
+import { LogicUnavailableError } from '../infra/logic/logic-backend.js';
 
 /** The text that stands for content whose macros failed. */
 export function macroErrorText(error: unknown, fallback: string): string {
@@ -20,8 +21,12 @@ export class Render {
   constructor(private readonly checkout: Checkout) {}
 
   /**
-   * Evaluates the macros of `content`. A failing macro gives its error text
-   * followed by the fallback instead, and the error message.
+   * Evaluates the macros of `content`. Each interactive macro becomes a part
+   * reference in the content and a part in `parts`, which holds only the
+   * parts this render placed and the content refers to; a reference written
+   * into the content by hand gets no part. A failing macro gives its error text
+   * followed by the fallback instead, the error message and no parts. A
+   * logic backend that cannot answer now fails the call instead.
    */
   @read
   public async macros(
@@ -29,27 +34,46 @@ export class Render {
     options: RenderOptions,
   ): Promise<RenderedContent> {
     const { fallback = content, ...context } = options;
+    const parts = new RenderParts();
     try {
-      return {
-        content: await evaluateMacros(content, {
+      return parts.finish(
+        await evaluateMacros(content, {
           ...context,
           checkout: this.checkout,
+          parts,
         }),
-      };
+      );
     } catch (error) {
+      if (error instanceof LogicUnavailableError) throw error;
       return {
         content: macroErrorText(error, fallback),
+        parts: {},
         error: error instanceof Error ? error.message : 'Unknown error',
       };
     }
   }
 
-  /** Rewrites the native xrefs to other cards in `content` into links. */
+  /**
+   * Rewrites the native xrefs to other cards in `content` into links. In a
+   * static export, an xref to a card that is not in `options.exported` becomes
+   * plain text; an undefined set means the whole project.
+   * @param options.onWarning Receives the warnings; console.warn by default.
+   */
   @read
   public async xrefs(
     content: string,
     mode: RenderOptions['mode'],
+    options: {
+      exported?: ReadonlySet<string>;
+      onWarning?: (message: string) => void;
+    } = {},
   ): Promise<string> {
-    return rewriteAsciidocCardXrefs(content, this.checkout, mode);
+    return rewriteAsciidocCardXrefs(
+      content,
+      this.checkout,
+      mode,
+      options.onWarning,
+      options.exported,
+    );
   }
 }

@@ -34,17 +34,8 @@ const router = new Hono();
 router.get('/tree', requireRole(UserRole.Reader), async (c) => {
   const ws = c.get('ws');
 
-  try {
-    const tree = await resourceService.buildResourceTree(ws);
-    return c.json(tree);
-  } catch (error) {
-    return c.json(
-      {
-        error: `Failed to build resource tree: ${error instanceof Error ? error.message : 'Unknown error'}`,
-      },
-      500,
-    );
-  }
+  const tree = await resourceService.buildResourceTree(ws);
+  return c.json(tree);
 });
 
 /**
@@ -99,16 +90,9 @@ router.get(
     const ws = c.get('ws');
     const resourceParams = c.req.valid('param');
 
-    try {
-      const response: ResourceValidationResponse =
-        await resourceService.validateResource(ws, resourceParams);
-      return c.json(response);
-    } catch (error) {
-      if (error instanceof Error && error.message.includes('not found')) {
-        return c.json({ error: error.message }, 404);
-      }
-      throw error;
-    }
+    const response: ResourceValidationResponse =
+      await resourceService.validateResource(ws, resourceParams);
+    return c.json(response);
   },
 );
 
@@ -186,19 +170,8 @@ router.get(
     const { prefix, identifier } = c.req.valid('param');
     const { card } = c.req.valid('query');
     const workflowName = `${prefix}/workflows/${identifier}`;
-    try {
-      const svg = await resourceService.getWorkflowGraph(
-        ws,
-        workflowName,
-        card,
-      );
-      return c.json({ svg });
-    } catch (error) {
-      if (error instanceof Error && error.message.includes('not found')) {
-        return c.json({ error: error.message }, 404);
-      }
-      throw error;
-    }
+    const svg = await resourceService.getWorkflowGraph(ws, workflowName, card);
+    return c.json({ svg });
   },
 );
 
@@ -253,9 +226,20 @@ router.get(
  *                   type: string
  *                   description: The rendered skill content as markdown.
  *       400:
- *         description: Invalid path parameters, or the query or template failed
+ *         description: Invalid path parameters, a query that is not a valid
+ *                      logic program (code `logic-invalid`), or a template
+ *                      that does not render
  *       404:
  *         description: Skill or card not found
+ *       422:
+ *         description: The query has no total answer (code `logic-non-total`)
+ *       500:
+ *         description: The project's stored logic programs fail to parse or
+ *                      ground (code `logic-internal`)
+ *       503:
+ *         description: The logic backend cannot answer now (code
+ *                      `logic-unavailable`); retry after the Retry-After
+ *                      header's seconds
  */
 router.post(
   '/:prefix/skills/:identifier/preview',
@@ -267,20 +251,12 @@ router.post(
     const { prefix, identifier } = c.req.valid('param');
     const body = c.req.valid('json');
     const skillName = `${prefix}/skills/${identifier}`;
-    try {
-      const instructions = await resourceService.previewSkill(
-        ws,
-        skillName,
-        body,
-      );
-      return c.json({ instructions });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      if (message.includes('not found')) {
-        return c.json({ error: message }, 404);
-      }
-      return c.json({ error: message }, 400);
-    }
+    const instructions = await resourceService.previewSkill(
+      ws,
+      skillName,
+      body,
+    );
+    return c.json({ instructions });
   },
 );
 

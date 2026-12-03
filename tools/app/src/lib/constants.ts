@@ -8,6 +8,9 @@ import type { TextareaProps } from '@mui/joy';
 
 export const MAX_RECENTS_STORED = 20;
 
+/** The attribute of the element a part reference becomes that holds the part id. */
+export const PART_ID_ATTRIBUTE = 'data-part-id';
+
 // These are resources that can be created from the toolbar
 export const RESOURCES = [
   'calculations',
@@ -48,7 +51,7 @@ export const CODE_MIRROR_BASE_PROPS: ReactCodeMirrorProps = {
   style: {
     border: '1px solid',
     borderColor: 'rgba(0,0,0,0.23)',
-    borderRadius: 4,
+    borderRadius: 'var(--joy-radius-sm)',
   },
 };
 

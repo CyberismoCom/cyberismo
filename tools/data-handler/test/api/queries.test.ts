@@ -15,12 +15,20 @@ const spec = {
     { title: 'Top', children: [{ title: 'Child A' }, { title: 'Child B' }] },
     { title: 'Other', workflowState: 'Closed' },
   ],
+  calculations: {
+    hide: 'hiddenInTreeView(C) :- field(C, "title", "Hidden").\n',
+  },
   reports: {
     children: {
       query: 'select("title").\nresult(C) :- parent(C, {{cardKey}}).\n',
       content: '{{#each results}}* {{this.title}}\n{{/each}}',
     },
     echo: { content: 'Value is {{value}}.' },
+    quoted: {
+      query:
+        'result(C) :- parent(C, {{cardKey}}).\nresultField(C, "title", {{#quoted}}\na "q" b\\c\nd\n{{/quoted}}) :- parent(C, {{cardKey}}).\n',
+      content: '{{#each results}}{{{this.title}}}{{/each}}',
+    },
     helpers: {
       content:
         '{{#if (eq value 1)}}EQ{{/if}}{{#if (ne value 1)}}NE{{/if}} {{subtract 100 value}} {{multiply value 2}}',
@@ -44,6 +52,32 @@ describe('queries.runQuery', () => {
     ).toEqual([childA, childB].sort());
   });
 
+  it('returns hidden cards flagged, and hides their descendants too', async () => {
+    const { ws, keys } = await open({
+      ...spec,
+      cards: [
+        {
+          title: 'Shown',
+          children: [{ title: 'Hidden', children: [{ title: 'Inner' }] }],
+        },
+      ],
+    });
+    const [shown, hidden, inner] = keys;
+
+    const tree = await ws.queries.runQuery('tree');
+
+    const child = tree.find((item) => item.key === shown)!.children![0];
+    expect([tree[0].isHidden, child.key, child.isHidden]).toEqual([
+      false,
+      hidden,
+      true,
+    ]);
+    expect([child.children![0].key, child.children![0].isHidden]).toEqual([
+      inner,
+      true,
+    ]);
+  });
+
   it('reads the card the project holds as the query sees it', async () => {
     const { ws, keys } = await open(spec);
 
@@ -64,6 +98,219 @@ describe('queries.runQuery', () => {
 
     const cards = await ws.queries.runQuery('card');
     expect(cards.map((card) => card.key)).not.toContain(keys[1]);
+  });
+});
+
+describe('queries.runQuery options', () => {
+  it('gives only the card asked for', async () => {
+    const { ws, keys } = await open(spec);
+
+    const cards = await ws.queries.runQuery('card', 'localApp', {
+      cardKey: keys[1],
+    });
+
+    expect(cards.map((card) => card.key)).toEqual([keys[1]]);
+  });
+
+  it('refuses a card the project does not hold', async () => {
+    const { ws, keys } = await open(spec);
+
+    await expect(
+      ws.queries.runQuery('card', 'localApp', {
+        cardKeys: [keys[0], 'test_missing'],
+      }),
+    ).rejects.toThrow(/test_missing/);
+  });
+
+  it.each([
+    ['card', { title: 'x' }, /Unrecognized key/],
+    ['tree', { recursive: 'yes' }, /Invalid options for query 'tree'/],
+  ] as const)(
+    'refuses %s with options %j',
+    async (queryName, options, message) => {
+      const { ws } = await open(spec);
+
+      await expect(
+        // Deliberately wrong options, as an untyped caller could send.
+        ws.queries.runQuery(queryName, 'localApp', options as never),
+      ).rejects.toThrow(message);
+    },
+  );
+
+  it.each([
+    ['card', { cardKey: 'x). result(Y) :- card(Y' }],
+    ['tree', { cardKey: 'Test_1' }],
+    ['card', { cardKeys: ['test_1', 'x.'] }],
+    ['card', { cardKeys: 'test_1' }],
+  ] as const)(
+    'refuses %s with the malformed card key in %j',
+    async (queryName, options) => {
+      const { ws } = await open(spec);
+
+      await expect(
+        ws.queries.runQuery(queryName, 'localApp', options as never),
+      ).rejects.toThrow(DHValidationError);
+    },
+  );
+});
+
+describe('queries.runGraph', () => {
+  const graphSpec = {
+    ...spec,
+    graphModels: { children: 'node(C) :- parent(C, Root), viewRoot(Root).' },
+    graphViews: {
+      children: { view: 'viewRoot({{cardKey}}).' },
+      coloured: {
+        view: 'viewRoot({{cardKey}}).\nattr(node, C, "color", "{{colour}}") :- node(C).',
+        schema: {
+          type: 'object',
+          properties: { colour: { type: 'string' } },
+          required: ['colour'],
+        },
+      },
+      empty: {},
+    },
+  };
+  it('draws the view of the card it is given', async () => {
+    const { ws, keys } = await open(graphSpec);
+    const [top, childA, childB, other] = keys;
+
+    const svg = await ws.queries.runGraph({
+      model: 'test/graphModels/children',
+      view: 'test/graphViews/children',
+      cardKey: top,
+    });
+
+    expect(svg).toContain('<svg');
+    expect(svg).toContain(childA);
+    expect(svg).toContain(childB);
+    expect(svg).not.toContain(other);
+  });
+
+  it("passes the view's parameters to its template", async () => {
+    const { ws, keys } = await open(graphSpec);
+
+    const svg = await ws.queries.runGraph({
+      model: 'test/graphModels/children',
+      view: 'test/graphViews/coloured',
+      cardKey: keys[0],
+      parameters: { colour: 'red' },
+    });
+
+    expect(svg).toContain('stroke="red"');
+  });
+
+  it.each([
+    [
+      'an unknown model',
+      { model: 'test/graphModels/nope', view: 'test/graphViews/children' },
+      /nope/,
+    ],
+    [
+      'an unknown view',
+      { model: 'test/graphModels/children', view: 'test/graphViews/nope' },
+      /nope/,
+    ],
+    [
+      'a view without a template',
+      { model: 'test/graphModels/children', view: 'test/graphViews/empty' },
+      /has no view template/,
+    ],
+    [
+      'parameters the view schema rejects',
+      { model: 'test/graphModels/children', view: 'test/graphViews/coloured' },
+      /Invalid graph options: must have required property 'colour'/,
+    ],
+    [
+      'a card the project does not hold',
+      {
+        model: 'test/graphModels/children',
+        view: 'test/graphViews/children',
+        cardKey: 'test_missing',
+      },
+      /does not exist/,
+    ],
+    [
+      'a view that needs a card key but gets none',
+      { model: 'test/graphModels/children', view: 'test/graphViews/children' },
+      /may need a cardKey/,
+    ],
+  ])('refuses %s', async (_name, request, message) => {
+    const { ws } = await open(graphSpec);
+
+    await expect(ws.queries.runGraph(request)).rejects.toThrow(message);
+  });
+});
+
+describe('queries.runQuery card fields', () => {
+  const fieldSpec = {
+    fieldTypes: [
+      { name: 'always', dataType: 'shortText' },
+      { name: 'optional', dataType: 'integer' },
+      { name: 'hidden', dataType: 'longText' },
+    ],
+    cardTypes: [
+      {
+        name: 'page',
+        customFields: [
+          { name: 'hidden' },
+          { name: 'optional' },
+          { name: 'always' },
+        ],
+        alwaysVisibleFields: ['always'],
+        optionallyVisibleFields: ['optional'],
+      },
+    ],
+    cards: [
+      {
+        title: 'Card',
+        fields: {
+          'test/fieldTypes/always': 'a',
+          'test/fieldTypes/optional': 7,
+          'test/fieldTypes/hidden': 'h',
+        },
+      },
+    ],
+  };
+
+  it.each([
+    ['always', 'always', 'number', 'a', 'shortText'],
+    ['optional', 'optional', 'number', 7, 'integer'],
+    ['hidden', undefined, 'undefined', 'h', 'longText'],
+  ])(
+    'gives the %s field with its value',
+    async (name, visibility, indexType, value, dataType) => {
+      const { ws, keys } = await open(fieldSpec);
+
+      const [card] = await ws.queries.runQuery('card', 'localApp', {
+        cardKey: keys[0],
+      });
+
+      const field = card.fields!.find(
+        (f) => f.key === `test/fieldTypes/${name}`,
+      );
+      expect(field?.visibility).toBe(visibility);
+      expect(typeof field?.index).toBe(indexType);
+      expect(field).toMatchObject({
+        value,
+        dataType,
+        fieldDisplayName: name,
+      });
+    },
+  );
+
+  it('puts the hidden fields after the visible ones', async () => {
+    const { ws, keys } = await open(fieldSpec);
+
+    const [card] = await ws.queries.runQuery('card', 'localApp', {
+      cardKey: keys[0],
+    });
+
+    expect(card.fields!.map((f) => f.key)).toEqual([
+      'test/fieldTypes/always',
+      'test/fieldTypes/optional',
+      'test/fieldTypes/hidden',
+    ]);
   });
 });
 
@@ -92,7 +339,7 @@ describe('queries.program', () => {
     const program = ws.queries.program('bogus');
 
     await expect(program).rejects.toThrow(
-      "Unknown query 'bogus'. Must be one of: card, connectors, enabledSkills, onCreation, onTransition, tree",
+      "Unknown query 'bogus'. Must be one of: card, connectors, enabledSkills, tree",
     );
     await expect(program).rejects.toBeInstanceOf(DHValidationError);
   });
@@ -119,6 +366,66 @@ describe('queries.runLogicProgram', () => {
     await expect(ws.queries.runLogicProgram('result(X :- ')).rejects.toThrow(
       /Parsing failed/,
     );
+  });
+});
+
+describe('queries.linkCandidates', () => {
+  it('gives cards as full candidates with their card type', async () => {
+    const { ws, keys } = await open(spec);
+
+    const candidates = await ws.queries.linkCandidates(
+      `select(1, "results", "title").\nselect(1, "results", "cardType").\nresult(C) :- parent(C, ${keys[0]}).`,
+    );
+
+    expect(candidates.sort((a, b) => a.title.localeCompare(b.title))).toEqual([
+      {
+        key: keys[1],
+        kind: 'card',
+        title: 'Child A',
+        cardType: 'test/cardTypes/page',
+      },
+      {
+        key: keys[2],
+        kind: 'card',
+        title: 'Child B',
+        cardType: 'test/cardTypes/page',
+      },
+    ]);
+  });
+
+  it('keys an external item by its connector and item key, not the parsed tuple', async () => {
+    const { ws } = await open(spec);
+
+    const candidates = await ws.queries.linkCandidates(
+      [
+        'externalItem(("jira", "J-1")).',
+        'field(("jira", "J-1"), "title", "First").',
+        'result((C, K)) :- externalItem((C, K)).',
+        'resultField((C, K), "connector", C) :- externalItem((C, K)).',
+        'resultField((C, K), "itemKey", K) :- externalItem((C, K)).',
+        'resultField((C, K), "title", T) :- externalItem((C, K)), field((C, K), "title", T).',
+      ].join('\n'),
+    );
+
+    expect(candidates).toEqual([
+      {
+        key: 'jira:J-1',
+        kind: 'external',
+        title: 'First',
+        connector: 'jira',
+        itemKey: 'J-1',
+      },
+    ]);
+  });
+
+  it('refuses a program the query language rejects', async () => {
+    const { ws } = await open(spec);
+
+    await expect(
+      ws.queries.linkCandidates(
+        'result(X) :- projectCard(X).\norderBy("title").',
+      ),
+    ).rejects.toThrow(DHValidationError);
   });
 });
 
@@ -156,6 +463,18 @@ describe('queries.runReport', () => {
         'localApp',
       ),
     ).toBe('');
+  });
+
+  it('hands a quoted body to Clingo as one intact string', async () => {
+    const { ws, keys } = await open(spec);
+
+    const result = await ws.queries.runReport(
+      'test/reports/quoted',
+      { cardKey: keys[0] },
+      'localApp',
+    );
+
+    expect(result).toBe('a "q" b\\c\nd'.repeat(2));
   });
 
   it('renders a report without a query from its parameters', async () => {

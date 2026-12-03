@@ -3,10 +3,14 @@
 
 import type { Project } from '@/lib/definitions';
 
-import type { QueryResult, CalculationLink } from '@cyberismo/model';
+import type {
+  QueryResult,
+  CalculationLink,
+  LinkCandidate,
+} from '@cyberismo/model';
 import type { ExpandedLinkType } from '@/lib/definitions';
 
-import { expect, test, describe } from 'vitest';
+import { expect, test, describe, it } from 'vitest';
 
 import {
   appRoutePath,
@@ -24,8 +28,7 @@ import {
   isCardTypePermittedForLinkType,
   isAlreadyLinked,
   canCreateLinkToCard,
-  parseNestedDataAttributes,
-  parseDataAttributes,
+  eligibleCandidates,
   getInitials,
 } from '@/lib/utils';
 
@@ -131,7 +134,7 @@ test('getDefaultValue maps query-shaped list items to their values', () => {
 });
 
 test('getDefaultValue keeps raw (string) list items as-is', () => {
-  // The raw card endpoint returns list values as plain strings, not items.
+  // The template card view holds list values as plain strings, not items.
   const result = getDefaultValue(['option1', 'option2'] as never);
   expect(result).toEqual(['option1', 'option2']);
 });
@@ -293,6 +296,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
     rank: '0|i',
     title: 'SDL Decision',
     cardType: 'test/cardTypes/decision',
+    isHidden: false,
     children: [
       {
         key: 'usdl_44',
@@ -301,6 +305,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
         rank: '0|i',
         title: 'SDL Project',
         cardType: 'test/cardTypes/simplePage',
+        isHidden: false,
         children: [
           {
             key: 'usdl_45',
@@ -309,6 +314,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|a',
             title: 'Untitled',
             cardType: 'test/cardTypes/controlledDocument',
+            isHidden: false,
           },
           {
             key: 'usdl_46',
@@ -317,6 +323,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|b',
             title: 'Demand phase',
             cardType: 'test/cardTypes/simplePage',
+            isHidden: false,
           },
           {
             key: 'usdl_47',
@@ -325,6 +332,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|d',
             title: 'Design phase',
             cardType: 'test/cardTypes/simplePage',
+            isHidden: false,
             children: [
               {
                 key: 'usdl_53',
@@ -333,6 +341,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
                 rank: '0|c',
                 title: 'Threat model',
                 cardType: 'test/cardTypes/controlledDocument',
+                isHidden: false,
               },
             ],
           },
@@ -343,6 +352,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|e',
             title: 'Implementation phase',
             cardType: 'test/cardTypes/simplePage',
+            isHidden: false,
           },
           {
             key: 'usdl_49',
@@ -351,6 +361,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '',
             title: '',
             cardType: '',
+            isHidden: false,
           },
           {
             key: 'usdl_50',
@@ -359,6 +370,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|f',
             title: 'Release phase',
             cardType: 'test/cardTypes/simplePage',
+            isHidden: false,
           },
           {
             key: 'usdl_51',
@@ -367,6 +379,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|g',
             title: 'Operations phase',
             cardType: 'test/cardTypes/simplePage',
+            isHidden: false,
           },
           {
             key: 'usdl_52',
@@ -375,6 +388,7 @@ const treeQueryResult: QueryResult<'tree'>[] = [
             rank: '0|h',
             title: 'Meetings',
             cardType: 'test/cardTypes/simplePage',
+            isHidden: false,
           },
         ],
       },
@@ -398,6 +412,7 @@ const mockExpandedLinkType: ExpandedLinkType = {
 const mockPotentialTargetCard: QueryResult<'tree'> = {
   key: 'card2',
   cardType: 'typeB',
+  isHidden: false,
   title: 'Card 2',
   policyChecks: {},
   deniedOperations: {},
@@ -673,113 +688,6 @@ describe('canCreateLinkToCard', () => {
   });
 });
 
-describe('parseNestedDataAttributes', () => {
-  test('handles flat attributes', () => {
-    const attribs = {
-      key: 'test',
-      anotherKey: 'value',
-    };
-
-    const result = parseNestedDataAttributes(attribs);
-
-    expect(result).toEqual({
-      key: 'test',
-      anotherKey: 'value',
-    });
-  });
-
-  test('handles nested attributes with dot notation', () => {
-    const attribs = {
-      key: 'test',
-      'anotherKey.key1': 'test',
-      'anotherKey.key2': 'test2',
-    };
-
-    const result = parseNestedDataAttributes(attribs);
-
-    expect(result).toEqual({
-      key: 'test',
-      anotherKey: {
-        key1: 'test',
-        key2: 'test2',
-      },
-    });
-  });
-
-  test('handles deeply nested attributes', () => {
-    const attribs = {
-      key: 'test',
-      'nested.level1.level2.level3': 'deep value',
-      'nested.level1.sibling': 'sibling value',
-    };
-
-    const result = parseNestedDataAttributes(attribs);
-
-    expect(result).toEqual({
-      key: 'test',
-      nested: {
-        level1: {
-          level2: {
-            level3: 'deep value',
-          },
-          sibling: 'sibling value',
-        },
-      },
-    });
-  });
-
-  test('preserves original string values', () => {
-    const attribs = {
-      numberValue: '42',
-      boolValue: 'true',
-      objectValue: '{"name":"test","value":123}',
-      arrayValue: '[1,2,3]',
-      'nested.jsonValue': '{"nested":true}',
-    };
-
-    const result = parseNestedDataAttributes(attribs);
-
-    expect(result).toEqual({
-      numberValue: '42',
-      boolValue: 'true',
-      objectValue: '{"name":"test","value":123}',
-      arrayValue: '[1,2,3]',
-      nested: {
-        jsonValue: '{"nested":true}',
-      },
-    });
-  });
-
-  describe('parseDataAttributes', () => {
-    test('correctly parses base64-encoded unicode JSON in options', () => {
-      const optionsObj = { label: '测试🌟', value: 'üñîçødë' };
-      const json = JSON.stringify(optionsObj);
-      // Encode to base64
-      const bytes = new TextEncoder().encode(json);
-      const binary = Array.from(bytes)
-        .map((b) => String.fromCharCode(b))
-        .join('');
-      const base64 = btoa(binary);
-      const attribs = {
-        key: 'test',
-        options: base64,
-      };
-      const result = parseDataAttributes(attribs);
-      expect(result.label).toBe(optionsObj.label);
-      expect(result.value).toBe(optionsObj.value);
-      // Also check that the original keys are present
-      expect(result.key).toBe('test');
-    });
-    test('correctly parses even if options is not present', () => {
-      const attribs = {
-        key: 'test',
-      };
-      const result = parseDataAttributes(attribs);
-      expect(result.key).toBe('test');
-    });
-  });
-});
-
 describe('isSafeRedirectPath', () => {
   test.each([
     'cards',
@@ -884,5 +792,104 @@ describe('appRoutePath', () => {
 
   test('returns null for a missing href', () => {
     expect(appRoutePath(undefined)).toBeNull();
+  });
+});
+
+describe('eligibleCandidates', () => {
+  const lt = (over: Partial<ExpandedLinkType> = {}): ExpandedLinkType =>
+    ({
+      name: 'm/linkTypes/l',
+      direction: 'outbound',
+      sourceCardTypes: [],
+      destinationCardTypes: [],
+      enableLinkDescription: false,
+      ...over,
+    }) as ExpandedLinkType;
+  const cardC = (key: string): LinkCandidate => ({
+    key,
+    kind: 'card',
+    title: `Title ${key.replace('_', '-')}`,
+    cardType: 'm/cardTypes/t',
+  });
+  const ext = (key: string): LinkCandidate => ({
+    key,
+    kind: 'external',
+    title: key,
+    connector: key.slice(0, key.indexOf(':')),
+    itemKey: key.slice(key.indexOf(':') + 1),
+  });
+  const lnk = (over: Partial<CalculationLink>): CalculationLink => ({
+    displayName: '',
+    key: '',
+    linkType: 'm/linkTypes/l',
+    title: '',
+    direction: 'outbound',
+    linkSource: 'user',
+    ...over,
+  });
+  const linkedJira = lnk({ key: 'J-1', connector: 'jira' });
+
+  it.each([
+    ['an already linked card', [cardC('m_2')], lt(), [lnk({ key: 'm_2' })], []],
+    [
+      'an external item of a connector the link type does not allow',
+      [ext('jira:J-1')],
+      lt({ destinationConnectors: ['other'] }),
+      [],
+      [],
+    ],
+    [
+      'an already linked external item',
+      [ext('jira:J-1')],
+      lt({ destinationConnectors: ['jira'] }),
+      [linkedJira],
+      [],
+    ],
+    [
+      'another item of the same connector',
+      [ext('jira:J-2')],
+      lt(),
+      [linkedJira],
+      ['jira:J-2'],
+    ],
+    [
+      'the same itemKey of a different connector',
+      [ext('jira:J-1')],
+      lt(),
+      [lnk({ key: 'J-1', connector: 'other' })],
+      ['jira:J-1'],
+    ],
+    [
+      'an external item linked with a different link type',
+      [ext('jira:J-1')],
+      lt(),
+      [{ ...linkedJira, linkType: 'm/linkTypes/other' }],
+      ['jira:J-1'],
+    ],
+    [
+      'an external item linked in a different direction',
+      [ext('jira:J-1')],
+      lt(),
+      [{ ...linkedJira, direction: 'inbound' as const }],
+      ['jira:J-1'],
+    ],
+    [
+      'an already linked external item when descriptions are enabled',
+      [ext('jira:J-1')],
+      lt({ enableLinkDescription: true }),
+      [linkedJira],
+      ['jira:J-1'],
+    ],
+    [
+      'an allowed, unlinked external item',
+      [ext('jira:J-1')],
+      lt({ destinationConnectors: ['jira'] }),
+      [],
+      ['jira:J-1'],
+    ],
+  ])('%s', (_, input, linkType, links, expected) => {
+    expect(
+      eligibleCandidates('m_1', input, linkType, links).map((c) => c.key),
+    ).toEqual(expected);
   });
 });

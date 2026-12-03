@@ -7,6 +7,11 @@ import type {
   TemplateConfiguration,
 } from './resource-interfaces.js';
 import type { VersionSource } from './version-source.js';
+import type {
+  HubSetting,
+  ModuleSetting,
+  ProjectSettings,
+} from './project-settings.js';
 
 // Single card; either in project or in template.
 export interface Card {
@@ -123,6 +128,8 @@ export type DotSchemaContent = DotSchemaItem[];
  * @param cardKey - Key of the card to be exported.
  * @param recursive - Whether to export recursively ie. export all cards below the given card.
  * @param revremark - Revision remark of the exported document.
+ * @param includeHidden - Whether cards hidden from the tree view are exported too,
+ *   unnumbered and left out of the table of contents and bookmarks; defaults to false.
  * @param showMetadata - Whether each card's metadata table is shown; defaults to true.
  * @param tocLevels - Section levels listed in the table of contents, 1 to 5; defaults to 5.
  */
@@ -131,6 +138,7 @@ export interface ExportPdfOptions {
   title?: string;
   date?: string;
   cardKey?: string;
+  includeHidden?: boolean;
   recursive?: boolean;
   revremark?: string;
   showMetadata?: boolean;
@@ -202,25 +210,6 @@ export interface ProjectMetadata {
   numberOfCards: number;
 }
 
-// Project's settings (=cardsConfig.json).
-export interface ProjectSettings {
-  schemaVersion?: number;
-  cardKeyPrefix: string;
-  name: string;
-  category?: string;
-  description: string;
-  version?: string;
-  modules: ModuleSetting[];
-  hubs: HubSetting[];
-}
-
-// Hub configuration
-export interface HubSetting {
-  location: string;
-  description?: string;
-  displayName?: string;
-}
-
 // Module configuration for a hub.
 export interface ModuleSettingFromHub extends ModuleSetting {
   documentationLocation: string;
@@ -236,12 +225,6 @@ export interface HubDetails extends HubSetting {
 export interface HubFetchFailure {
   location: string;
   message: string;
-}
-
-// Module configuration.
-export interface ModuleSetting extends ModuleSettingOptions {
-  name: string;
-  location: string;
 }
 
 // Additional options for module configuration.
@@ -261,6 +244,8 @@ export interface ReplayedModule {
   retired: string[];
   // Log entries this version does not recognise, by operation name; skipped.
   unknown: string[];
+  // Log entries targeting a resource outside the module, by target; skipped.
+  foreign: string[];
 }
 
 // A module whose migration replays did not run: it failed to apply.

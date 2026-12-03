@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, beforeAll, afterAll, vi } from 'vitest';
 import { createApp } from '../src/app.js';
-import { MockAuthProvider } from '../src/auth/mock.js';
+import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
 import { type QueryResult } from '@cyberismo/model';
 import type {
   CardType,
@@ -14,7 +14,6 @@ import type {
   LinkType,
   TemplateConfiguration,
   Workflow,
-  CardAttachment,
 } from '@cyberismo/model';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
 import {
@@ -37,11 +36,7 @@ afterAll(async () => {
   await cleanupTempTestData(tempTestDataPath);
 });
 
-type CardApiResponse = QueryResult<'card'> & {
-  rawContent: string;
-  adocContent: string;
-  attachments?: CardAttachment[];
-};
+type CardApiResponse = QueryResult<'card'>;
 
 type ProjectInfoResponse = {
   name: string;
@@ -61,39 +56,139 @@ test('/api/projects/:prefix/cards returns a project with a list of cards', async
   expect(result.cardTypes.length).toBeGreaterThan(0);
 });
 
-test('/api/projects/decision/cards/decision_5 returns a card object', async () => {
-  const response = await app.request('/api/projects/decision/cards/decision_5');
-  expect(response).not.toBe(null);
+test.each([
+  [
+    '',
+    {
+      title: 'Decision Records',
+      workflowState: 'Created',
+      cardType: 'decision/cardTypes/simplepage',
+      cardTypeDisplayName: 'Simple card type',
+      labels: ['test', 'test-two'],
+      links: [],
+      notifications: [],
+      fields: [],
+      policyChecks: { successes: [], failures: [] },
+      deniedOperations: { move: [], delete: [] },
+    },
+    ['rawContent', 'adocContent'],
+  ],
+  [
+    '/content',
+    { adocContent: expect.stringContaining('= Decision Records'), parts: {} },
+    ['rawContent', 'fields'],
+  ],
+  [
+    '/source',
+    {
+      key: 'decision_5',
+      metadata: {
+        title: 'Decision Records',
+        cardType: 'decision/cardTypes/simplepage',
+        workflowState: 'Created',
+      },
+      content: expect.stringContaining('{{#createCards}}'),
+      attachments: [expect.objectContaining({ fileName: 'games.jpg' })],
+    },
+    ['adocContent', 'fields'],
+  ],
+])(
+  'GET /api/projects/decision/cards/decision_5%s returns its part of the card',
+  async (route, expected, mustNotHave) => {
+    const response = await app.request(
+      `/api/projects/decision/cards/decision_5${route}`,
+    );
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result).toMatchObject(expected);
+    for (const property of mustNotHave) {
+      expect(result).not.toHaveProperty(property);
+    }
+  },
+);
 
-  const result = (await response.json()) as CardApiResponse;
-  expect(response.status).toBe(200);
-  expect(result.title).toBe('Decision Records');
-  expect(result.rawContent).not.toBe(null);
-  expect(result.labels).not.toBe(null);
-  expect(result.links).not.toBe(null);
-  expect(result.notifications).not.toBe(null);
-  expect(result.policyChecks).not.toBe(null);
-  expect(result.deniedOperations).not.toBe(null);
-  expect(result.fields).not.toBe(null);
-  expect(result.cardTypeDisplayName).toBe('Simple card type');
-  expect(result.cardType).toBe('decision/cardTypes/simplepage');
-});
-
-test('/api/projects/decision/cards/decision_5?raw=true returns raw card data without calculated extras', async () => {
+test('POST /api/projects/decision/cards/decision_5/parse returns the parts of the posted content', async () => {
   const response = await app.request(
-    '/api/projects/decision/cards/decision_5?raw=true',
+    '/api/projects/decision/cards/decision_5/parse',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content:
+          'Title: {{#field}}"field": "title", "display": "inline"{{/field}}',
+      }),
+    },
   );
-  expect(response).not.toBe(null);
-
-  const result = (await response.json()) as CardApiResponse;
   expect(response.status).toBe(200);
-  expect(result.title).toBe('Decision Records');
-  expect(result.workflowState).toBe('');
-  expect(Array.isArray(result.links)).toBe(true);
-  expect(Array.isArray(result.notifications)).toBe(true);
-  expect(Array.isArray(result.attachments)).toBe(true);
-  expect(result.cardTypeDisplayName).toBe('decision/cardTypes/simplepage');
+  const result = await response.json();
+  const id = /^Title: cyberismo-part:([0-9a-f]{64})\[\]$/.exec(
+    result.adocContent.trim(),
+  )?.[1];
+  expect(result.parts).toEqual({
+    [id!]: {
+      kind: 'macro',
+      macro: 'field',
+      options: {
+        cardKey: 'decision_5',
+        field: 'title',
+        display: 'inline',
+        showLabel: false,
+      },
+    },
+  });
 });
+
+test.each(['', '/content', '/source'])(
+  'GET /api/projects/decision/cards/bogus_999%s returns 404',
+  async (route) => {
+    const response = await app.request(
+      `/api/projects/decision/cards/bogus_999${route}`,
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: 'not-found' });
+  },
+);
+
+test.each(['/content', '/source'])(
+  'GET /api/projects/decision/cards/decision_5%s blocks the Connector role',
+  async (route) => {
+    const response = await app.request(
+      `/api/projects/decision/cards/decision_5${route}`,
+      { headers: { cookie: `${MOCK_ROLE_COOKIE}=connector` } },
+    );
+    expect(response.status).toBe(403);
+  },
+);
+
+test.each([
+  ['two keys', ['decision_5', 'decision_6'], 200, ['decision_5', 'decision_6']],
+  ['an unknown key', ['decision_5', 'bogus_999'], 200, ['decision_5']],
+  ['only unknown keys', ['bogus_999'], 200, []],
+  [
+    'an injection-shaped key',
+    ['decision_5). result(X) :- projectCard(X', 'decision_5'],
+    200,
+    ['decision_5'],
+  ],
+  ['101 keys', Array.from({ length: 101 }, () => 'decision_5'), 400, []],
+])(
+  'POST /api/projects/decision/cards/batch with %s',
+  async (_, keys, status, answered) => {
+    const response = await app.request('/api/projects/decision/cards/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keys }),
+    });
+    expect(response.status).toBe(status);
+    if (status === 200) {
+      const result = (await response.json()) as Record<string, CardApiResponse>;
+      expect(Object.keys(result).sort()).toEqual(answered);
+      for (const key of answered) {
+        expect(result[key].key).toBe(key);
+      }
+    }
+  },
+);
 
 test('/api/projects/decision/cards/decision_1/a/the-needle.heic returns an attachment file', async () => {
   const response = await app.request(
@@ -170,6 +265,43 @@ test.runIf(process.platform === 'linux')(
   },
 );
 
+// The stub echoes the AsciiDoc source; decision_6 is hidden in a project of its own.
+test.skipIf(process.platform === 'win32').each([false, true])(
+  '/api/cards/export-pdf with includeHidden %s holds the hidden child as asked',
+  async (includeHidden) => {
+    const path = await createTempTestData('decision-records');
+    try {
+      writeFileSync(
+        join(path, '.cards', 'local', 'calculations', 'test', 'calculation.lp'),
+        'hiddenInTreeView(decision_6).\n',
+        { flag: 'a' },
+      );
+      const ws = await openTestWorkspace(path);
+      const hiddenApp = createApp(new MockAuthProvider(), directoryOf(ws));
+
+      const source = await withPdfStub('cat\n', async () =>
+        (
+          await hiddenApp.request('/api/projects/decision/cards/export-pdf', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: 'Exported file',
+              cardKey: 'decision_5',
+              name: 'exported-file',
+              exportChildCards: true,
+              includeHidden,
+            }),
+          })
+        ).text(),
+      );
+
+      expect(source.includes('[[decision_6]]')).toBe(includeHidden);
+    } finally {
+      await cleanupTempTestData(path);
+    }
+  },
+);
+
 // The stub fails with a server path in its output.
 test.runIf(process.platform === 'linux')(
   '/api/cards/export-pdf logs failure diagnostics instead of sending them',
@@ -181,8 +313,11 @@ test.runIf(process.platform === 'linux')(
         exportPdf,
       );
       expect(response.status).toBe(500);
+      const message = 'Asciidoctor-pdf failed with code 1';
       expect(await response.json()).toEqual({
-        error: 'Asciidoctor-pdf failed with code 1',
+        error: message,
+        code: 'internal',
+        message,
       });
       expect(errorSpy.mock.calls.flat().join(' ')).toContain(
         '/srv/secret/path',
@@ -228,12 +363,6 @@ test('/api/cards/export-pdf returns a 400 error on a multiline title', async () 
   expect(response.status).toBe(400);
 });
 
-test('invalid card key returns error', async () => {
-  const response = await app.request('/api/projects/decision/cards/bogus');
-  expect(response).not.toBe(null);
-  expect(response.status).toBe(400);
-});
-
 test('test invalid api path returns not found', async () => {
   const response = await app.request('/api/bogus');
   expect(response).not.toBe(null);
@@ -246,7 +375,34 @@ test('non-existing attachment file returns an error', async () => {
   );
   expect(response).not.toBe(null);
   expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({
+    code: 'not-found',
+    message: "Attachment 'bogus.gif' not found for card decision_1",
+  });
 });
+
+test.each([
+  [
+    'reading',
+    'GET',
+    '/api/projects/decision/cards/decision_1/a/..%2Findex.adoc',
+  ],
+  [
+    'removing',
+    'DELETE',
+    '/api/projects/decision/cards/decision_1/attachments/..%2Findex.adoc',
+  ],
+])(
+  '%s an attachment named outside the attachment folder is a bad request',
+  async (_name, method, path) => {
+    const response = await app.request(path, { method });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: 'validation',
+      message: 'Invalid attachment filename: ../index.adoc',
+    });
+  },
+);
 
 test('fieldTypes endpoint returns proper data', async () => {
   const response = await app.request('/api/projects/decision/fieldTypes');
@@ -612,6 +768,7 @@ test('PATCH /api/projects/:prefix/cards/:key updates a single metadata field and
     expect(response.status).toBe(200);
     const result = (await response.json()) as CardApiResponse;
     expect(result.title).toBe('Updated Title');
+    expect(result).not.toHaveProperty('adocContent');
   } finally {
     // Restore original title
     const restore = await app.request(
@@ -663,7 +820,7 @@ test('PATCH /api/projects/:prefix/cards/:key updates labels and returns updated 
   }
 });
 
-test('PATCH /api/projects/:prefix/cards/:key returns 400 for unknown card key', async () => {
+test('PATCH /api/projects/:prefix/cards/:key returns 404 for unknown card key', async () => {
   const response = await app.request('/api/projects/decision/cards/bogus_999', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -671,7 +828,34 @@ test('PATCH /api/projects/:prefix/cards/:key returns 400 for unknown card key', 
       metadata: { title: 'Should Fail' },
     }),
   });
+  expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({ code: 'not-found' });
+});
+
+test('PATCH /api/projects/:prefix/cards/:key returns 400 for an invalid index', async () => {
+  const response = await app.request(
+    '/api/projects/decision/cards/decision_5',
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ index: -1 }),
+    },
+  );
   expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    code: 'validation',
+    message: 'Index must be greater than 0',
+  });
+});
+
+test('POST /api/projects/:prefix/cards/:key returns 404 for an unknown template', async () => {
+  const response = await app.request('/api/projects/decision/cards/root', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ template: 'decision/templates/nope' }),
+  });
+  expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({ code: 'not-found' });
 });
 
 test('PATCH /api/projects/:prefix/cards/:key does not override other metadata fields', async () => {

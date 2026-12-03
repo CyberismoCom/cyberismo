@@ -11,10 +11,15 @@ import type {
   Workflow,
 } from './definitions';
 import { useForm } from 'react-hook-form';
-import type { LinkType, QueryResult, CalculationLink } from '@cyberismo/model';
+import type {
+  LinkType,
+  LinkCandidate,
+  QueryResult,
+  CalculationLink,
+} from '@cyberismo/model';
 import { WorkflowCategory } from '@cyberismo/model';
 import type { AnyNode } from './api/types';
-import type { CardResponse } from './api/types';
+import type { CardView } from './api/types';
 import type { AppConfig } from './definitions';
 import { globalApiPaths } from './swr';
 
@@ -61,6 +66,55 @@ export function canCreateLinkToCard(
     return false;
   return true;
 }
+/**
+ * The candidates the user may still link: cards the link type permits and
+ * that are not linked yet, external items of an allowed connector not linked
+ * yet.
+ */
+export function eligibleCandidates(
+  cardKey: string,
+  candidates: LinkCandidate[],
+  linkType: ExpandedLinkType,
+  links: CalculationLink[],
+): LinkCandidate[] {
+  return candidates.filter((candidate) => {
+    if (candidate.kind === 'card') {
+      const card = {
+        key: candidate.key,
+        cardType: candidate.cardType,
+      } as QueryResult<'tree'>;
+      return canCreateLinkToCard(cardKey, linkType, links, card);
+    }
+    const { connector, itemKey } = candidate;
+    const allowed = linkType.destinationConnectors ?? [];
+    if (allowed.length > 0 && !allowed.includes(connector)) return false;
+    return !links.some(
+      (link) =>
+        !linkType.enableLinkDescription &&
+        link.connector === connector &&
+        link.key === itemKey &&
+        link.linkType === linkType.name &&
+        link.direction === linkType.direction,
+    );
+  });
+}
+
+/**
+ * The candidates whose title or key contains the search text, ignoring case.
+ */
+export function searchCandidates(
+  candidates: LinkCandidate[],
+  search: string,
+): LinkCandidate[] {
+  const needle = search.trim().toLowerCase();
+  return candidates.filter(
+    (candidate) =>
+      !needle ||
+      candidate.title.toLowerCase().includes(needle) ||
+      candidate.key.toLowerCase().includes(needle),
+  );
+}
+
 let _config: AppConfig = { staticMode: false };
 
 /**
@@ -355,6 +409,23 @@ export function filterCards(
 }
 
 /**
+ * Drops hidden cards, and with them their descendants, from a card tree
+ * @param tree: array of Cards with possible children Card arrays
+ * @returns the tree as shown in navigation
+ */
+export function withoutHiddenCards(
+  tree: QueryResult<'tree'>[],
+): QueryResult<'tree'>[] {
+  return tree
+    .filter((node) => !node.isHidden)
+    .map((node) =>
+      node.children
+        ? { ...node, children: withoutHiddenCards(node.children) }
+        : node,
+    );
+}
+
+/**
  * Flattens the Card tree into a single array of Cards
  * @param tree: array of Cards with possible children Card arrays
  * @returns array of all cards
@@ -376,7 +447,7 @@ export function flattenTree(
  * @returns a metadata value, which can be used in forms
  */
 export function getDefaultValue(
-  value: ItemType<CardResponse['fields']>['value'],
+  value: ItemType<CardView['fields']>['value'],
 ): MetadataValue {
   if (typeof value !== 'object') {
     return value;
@@ -385,8 +456,8 @@ export function getDefaultValue(
     return null;
   }
   if (Array.isArray(value)) {
-    // List values come either as query-shaped items ({ value }) or, from the
-    // raw card endpoint, as plain primitives — normalise both to their value.
+    // List values are query-shaped items ({ value }) from the card query and
+    // plain primitives from templateCardView; normalise both to their value.
     return (value as Array<string | { value: string }>).map((item) =>
       typeof item === 'object' && item !== null ? item.value : item,
     );
@@ -495,6 +566,26 @@ export function isAlreadyLinked(
 }
 
 /**
+ * Whether a click is a plain left click, which an in-app link handles
+ * itself; a modified or other-button click is left to the browser.
+ */
+export function isPlainLeftClick(event: {
+  button: number;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}): boolean {
+  return (
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  );
+}
+
+/**
  * Returns the origin-relative path to navigate to if `href` should be handled
  * by React Router (SPA navigation), or null if the browser's default link
  * behavior should apply.
@@ -563,7 +654,7 @@ export function isString(value: unknown): value is string {
  */
 export function metadataValueToString(
   metadata: MetadataValue,
-  dataType: DataType,
+  dataType: DataType | 'label',
   t: (value: string) => string,
   enumValues?: Array<EnumDefinition>,
 ): string {
@@ -595,56 +686,6 @@ export function metadataValueToString(
     // Not a truthiness check: 0 is a value to show, not a missing one.
     return metadata != null ? metadata.toLocaleString() : '';
   }
-}
-
-/**
- * Parses data attributes with dot notation back into a nested object structure
- * @param attribs - The HTML element attributes object
- * @returns An object with nested structure based on dot notation in data attributes
- */
-export function parseDataAttributes(
-  attribs: Record<string, string>,
-): Record<string, unknown> {
-  const attributes = parseNestedDataAttributes(attribs);
-  let options = {};
-  if (attributes.options && typeof attributes.options === 'string') {
-    const binary = atob(attributes.options);
-    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-    options = JSON.parse(new TextDecoder().decode(bytes));
-  }
-  return {
-    ...attributes,
-    ...options,
-  };
-}
-
-/**
- * Parses data attributes with dot notation back into a nested object structure
- * @param attribs - The HTML element attributes object
- * @returns An object with nested structure based on dot notation in data attributes
- */
-export function parseNestedDataAttributes(
-  attribs: Record<string, string>,
-): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-
-  Object.entries(attribs).forEach(([key, value]) => {
-    const parts = key.split('.');
-    let current = result;
-
-    // Navigate through all parts except the last one
-    for (let i = 0; i < parts.length - 1; i++) {
-      const part = parts[i];
-      current[part] = current[part] || {};
-      current = current[part] as Record<string, unknown>;
-    }
-
-    // Set the value at the last part
-    const lastPart = parts[parts.length - 1];
-    current[lastPart] = value;
-  });
-
-  return result;
 }
 
 /**

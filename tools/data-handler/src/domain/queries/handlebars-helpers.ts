@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type Handlebars from 'handlebars';
+import type { HelperOptions } from 'handlebars';
 import { escapeJsonString } from '../../shared/utils/json.js';
 import { escapeCsvField } from '../../shared/utils/csv.js';
 import { resourceName } from '../../shared/utils/resource-utils.js';
@@ -43,7 +44,7 @@ function isCustomField(field: string) {
  * @param value - The value to format
  * @returns The formatted value
  */
-function formatValue(value: unknown): string {
+export function formatValue(value: unknown): string {
   if (typeof value === 'object') {
     if (Array.isArray(value)) {
       return value.map((v) => formatValue(v)).join(', ');
@@ -78,14 +79,36 @@ export function registerComparisonHelpers(instance: typeof Handlebars) {
 /**
  * Registers helpers for templating Clingo source.
  *
- * `clingoEscape` escapes a string so it is safe to interpolate inside a
+ * `logicEscape` escapes a string so it is safe to interpolate inside a
  * Clingo string literal (`"..."`), preserving newlines and quotes.
- * Use it with the triple-stash form: `"{{{clingoEscape value}}}"`.
+ * Use it with the triple-stash form: `"{{{logicEscape value}}}"`.
  * @param instance handlebars instance
  */
 export function registerClingoHelpers(instance: typeof Handlebars) {
-  instance.registerHelper('clingoEscape', (value: unknown) =>
+  instance.registerHelper('logicEscape', (value: unknown) =>
     typeof value === 'string' ? encodeClingoValue(value) : '',
+  );
+}
+
+/**
+ * Registers the block helper `quoted`, which renders its body as one quoted
+ * string valid both as a Clingo string and as a JSON string (so it can hold a
+ * query inside a macro body). Only `\n`, `\\` and `\"` are emitted; tabs become
+ * two spaces and CRLF becomes LF. Other control characters are unsupported.
+ * Interpolations inside the body need `{{{x}}}`, `{{x}}` HTML-escapes.
+ * @param instance handlebars instance
+ */
+export function registerQuotedHelper(instance: typeof Handlebars) {
+  instance.registerHelper(
+    'quoted',
+    function (this: unknown, options: HelperOptions) {
+      const body = options
+        .fn(this)
+        .replace(/\r\n?/g, '\n')
+        .replace(/\t/g, '  ')
+        .trim();
+      return `"${encodeClingoValue(body)}"`;
+    },
   );
 }
 

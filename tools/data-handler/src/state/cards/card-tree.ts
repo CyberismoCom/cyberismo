@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // node
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from 'node:path';
 import {
   copyFile,
   mkdir,
@@ -23,8 +31,10 @@ import type {
   Link,
 } from '@cyberismo/model';
 import {
+  AttachmentNotFoundError,
   CardNotFoundError,
   CycleError,
+  DHValidationError,
   ReadOnlyContainerError,
 } from '../../shared/exceptions/index.js';
 import {
@@ -60,6 +70,7 @@ import type { StoredAttachment, StoredCard } from './card-tree-scan.js';
 import type { RankChange, RankedCard } from './rank-plan.js';
 import type { CardFactContext } from '../engine/clingo-facts.js';
 import type { CardKeyRegistry } from './card-keys.js';
+import { settleAll } from '../../shared/utils/settle.js';
 
 /**
  * Which kind of cards a tree holds. Project cards take part in workflow
@@ -253,7 +264,7 @@ export class CardTree {
   ): CardAttachment {
     return {
       card: cardKey,
-      path: join(cardPath, ATTACHMENT_FOLDER, attachment.dir),
+      path: join(cardPath, ATTACHMENT_FOLDER),
       fileName: attachment.fileName,
       mimeType: mime.lookup(attachment.fileName) || null,
     };
@@ -529,6 +540,28 @@ export class CardTree {
   }
 
   /**
+   * The path an attachment name resolves to in a card's attachment folder.
+   * @param cardKey Card key to locate.
+   * @param fileName Attachment file name.
+   * @throws CardNotFoundError if the tree does not hold the card;
+   *   DHValidationError if the name resolves outside the attachment folder.
+   */
+  public attachmentPathOf(cardKey: string, fileName: string): string {
+    const folder = resolve(this.attachmentFolderOf(cardKey));
+    const path = resolve(folder, fileName);
+    const inside = relative(folder, path);
+    if (
+      inside === '' ||
+      inside === '..' ||
+      inside.startsWith(`..${sep}`) ||
+      isAbsolute(inside)
+    ) {
+      throw new DHValidationError(`Invalid attachment filename: ${fileName}`);
+    }
+    return path;
+  }
+
+  /**
    * The keys of a card's siblings, in rank order. The card itself is one of
    * them.
    * @param cardKey Card key whose sibling set to return.
@@ -593,14 +626,18 @@ export class CardTree {
    * other than the ranked card may be reranked too.
    * @param cardKey Card to rank.
    * @param afterKey Sibling to place it after.
+   * @returns the keys of the cards whose rank changed.
    * @throws CardNotFoundError if the tree does not hold either card; Error if
    *   the two cards are not siblings
    */
-  public async reorderAfter(cardKey: string, afterKey: string): Promise<void> {
+  public async reorderAfter(
+    cardKey: string,
+    afterKey: string,
+  ): Promise<string[]> {
     if (this.stored(cardKey).parent !== this.stored(afterKey).parent) {
-      throw new Error(`Cards must be from the same parent`);
+      throw new DHValidationError(`Cards must be from the same parent`);
     }
-    await this.applyRanks(
+    return this.applyRanks(
       planAfter(this.rankedSiblingsOf(afterKey), cardKey, afterKey),
     );
   }
@@ -609,45 +646,54 @@ export class CardTree {
    * Places a card first among its siblings, and persists the ranks that takes.
    * Freeing the first rank may take demoting whoever holds it.
    * @param cardKey Card to rank.
+   * @returns the keys of the cards whose rank changed.
    * @throws CardNotFoundError if the tree does not hold the card
    */
-  public async reorderFirst(cardKey: string): Promise<void> {
-    await this.applyRanks(planFirst(this.rankedSiblingsOf(cardKey), cardKey));
+  public async reorderFirst(cardKey: string): Promise<string[]> {
+    return this.applyRanks(planFirst(this.rankedSiblingsOf(cardKey), cardKey));
   }
 
   /**
    * Spreads the ranks of the cards under a parent evenly across the rank
    * space, and persists them.
    * @param parentKey Parent whose children to rebalance, or 'root'.
+   * @returns the keys of the cards whose rank changed.
    */
-  public async rebalanceChildren(parentKey: string): Promise<void> {
-    await this.applyRanks(planRebalance(this.siblingsUnder(parentKey)));
+  public async rebalanceChildren(parentKey: string): Promise<string[]> {
+    return this.applyRanks(planRebalance(this.siblingsUnder(parentKey)));
   }
 
   /**
    * Spreads the ranks of every card in the tree evenly across the rank space,
    * level by level, and persists them.
+   * @returns the keys of the cards whose rank changed.
    */
-  public async rebalanceAll(): Promise<void> {
-    await this.applyRanks(
+  public async rebalanceAll(): Promise<string[]> {
+    return this.applyRanks(
       planRebalanceSubtree(this.siblingsUnder(ROOT), (cardKey) =>
         this.siblingsUnder(cardKey),
       ),
     );
   }
 
-  private async applyRanks(changes: RankChange[]): Promise<void> {
+  // Writes the ranks and gives the keys of the cards it rewrote.
+  private async applyRanks(changes: RankChange[]): Promise<string[]> {
+    const changed = new Set<string>();
     for (const { cardKey, rank } of changes) {
-      await this.writeRank(cardKey, rank);
+      if (await this.writeRank(cardKey, rank)) {
+        changed.add(cardKey);
+      }
     }
+    return [...changed];
   }
 
   // Ordering is not a card edit: no validation, and no 'lastUpdated' stamp.
-  private async writeRank(cardKey: string, rank: string): Promise<void> {
+  // Tells whether the card was rewritten.
+  private async writeRank(cardKey: string, rank: string): Promise<boolean> {
     this.assertWritable();
     const stored = this.stored(cardKey);
     if (!stored.metadata || stored.metadata.rank === rank) {
-      return;
+      return false;
     }
     const metadata = { ...stored.metadata, rank };
     await writeJsonFile(
@@ -656,6 +702,7 @@ export class CardTree {
     );
     stored.metadata = normalizedMetadata(metadata);
     this.options.onChange?.({ updated: [cardKey] });
+    return true;
   }
 
   /**
@@ -700,7 +747,7 @@ export class CardTree {
         if (card.attachments.length > 0) {
           const folder = join(path, ATTACHMENT_FOLDER);
           await mkdir(folder, { recursive: true });
-          await Promise.all(
+          await settleAll(
             card.attachments.map((attachment) =>
               copyFile(attachment.source, join(folder, attachment.fileName)),
             ),
@@ -709,7 +756,7 @@ export class CardTree {
       }
     } catch (error) {
       this.options.keys.release(keys);
-      await Promise.all(
+      await settleAll(
         roots.map((path) => rm(path, { recursive: true, force: true })),
       );
       throw error;
@@ -724,7 +771,6 @@ export class CardTree {
         content: card.content,
         attachments: card.attachments.map((attachment) => ({
           fileName: attachment.fileName,
-          dir: '',
         })),
       });
     }
@@ -1004,8 +1050,9 @@ export class CardTree {
    * @param cardKey Card to attach to.
    * @param attachmentName Name for the attachment file.
    * @param attachmentData Bytes to write.
-   * @throws CardNotFoundError if the tree does not hold the card; if the
-   *   card already has the file.
+   * @throws CardNotFoundError if the tree does not hold the card;
+   *   DHValidationError if the name's base name resolves outside the card's
+   *   attachment folder; if the card already has the file.
    */
   public async addAttachment(
     cardKey: string,
@@ -1013,11 +1060,9 @@ export class CardTree {
     attachmentData: Buffer,
   ): Promise<void> {
     this.assertWritable();
-    const attachmentFolder = this.attachmentFolderOf(cardKey);
-    await mkdir(attachmentFolder, { recursive: true });
-
     const fileName = basename(attachmentName);
-    const attachmentPath = join(attachmentFolder, fileName);
+    const attachmentPath = this.attachmentPathOf(cardKey, fileName);
+    await mkdir(this.attachmentFolderOf(cardKey), { recursive: true });
 
     await writeFile(attachmentPath, attachmentData, { flag: 'wx' });
 
@@ -1029,7 +1074,7 @@ export class CardTree {
   private recordAttachment(cardKey: string, fileName: string) {
     const card = this.stored(cardKey);
     const isDuplicate = card.attachments.some(
-      (existing) => existing.dir === '' && existing.fileName === fileName,
+      (existing) => existing.fileName === fileName,
     );
     if (isDuplicate) {
       CardTree.logger.warn(
@@ -1037,7 +1082,7 @@ export class CardTree {
       );
       return;
     }
-    card.attachments.push({ fileName, dir: '' });
+    card.attachments.push({ fileName });
   }
 
   /**
@@ -1053,19 +1098,13 @@ export class CardTree {
     fileName: string,
   ): Promise<void> {
     this.assertWritable();
-    const attachmentFolder = this.attachmentFolderOf(cardKey);
-    const attachmentPath = resolve(attachmentFolder, fileName);
-
-    // Prevent path traversal
-    if (!attachmentPath.startsWith(resolve(attachmentFolder) + sep)) {
-      throw new Error(`Invalid attachment filename: ${fileName}`);
-    }
+    const attachmentPath = this.attachmentPathOf(cardKey, fileName);
 
     try {
       await unlink(attachmentPath);
     } catch (error) {
       CardTree.logger.error({ error }, 'Removing card attachment');
-      throw new Error(`Attachment not found: ${fileName}`, { cause: error });
+      throw new AttachmentNotFoundError(cardKey, fileName, { cause: error });
     }
 
     const card = this.stored(cardKey);
@@ -1096,17 +1135,13 @@ export class CardTree {
       (item) => item.fileName === fileName,
     );
     if (!attachment) {
-      throw new Error(`Attachment not found: ${fileName}`);
+      throw new AttachmentNotFoundError(cardKey, fileName);
     }
     if (fileName === newFileName) {
       return;
     }
 
-    const folder = join(
-      this.pathOfStored(card),
-      ATTACHMENT_FOLDER,
-      attachment.dir,
-    );
+    const folder = join(this.pathOfStored(card), ATTACHMENT_FOLDER);
     const target = resolve(folder, newFileName);
     // A name that is not a plain file name renames the file out of the folder
     // the card owns, while the store keeps reporting it as an attachment here.
@@ -1114,12 +1149,14 @@ export class CardTree {
       basename(newFileName) !== newFileName ||
       !target.startsWith(resolve(folder) + sep)
     ) {
-      throw new Error(`Invalid attachment filename: ${newFileName}`);
+      throw new DHValidationError(
+        `Invalid attachment filename: ${newFileName}`,
+      );
     }
     // rename() replaces its destination silently; a plain check is enough
     // because attachment writes hold the project's write lock.
     if (pathExists(target)) {
-      throw new Error(`Attachment already exists: ${newFileName}`);
+      throw new DHValidationError(`Attachment already exists: ${newFileName}`);
     }
     await rename(join(folder, fileName), target);
 

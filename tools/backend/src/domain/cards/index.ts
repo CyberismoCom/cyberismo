@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { type Context, Hono } from 'hono';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import { getCardDetails } from './lib.js';
+import { Hono } from 'hono';
 import * as cardService from './service.js';
 import { isSSGContext, ssgParams } from 'hono/ssg';
 import type { AppContext } from '../../types.js';
@@ -11,10 +9,14 @@ import { UserRole } from '../../types.js';
 import { requireRole } from '../../middleware/auth.js';
 import { zValidator } from '../../middleware/zvalidator.js';
 import {
+  attachmentParamSchema,
+  cardKeyParamSchema,
   createLinkSchema,
   removeLinkSchema,
   updateLinkSchema,
   exportCardPdfSchema,
+  cardBatchSchema,
+  runActionSchema,
   type ExportCardPdfRequestBody,
 } from './schema.js';
 
@@ -37,15 +39,8 @@ const router = new Hono();
 router.get('/', requireRole(UserRole.Reader), async (c) => {
   const ws = c.get('ws');
 
-  try {
-    const response = await cardService.getProjectInfo(ws);
-    return c.json(response);
-  } catch (error) {
-    return c.text(
-      `${error instanceof Error ? error.message : 'Unknown error'} from path ${c.get('projectPath')}`,
-      500,
-    );
-  }
+  const response = await cardService.getProjectInfo(ws);
+  return c.json(response);
 });
 
 /**
@@ -74,6 +69,9 @@ router.get('/', requireRole(UserRole.Reader), async (c) => {
  *       exportChildCards:
  *         type: boolean
  *       description: Whether to export child cards
+ *       includeHidden:
+ *         type: boolean
+ *       description: Whether to export hidden cards too, left out of the table of contents (optional)
  *       version:
  *         type: string
  *       description: Version of the exported PDF (optional)
@@ -92,93 +90,166 @@ router.post(
   async (c) => {
     const ws = c.get('ws');
     const body = (await c.req.json()) as ExportCardPdfRequestBody;
-    try {
-      const result = await cardService.exportCard(ws, {
-        cardKey: body.cardKey,
-        title: body.title,
-        name: body.name,
-        recursive: body.exportChildCards,
-        showMetadata: body.showMetadata,
-        tocLevels: body.tocLevels,
-        version: body.version,
-      });
-      return new Response(result, {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/pdf',
-          'Cache-Control': 'no-store',
-        },
-      });
-    } catch (error) {
-      return c.json(
-        {
-          error:
-            error instanceof Error ? error.message : 'Failed to export card',
-        },
-        500,
-      );
-    }
+    const result = await cardService.exportCard(ws, {
+      cardKey: body.cardKey,
+      title: body.title,
+      name: body.name,
+      recursive: body.exportChildCards,
+      includeHidden: body.includeHidden,
+      showMetadata: body.showMetadata,
+      tocLevels: body.tocLevels,
+      version: body.version,
+    });
+    return new Response(result, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Cache-Control': 'no-store',
+      },
+    });
   },
 );
 
 /**
  * @swagger
+ * /api/cards/batch:
+ *   post:
+ *     summary: Returns the card query results of many cards in one solve.
+ *     description: Keys the project does not hold are left out of the response. Not served on the static site.
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               keys:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                 minItems: 1
+ *                 maxItems: 100
+ *     responses:
+ *       200:
+ *         description: Object of card key to QueryResult<'card'>.
+ *       400:
+ *         description: Missing keys or more than 100 keys.
+ */
+router.post(
+  '/batch',
+  requireRole(UserRole.Reader),
+  zValidator('json', cardBatchSchema),
+  async (c) => {
+    const { keys } = c.req.valid('json');
+    return c.json(await cardService.getCardBatch(c.get('ws'), keys));
+  },
+);
+
+const cardKeyParams = ssgParams(async (c: AppContext) => {
+  const ws = c.get('ws');
+  const opts = c.get('tree');
+  const cards = await cardService.findAllCards(ws, opts);
+  return cards.map((card) => ({ key: card.key }));
+});
+
+/**
+ * @swagger
  * /api/cards/{key}:
  *   get:
- *     summary: Returns the full content of a specific card including calculations.
- *     description: The key parameter is the unique identifier ("cardKey") of the card. The response includes the content as asciidoc(editable) and parsed html, which also has macros already injected
+ *     summary: Returns the card query result of a specific card.
+ *     description: The key parameter is the unique identifier ("cardKey") of the card. The response holds the calculated card data only; use /content for the rendered content and /source for the stored card.
  *     parameters:
  *       - name: key
  *         in: path
  *         required: true
  *         description: Card key (string)
- *       - name: raw
- *         in: query
- *         required: false
- *         schema:
- *           type: boolean
- *         description: When true, returns the raw card data without triggering calculations
  *     responses:
  *       200:
- *         description: Object containing card details. See lib/api/types.ts/CardResponse for the structure.
+ *         description: The card query result. See QueryResult<'card'> in @cyberismo/model.
  *       400:
- *        description: No search key or card not found with given key
+ *        description: No search key
+ *       404:
+ *        description: Card not found with given key
  *       500:
  *         description: project_path not set.
  */
 router.get(
   '/:key',
   requireRole(UserRole.Reader),
-  ssgParams(async (c: AppContext) => {
-    const ws = c.get('ws');
-    const opts = c.get('tree');
-    const cards = await cardService.findAllCards(ws, opts);
-    return cards.map((card) => ({ key: card.key }));
-  }),
+  cardKeyParams,
+  zValidator('param', cardKeyParamSchema),
   async (c) => {
-    const key = c.req.param('key');
-    if (!key) {
-      return c.text('No search key', 400);
-    }
-
-    const raw = c.req.query('raw');
-
-    const result = await getCardDetails(
-      c.get('ws'),
-      key,
-      isSSGContext(c),
-      raw?.toLowerCase() === 'true' ? true : false,
+    const { key } = c.req.valid('param');
+    return c.json(
+      await cardService.getCardData(c.get('ws'), key, isSSGContext(c)),
     );
-    if (result.status === 200) {
-      return c.json(result.data);
-    } else {
-      return c.json(
-        {
-          error: result.message || 'Unknown error',
-        },
-        result.status as ContentfulStatusCode,
-      );
-    }
+  },
+);
+
+/**
+ * @swagger
+ * /api/cards/{key}/content:
+ *   get:
+ *     summary: Returns the content of a specific card as AsciiDoc with its macros evaluated.
+ *     parameters:
+ *       - name: key
+ *         in: path
+ *         required: true
+ *         description: Card key (string)
+ *     responses:
+ *       200:
+ *         description: Object with adocContent, the AsciiDoc in which each
+ *           interactive macro is a part reference, and parts, the parts by id.
+ *       400:
+ *        description: No search key
+ *       404:
+ *        description: Card not found with given key
+ */
+router.get(
+  '/:key/content',
+  requireRole(UserRole.Reader),
+  cardKeyParams,
+  zValidator('param', cardKeyParamSchema),
+  async (c) => {
+    const { key } = c.req.valid('param');
+    return c.json(
+      await cardService.getCardContent(
+        c.get('ws'),
+        key,
+        isSSGContext(c),
+        c.get('tree'),
+      ),
+    );
+  },
+);
+
+/**
+ * @swagger
+ * /api/cards/{key}/source:
+ *   get:
+ *     summary: Returns a specific card as stored, with its unevaluated content, metadata and attachments.
+ *     parameters:
+ *       - name: key
+ *         in: path
+ *         required: true
+ *         description: Card key (string)
+ *     responses:
+ *       200:
+ *         description: The stored card. See Card in @cyberismo/model.
+ *       400:
+ *        description: No search key
+ *       404:
+ *        description: Card not found with given key
+ */
+router.get(
+  '/:key/source',
+  requireRole(UserRole.Reader),
+  cardKeyParams,
+  zValidator('param', cardKeyParamSchema),
+  async (c) => {
+    const { key } = c.req.valid('param');
+    return c.json(
+      await cardService.getCardSource(c.get('ws'), key, isSSGContext(c)),
+    );
   },
 );
 
@@ -201,16 +272,10 @@ router.get(
  *         in: body
  *         type: object
  *         required: false
- *         description: New metadata for the card. Must be an object with key-value pairs.
- *       - name: raw
- *         in: query
- *         required: false
- *         schema:
- *           type: boolean
- *         description: When true, returns the raw card data without triggering calculations
+ *         description: New metadata for the card. Must be an object with key-value pairs. Setting a custom field to null or an empty string clears it.
  *     responses:
  *       200:
- *         description: Object containing card details, same as GET. See definitions.ts/CardDetails for the structure.
+ *         description: The updated card query result, same as GET.
  *       207:
  *         description: Partial success. some updates failed, some succeeded. Returns card object with successful updates.
  *       400:
@@ -218,42 +283,20 @@ router.get(
  *       500:
  *         description: project_path not set.
  */
-router.patch('/:key', requireRole(UserRole.Editor), async (c) => {
-  const ws = c.get('ws');
-  const key = c.req.param('key');
-  if (!key) {
-    return c.text('No search key', 400);
-  }
+router.patch(
+  '/:key',
+  requireRole(UserRole.Editor),
+  zValidator('param', cardKeyParamSchema),
+  async (c) => {
+    const ws = c.get('ws');
+    const { key } = c.req.valid('param');
 
-  const raw = c.req.query('raw');
+    const body = await c.req.json();
 
-  const body = await c.req.json();
-
-  try {
     await cardService.updateCard(ws, key, body);
-    const result = await getCardDetails(
-      c.get('ws'),
-      key,
-      isSSGContext(c),
-      raw?.toLowerCase() === 'true' ? true : false,
-    );
-    if (result.status === 200) {
-      return c.json(result.data);
-    } else {
-      return c.json(
-        {
-          error: result.message || 'Unknown error',
-        },
-        result.status as ContentfulStatusCode,
-      );
-    }
-  } catch (error) {
-    return c.text(
-      error instanceof Error ? error.message : 'Unknown error',
-      400,
-    );
-  }
-});
+    return c.json(await cardService.getCardData(ws, key, isSSGContext(c)));
+  },
+);
 
 /**
  * @swagger
@@ -282,17 +325,8 @@ router.delete('/:key', requireRole(UserRole.Editor), async (c) => {
     return c.text('No search key', 400);
   }
 
-  try {
-    await cardService.deleteCard(ws, key);
-    return new Response(null, { status: 204 });
-  } catch (error) {
-    return c.json(
-      {
-        error: error instanceof Error ? error.message : 'Unknown error',
-      },
-      400,
-    );
-  }
+  await cardService.deleteCard(ws, key);
+  return new Response(null, { status: 204 });
 });
 
 /**
@@ -329,20 +363,72 @@ router.post('/:key', requireRole(UserRole.Editor), async (c) => {
     return c.text('template is required', 400);
   }
 
-  try {
-    const result = await cardService.createCard(
-      c.get('ws'),
-      body.template,
-      key,
-    );
-    return c.json(result);
-  } catch (error) {
-    if (error instanceof Error) {
-      return c.json({ error: error.message }, 400);
-    }
-    return c.json({ error: 'Unknown error occurred' }, 500);
-  }
+  const result = await cardService.createCard(c.get('ws'), body.template, key);
+  return c.json(result);
 });
+
+/**
+ * @swagger
+ * /api/cards/{key}/action:
+ *   post:
+ *     summary: Run an action's logic programs on a card
+ *     description: The programs run in order as one write; each one is solved, then its effects are checked and applied to cards. actionCard/1 is the card in every program. A check refusal or logic error in the first program is returned as it is, with `details.applied` false, as nothing was applied. Any later failure, while applying an effect or in a later program, returns the status of its cause (below) with `details.program` and `details.effect` (the failing effect, if any). Without autocommit, the effects applied before the failure stay applied.
+ *     parameters:
+ *       - name: key
+ *         in: path
+ *         required: true
+ *         description: Card key (string)
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - programs
+ *             properties:
+ *               programs:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                   minLength: 1
+ *                   maxLength: 65536
+ *                 minItems: 1
+ *                 maxItems: 20
+ *     responses:
+ *       200:
+ *         description: Object with created, the cards created in creation order (key and title).
+ *       400:
+ *         description: Invalid request, a program that is not a valid logic
+ *                      program (code `logic-invalid`), or an effect refused by
+ *                      the check.
+ *       403:
+ *         description: The user does not have the Editor role.
+ *       404:
+ *         description: Card not found with given key
+ *       422:
+ *         description: A program has no total answer (code `logic-non-total`).
+ *       500:
+ *         description: The project's stored logic programs fail to parse or
+ *                      ground (code `logic-internal`).
+ *       503:
+ *         description: The logic backend cannot answer now (code
+ *                      `logic-unavailable`); retry after the Retry-After
+ *                      header's seconds. Without `details.applied` false
+ *                      or `details.program`, it failed when the write
+ *                      completed, and the effects may have been applied.
+ */
+router.post(
+  '/:key/action',
+  requireRole(UserRole.Editor),
+  zValidator('param', cardKeyParamSchema),
+  zValidator('json', runActionSchema),
+  async (c) => {
+    const { key } = c.req.valid('param');
+    const { programs } = c.req.valid('json');
+    return c.json(await cardService.runAction(c.get('ws'), key, programs));
+  },
+);
 
 /**
  * @swagger
@@ -378,30 +464,14 @@ router.post('/:key/attachments', requireRole(UserRole.Editor), async (c) => {
   const ws = c.get('ws');
   const key = c.req.param('key');
 
-  try {
-    const formData = await c.req.formData();
-    const files = formData.getAll('files');
-    if (!files || files.length === 0) {
-      return c.json({ error: 'No files uploaded' }, 400);
-    }
-
-    const result = await cardService.uploadAttachments(
-      ws,
-      key,
-      files as File[],
-    );
-    return c.json(result);
-  } catch (error) {
-    return c.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : 'Failed to upload attachments',
-      },
-      500,
-    );
+  const formData = await c.req.formData();
+  const files = formData.getAll('files');
+  if (!files || files.length === 0) {
+    return c.json({ error: 'No files uploaded' }, 400);
   }
+
+  const result = await cardService.uploadAttachments(ws, key, files as File[]);
+  return c.json(result);
 });
 
 /**
@@ -435,20 +505,8 @@ router.delete(
     const ws = c.get('ws');
     const { key, filename } = c.req.param();
 
-    try {
-      const result = await cardService.removeAttachment(ws, key, filename);
-      return c.json(result);
-    } catch (error) {
-      return c.json(
-        {
-          error:
-            error instanceof Error
-              ? error.message
-              : 'Failed to remove attachment',
-        },
-        500,
-      );
-    }
+    const result = await cardService.removeAttachment(ws, key, filename);
+    return c.json(result);
   },
 );
 
@@ -473,7 +531,8 @@ router.delete(
  *                 type: string
  *     responses:
  *       200:
- *         description: Content parsed successfully
+ *         description: Object with adocContent, the AsciiDoc in which each
+ *           interactive macro is a part reference, and parts, the parts by id.
  *       400:
  *         description: Invalid request
  *       500:
@@ -488,18 +547,8 @@ router.post('/:key/parse', requireRole(UserRole.Reader), async (c) => {
     return c.json({ error: 'Content is required' }, 400);
   }
 
-  try {
-    const result = await cardService.parseContent(ws, key, content);
-    return c.json(result);
-  } catch (error) {
-    return c.json(
-      {
-        error:
-          error instanceof Error ? error.message : 'Failed to parse content',
-      },
-      500,
-    );
-  }
+  const result = await cardService.parseContent(ws, key, content);
+  return c.json(result);
 });
 
 /**
@@ -542,25 +591,15 @@ router.post(
     const key = c.req.param('key');
     const { toCard, linkType, description, direction } = c.req.valid('json');
 
-    try {
-      const result = await cardService.createLink(
-        ws,
-        key,
-        toCard,
-        linkType,
-        direction,
-        description,
-      );
-      return c.json(result);
-    } catch (error) {
-      return c.json(
-        {
-          error:
-            error instanceof Error ? error.message : 'Failed to create link',
-        },
-        500,
-      );
-    }
+    const result = await cardService.createLink(
+      ws,
+      key,
+      toCard,
+      linkType,
+      direction,
+      description,
+    );
+    return c.json(result);
   },
 );
 
@@ -604,25 +643,15 @@ router.delete(
     const key = c.req.param('key');
     const { toCard, linkType, description, direction } = c.req.valid('json');
 
-    try {
-      const result = await cardService.removeLink(
-        ws,
-        key,
-        toCard,
-        linkType,
-        direction,
-        description,
-      );
-      return c.json(result);
-    } catch (error) {
-      return c.json(
-        {
-          error:
-            error instanceof Error ? error.message : 'Failed to remove link',
-        },
-        500,
-      );
-    }
+    const result = await cardService.removeLink(
+      ws,
+      key,
+      toCard,
+      linkType,
+      direction,
+      description,
+    );
+    return c.json(result);
   },
 );
 
@@ -686,29 +715,19 @@ router.put(
       previousDescription,
     } = c.req.valid('json');
 
-    try {
-      const result = await cardService.updateLink(
-        ws,
-        key,
-        toCard,
-        linkType,
-        direction,
-        previousToCard,
-        previousLinkType,
-        previousDirection,
-        description,
-        previousDescription,
-      );
-      return c.json(result);
-    } catch (error) {
-      return c.json(
-        {
-          error:
-            error instanceof Error ? error.message : 'Failed to update link',
-        },
-        500,
-      );
-    }
+    const result = await cardService.updateLink(
+      ws,
+      key,
+      toCard,
+      linkType,
+      direction,
+      previousToCard,
+      previousLinkType,
+      previousDirection,
+      description,
+      previousDescription,
+    );
+    return c.json(result);
   },
 );
 
@@ -739,46 +758,24 @@ router.put(
 router.get(
   '/:key/a/:attachment',
   requireRole(UserRole.Reader),
-  ssgParams(async (c: Context) => {
-    const ws = c.get('ws');
-    return await cardService.findRelevantAttachments(ws, c.get('tree'));
-  }),
+  zValidator('param', attachmentParamSchema),
   async (c) => {
     const ws = c.get('ws');
-    const { key, attachment } = c.req.param();
+    const { key, attachment } = c.req.valid('param');
     const filename = decodeURI(attachment);
 
-    if (!filename || !key) {
-      return c.text('Missing cardKey or filename', 400);
-    }
-
-    try {
-      const attachmentResponse = await cardService.getAttachment(
-        ws,
-        key,
-        filename,
-      );
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const payload = attachmentResponse as any;
-
-      return new Response(payload.fileBuffer, {
-        headers: {
-          'Content-Type': payload.mimeType,
-          'Content-Disposition': `attachment; filename="${filename}"`,
-          'Cache-Control': 'no-store',
-        },
-      });
-    } catch (error) {
-      return c.json(
-        {
-          error:
-            error instanceof Error
-              ? error.message
-              : `No attachment found from card ${key} and filename ${filename}`,
-        },
-        404,
-      );
-    }
+    const attachmentResponse = await cardService.getAttachment(
+      ws,
+      key,
+      filename,
+    );
+    return new Response(attachmentResponse.fileBuffer, {
+      headers: {
+        'Content-Type': attachmentResponse.mimeType,
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Cache-Control': 'no-store',
+      },
+    });
   },
 );
 export default router;

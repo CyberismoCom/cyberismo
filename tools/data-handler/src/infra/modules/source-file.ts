@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { mkdir } from 'node:fs/promises';
-import { join, resolve as pathResolve } from 'node:path';
+import { lstat, mkdir } from 'node:fs/promises';
+import { resolve as pathResolve } from 'node:path';
 
 import { ProjectPaths } from '../paths/project-paths.js';
 import {
+  childPath,
   copyDir,
   deleteDir,
   isValidFolderName,
@@ -20,6 +21,30 @@ import {
 } from '../../shared/utils/location.js';
 import type { FetchTarget, SourceLayer } from './source.js';
 import type { ProjectSettings, Source } from '@cyberismo/model';
+
+/**
+ * Rejects a source whose `.cards`, resources folder, configuration file or
+ * migrations folder is a symbolic link, so neither the metadata nor the
+ * staged copy is read from the link's target. copyDir rejects the links
+ * inside the resources folder. A missing path is left for the read that
+ * needs it to report.
+ */
+async function rejectLinks(paths: ProjectPaths): Promise<void> {
+  for (const path of [
+    paths.internalRootFolder,
+    paths.resourcesFolder,
+    paths.configurationFile,
+    paths.migrationLogFolder,
+  ]) {
+    const stats = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined;
+      throw error;
+    });
+    if (stats?.isSymbolicLink()) {
+      throw new Error(`Cannot read '${path}': it is a symbolic link`);
+    }
+  }
+}
 
 /**
  * Source layer for `file:` URLs and bare filesystem paths.
@@ -64,13 +89,15 @@ export class FileSourceLayer implements SourceLayer {
       );
     }
 
-    const stagedPath = join(destRoot, nameHint);
+    const stagedPath = childPath(destRoot, nameHint);
     // Idempotent re-stage: callers may invoke fetch repeatedly within a
     // single operation (prefetch + resolve), and a leftover from an
     // earlier run must not bleed into the new staging.
     await deleteDir(stagedPath);
 
-    const sourceResources = new ProjectPaths(sourcePath).resourcesFolder;
+    const sourcePaths = new ProjectPaths(sourcePath);
+    await rejectLinks(sourcePaths);
+    const sourceResources = sourcePaths.resourcesFolder;
     const stagedResources = new ProjectPaths(stagedPath).resourcesFolder;
     await mkdir(stagedResources, { recursive: true });
     await copyDir(sourceResources, stagedResources);
@@ -89,6 +116,7 @@ export class FileSourceLayer implements SourceLayer {
     source: Source,
   ): Promise<{ config: ProjectSettings; seals: SealFile[] }> {
     const base = stripFileProtocol(source.location);
+    await rejectLinks(new ProjectPaths(base));
     const config = await readModuleConfig(base);
     const seals = await listSealFiles(
       new ProjectPaths(base).migrationLogFolder,

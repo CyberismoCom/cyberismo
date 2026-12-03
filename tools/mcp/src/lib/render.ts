@@ -2,8 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { convert } from '@asciidoctor/core';
-import { type Workspace, macroErrorText } from '@cyberismo/data-handler';
+import {
+  type Workspace,
+  macroErrorText,
+  omitHiddenCards,
+} from '@cyberismo/data-handler';
 import type { QueryResult } from '@cyberismo/model';
+
+import { resolvingParts } from './part-source.js';
 
 // Special constant for transitions that work from any state
 const ANY_STATE = '*';
@@ -30,7 +36,7 @@ export interface FieldInfo {
   isOverridable: boolean;
   isEditable: boolean;
   calculatedValue?: unknown;
-  visibility: 'always' | 'optional';
+  visibility?: 'always' | 'optional';
   enumValues?: EnumOption[];
 }
 
@@ -167,6 +173,7 @@ export async function renderCard(
           parsedContent = (
             await convert(asciidocContent, {
               safe: 'secure',
+              extension_registry: resolvingParts(evaluated.parts),
               attributes: {
                 imagesdir: `/api/cards/${cardKey}/a`,
                 icons: 'font',
@@ -394,6 +401,6 @@ function transformNotifications(
 export async function getCardTree(ws: Workspace): Promise<unknown> {
   return ws.consistent(async () => {
     const result = await ws.queries.runQuery('tree', 'localApp', {});
-    return result;
+    return omitHiddenCards(result);
   });
 }

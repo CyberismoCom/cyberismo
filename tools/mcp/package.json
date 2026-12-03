@@ -1,6 +1,6 @@
 {
   "name": "@cyberismo/mcp",
-  "version": "1.2.0",
+  "version": "1.5.0",
   "description": "MCP server for Cyberismo content projects",
   "main": "dist/index.js",
   "files": [
@@ -30,14 +30,14 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@asciidoctor/core": "^4.1.0",
+    "@asciidoctor/core": "^4.3.0",
     "@cyberismo/data-handler": "workspace:*",
     "@cyberismo/model": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   },
   "types": "dist/index.d.ts",
   "exports": {

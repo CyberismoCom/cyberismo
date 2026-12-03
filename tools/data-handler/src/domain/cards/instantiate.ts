@@ -13,9 +13,16 @@ import {
 } from '../../shared/utils/resource-utils.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { compare, EMPTY_RANK, sortItems } from '../../shared/utils/lexorank.js';
-import { isPredefinedField, ROOT } from '../../shared/utils/constants.js';
+import {
+  isEmptyFieldValue,
+  isPredefinedField,
+  ROOT,
+} from '../../shared/utils/constants.js';
 import { findCard } from './read.js';
-import { runCreationSideEffects } from './transition.js';
+import {
+  DHValidationError,
+  ResourceNotFoundError,
+} from '../../shared/exceptions/index.js';
 
 import type { Card, CardAttachment, CardMetadata } from '@cyberismo/model';
 import type { CardTree, NewCard } from '../../state/cards/card-tree.js';
@@ -23,7 +30,8 @@ import type { Checkout } from '../../state/checkout/checkout.js';
 
 const logger = getChildLogger({ module: 'template' });
 
-// Adds cards of a card type to a template, then runs the creation side effects.
+// Adds cards of a card type to a template. Creation hooks do not run for
+// template cards.
 export async function addCards(
   checkout: Checkout,
   cardTypeName: string,
@@ -35,18 +43,23 @@ export async function addCards(
     !templateName ||
     !isValidFolderName(join(checkout.basePath, templateName))
   ) {
-    throw new Error(
+    throw new DHValidationError(
       `Input validation error: template name is invalid '${templateName}'`,
     );
   }
   if (cardTypeName === undefined) {
-    throw new Error(`Input validation error: card type cannot be empty`);
+    throw new DHValidationError(
+      `Input validation error: card type cannot be empty`,
+    );
   }
   const templateResource = checkout.resources.byType(templateName, 'templates');
   const specificCard = card ? templateResource.cardTree.card(card) : undefined;
 
   if (!templateResource.isCreated()) {
-    throw new Error(`Template '${templateResource.fullName}' does not exist`);
+    throw new ResourceNotFoundError(
+      templateResource.fullName,
+      `Template '${templateResource.fullName}' does not exist`,
+    );
   }
 
   const cardsContainer = await addTemplateCards(
@@ -58,15 +71,17 @@ export async function addCards(
   );
 
   if (cardsContainer.length === 0) {
-    throw new Error(`Invalid value for 'repeat:' "${count}"`);
+    throw new DHValidationError(`Invalid value for 'repeat:' "${count}"`);
   }
-
-  await runCreationSideEffects(checkout, cardsContainer);
 
   return cardsContainer;
 }
 
-// Creates project cards from a template, then runs the creation side effects.
+/**
+ * Creates project cards from a template. The creation hooks are not run
+ * here.
+ * @returns the created cards, parents before children
+ */
 export async function createCard(
   checkout: Checkout,
   templateName: string,
@@ -80,14 +95,18 @@ export async function createCard(
     checkout.allModulePrefixes(),
   );
 
+  // Checked before validate(), which reads a missing template as invalid content.
+  if (!templateResource.isCreated()) {
+    throw new ResourceNotFoundError(
+      templateName,
+      `Template '${templateName}' not found from project`,
+    );
+  }
   await templateResource.validate();
 
   const specificCard = parentCardKey
     ? findCard(checkout, parentCardKey)
     : undefined;
-  if (!templateResource.isCreated()) {
-    throw new Error(`Template '${templateName}' not found from project`);
-  }
 
   const createdCards = await instantiateTemplate(
     checkout,
@@ -95,11 +114,6 @@ export async function createCard(
     specificCard,
   );
   if (createdCards.length > 0) {
-    await runCreationSideEffects(
-      checkout,
-      createdCards.map((card) => card.key),
-    );
-
     const rootParent = specificCard?.key ?? ROOT;
     const rootCards: Card[] = [];
     const childCards: Card[] = [];
@@ -184,7 +198,7 @@ export async function instantiateTemplate(
   const templateCards = template.cards();
   try {
     if (templateCards.length === 0) {
-      throw new Error(
+      throw new DHValidationError(
         `No cards in template '${template.name}'. Please add template cards with 'add' command first.`,
       );
     }
@@ -357,10 +371,9 @@ function instantiatedMetadata(
     }));
   }
 
-  // Authored custom-field values. A null on a template card is its 'no
-  // value' marker rather than content, so that slot is left absent.
+  // Authored custom-field values. A field without a value is left absent.
   for (const [key, value] of Object.entries(templateMetadata)) {
-    if (!isPredefinedField(key) && value !== null) {
+    if (!isPredefinedField(key) && !isEmptyFieldValue(value)) {
       metadata[key] = value;
     }
   }

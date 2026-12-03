@@ -1,8 +1,16 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, it, expect } from 'vitest';
-import { globalApiPaths, projectApiPaths } from '@/lib/swr';
+import { describe, it, expect, beforeEach } from 'vitest';
+import type { Cache } from 'swr';
+import {
+  ApiCallError,
+  createApiCallError,
+  getSwrConfig,
+  globalApiPaths,
+  projectApiPaths,
+} from '@/lib/swr';
+import { store } from '@/lib/store';
 
 describe('globalApiPaths', () => {
   it('returns /api/projects for projects()', () => {
@@ -31,10 +39,14 @@ describe('projectApiPaths', () => {
       expect(paths.card('TST_1')).toBe('/api/projects/TST/cards/TST_1');
     });
 
-    it('builds raw card path', () => {
+    it('keeps a card key inside the cards path', () => {
       const paths = projectApiPaths('TST');
-      expect(paths.rawCard('TST_1')).toBe(
-        '/api/projects/TST/cards/TST_1?raw=true',
+      expect(paths.card('../../x')).toBe('/api/projects/TST/cards/..%2F..%2Fx');
+      expect(paths.cardContent('a/b')).toBe(
+        '/api/projects/TST/cards/a%2Fb/content',
+      );
+      expect(paths.cardSource('a/b')).toBe(
+        '/api/projects/TST/cards/a%2Fb/source',
       );
     });
 
@@ -103,5 +115,58 @@ describe('projectApiPaths', () => {
       expect(pathsA.tree()).toBe('/api/projects/AAA/tree');
       expect(pathsB.tree()).toBe('/api/projects/BBB/tree');
     });
+  });
+});
+
+describe('createApiCallError', () => {
+  it('keeps the message and the details of a JSON error body', async () => {
+    const error = await createApiCallError(
+      new Response(JSON.stringify({ error: 'no', details: { program: 2 } }), {
+        status: 503,
+      }),
+    );
+
+    expect(error.message).toBe('no');
+    expect(error.details).toEqual({ program: 2 });
+  });
+});
+
+describe('refresh failure notice', () => {
+  const { onError, onSuccess } = getSwrConfig();
+  const cache = new Map([
+    ['/loaded', { data: 'last' }],
+    ['/other', { data: 'last' }],
+  ]) as unknown as Cache;
+  const config = { cache } as never;
+  const fail = (key: string, error: unknown = new TypeError('down')) =>
+    onError!(error, key, config);
+  const succeed = (key = '/loaded') => onSuccess!(undefined, key, config);
+  const notices = () => store.getState().notifications.notifications;
+
+  beforeEach(() => succeed());
+
+  it('shows one notice per outage and clears it once the backend answers', () => {
+    fail('/loaded');
+    fail('/other');
+    fail('/loaded');
+    expect(notices()).toHaveLength(1);
+
+    succeed('/other');
+    expect(notices()).toHaveLength(0);
+
+    fail('/loaded');
+    expect(notices()).toHaveLength(1);
+  });
+
+  it.each([
+    ['a first load fails', '/never-loaded', new TypeError('down')],
+    [
+      'a loaded resource is gone',
+      '/loaded',
+      new ApiCallError(new Response(null, { status: 404 })),
+    ],
+  ])('shows nothing when %s, since the view shows it', (_, key, error) => {
+    fail(key, error);
+    expect(notices()).toHaveLength(0);
   });
 });

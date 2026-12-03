@@ -8,9 +8,14 @@ import type {
   ModuleSettingFromHub,
   UpdatePlan,
 } from '@cyberismo/model';
-import { projectApiPaths, callApi } from '../swr';
+import { globalApiPaths, projectApiPaths, callApi } from '../swr';
 import { useSWRHook } from './common';
-import type { Hub, HubFetchResult, ProjectSettingsUpdate } from './types';
+import type {
+  GeneralSettings,
+  Hub,
+  HubFetchResult,
+  ProjectSettingsUpdate,
+} from './types';
 import { useUpdating } from '../hooks';
 import { getConfig } from '../utils';
 
@@ -25,14 +30,24 @@ export const useProjectSettings = (
     options,
   );
 
+// A changed prefix moves the project; the caller navigates to the returned one.
 export const updateProjectSettings = async (
   body: ProjectSettingsUpdate,
   projectPrefix?: string,
-) => {
+): Promise<GeneralSettings> => {
   const apiPaths = projectApiPaths(projectPrefix);
-  await callApi(apiPaths.project(), 'PATCH', body);
-  mutate(apiPaths.project());
-  mutate(apiPaths.resourceTree());
+  const project = await callApi<GeneralSettings>(
+    apiPaths.project(),
+    'PATCH',
+    body,
+  );
+  if (body.cardKeyPrefix) {
+    await mutate(globalApiPaths.projects());
+  } else {
+    mutate(apiPaths.project());
+    mutate(apiPaths.resourceTree());
+  }
+  return project;
 };
 
 // A `range` re-declares the module's version binding first.
@@ -65,6 +80,8 @@ export const useModuleVersions = (
       revalidateOnFocus: false,
       revalidateOnReconnect: false,
       shouldRetryOnError: false,
+      // The install modal shows a failed listing itself.
+      onError: () => {},
     },
   );
 

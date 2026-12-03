@@ -1,0 +1,122 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { Provider } from 'react-redux';
+import { MemoryRouter, Route, Routes, useParams } from 'react-router';
+import type { GeneralSettings, GenericNode } from '@/lib/api/types';
+
+const updateProject = vi.fn();
+
+const general: GeneralSettings = {
+  name: 'Test project',
+  cardKeyPrefix: 'old',
+  description: 'Saved description',
+  category: '',
+  modules: [],
+  gitRemoteUrl: null,
+};
+
+vi.mock('@/lib/api', () => ({
+  useProjectSettings: () => ({ general, isLoading: false }),
+  usePublicKey: () => ({ publicKey: undefined }),
+  useProjectSettingsMutations: () => ({
+    updateProject: (...args: unknown[]) => updateProject(...args),
+    isUpdating: () => false,
+  }),
+}));
+vi.mock('@/lib/auth', () => ({
+  UserRole: { Admin: 'admin' },
+  useHasMinRole: () => true,
+}));
+vi.mock('@/components/config-editors/BaseEditor', () => ({
+  default: ({ children }: { children: React.ReactNode }) => children,
+}));
+vi.mock('@/components/config-editors/ModulesSection', () => ({
+  default: () => null,
+}));
+vi.mock('@/components/config-editors/HubsSection', () => ({
+  default: () => null,
+}));
+
+const { store } = await import('@/lib/store');
+const { GeneralEditor } =
+  await import('@/components/config-editors/GeneralEditor');
+
+const node = {
+  id: 'general-project',
+  type: 'general',
+  name: 'project',
+  data: { name: general.name, cardKeyPrefix: 'old', modules: [] },
+} as unknown as GenericNode<'general'>;
+
+// The app layout is keyed by the prefix, so a rename remounts the editor.
+function KeyedEditor() {
+  const { projectPrefix } = useParams();
+  return (
+    <>
+      <span data-testid="prefix">{projectPrefix}</span>
+      <GeneralEditor key={projectPrefix} node={node} />
+    </>
+  );
+}
+
+const renderEditor = () =>
+  render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={['/projects/old/configuration/general']}>
+        <Routes>
+          <Route
+            path="/projects/:projectPrefix/configuration/general"
+            element={<KeyedEditor />}
+          />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+
+const saveWithKeyboard = (input: HTMLElement) =>
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+
+beforeEach(() => {
+  updateProject.mockReset();
+});
+
+describe('GeneralEditor', () => {
+  it('moves to the new prefix and keeps unsaved edits after a rename', async () => {
+    updateProject.mockResolvedValue({ ...general, cardKeyPrefix: 'new' });
+    renderEditor();
+
+    fireEvent.change(screen.getByLabelText('Project description'), {
+      target: { value: 'Unsaved description' },
+    });
+    const prefix = screen.getByLabelText('Card key prefix');
+    fireEvent.change(prefix, { target: { value: 'new' } });
+    saveWithKeyboard(prefix);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('prefix')).toHaveTextContent('new'),
+    );
+    expect(updateProject).toHaveBeenCalledWith(
+      { cardKeyPrefix: 'new' },
+      'update-cardKeyPrefix',
+    );
+    expect(screen.getByLabelText('Project description')).toHaveValue(
+      'Unsaved description',
+    );
+  });
+
+  it('stays on the old prefix when the rename fails', async () => {
+    updateProject.mockRejectedValue(new Error('Rename refused'));
+    renderEditor();
+
+    const prefix = screen.getByLabelText('Card key prefix');
+    fireEvent.change(prefix, { target: { value: 'new' } });
+    saveWithKeyboard(prefix);
+
+    await waitFor(() => expect(updateProject).toHaveBeenCalled());
+    expect(screen.getByTestId('prefix')).toHaveTextContent('old');
+  });
+});

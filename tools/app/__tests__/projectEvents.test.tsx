@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import useSWR, { SWRConfig, mutate } from 'swr';
-import type * as UtilsModule from '@/lib/utils';
+import { initConfig } from '@/lib/utils';
 import { ProjectEventsProvider } from '@/lib/contexts/ProjectEventsProvider';
 import { useCardUpdates } from '@/lib/api/card-updates';
 import { usePresence } from '@/lib/api/presence';
@@ -15,12 +15,6 @@ import { useConnectionStatus } from '@/lib/api/connectionStatus';
 import { useSavedDraft } from '@/lib/hooks/savedDraft';
 import { projectApiPaths } from '@/lib/swr';
 import rootReducer from '@/lib/slices';
-
-const config = vi.hoisted(() => ({ staticMode: false }));
-vi.mock('@/lib/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof UtilsModule>()),
-  getConfig: () => config,
-}));
 
 const currentUser = vi.hoisted(() => ({
   id: 'me',
@@ -56,13 +50,22 @@ const alice = { userId: 'alice', userName: 'Alice', mode: 'editing' } as const;
 const bob = { userId: 'bob', userName: 'Bob', mode: 'viewing' } as const;
 const fetchMock = vi.fn();
 
-beforeEach(() => {
+// Loads the app config through the real initConfig, then restores fetchMock.
+async function loadConfig(staticMode: boolean) {
+  vi.stubGlobal(
+    'fetch',
+    async () => new Response(JSON.stringify({ staticMode })),
+  );
+  await initConfig();
+  vi.stubGlobal('fetch', fetchMock);
+}
+
+beforeEach(async () => {
   FakeEventSource.instances = [];
-  config.staticMode = false;
   currentUser.role = 'editor';
   fetchMock.mockReset().mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal('EventSource', FakeEventSource);
-  vi.stubGlobal('fetch', fetchMock);
+  await loadConfig(false);
 });
 afterEach(async () => {
   cleanup();
@@ -90,12 +93,16 @@ function setup() {
       const presence = usePresence(card, mode);
       useCardUpdates(card, mode, 'TST');
       const { data } = useSWR<string>(`/api/projects/TST/cards/${card}`);
-      const { data: raw } = useSWR<string>(
-        `/api/projects/TST/cards/${card}?raw=true`,
+      const { data: content } = useSWR<string>(
+        `/api/projects/TST/cards/${card}/content`,
       );
+      useSWR<string>(`/api/projects/TST/cards/${card}/source`);
       useSWR<string>(projectApiPaths('TST').tree());
+      // Another card the page shows, as a cross-card field macro does.
+      useSWR<string>(projectApiPaths('TST').card('TST_2'));
+      useSWR<string>(projectApiPaths('TST').cardContent('TST_2'));
       const [draft, setDraft] = useSavedDraft(data ?? '');
-      return { presence, data, raw, draft, setDraft };
+      return { presence, data, content, draft, setDraft };
     },
     {
       wrapper,
@@ -115,8 +122,8 @@ function setup() {
 
 const lastBody = () => JSON.parse(fetchMock.mock.calls.at(-1)![1].body);
 const loaded = (hook: {
-  result: { current: { data?: string; raw?: string } };
-}) => `${hook.result.current.data}/${hook.result.current.raw}`;
+  result: { current: { data?: string; content?: string } };
+}) => `${hook.result.current.data}/${hook.result.current.content}`;
 // Drains a promise chain of unknown depth without depending on real time.
 async function flushPromises() {
   for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -386,9 +393,13 @@ describe('project events and presence', () => {
       );
       await waitFor(() => expect(hook.result.current.data).toBe('Remote edit'));
       expect(hook.result.current.draft).toBe('Unsaved draft');
+      // The other shown card's data too: it can be calculated from this card.
       expect(fetcher.mock.calls.map((call) => call[0]).sort()).toEqual([
         '/api/projects/TST/cards/TST_1',
-        '/api/projects/TST/cards/TST_1?raw=true',
+        '/api/projects/TST/cards/TST_1/content',
+        '/api/projects/TST/cards/TST_1/source',
+        '/api/projects/TST/cards/TST_2',
+        '/api/projects/TST/cards/TST_2/content',
         '/api/projects/TST/tree',
       ]);
       expect(notifications()).toHaveLength(1);
@@ -402,11 +413,12 @@ describe('project events and presence', () => {
     },
   );
 
-  it('does not notify for own edits or refresh unrelated cards', async () => {
-    const { hook, source, fetcher, notifications, setSaved } = setup();
+  it('refreshes the shown cards for another card, without a toast', async () => {
+    const { hook, source, fetcher, notifications } = setup();
     await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
     fetcher.mockClear();
 
+    // The open card's data and content can show values of the other card.
     act(() =>
       source.emit('card.updated', {
         cardKey: 'TST_2',
@@ -414,8 +426,50 @@ describe('project events and presence', () => {
         userName: 'Bob',
       }),
     );
-    expect(fetcher).not.toHaveBeenCalled();
+    await waitFor(() => expect(fetcher).toHaveBeenCalled());
+    await flushPromises();
+    expect(fetcher.mock.calls.map((call) => call[0]).sort()).toEqual([
+      '/api/projects/TST/cards/TST_1',
+      '/api/projects/TST/cards/TST_1/content',
+      '/api/projects/TST/cards/TST_1/source',
+      '/api/projects/TST/cards/TST_2',
+      '/api/projects/TST/cards/TST_2/content',
+    ]);
     expect(notifications()).toEqual([]);
+  });
+
+  it('refreshes the shown cards once for a burst of updates', async () => {
+    const { hook, source, fetcher } = setup();
+    await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
+    fetcher.mockClear();
+
+    act(() => {
+      for (const cardKey of ['TST_3', 'TST_4', 'TST_5']) {
+        source.emit('card.updated', { cardKey, userId: 'bob' });
+      }
+    });
+    // The five mounted card keys, once each.
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(5));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(fetcher).toHaveBeenCalledTimes(5);
+  });
+
+  it('keeps a pending refresh when the edit mode changes', async () => {
+    const { hook, source, fetcher } = setup();
+    await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
+    fetcher.mockClear();
+
+    act(() => source.emit('card.updated', { cardKey: 'TST_3', userId: 'bob' }));
+    // Within the refresh delay.
+    hook.rerender({ card: 'TST_1', mode: 'editing' });
+    await waitFor(() =>
+      expect(fetcher).toHaveBeenCalledWith('/api/projects/TST/cards/TST_2'),
+    );
+  });
+
+  it('does not notify for own edits', async () => {
+    const { hook, source, notifications, setSaved } = setup();
+    await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
 
     setSaved('My own edit');
     act(() =>
@@ -456,8 +510,8 @@ describe('project events and presence', () => {
     await waitFor(() => expect(hook.result.current.data).toBe('Remote edit'));
   });
 
-  it('does not open a stream for static exports', () => {
-    config.staticMode = true;
+  it('does not open a stream for static exports', async () => {
+    await loadConfig(true);
     setup();
     expect(FakeEventSource.instances).toHaveLength(0);
   });

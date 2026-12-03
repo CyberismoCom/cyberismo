@@ -1,5 +1,137 @@
 # Changelog
 
+## [1.5.0] — 2026-12-02
+
+### Highlights
+
+Report templates can now place buttons with the new `{{#action}}` macro: a click runs logic programs that create, move, link, label, rank, transition or edit cards in one write. `cyberismo mcp` serves the MCP server over stdio, so AI agents can use a project without a running `cyberismo app`. The schema version is now 8, so run `cyberismo migrate` on existing projects; it renames the `clingoEscape` helper to `logicEscape` in your templates.
+
+### Breaking changes
+
+- The `clingoEscape` Handlebars helper is now `logicEscape`; `cyberismo migrate` rewrites calls in report and graph view templates (#1741, #1780)
+- `templateCardKey` facts hold the template card key as a constant instead of a string, so rules can match it against card keys directly; rules that compare it to a quoted string must drop the quotes (#1707)
+- Schema version 8: projects can no longer be opened by older Cyberismo versions; run `cyberismo migrate` to upgrade (#1780)
+- In static renders (PDF export, query and export APIs), `vega` charts no longer load data from URLs or files; put the data in the spec's `values` (#1768)
+- Local module installs refuse modules that contain symbolic links, and cloned projects and modules check symlinks out as plain files (#1774)
+- Every `cardsConfig.json` is validated when read, so a project or module with an invalid prefix or name is refused (#1773)
+
+### Features
+
+- New `{{#action}}` macro for report templates: a button that runs logic programs whose effects (create, move, setField, setContent, copyContent, addLabel, removeLabel, addLink, removeLink, transition, rank, rankFirst) are checked and applied as one write; created cards are listed as links (#1730, #1732, #1733)
+- Transition and creation hooks run through the same checks and write path as actions (#1731)
+- `cyberismo mcp` serves the MCP server over stdio, so MCP clients can start it themselves (#1704)
+- Enum, boolean, list, date and dateTime fields have a "Clear" button; the "None" option of enum and boolean editors is gone (#1709)
+- A checklist with the role `steps` is shown as numbered steps, with the next open step highlighted (#1735)
+- Corners, spacing and the selected row in the sidebar trees look the same across the app (#1725)
+
+### Fixes
+
+- A field change refreshes every card on screen, so field macros that show another card update without a reload (#1742)
+- "View workflow" and the other resource views work for resources that come from modules (#1708)
+- MCP `run_graph` and `run_query` work; `run_graph` returns SVG with the right type (#1700)
+- MCP tools reject arguments they don't declare instead of ignoring them (#1699)
+- MCP `update_file_resource` can be called by clients, and editing an unknown key names the editable keys (#1701)
+- Module paths always stay inside their folder under `.cards/modules/` (#1773)
+- Clicks on cards in the navigation tree are no longer lost (#1769)
+- Scrolling is instant when the system asks for reduced motion (#1771)
+- Logic queries inside one write see the card changes made earlier in that write (#1727)
+
+### Dependencies
+
+- 8 dependency updates (#1744, #1745, #1746, #1747, #1748, #1749, #1750, #1751)
+
+### Internal
+
+- The project's logic programs sit behind a logic backend port (#1676)
+- Interactive macros reach the app as referenced content parts (#1740)
+- `cyberismo-dev`, a single-binary build of a pull request's CLI, and its installer (#1697, #1715, #1736, #1739, #1778)
+- docs.cyberismo.com is built from the docs project and the base module (#1705, #1712)
+- Review agents and the review-pr skill (#1706, #1710)
+- CI: git long paths and copied packages on Windows, Docker layer cache only from main, test timeouts and settling of parallel file operations (#1713, #1714, #1770, #1775, #1776)
+- Removed `.github/CODEOWNERS` (#1743)
+
+## [1.4.0] — 2026-11-19
+
+### Highlights
+
+The new `{{#createLinks}}` macro adds a button that lists the results of a query and links the cards or external items you pick in one go. Exports now cover the subtree of the card they start from and can include hidden cards on request, and links to cards outside an export become plain text with a warning instead of dead links. The schema version is now 7, so run `cyberismo migrate` on existing projects (no files change).
+
+### Features
+
+- New `{{#createLinks}}` macro: a button that opens a searchable list of query results and creates a link to each item you check, with an optional description; insert it from the toolbar under Insert macro → Create links (#1686, #1698)
+- Exports cover the subtree of the card they start from; from a hidden card the whole subtree is exported (#1692)
+- Exports can include hidden cards with `--include-hidden` on the CLI or "Include hidden cards" in the export dialogs; they appear in the content but stay out of navigation, and in the PDF they are unnumbered and left out of the table of contents (#1694)
+- In PDF and static site exports, links to cards outside the export become plain text, with one warning per target card (#1695)
+- Hidden cards now show breadcrumbs and can be picked as link targets; navigation still hides them (#1691)
+- The attachments panel is always shown, collapsible like the policy checks, so readers can download attachments too (#1647)
+- The static site export includes every attachment of each exported card, not only images (#1672)
+- Schema version 7: projects that use the createLinks macro can no longer be opened by older Cyberismo versions; run `cyberismo migrate` to upgrade (no file changes)
+
+### Fixes
+
+- Editor drafts survive crossing a layout breakpoint and failed background refreshes; a failed refresh shows a notice instead of replacing the view (#1690)
+- The card body stays mounted while changed content re-converts, so the selection and scroll position are kept (#1689)
+- `cyberismo export pdf <file> <key> -r` exports the card's subtree; before, `-r` was ignored and only that card was exported (#1694)
+- `cyberismo preview` serves files whose names contain reserved characters such as `#`, `&`, `+` or `?` (#1674)
+- Exported `.jpg` attachments keep their file name (#1672)
+- Dragging an attachment into the editor works in Chrome (#1679)
+- Only files directly in a card's attachment folder are listed as attachments; a subfolder no longer shows up as an attachment that can't be removed (#1671)
+- PDF exports started below the top level get correct heading levels, and macros are evaluated in all cards of an adoc export (#1692)
+
+### Internal
+
+- Backend errors reach a central error handler and are answered with typed status codes (#1678)
+- End-to-end export tests (#1696)
+
+## [1.3.1] — 2026-11-11
+
+### Highlights
+
+A patch release with two fixes: the app no longer goes blank after a rebuild because the browser cached an old `index.html`, and links that have a description can be removed again.
+
+### Fixes
+
+- A cached `index.html` no longer blanks the app after a rebuild (#1684)
+- Links that have a description can be removed (#1683)
+
+## [1.3.0] — 2026-11-10
+
+### Highlights
+
+Card content can now show and edit card fields in place with the new `{{#field}}` macro: it works on the card it sits in or, with `cardKey`, on another card, and the editor toolbar has a Field button to insert it. Modules can ship skills that projects pick up automatically, and the schema version is now 6, so run `cyberismo migrate` on existing projects (no files change).
+
+### Features
+
+- New `{{#field}}` macro shows and edits a field of the card it sits in, as a row or inline in text and tables (#1655)
+- The field macro can target another card with `cardKey`; edits refresh every mounted card that depends on it (#1657)
+- A "Field" button in the editor toolbar inserts the field macro (#1666)
+- Skills shipped by modules are now available in projects that use the module (#1669)
+- Improved AsciiDoc table layout (#1639)
+- Schema version 6: projects that use the field macro can no longer be opened by older Cyberismo versions; run `cyberismo migrate` to upgrade (no file changes)
+
+### Fixes
+
+- `#include` is disabled in logic programs (#1677)
+- An empty string is treated as no value for custom fields (#1653)
+- An override with nothing calculated is shown as a regular field (#1640)
+- Query output no longer pollutes `Object.prototype` (#1651)
+- Module seal entries that target resources outside the module are skipped (#1648)
+- The server binds directly and retries the next port when one is taken (#1644)
+- Graphviz nodes are declared before edges so tree order is kept (#1668)
+- Only server faults are logged, not client errors (#1675)
+
+### Dependencies
+
+- 7 dependency updates (#1658–#1663, #1665)
+
+### Internal
+
+- API refactor: per-actor workspaces, domain façades and a new data-handler layout (#1633, #1634, #1637)
+- Card read split into data, content and source routes (#1654)
+- SPDX headers on all source files, a header check in lint, and the `AGPL-3.0-only` identifier in package licence fields
+- Publish workflow runs only on a CLI version change
+- CodeQL alert fixes in tests and an e2e save-shortcut fix (#1645, #1646)
+
 ## [1.2.0] — 2026-10-14
 
 ### Highlights

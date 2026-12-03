@@ -10,6 +10,7 @@ import type {
   AdocFiles,
   Card,
   CardType,
+  CardWithChildrenCards,
   ExportedPdf,
   ExportPdfOptions,
   QueryResult,
@@ -23,7 +24,9 @@ import { Checkout } from '../state/checkout/checkout.js';
 import { ROOT } from '../shared/utils/constants.js';
 import { read } from '../infra/tx/rw-lock.js';
 import { sortItems } from '../shared/utils/lexorank.js';
-import { findCard, cardsByKeys } from '../domain/cards/index.js';
+import { exportedTree } from '../shared/utils/card-utils.js';
+import { findCard } from '../domain/cards/index.js';
+import { LogicUnavailableError } from '../infra/logic/logic-backend.js';
 
 // The document the PDF is rendered from.
 type PdfDocument = Omit<ExportPdfOptions, 'date'> & { date?: Date };
@@ -31,6 +34,8 @@ type PdfDocument = Omit<ExportPdfOptions, 'date'> & { date?: Date };
 const attachmentFolder: string = 'a';
 const ASCIIDOCTOR_DIAGNOSTIC = /^asciidoctor: (WARNING|ERROR):/;
 const FAILURE_DIAGNOSTIC_LINES = 20;
+// An anchor as the include macro gives each card.
+const CARD_ANCHOR = /^\[\[([\w-]+)\]\]$/gm;
 // Asciidoctor has five section levels below the document title.
 const MAX_TOC_LEVELS = 5;
 
@@ -68,7 +73,7 @@ export class Export {
   }
 
   // This file should set the top level items to the adoc.
-  private async toAdocFile(files: AdocFiles, cards: Card[]) {
+  private async toAdocFile(files: AdocFiles, cards: CardWithChildrenCards[]) {
     const content = [`:imagesdir: ./${attachmentFolder}/\n`];
     await this.toAdocFileAsContent(files, content, cards);
     files[Checkout.cardContentFile] = Buffer.from(content.join(''));
@@ -225,7 +230,7 @@ export class Export {
   private async toAdocFileAsContent(
     files: AdocFiles,
     content: string[],
-    cards: Card[],
+    cards: CardWithChildrenCards[],
   ) {
     for (const card of cards) {
       let fileContent = '';
@@ -267,20 +272,15 @@ export class Export {
         content.push(fileContent);
       }
 
-      if (card.children) {
-        await this.toAdocFileAsContent(
-          files,
-          content,
-          sortItems(
-            cardsByKeys(this.checkout, card.children),
-            (child) => child.metadata?.rank || '1|z',
-          ),
-        );
-      }
+      // The tree query already orders the children by rank.
+      await this.toAdocFileAsContent(files, content, card.childrenCards);
     }
   }
 
-  private async evaluateExportContent(options: PdfDocument): Promise<string> {
+  // The document's content, with the keys of the cards it holds.
+  private async evaluateExportContent(
+    options: PdfDocument,
+  ): Promise<{ content: string; exported: Set<string> }> {
     const result = await generateReportContent({
       calculate: this.checkout.calculationEngine,
       contentTemplate: pdfReport.content,
@@ -298,47 +298,30 @@ export class Export {
       checkout: this.checkout,
       cardKey: '', // top level report does not contain any macros that use cardKey
     });
-    return evaluated;
-  }
-
-  /**
-   * Recursively searches for a card with the specified key in the tree hierarchy.
-   * @param treeItems Array of tree query results to search through
-   * @param targetKey The key of the card to find
-   * @returns The found tree item or null if not found
-   */
-  protected findCardInTree(
-    treeItems: QueryResult<'tree'>[],
-    targetKey: string,
-  ): QueryResult<'tree'> | null {
-    for (const item of treeItems) {
-      if (item.key === targetKey) {
-        return item;
-      }
-      if (item.children && item.children.length > 0) {
-        const foundInChildren = this.findCardInTree(item.children, targetKey);
-        if (foundInChildren) {
-          return foundInChildren;
-        }
-      }
-    }
-    return null;
+    // Every card the document holds has its anchor: the report's cards from
+    // their title include, and any card an include brought in. An xref
+    // resolves wherever the document has the card's anchor.
+    const exported = new Set(
+      [...evaluated.matchAll(CARD_ANCHOR)].map(([, key]) => key),
+    );
+    return { content: evaluated, exported };
   }
 
   /**
    * Convert treeQueryResult object into a Card object and add content, metadata & attachments
-   * Handles card children recursively
+   * Handles card children recursively; only the children in the tree are exported.
    * @param treeQueryResult tree query result object
-   * @returns Tree query result as a Card.
+   * @returns Tree query result as a Card, with its exported children.
    */
   protected async treeQueryResultToCard(
     treeQueryResult: QueryResult<'tree'>,
-  ): Promise<Card> {
-    const card: Card = {
+  ): Promise<CardWithChildrenCards> {
+    const card: CardWithChildrenCards = {
       key: treeQueryResult.key,
       path: '',
       parent: ROOT,
       children: [],
+      childrenCards: [],
       attachments: [],
     };
     const cardDetailsResponse = findCard(this.checkout, card.key);
@@ -356,6 +339,7 @@ export class Export {
         },
       );
     } catch (error) {
+      if (error instanceof LogicUnavailableError) throw error;
       asciiDocContent = `Macro error: ${error instanceof Error ? error.message : 'Unknown error'}\n\n${asciiDocContent}`;
     }
 
@@ -366,7 +350,9 @@ export class Export {
     card.attachments = cardDetailsResponse.attachments;
 
     for (const result of treeQueryResult.children ?? []) {
-      card.children!.push((await this.treeQueryResultToCard(result)).key);
+      const child = await this.treeQueryResultToCard(result);
+      card.children!.push(child.key);
+      card.childrenCards.push(child);
     }
 
     return card;
@@ -375,19 +361,21 @@ export class Export {
   /**
    * Assembles the AsciiDoc source that will be handed to asciidoctor-pdf.
    * Runs macro evaluation, mermaid preprocessing, and native-xref rewriting in
-   * the order Asciidoctor expects.
+   * the order Asciidoctor expects. Xrefs and links to cards the document does
+   * not hold become plain text.
    */
   protected async buildPdfAsciidocSource(
     options: PdfDocument,
     onWarning?: (message: string) => void,
   ): Promise<string> {
-    const evaluated = await this.evaluateExportContent(options);
-    const withMermaid = await preprocessMermaidBlocksForPdf(evaluated);
+    const { content, exported } = await this.evaluateExportContent(options);
+    const withMermaid = await preprocessMermaidBlocksForPdf(content);
     return rewriteAsciidocCardXrefs(
       withMermaid,
       this.checkout,
       'static',
       onWarning,
+      exported,
     );
   }
 
@@ -407,7 +395,8 @@ export class Export {
    * Renders the card(s) as a PDF, with its rendering warnings. An exported card
    * is the document, its sections and children the chapters. Unset document
    * fields default to the card's title (or Title), Name, 1.0.0, Initial version
-   * and today; card
+   * and today. Hidden cards are left out unless includeHidden is set; then they
+   * are unnumbered and left out of the table of contents and bookmarks. Card
    * metadata is shown unless showMetadata is false, and the table of contents
    * lists five levels unless tocLevels says otherwise.
    * @throws AsciidoctorPdfError when asciidoctor-pdf fails; its diagnostics
@@ -435,6 +424,7 @@ export class Export {
       name: options.name || 'Name',
       version: options.version || '1.0.0',
       revremark: options.revremark || 'Initial version',
+      includeHidden: options.includeHidden ?? false,
       showMetadata: options.showMetadata ?? true,
       tocLevels,
       date: options.date ? new Date(options.date) : new Date(),
@@ -445,38 +435,27 @@ export class Export {
    * The card(s) as an AsciiDoc document with its attachments, by path:
    * 'index.adoc' and 'a/<file name>'.
    * @param cardKey If not exporting the whole card tree, card key of parent card.
+   * @param options.includeHidden Export the hidden cards too.
    */
   @read
-  public async adoc(cardKey?: string): Promise<AdocFiles> {
-    const sourcePath: string = this.checkout.paths.cardRootFolder;
-    let cards: Card[] = [];
+  public async adoc(
+    cardKey?: string,
+    options: { includeHidden?: boolean } = {},
+  ): Promise<AdocFiles> {
+    // An unknown key is refused before it reaches the logic program.
+    if (cardKey) findCard(this.checkout, cardKey);
 
-    // If doing a partial tree export, put the parent information as it would have already been gathered.
-    if (cardKey && findCard(this.checkout, cardKey)) {
-      cards.push({
-        key: cardKey,
-        path: sourcePath,
-        parent: ROOT,
-        children: [],
-        attachments: [],
-      });
-    }
-
-    const tree = await this.checkout.calculationEngine.runQuery(
-      'tree',
-      'exportedDocument',
+    const tree = exportedTree(
+      await this.checkout.calculationEngine.runQuery(
+        'tree',
+        'exportedDocument',
+        cardKey ? { cardKey, recursive: true } : {},
+      ),
+      { cardKey, includeHidden: options.includeHidden },
     );
-
-    if (cardKey) {
-      const targetCard = this.findCardInTree(tree, cardKey);
-      if (!targetCard) {
-        throw new Error(`Cannot find card '${cardKey}' in the tree hierarchy`);
-      }
-      cards = [await this.treeQueryResultToCard(targetCard)];
-    } else {
-      for (const treeQueryResult of tree) {
-        cards.push(await this.treeQueryResultToCard(treeQueryResult));
-      }
+    let cards: CardWithChildrenCards[] = [];
+    for (const treeQueryResult of tree) {
+      cards.push(await this.treeQueryResultToCard(treeQueryResult));
     }
 
     // Sort the cards by rank

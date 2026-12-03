@@ -33,17 +33,22 @@ import {
   ReportMacroModal,
   GraphMacroModal,
   CreateCardsMacroModal,
+  CreateLinksMacroModal,
+  FieldMacroModal,
 } from './macro-editors';
 import { useModals } from '@/lib/utils';
 
 export interface AsciiDocToolbarProps {
   view: EditorView | null;
+  /** Key of the card being edited */
+  cardKey: string;
   readOnly?: boolean;
   showMacroHelpers?: boolean;
 }
 
 export function AsciiDocToolbar({
   view,
+  cardKey,
   readOnly = false,
   showMacroHelpers = true,
 }: AsciiDocToolbarProps) {
@@ -53,6 +58,8 @@ export function AsciiDocToolbar({
     include: false,
     xref: false,
     createCards: false,
+    createLinks: false,
+    field: false,
     report: false,
     graph: false,
   });
@@ -62,7 +69,7 @@ export function AsciiDocToolbar({
       direction="row"
       bgcolor="background.surface"
       gap={1.5}
-      borderRadius={6}
+      borderRadius="sm"
       padding={0.5}
       flexWrap="nowrap"
       minWidth={0}
@@ -155,13 +162,14 @@ export function AsciiDocToolbar({
         <>
           <Dropdown>
             <MenuButton
+              aria-label={t('asciiDocEditor.toolbar.insertMacro')}
               variant="soft"
               color="primary"
               size="sm"
               disabled={readOnly}
               sx={{
                 py: 0,
-                px: 0.75,
+                px: 1,
               }}
             >
               <Add fontSize="medium" />
@@ -175,6 +183,12 @@ export function AsciiDocToolbar({
               </MenuItem>
               <MenuItem onClick={openModal('createCards')}>
                 {t('asciiDocEditor.toolbar.macros.createCards')}
+              </MenuItem>
+              <MenuItem onClick={openModal('createLinks')}>
+                {t('asciiDocEditor.toolbar.macros.createLinks')}
+              </MenuItem>
+              <MenuItem onClick={openModal('field')}>
+                {t('asciiDocEditor.toolbar.macros.field')}
               </MenuItem>
               <MenuItem onClick={openModal('report')}>
                 {t('asciiDocEditor.toolbar.macros.report')}
@@ -220,6 +234,34 @@ export function AsciiDocToolbar({
                 readOnly,
                 'createCards',
                 options,
+              )
+            }
+          />
+          <CreateLinksMacroModal
+            open={modalOpen.createLinks}
+            onClose={closeModal('createLinks')}
+            onInsert={(options) =>
+              asciiDocToolbarActions.insertMacro(
+                view,
+                readOnly,
+                'createLinks',
+                options,
+              )
+            }
+          />
+          <FieldMacroModal
+            open={modalOpen.field}
+            onClose={closeModal('field')}
+            hostCardKey={cardKey}
+            onInsert={(options) =>
+              asciiDocToolbarActions.insertMacro(
+                view,
+                readOnly,
+                'field',
+                options,
+                {
+                  newLine: false,
+                },
               )
             }
           />
