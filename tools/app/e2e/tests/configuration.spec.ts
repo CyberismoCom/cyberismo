@@ -30,7 +30,7 @@ test.describe('Configuration landing page', () => {
     const calculations = page.getByTestId('configOverview-calculations');
     await expect(calculations).toContainText(
       [
-        interpolate(t.configOverview.inProject, { count: '1' }),
+        interpolate(t.configOverview.inProject, { count: '2' }),
         interpolate(t.configOverview.fromModule, {
           count: '4',
           module: 'Cyberismo test module',
