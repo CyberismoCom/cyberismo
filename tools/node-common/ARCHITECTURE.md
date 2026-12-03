@@ -12,10 +12,24 @@ migrations, mcp). Browser code (app) must not import it.
 
 ## Logging (`/log`)
 
-Logging is process-wide and host-configured. Entry points (CLI, backend
-server, MCP server) call `configureLogging` once, choosing destinations (file,
-stdout, stderr, or a stream) and their levels. Library code calls
-`getLogger({ module: '...' })`.
+Logging is process-wide and host-configured. A process entry point makes one
+call that sets where logs go, following Cyberismo's rules for that kind of
+host; library code calls `getLogger({ module: '...' })`.
+
+- Local hosts (the CLI, and the app and MCP server it starts) call
+  `logToSystemFolder`: one file per day in the operating system's log folder
+  (via `env-paths`), at debug, plus stderr at the `-L` level. A process
+  running past midnight moves to the new day's file. Files older than two
+  weeks are deleted when logging starts and at each new day. Logs never go
+  inside a project: `.logs` is gitignored so they never travelled with it, and
+  a project may be read-only or not yet known at startup.
+- Hosts that collect output themselves (a server in a container, or a program
+  that embeds the backend through `createServer`) call `logToStream`: JSON
+  lines to stdout or to a stream they pass, at `info` unless given a level.
+  It never writes files.
+
+The destinations mechanism (`configureLogging`) is internal; add a new host
+kind as another function next to these two.
 
 The rule for data-handler, backend, mcp and migrations:
 
@@ -24,9 +38,10 @@ The rule for data-handler, backend, mcp and migrations:
 - hand information meant for the user back to the caller (return value or
   thrown error); the entry point prints it;
 - never choose a log destination and never read logging configuration from env
-  or flags. Only process entry points call `configureLogging`.
+  or flags. Only process entry points set up logging.
 
 A logger obtained before `configureLogging` works afterwards: the handle
 resolves the current destinations on every call. Unconfigured, logging is a
-no-op. Calling `configureLogging` again replaces all destinations and closes the
-files it had opened.
+no-op. Setting up logging again replaces all destinations and closes the files
+it had opened. A file destination creates its folders; one that cannot be
+opened is dropped and the others still log.

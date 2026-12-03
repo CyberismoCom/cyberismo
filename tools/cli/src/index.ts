@@ -5,6 +5,7 @@
 import { Option } from 'commander';
 
 import { SCHEMA_VERSION } from '@cyberismo/data-handler';
+import { getLogger, logToSystemFolder } from '@cyberismo/node-common/log';
 
 import { registerAdd } from './commands/add.js';
 import { registerApp } from './commands/app.js';
@@ -52,12 +53,25 @@ program
   )
   .helpOption('-h, --help', 'Display help for command')
   .addOption(
-    new Option('-L, --log-level <level>', 'Set the log level')
-      .choices(['trace', 'debug', 'info', 'warn', 'error', 'fatal'])
-      .default('fatal'),
+    new Option(
+      '-L, --log-level <level>',
+      'Also print log records at this level and above on stderr',
+    ).choices(['trace', 'debug', 'info', 'warn', 'error', 'fatal']),
   )
   .option('--autocommit', 'Enable git-backed transactional writes')
-  .option('--autopush', 'Push autocommitted changes to the remote');
+  .option('--autopush', 'Push autocommitted changes to the remote')
+  // Logging is set up once, before any command opens a project.
+  .hook('preAction', (_, actionCommand) => {
+    logToSystemFolder({ stderrLevel: program.opts().logLevel });
+    const names: string[] = [];
+    for (let c = actionCommand; c.parent; c = c.parent) {
+      names.unshift(c.name());
+    }
+    getLogger({ module: 'cli' }).info(
+      { version: packageDef.version, command: names.join(' ') },
+      'Command started',
+    );
+  });
 
 registerAdd(program);
 registerCalc(program);

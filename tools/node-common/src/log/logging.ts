@@ -14,7 +14,8 @@ import type {
 export type { Logger, LogLevel };
 
 export type LogDestination =
-  | { file: string; level?: LogLevel }
+  /** `file` as a function names the file per record; a new name opens it. */
+  | { file: string | (() => string); level?: LogLevel }
   | { stream: 'stdout' | 'stderr' | DestinationStream; level?: LogLevel };
 
 interface Closable {
@@ -27,13 +28,8 @@ let state: { root: Logger; generation: number } = {
 };
 let openFiles: Closable[] = [];
 
-function openFile(file: string): DestinationStream & Closable {
-  // Never create the parent: a mistyped project path must not appear on disk.
-  try {
-    mkdirSync(dirname(file));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-  }
+function openOne(file: string): DestinationStream & Closable {
+  mkdirSync(dirname(file), { recursive: true });
   const destination = pino.destination({
     dest: file,
     sync: true,
@@ -50,6 +46,30 @@ function openFile(file: string): DestinationStream & Closable {
       if (!failed) destination.write(chunk);
     },
     end: () => destination.end(),
+  };
+}
+
+const closed: DestinationStream & Closable = { write: () => {}, end: () => {} };
+
+function openFile(file: string | (() => string)): DestinationStream & Closable {
+  if (typeof file === 'string') return openOne(file);
+  let name = file();
+  let current = openOne(name);
+  return {
+    write: (chunk) => {
+      const next = file();
+      if (next !== name) {
+        current.end();
+        name = next;
+        try {
+          current = openOne(name);
+        } catch {
+          current = closed;
+        }
+      }
+      current.write(chunk);
+    },
+    end: () => current.end(),
   };
 }
 

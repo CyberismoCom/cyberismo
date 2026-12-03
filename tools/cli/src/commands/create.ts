@@ -92,7 +92,6 @@ async function createProjectAt(
     PERMIT_ALL,
     identity,
     {
-      logLevel: options.logLevel,
       autocommit: options.autocommit,
       autopush: options.autopush,
     },

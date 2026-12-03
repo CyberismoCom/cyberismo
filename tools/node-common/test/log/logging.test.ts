@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, expect, test } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { configureLogging, getLogger } from '../../src/log/index.js';
+import { configureLogging, getLogger } from '../../src/log/logging.js';
 
 const sink = () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -24,20 +24,20 @@ test('a logger obtained before configuration logs after it', () => {
   expect(lines).toMatchObject([{ module: 'early', msg: 'kept', level: 30 }]);
 });
 
-test('a file destination creates its own folder and is readable right after the call', () => {
+test('a file destination creates its folders and is readable right after the call', () => {
   const dir = mkdtempSync(join(tmpdir(), 'log-'));
-  const file = join(dir, '.logs', 'x.log');
+  const file = join(dir, 'state', 'cyberismo', 'logs', 'x.log');
   configureLogging([{ file }]);
   getLogger().info('on disk');
   expect(readFileSync(file, 'utf8')).toContain('"msg":"on disk"');
 });
 
-test('a file destination whose parent folder is missing is dropped and nothing is created', () => {
+test('a file destination that cannot be opened is dropped and the others still log', () => {
   const dir = mkdtempSync(join(tmpdir(), 'log-'));
-  const missing = join(dir, 'typo');
+  const blocker = join(dir, 'not-a-folder');
+  writeFileSync(blocker, '');
   const { lines, stream } = sink();
-  configureLogging([{ file: join(missing, '.logs', 'x.log') }, { stream }]);
+  configureLogging([{ file: join(blocker, 'x.log') }, { stream }]);
   getLogger().info('still');
-  expect(existsSync(missing)).toBe(false);
   expect(lines).toHaveLength(1);
 });
