@@ -33,6 +33,7 @@ export {
   type CardTreeOptions,
 } from './read.js';
 export { performTransition } from './transition.js';
+export { renderCardContent, type CardContentOptions } from './view.js';
 export {
   addLabel,
   addLink,

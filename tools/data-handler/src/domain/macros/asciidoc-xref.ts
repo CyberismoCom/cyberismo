@@ -4,6 +4,7 @@
 import type { Checkout } from '../../state/checkout/checkout.js';
 import type { Mode } from '../../shared/interfaces/macros.js';
 import { moduleNameFromCardKey } from '../../shared/utils/card-utils.js';
+import { transformOutsideMermaidBlocks } from '../../shared/utils/mermaid-renderer.js';
 import { cardNode } from '../cards/read.js';
 
 // xref:<cardKey>.adoc[<label>] or xref:<cardKey>.adoc#<anchor>[<label>]
@@ -42,6 +43,8 @@ function isRewriteMode(mode: Mode): mode is RewriteMode {
  * its anchor, as the xref macro writes it. An undefined `exported` means the
  * whole project.
  *
+ * Mermaid blocks are left as written: an xref in a diagram is diagram text.
+ *
  * Unresolvable targets, and targets left out of the export, are reported
  * through `onWarning`, once per target.
  */
@@ -79,65 +82,69 @@ export function rewriteAsciidocCardXrefs(
     return label !== '' ? label : (title ?? cardKey);
   };
 
-  const rewritten = content.replace(
-    NATIVE_CARD_XREF,
-    (match, cardKey: string, anchor: string | undefined, label: string) => {
-      const card = findCard(cardKey);
+  const rewrite = (text: string) => {
+    const rewritten = text.replace(
+      NATIVE_CARD_XREF,
+      (match, cardKey: string, anchor: string | undefined, label: string) => {
+        const card = findCard(cardKey);
 
-      if (!card) {
-        if (!warned.has(cardKey)) {
-          warned.add(cardKey);
-          onWarning(
-            `xref target "${cardKey}.adoc" does not match a known card; leaving link unchanged`,
-          );
+        if (!card) {
+          if (!warned.has(cardKey)) {
+            warned.add(cardKey);
+            onWarning(
+              `xref target "${cardKey}.adoc" does not match a known card; leaving link unchanged`,
+            );
+          }
+          return match;
         }
-        return match;
-      }
 
-      if (mode !== 'inject' && exported && !exported.has(cardKey)) {
-        return notExported(cardKey, label, card.metadata?.title);
-      }
-
-      if (mode === 'static') {
-        if (anchor && !anchorDropWarned.has(cardKey)) {
-          anchorDropWarned.add(cardKey);
-          onWarning(
-            `xref to "${cardKey}.adoc${anchor}" includes an in-card anchor that cannot be resolved in PDF output; dropping anchor`,
-          );
+        if (mode !== 'inject' && exported && !exported.has(cardKey)) {
+          return notExported(cardKey, label, card.metadata?.title);
         }
-        return label !== '' ? `<<${cardKey},${label}>>` : `<<${cardKey}>>`;
-      }
 
-      let projectPrefix: string;
-      try {
-        projectPrefix = moduleNameFromCardKey(cardKey);
-      } catch {
-        if (!warned.has(cardKey)) {
-          warned.add(cardKey);
-          onWarning(
-            `xref target "${cardKey}.adoc" has no module prefix; leaving link unchanged`,
-          );
+        if (mode === 'static') {
+          if (anchor && !anchorDropWarned.has(cardKey)) {
+            anchorDropWarned.add(cardKey);
+            onWarning(
+              `xref to "${cardKey}.adoc${anchor}" includes an in-card anchor that cannot be resolved in PDF output; dropping anchor`,
+            );
+          }
+          return label !== '' ? `<<${cardKey},${label}>>` : `<<${cardKey}>>`;
         }
-        return match;
-      }
 
-      const linkText = label !== '' ? label : (card.metadata?.title ?? cardKey);
-      const target = `/projects/${projectPrefix}/cards/${cardKey}${anchor ?? ''}`;
-      return `link:${target}[${linkText}]`;
-    },
-  );
+        let projectPrefix: string;
+        try {
+          projectPrefix = moduleNameFromCardKey(cardKey);
+        } catch {
+          if (!warned.has(cardKey)) {
+            warned.add(cardKey);
+            onWarning(
+              `xref target "${cardKey}.adoc" has no module prefix; leaving link unchanged`,
+            );
+          }
+          return match;
+        }
 
-  if (mode !== 'static' || !exported) {
-    return rewritten;
-  }
-  return rewritten.replace(
-    CARD_ANCHOR_REF,
-    (match, cardKey: string, label: string | undefined) => {
-      if (exported.has(cardKey)) return match;
-      const card = findCard(cardKey);
-      return card
-        ? notExported(cardKey, label ?? '', card.metadata?.title)
-        : match;
-    },
-  );
+        const linkText =
+          label !== '' ? label : (card.metadata?.title ?? cardKey);
+        const target = `/projects/${projectPrefix}/cards/${cardKey}${anchor ?? ''}`;
+        return `link:${target}[${linkText}]`;
+      },
+    );
+
+    if (mode !== 'static' || !exported) {
+      return rewritten;
+    }
+    return rewritten.replace(
+      CARD_ANCHOR_REF,
+      (match, cardKey: string, label: string | undefined) => {
+        if (exported.has(cardKey)) return match;
+        const card = findCard(cardKey);
+        return card
+          ? notExported(cardKey, label ?? '', card.metadata?.title)
+          : match;
+      },
+    );
+  };
+  return transformOutsideMermaidBlocks(content, rewrite);
 }

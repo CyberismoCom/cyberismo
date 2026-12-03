@@ -16,6 +16,40 @@ const MERMAID_BLOCK_REGEX =
   /\[mermaid[^\]]*\]\r?\n(\.{4,}|-{4,})\r?\n([\s\S]*?)\r?\n\1/g;
 
 /**
+ * Applies `transform` to the parts of AsciiDoc content outside its mermaid
+ * blocks, leaving the blocks as they are.
+ * @param content AsciiDoc content
+ * @param transform what to do with each part outside the mermaid blocks
+ * @returns the content with the parts outside the mermaid blocks transformed
+ */
+export function transformOutsideMermaidBlocks(
+  content: string,
+  transform: (text: string) => string,
+): string {
+  let result = '';
+  let last = 0;
+  for (const match of content.matchAll(MERMAID_BLOCK_REGEX)) {
+    result += transform(content.slice(last, match.index)) + match[0];
+    last = match.index + match[0].length;
+  }
+  return result + transform(content.slice(last));
+}
+
+/**
+ * Turns the mermaid blocks of AsciiDoc content into passthrough HTML that the
+ * app finds and draws. It runs before asciidoctor converts the content.
+ * @param content AsciiDoc content
+ * @returns the content with each mermaid block as a passthrough div that
+ *   carries the diagram code, base64-encoded
+ */
+export function mermaidBlocksAsHtml(content: string): string {
+  return content.replace(MERMAID_BLOCK_REGEX, (_match, _delim, code) => {
+    const encoded = Buffer.from(code, 'utf-8').toString('base64');
+    return `++++\n<div class="mermaid-block" data-mermaid-code="${encoded}"></div>\n++++`;
+  });
+}
+
+/**
  * Render mermaid code to a file using the `mmdc` CLI (mermaid-cli).
  * mmdc uses headless Chromium for pixel-perfect rendering.
  *

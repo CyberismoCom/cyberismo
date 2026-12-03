@@ -3,15 +3,23 @@
 
 import type { RenderedContent, RenderOptions } from '@cyberismo/model';
 import type { Checkout } from '../state/checkout/checkout.js';
-import { rewriteAsciidocCardXrefs } from '../domain/macros/index.js';
+import {
+  evaluateContentMacros,
+  rewriteAsciidocCardXrefs,
+} from '../domain/macros/index.js';
 import { read } from '../infra/tx/rw-lock.js';
-import { evaluateMacros, RenderParts } from '../domain/macros/index.js';
-import { LogicUnavailableError } from '../infra/logic/logic-backend.js';
+import {
+  renderCardContent,
+  type CardContentOptions,
+} from '../domain/cards/index.js';
+import type { ContextOption } from './queries.js';
 
-/** The text that stands for content whose macros failed. */
-export function macroErrorText(error: unknown, fallback: string): string {
-  return `Macro error: ${error instanceof Error ? error.message : 'Unknown error'}\n\n${fallback}`;
-}
+/** How a card's content is rendered for a view; see Render.card. */
+export type CardRenderOptions = Omit<CardContentOptions, 'context' | 'mode'> &
+  ContextOption & {
+    /** 'inject' for the app (the default), 'staticSite' for a site export. */
+    mode?: CardContentOptions['mode'];
+  };
 
 /**
  * Card content rendering of one handle. Holds no state of its own.
@@ -21,36 +29,37 @@ export class Render {
   constructor(private readonly checkout: Checkout) {}
 
   /**
-   * Evaluates the macros of `content`. Each interactive macro becomes a part
-   * reference in the content and a part in `parts`, which holds only the
-   * parts this render placed and the content refers to; a reference written
-   * into the content by hand gets no part. A failing macro gives its error text
-   * followed by the fallback instead, the error message and no parts. A
-   * logic backend that cannot answer now fails the call instead.
+   * A card's content as AsciiDoc for a view: its macros evaluated, its
+   * mermaid blocks made HTML passthrough if asked, and its xrefs to other
+   * cards rewritten into links. A failing macro gives its error text
+   * followed by the fallback instead, and the error message.
+   * @param options.context 'localApp' by default.
+   * @throws CardNotFoundError if the project does not hold the card.
+   */
+  @read
+  public async card(
+    cardKey: string,
+    options: CardRenderOptions = {},
+  ): Promise<RenderedContent> {
+    const { context = 'localApp', mode = 'inject', ...rest } = options;
+    return renderCardContent(this.checkout, cardKey, {
+      ...rest,
+      context,
+      mode,
+    });
+  }
+
+  /**
+   * Evaluates the macros of `content`. A failing macro gives its error text
+   * followed by the fallback instead, and the error message. A logic backend
+   * that cannot answer now fails the call instead.
    */
   @read
   public async macros(
     content: string,
     options: RenderOptions,
   ): Promise<RenderedContent> {
-    const { fallback = content, ...context } = options;
-    const parts = new RenderParts();
-    try {
-      return parts.finish(
-        await evaluateMacros(content, {
-          ...context,
-          checkout: this.checkout,
-          parts,
-        }),
-      );
-    } catch (error) {
-      if (error instanceof LogicUnavailableError) throw error;
-      return {
-        content: macroErrorText(error, fallback),
-        parts: {},
-        error: error instanceof Error ? error.message : 'Unknown error',
-      };
-    }
+    return evaluateContentMacros(this.checkout, content, options);
   }
 
   /**
