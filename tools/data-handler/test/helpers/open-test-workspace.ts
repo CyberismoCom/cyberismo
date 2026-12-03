@@ -8,18 +8,25 @@ import {
   SYSTEM_ACTOR,
   type CommitIdentity,
 } from '../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL, type Permits } from '../../src/api/authorization.js';
 
 /**
  * Opens a fresh checkout at `path` and returns a handle over it. The system
- * acts unless an actor is given; options (e.g. autocommit) pass through.
+ * acts, with every action allowed, unless an actor or permits are given;
+ * options (e.g. autocommit) pass through.
  */
 export async function openTestWorkspace(
   path: string,
   {
     actor = SYSTEM_ACTOR,
     identity,
+    permits = PERMIT_ALL,
     ...options
-  }: WorkspaceOptions & { actor?: ActorRef; identity?: CommitIdentity } = {},
+  }: WorkspaceOptions & {
+    actor?: ActorRef;
+    identity?: CommitIdentity;
+    permits?: Permits;
+  } = {},
 ): Promise<Workspace> {
-  return openProjectAt(path, actor, identity, options);
+  return openProjectAt(path, actor, permits, identity, options);
 }

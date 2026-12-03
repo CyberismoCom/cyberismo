@@ -168,11 +168,11 @@ export function writableProjects(
   directory: ProjectDirectory,
 ): ProjectDirectory {
   return {
-    open: async (prefix, actor, identity) => {
+    open: async (prefix, actor, permits, identity) => {
       if (isProjectReadOnly(prefix)) {
         throw new ProjectNotFoundError(prefix);
       }
-      return directory.open(prefix, actor, identity);
+      return directory.open(prefix, actor, permits, identity);
     },
     openAsSystem: async (prefix) => {
       if (isProjectReadOnly(prefix)) {
@@ -182,14 +182,21 @@ export function writableProjects(
     },
     list: async () =>
       (await directory.list()).filter((p) => !isProjectReadOnly(p.prefix)),
-    create: (params, actor, identity) =>
-      directory.create(params, actor, identity),
-    clone: (url) => directory.clone(url),
-    rename: async (prefix, newPrefix, actor, identity, options) => {
+    create: (params, actor, permits, identity) =>
+      directory.create(params, actor, permits, identity),
+    clone: (url, permits) => directory.clone(url, permits),
+    rename: async (prefix, newPrefix, actor, permits, identity, options) => {
       if (isProjectReadOnly(prefix)) {
         throw new ProjectNotFoundError(prefix);
       }
-      return directory.rename(prefix, newPrefix, actor, identity, options);
+      return directory.rename(
+        prefix,
+        newPrefix,
+        actor,
+        permits,
+        identity,
+        options,
+      );
     },
     replace: (prefix) => directory.replace(prefix),
   };

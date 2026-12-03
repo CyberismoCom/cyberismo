@@ -16,6 +16,7 @@ import {
   LogicInvalidError,
 } from '../../../src/infra/logic/logic-backend.js';
 import { getTestProject } from '../../helpers/test-utils.js';
+import { PERMIT_ALL } from '../../../src/api/authorization.js';
 
 const expectedTree: QueryResult<'tree'>[] = [
   {
@@ -76,7 +77,7 @@ describe('calculate', () => {
   }, 20000);
 
   it('runWorkflowGraph renders the built-in workflow graph', async () => {
-    const calculate = new Queries(checkout);
+    const calculate = new Queries(checkout, PERMIT_ALL);
     const res = await calculate.runWorkflowGraph('decision/workflows/simple');
     expect(res).not.toBe('');
     const decoded = Buffer.from(res, 'base64').toString('utf-8');
@@ -87,7 +88,7 @@ describe('calculate', () => {
   }, 20000);
 
   it('runWorkflowGraph emphasises the given currentState', async () => {
-    const calculate = new Queries(checkout);
+    const calculate = new Queries(checkout, PERMIT_ALL);
     const plain = await calculate.runWorkflowGraph('decision/workflows/simple');
     const highlighted = await calculate.runWorkflowGraph(
       'decision/workflows/simple',
@@ -101,7 +102,7 @@ describe('calculate', () => {
 
   it('fails a query that does not parse as invalid when supplied, as internal when the project runs it', async () => {
     await expect(
-      new Queries(checkout).runLogicProgram('result(X :- '),
+      new Queries(checkout, PERMIT_ALL).runLogicProgram('result(X :- '),
     ).rejects.toThrow(LogicInvalidError);
     const error = await checkout.calculationEngine
       .runLogicProgram('result(X :- ')

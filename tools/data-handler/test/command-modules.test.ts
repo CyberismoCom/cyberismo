@@ -26,6 +26,7 @@ import { SCHEMA_VERSION } from '@cyberismo/migrations';
 import { writeSeals } from './helpers/replay-fixtures.js';
 import { openTestWorkspace } from './helpers/open-test-workspace.js';
 import { checkoutOf } from '../src/state/checkout/internal.js';
+import { PERMIT_ALL } from '../src/api/authorization.js';
 
 // Create test artifacts in a temp folder.
 const baseDir = import.meta.dirname;
@@ -67,6 +68,7 @@ describe('module update — spec behaviours', () => {
         skipDefaultHub: true,
       },
       SYSTEM_ACTOR,
+      PERMIT_ALL,
     );
 
     const ws = await openTestWorkspace(projectDir, {});
@@ -102,6 +104,7 @@ describe('module update — spec behaviours', () => {
       projectDir,
       { name: 'backfill-proj', prefix: 'bkf', skipDefaultHub: true },
       SYSTEM_ACTOR,
+      PERMIT_ALL,
     );
 
     const depRoot = join(moduleTestDir, 'fake-backfill-mod');
@@ -190,6 +193,7 @@ describe('module update — spec behaviours', () => {
       projectDir,
       { name: name, prefix: prefix, skipDefaultHub: true },
       SYSTEM_ACTOR,
+      PERMIT_ALL,
     );
 
     const ws = await openTestWorkspace(projectDir, {});

@@ -3,7 +3,7 @@
 
 import { Hono } from 'hono';
 import { zValidator } from '../../middleware/zvalidator.js';
-import type { ProjectDirectory } from '@cyberismo/data-handler';
+import { PERMIT_ALL, type ProjectDirectory } from '@cyberismo/data-handler';
 import { errorBody } from '../../common/errors.js';
 import { requireRole } from '../../middleware/auth.js';
 import { actorOf } from '../../middleware/commandManager.js';
@@ -67,6 +67,7 @@ export function createProjectsRouter(
       const { prefix, failures, warnings } = await directory.create(
         params,
         actorOf(user),
+        PERMIT_ALL,
         { name: user.name, email: user.email },
       );
       // The project's path stays on the server.
@@ -108,7 +109,7 @@ export function createProjectsRouter(
 
       const { url } = c.req.valid('json');
 
-      const result = await directory.clone(url);
+      const result = await directory.clone(url, PERMIT_ALL);
 
       if (result.projects.length === 0) {
         return c.json(

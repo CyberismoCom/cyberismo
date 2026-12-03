@@ -3,7 +3,11 @@
 
 import type { Context, MiddlewareHandler } from 'hono';
 import type { ActorRef } from '@cyberismo/model';
-import type { ProjectDirectory, Workspace } from '@cyberismo/data-handler';
+import {
+  PERMIT_ALL,
+  type ProjectDirectory,
+  type Workspace,
+} from '@cyberismo/data-handler';
 import { getCurrentUser } from './auth.js';
 import { UserRole, type UserInfo } from '../types.js';
 import type { ProjectEvents } from '../routes/events/project-events.js';
@@ -56,7 +60,13 @@ export const attachProjectDirectory = (
       throw new Error('A project handle expects a user');
     }
     const identity = { name: user.name, email: user.email };
-    const ws = await directory.open(prefix, actorOf(user), identity);
+    // Access is decided by the routes' role checks.
+    const ws = await directory.open(
+      prefix,
+      actorOf(user),
+      PERMIT_ALL,
+      identity,
+    );
     c.set('directory', directory);
     c.set('eventsByProject', events);
     c.set('events', await events.for(prefix));

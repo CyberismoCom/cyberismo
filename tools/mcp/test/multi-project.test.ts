@@ -22,7 +22,8 @@ let client: Client;
 function multiProjectDirectory(cmd: Workspace): ProjectDirectory {
   const directory = directoryOf(cmd);
   return {
-    open: (prefix, actor, identity) => directory.open(prefix, actor, identity),
+    open: (prefix, actor, permits, identity) =>
+      directory.open(prefix, actor, permits, identity),
     list: async () => [
       ...(await directory.list()),
       { prefix: 'other', name: 'Other project' },

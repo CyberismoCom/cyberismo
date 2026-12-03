@@ -33,6 +33,7 @@ import {
   updateCardMetadata,
 } from '../src/domain/cards/update.js';
 import { findCard } from '../src/domain/cards/read.js';
+import { PERMIT_ALL } from '../src/api/authorization.js';
 
 describe('resources', function () {
   const baseDir = import.meta.dirname;
@@ -1578,7 +1579,9 @@ describe('resources', function () {
 
   describe('card content reference updates on resource rename', () => {
     async function cleanup(cardKey: string) {
-      await Workspace.over(checkout, SYSTEM_ACTOR).cards.remove(cardKey);
+      await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).cards.remove(
+        cardKey,
+      );
     }
 
     it('should not update card contents when renaming template via resource class (cascade moved to handler)', async () => {
@@ -1625,9 +1628,11 @@ describe('resources', function () {
       const workflowName = 'decision/workflows/testWorkflowForContent';
       const workflow = checkout.resources.byType(workflowName, 'workflows');
       await workflow.create();
-      const result = await Workspace.over(checkout, SYSTEM_ACTOR).cards.create(
-        'decision/templates/simplepage',
-      );
+      const result = await Workspace.over(
+        checkout,
+        SYSTEM_ACTOR,
+        PERMIT_ALL,
+      ).cards.create('decision/templates/simplepage');
       const cardKey = result[0].key;
       await updateCardContent(
         checkout,
@@ -1655,9 +1660,11 @@ describe('resources', function () {
       const fieldTypeName = 'decision/fieldTypes/testFieldForContent';
       const fieldType = checkout.resources.byType(fieldTypeName, 'fieldTypes');
       await fieldType.createFieldType('shortText');
-      const result = await Workspace.over(checkout, SYSTEM_ACTOR).cards.create(
-        'decision/templates/simplepage',
-      );
+      const result = await Workspace.over(
+        checkout,
+        SYSTEM_ACTOR,
+        PERMIT_ALL,
+      ).cards.create('decision/templates/simplepage');
       const cardKey = result[0].key;
 
       await updateCardContent(
@@ -1685,9 +1692,11 @@ describe('resources', function () {
       const cardTypeName = 'decision/cardTypes/testTypeForContent';
       const cardType = checkout.resources.byType(cardTypeName, 'cardTypes');
       await cardType.createCardType('decision/workflows/decision');
-      const result = await Workspace.over(checkout, SYSTEM_ACTOR).cards.create(
-        'decision/templates/simplepage',
-      );
+      const result = await Workspace.over(
+        checkout,
+        SYSTEM_ACTOR,
+        PERMIT_ALL,
+      ).cards.create('decision/templates/simplepage');
       const cardKey = result[0].key;
 
       await updateCardContent(
@@ -1719,9 +1728,11 @@ describe('resources', function () {
       const linkTypeName = 'decision/linkTypes/testLinkForContent';
       const linkType = checkout.resources.byType(linkTypeName, 'linkTypes');
       await linkType.create();
-      const result = await Workspace.over(checkout, SYSTEM_ACTOR).cards.create(
-        'decision/templates/simplepage',
-      );
+      const result = await Workspace.over(
+        checkout,
+        SYSTEM_ACTOR,
+        PERMIT_ALL,
+      ).cards.create('decision/templates/simplepage');
       const cardKey = result[0].key;
 
       await updateCardContent(
@@ -1733,7 +1744,7 @@ describe('resources', function () {
       let card = findCard(checkout, cardKey);
       expect(card.content).toContain(linkTypeName);
 
-      const update = Workspace.over(checkout, SYSTEM_ACTOR).changes;
+      const update = Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes;
       await update.apply({
         kind: 'edit',
         target: resourceName(linkTypeName),
@@ -1765,9 +1776,11 @@ describe('resources', function () {
         'calculations',
       );
       await calculation.create();
-      const result = await Workspace.over(checkout, SYSTEM_ACTOR).cards.create(
-        'decision/templates/simplepage',
-      );
+      const result = await Workspace.over(
+        checkout,
+        SYSTEM_ACTOR,
+        PERMIT_ALL,
+      ).cards.create('decision/templates/simplepage');
       const cardKey = result[0].key;
       await updateCardContent(
         checkout,
@@ -1797,9 +1810,11 @@ describe('resources', function () {
         'graphModels',
       );
       await graphModel.create();
-      const result = await Workspace.over(checkout, SYSTEM_ACTOR).cards.create(
-        'decision/templates/simplepage',
-      );
+      const result = await Workspace.over(
+        checkout,
+        SYSTEM_ACTOR,
+        PERMIT_ALL,
+      ).cards.create('decision/templates/simplepage');
       const cardKey = result[0].key;
       await updateCardContent(
         checkout,
@@ -1826,9 +1841,11 @@ describe('resources', function () {
       const graphViewName = 'decision/graphViews/testViewForContent';
       const graphView = checkout.resources.byType(graphViewName, 'graphViews');
       await graphView.create();
-      const result = await Workspace.over(checkout, SYSTEM_ACTOR).cards.create(
-        'decision/templates/simplepage',
-      );
+      const result = await Workspace.over(
+        checkout,
+        SYSTEM_ACTOR,
+        PERMIT_ALL,
+      ).cards.create('decision/templates/simplepage');
       const cardKey = result[0].key;
       await updateCardContent(
         checkout,
@@ -1861,6 +1878,7 @@ describe('resources', function () {
         const result = await Workspace.over(
           checkout,
           SYSTEM_ACTOR,
+          PERMIT_ALL,
         ).cards.create('decision/templates/simplepage');
         const cardKey = result[0].key;
         cardKeys.push(cardKey);
@@ -1885,7 +1903,9 @@ describe('resources', function () {
 
       // Cleanup
       for (const cardKey of cardKeys) {
-        await Workspace.over(checkout, SYSTEM_ACTOR).cards.remove(cardKey);
+        await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).cards.remove(
+          cardKey,
+        );
       }
       await template.delete();
     });
@@ -1911,13 +1931,17 @@ describe('resources', function () {
       await linkType.create();
 
       // Create two cards
-      const result1 = await Workspace.over(checkout, SYSTEM_ACTOR).cards.create(
-        'decision/templates/simplepage',
-      );
+      const result1 = await Workspace.over(
+        checkout,
+        SYSTEM_ACTOR,
+        PERMIT_ALL,
+      ).cards.create('decision/templates/simplepage');
       const cardKey1 = result1[0].key;
-      const result2 = await Workspace.over(checkout, SYSTEM_ACTOR).cards.create(
-        'decision/templates/simplepage',
-      );
+      const result2 = await Workspace.over(
+        checkout,
+        SYSTEM_ACTOR,
+        PERMIT_ALL,
+      ).cards.create('decision/templates/simplepage');
       const cardKey2 = result2[0].key;
 
       // Link card1 -> card2
@@ -1934,7 +1958,7 @@ describe('resources', function () {
       expect(card1.metadata?.links).to.have.lengthOf(1);
       expect(card1.metadata?.links[0].linkType).toBe(linkTypeName);
 
-      const update = Workspace.over(checkout, SYSTEM_ACTOR).changes;
+      const update = Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes;
       await update.apply({
         kind: 'rename',
         target: resourceName(linkTypeName),

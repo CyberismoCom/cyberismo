@@ -12,6 +12,7 @@ import { getTestProject } from '../../../../helpers/test-utils.js';
 import { resourceName } from '../../../../../src/shared/utils/resource-utils.js';
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-card-type-rename');
@@ -32,7 +33,7 @@ describe('CardTypeRenameHandler', () => {
   it('rewrites cardType in every affected card after apply', async () => {
     const oldName = `${checkout.projectPrefix}/cardTypes/decision`;
     const newName = `${checkout.projectPrefix}/cardTypes/choice`;
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename' as const,
       target: resourceName(oldName),
       newIdentifier: 'choice',
@@ -48,7 +49,7 @@ describe('CardTypeRenameHandler', () => {
 
   it('rewrites occurrences in link-type sourceCardTypes/destinationCardTypes', async () => {
     const oldName = `${checkout.projectPrefix}/cardTypes/decision`;
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename' as const,
       target: resourceName(oldName),
       newIdentifier: 'choice',
@@ -125,7 +126,7 @@ describe('CardTypeRenameHandler module scope', () => {
 
   it('rejects a module card-type rename before rewriting local card metadata', async () => {
     await expect(
-      Workspace.over(moduleProject, SYSTEM_ACTOR).changes.apply({
+      Workspace.over(moduleProject, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
         kind: 'rename' as const,
         target: resourceName('mymod/cardTypes/dummy'),
         newIdentifier: 'renamed',

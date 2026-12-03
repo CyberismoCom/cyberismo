@@ -9,6 +9,7 @@ import { SCHEMA_VERSION } from '@cyberismo/migrations';
 import { openProjectAt } from '../../../src/api/directory/local-folder.js';
 import { folders } from './folder.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
+import { PERMIT_ALL } from '../../../src/api/authorization.js';
 
 const folder = folders();
 
@@ -33,8 +34,8 @@ describe('openProjectAt', () => {
     const { root } = await folder({ prefix: 'one' });
     const path = join(root, 'one');
 
-    const ws = await openProjectAt(path, ann.actor, ann.identity);
-    const other = await openProjectAt(path, ann.actor);
+    const ws = await openProjectAt(path, ann.actor, PERMIT_ALL, ann.identity);
+    const other = await openProjectAt(path, ann.actor, PERMIT_ALL);
     expect([ws.path, ws.actor, ws.identity]).toEqual([
       path,
       ann.actor,
@@ -46,7 +47,7 @@ describe('openProjectAt', () => {
   it('refuses a folder of projects', async () => {
     const { root } = await folder({ prefix: 'one' });
 
-    await expect(openProjectAt(root, ann.actor)).rejects.toThrow(
+    await expect(openProjectAt(root, ann.actor, PERMIT_ALL)).rejects.toThrow(
       'is not a project',
     );
   });
@@ -62,7 +63,9 @@ describe('openProjectAt', () => {
       const path = join(root, 'one');
       setSchemaVersion(path, version);
 
-      await expect(openProjectAt(path, ann.actor)).rejects.toThrow(message);
+      await expect(openProjectAt(path, ann.actor, PERMIT_ALL)).rejects.toThrow(
+        message,
+      );
     },
   );
 });

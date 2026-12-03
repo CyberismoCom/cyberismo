@@ -6,6 +6,7 @@ import type { Checkout } from '../state/checkout/checkout.js';
 import { ResourceMutations } from '../domain/resources/index.js';
 import { write } from '../infra/tx/rw-lock.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
+import type { Permits } from './authorization.js';
 
 /**
  * Resource changes of one handle. Writes through it are the handle's
@@ -19,6 +20,7 @@ export class Changes {
     private readonly checkout: Checkout,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    private readonly permits: Permits,
   ) {
     this.mutations = new ResourceMutations(checkout);
   }

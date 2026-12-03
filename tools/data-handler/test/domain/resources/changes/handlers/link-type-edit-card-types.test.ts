@@ -10,6 +10,7 @@ import { resourceName } from '../../../../../src/shared/utils/resource-utils.js'
 import { copyDir } from '../../../../../src/shared/utils/file-utils.js';
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const FIXTURE_PATH = join(
   import.meta.dirname,
@@ -40,7 +41,7 @@ describe('linkType sourceCardTypes/destinationCardTypes edit routing and cascade
   });
 
   it('apply adds an existing card type to sourceCardTypes', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(LT),
       updateKey: { key: 'sourceCardTypes' },
@@ -53,7 +54,7 @@ describe('linkType sourceCardTypes/destinationCardTypes edit routing and cascade
 
   it('apply adds a card type that does not exist (only duplicates are rejected)', async () => {
     // Adding a non-existent card type is allowed; only duplicates are rejected.
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(LT),
       updateKey: { key: 'destinationCardTypes' },

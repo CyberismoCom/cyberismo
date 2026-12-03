@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import type { Workspace } from '@cyberismo/data-handler';
+import { PERMIT_ALL, type Workspace } from '@cyberismo/data-handler';
 import { disableSSG } from 'hono/ssg';
 import { zValidator } from '../../middleware/zvalidator.js';
 import {
@@ -99,7 +99,13 @@ router.put(
     const { cardKeyPrefix } = c.req.valid('json');
     await c
       .get('directory')
-      .rename(ws.settings.prefix, cardKeyPrefix, ws.actor, ws.identity);
+      .rename(
+        ws.settings.prefix,
+        cardKeyPrefix,
+        ws.actor,
+        PERMIT_ALL,
+        ws.identity,
+      );
     return c.json({ cardKeyPrefix });
   },
 );

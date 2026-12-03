@@ -5,6 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import {
   ProjectNotFoundError,
+  PERMIT_ALL,
   type CommitIdentity,
   type ProjectDirectory,
   type Workspace,
@@ -70,7 +71,9 @@ export async function resolveWorkspace(
   server: McpServer,
 ): Promise<Workspace> {
   try {
-    return await directory.open(projectPrefix, ...actorOf(auth, server));
+    // Whoever the host lets connect may do anything in the project.
+    const [actor, identity] = actorOf(auth, server);
+    return await directory.open(projectPrefix, actor, PERMIT_ALL, identity);
   } catch (error) {
     if (!(error instanceof ProjectNotFoundError)) {
       throw error;

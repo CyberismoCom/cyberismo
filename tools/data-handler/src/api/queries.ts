@@ -30,6 +30,7 @@ import {
   validateGraphOptions,
 } from '../domain/queries/index.js';
 import { read } from '../infra/tx/rw-lock.js';
+import type { Permits } from './authorization.js';
 import { svgBase64 } from '../shared/utils/sanitize-svg.js';
 import { resourceName } from '../shared/utils/resource-utils.js';
 import {
@@ -66,7 +67,10 @@ const workflowGraphView = workflowGraphHandlebars.compile<{
  */
 export class Queries {
   /** @internal */
-  constructor(private checkout: Checkout) {}
+  constructor(
+    private checkout: Checkout,
+    private readonly permits: Permits,
+  ) {}
 
   /**
    * The project's whole logic program, with a named query first if given.

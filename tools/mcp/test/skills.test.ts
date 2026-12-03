@@ -9,6 +9,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
   ProjectNotFoundError,
   type CommitIdentity,
+  type Permits,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
@@ -310,12 +311,13 @@ describe('skill discovery MCP prompts', () => {
       open: async (
         prefix: string,
         actor: ActorRef,
+        permits: Permits,
         identity?: CommitIdentity,
       ) => {
         if (prefix !== 'registeredUnderOtherKey') {
           throw new ProjectNotFoundError(prefix);
         }
-        return directoryOf(ws).open('decision', actor, identity);
+        return directoryOf(ws).open('decision', actor, permits, identity);
       },
       list: async () => [
         { prefix: 'registeredUnderOtherKey', name: 'decision' },

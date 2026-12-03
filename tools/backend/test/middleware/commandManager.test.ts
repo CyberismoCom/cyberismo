@@ -29,6 +29,7 @@ function fakeDirectory(prefixes: string[]): ProjectDirectory {
   const open = async (
     prefix: string,
     actor?: ActorRef,
+    _permits?: unknown,
     identity?: CommitIdentity,
   ) => {
     if (!prefixes.includes(prefix)) {

@@ -26,6 +26,7 @@ import { read } from '../infra/tx/rw-lock.js';
 import { sortItems } from '../shared/utils/lexorank.js';
 import { findCard, visibleCardTree } from '../domain/cards/index.js';
 import { LogicUnavailableError } from '../infra/logic/logic-backend.js';
+import type { Permits } from './authorization.js';
 
 // The document the PDF is rendered from.
 type PdfDocument = Omit<ExportPdfOptions, 'date'> & { date?: Date };
@@ -63,9 +64,13 @@ export class Export {
   /**
    * Creates an instance of export.
    * @param checkout Project to use
+   * @param permits The handle's permits.
    * @internal
    */
-  constructor(checkout: Checkout) {
+  constructor(
+    checkout: Checkout,
+    private readonly permits: Permits,
+  ) {
     this.checkout = checkout;
   }
 
