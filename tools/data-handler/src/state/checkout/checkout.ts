@@ -358,9 +358,11 @@ export class Checkout {
   /**
    * Reserves card keys for cards that are about to be created.
    * @param count How many keys to allocate.
+   * @param hints The template card keys the new keys are for, one per key.
+   * @returns the keys, in the order of the hints.
    */
-  public allocateCardKeys(count: number): string[] {
-    return this.keyRegistry.allocate(count);
+  public allocateCardKeys(count: number, hints?: string[]): string[] {
+    return this.keyRegistry.allocate(count, hints);
   }
 
   /**

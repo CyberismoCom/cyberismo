@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { DuplicateCardKeyError } from '../../shared/exceptions/index.js';
 import { generateRandomString } from '../../shared/utils/random.js';
 
+import type { KeyTapeEntry } from '@cyberismo/model';
 import type { CardTree } from './card-tree.js';
 
 // Random part of a card key: 8 characters of base-36 (0-9a-z).
@@ -87,28 +90,210 @@ export class CardKeyRegistry {
 
   /**
    * Allocates new unique card keys with the project's prefix
-   * (e.g. test_x649it4x).
+   * (e.g. test_x649it4x). Inside a key tape scope, the allocation is
+   * recorded, or takes the keys of a recorded one.
    * @param count How many keys to allocate.
-   * @returns the allocated keys.
+   * @param hints The template card keys the new keys are for, one per key.
+   *   A played tape gives each hint the key recorded for it.
+   * @returns the allocated keys, in the order of the hints.
+   * @throws DuplicateCardKeyError if a played key is already held.
    * @throws if a unique key could not be created within the attempt budget
    */
-  public allocate(count: number): string[] {
+  public allocate(count: number, hints?: string[]): string[] {
+    if (hints && hints.length !== count) {
+      throw new Error(`Expected ${count} card key hints, got ${hints.length}`);
+    }
     if (count < 1) {
       return [];
     }
-    const keys: string[] = [];
-    let attempts = 10 * count;
-    while (keys.length < count) {
-      if (attempts-- <= 0) {
-        throw new Error('Could not generate unique card key');
-      }
-      const cardKey = `${this.prefix()}_${generateRandomString(KEY_BASE, KEY_LENGTH)}`;
-      if (this.owners.has(cardKey) || this.allocated.has(cardKey)) {
+    const tape = running.getStore();
+    const planned = tape?.take(count, hints) ?? [];
+
+    // A planned key must be free, like a key read from disk.
+    const taken: string[] = [];
+    const seen = new Set<string>();
+    for (const cardKey of planned) {
+      if (cardKey === undefined) {
         continue;
       }
+      if (
+        (seen.has(cardKey) ||
+          this.owners.has(cardKey) ||
+          this.allocated.has(cardKey)) &&
+        !taken.includes(cardKey)
+      ) {
+        taken.push(cardKey);
+      }
+      seen.add(cardKey);
+    }
+    if (taken.length > 0) {
+      throw new DuplicateCardKeyError(taken);
+    }
+    for (const cardKey of seen) {
+      this.allocated.add(cardKey);
+    }
+
+    const keys: string[] = [];
+    const fresh: string[] = [];
+    let attempts = 10 * count;
+    for (let index = 0; index < count; index++) {
+      const plannedKey = planned[index];
+      if (plannedKey !== undefined) {
+        keys.push(plannedKey);
+        continue;
+      }
+      let cardKey: string;
+      do {
+        if (attempts-- <= 0) {
+          throw new Error('Could not generate unique card key');
+        }
+        cardKey = `${this.prefix()}_${generateRandomString(KEY_BASE, KEY_LENGTH)}`;
+      } while (this.owners.has(cardKey) || this.allocated.has(cardKey));
       this.allocated.add(cardKey);
       keys.push(cardKey);
+      fresh.push(cardKey);
     }
+    tape?.record(hints, keys, fresh);
     return keys;
+  }
+}
+
+/** How a key tape scope treats the allocations inside it. */
+export type KeyTapeMode = { record: true } | { play: KeyTapeEntry[] };
+
+/** What a key tape scope gives back. */
+export interface KeyTapeScope<T> {
+  /** What the scoped work returned. */
+  result: T;
+  /** Every allocation in the scope, in call order. */
+  tape: KeyTapeEntry[];
+  /** The played keys that no allocation took. Empty when recording. */
+  unused: KeyTapeEntry[];
+  /** Keys that a played tape had no key for, and so were made new. */
+  fresh: string[];
+}
+
+// A played entry, with the positions an allocation took.
+interface PlayedEntry {
+  entry: KeyTapeEntry;
+  used: boolean;
+  taken: boolean[];
+}
+
+// The key tape of the running op.
+const running = new AsyncLocalStorage<KeyTape>();
+
+/**
+ * The card keys that the writes of one op allocate. Recording keeps each
+ * allocation. Playing gives each allocation the keys of a recorded one, so
+ * an op made again creates its cards with the same keys.
+ *
+ * An allocation takes the first played entry not taken yet whose template
+ * card keys are the same set as its own. If there is none, it takes the
+ * first one that shares a template card key with it, so a template that
+ * gained or lost cards since keeps the keys of the cards it still has.
+ * Allocations without hints take entries without hints, key by position.
+ * A key that a played entry has no key for is made new.
+ */
+export class KeyTape {
+  private readonly recorded: KeyTapeEntry[] = [];
+  private readonly fresh: string[] = [];
+  private readonly played: PlayedEntry[];
+
+  private constructor(play: KeyTapeEntry[]) {
+    this.played = play.map((entry) => ({
+      entry,
+      used: false,
+      taken: entry.keys.map(() => false),
+    }));
+  }
+
+  /**
+   * Runs `fn` with a key tape that records or plays its allocations.
+   * @param mode Record the allocations, or play the given entries.
+   * @param fn Work to run.
+   */
+  public static async scope<T>(
+    mode: KeyTapeMode,
+    fn: () => Promise<T>,
+  ): Promise<KeyTapeScope<T>> {
+    const tape = new KeyTape('play' in mode ? mode.play : []);
+    const result = await running.run(tape, fn);
+    return {
+      result,
+      tape: tape.recorded,
+      unused: tape.unused(),
+      fresh: tape.fresh,
+    };
+  }
+
+  // The played key of each position of an allocation; undefined where
+  // there is none.
+  public take(count: number, hints?: string[]): (string | undefined)[] {
+    const played = this.match(hints);
+    if (!played) {
+      return [];
+    }
+    played.used = true;
+    const { entry } = played;
+    const planned: (string | undefined)[] = [];
+    for (let index = 0; index < count; index++) {
+      const position = hints
+        ? (entry.hints?.indexOf(hints[index]) ?? -1)
+        : index < entry.keys.length
+          ? index
+          : -1;
+      if (position < 0) {
+        planned.push(undefined);
+        continue;
+      }
+      played.taken[position] = true;
+      planned.push(entry.keys[position]);
+    }
+    return planned;
+  }
+
+  // Records an allocation and the keys of it that were made new.
+  public record(hints: string[] | undefined, keys: string[], fresh: string[]) {
+    this.recorded.push({ hints: hints ? [...hints] : null, keys: [...keys] });
+    this.fresh.push(...fresh);
+  }
+
+  // The first played entry not taken yet that fits the hints.
+  private match(hints: string[] | undefined): PlayedEntry | undefined {
+    const free = this.played.filter((played) => !played.used);
+    if (!hints) {
+      return free.find((played) => played.entry.hints === null);
+    }
+    const wanted = new Set(hints);
+    const same = (other: string[] | null) =>
+      other !== null &&
+      other.length === wanted.size &&
+      other.every((hint) => wanted.has(hint));
+    const shared = (other: string[] | null) =>
+      other !== null && other.some((hint) => wanted.has(hint));
+    return (
+      free.find(({ entry }) => same(entry.hints)) ??
+      free.find(({ entry }) => shared(entry.hints))
+    );
+  }
+
+  // The played keys that no allocation took.
+  private unused(): KeyTapeEntry[] {
+    const unused: KeyTapeEntry[] = [];
+    for (const { entry, taken } of this.played) {
+      const left = entry.keys
+        .map((_, position) => position)
+        .filter((position) => !taken[position]);
+      if (left.length === 0) {
+        continue;
+      }
+      const { hints, keys } = entry;
+      unused.push({
+        hints: hints ? left.map((position) => hints[position]) : null,
+        keys: left.map((position) => keys[position]),
+      });
+    }
+    return unused;
   }
 }

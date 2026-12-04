@@ -225,17 +225,16 @@ export async function instantiateTemplate(
   }
 }
 
-// Fresh keys for the instantiated copies, keyed by template card key.
+// Fresh keys for the instantiated copies, keyed by template card key. The
+// template card keys go along as hints, so a replayed key goes to the copy
+// of the same template card, whatever order the template lists its cards in.
 function buildCardKeyMap(
   checkout: Checkout,
   cards: Card[],
 ): Map<string, string> {
-  const newCardIds = checkout.allocateCardKeys(cards.length);
-  const cardsByKey = new Map<string, string>();
-  cards.forEach((card, index) => {
-    cardsByKey.set(card.key, newCardIds.at(index) || '');
-  });
-  return cardsByKey;
+  const hints = cards.map((card) => card.key);
+  const newCardIds = checkout.allocateCardKeys(hints.length, hints);
+  return new Map(hints.map((hint, index) => [hint, newCardIds[index]]));
 }
 
 // Allocates a rank block for the template's root cards, placed after the
