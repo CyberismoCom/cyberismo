@@ -12,6 +12,7 @@ import { copyDir } from '../../../../../src/shared/utils/file-utils.js';
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
 import { updateCardMetadata } from '../../../../../src/domain/cards/update.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const FIXTURE_PATH = join(
   import.meta.dirname,
@@ -76,7 +77,7 @@ describe('WorkflowRenameStateHandler', () => {
       .find((c) => c.metadata?.cardType === 'decision/cardTypes/decision')!;
     target.metadata!.workflowState = 'Draft';
     await updateCardMetadata(checkout, target, target.metadata!);
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(WF),
       updateKey: { key: 'states' },

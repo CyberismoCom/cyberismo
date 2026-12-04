@@ -36,6 +36,7 @@ import { read, write } from '../infra/tx/rw-lock.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
 import type { Changes } from './changes.js';
 import type { ContextOption } from './queries.js';
+import type { Permits } from './authorization.js';
 
 /**
  * Resources of one handle. Writes go through the handle's changes. Holds no
@@ -64,6 +65,7 @@ export class Resources {
     private readonly changes: Changes,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    private readonly permits: Permits,
   ) {}
 
   /**

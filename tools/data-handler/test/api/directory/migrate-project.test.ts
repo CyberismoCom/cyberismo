@@ -11,6 +11,7 @@ import { migrateProject } from '../../../src/api/directory/migrate-project.js';
 import { SYSTEM_ACTOR } from '../../../src/infra/tx/tx-record.js';
 import { folders } from './folder.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
+import { PERMIT_ALL } from '../../../src/api/authorization.js';
 
 const folder = folders();
 
@@ -25,7 +26,7 @@ describe('migrateProject', () => {
 
     expect(await migrateProject(path)).toContain('Successfully migrated');
 
-    const ws = await openProjectAt(path, SYSTEM_ACTOR);
+    const ws = await openProjectAt(path, SYSTEM_ACTOR, PERMIT_ALL);
     expect(checkoutOf(ws).configuration.schemaVersion).toBe(SCHEMA_VERSION);
   });
 });

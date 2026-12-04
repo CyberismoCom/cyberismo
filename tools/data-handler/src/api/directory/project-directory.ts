@@ -10,6 +10,7 @@ import type {
 } from '@cyberismo/model';
 import type { CommitIdentity } from '../../infra/tx/tx-record.js';
 import type { Workspace } from '../workspace.js';
+import type { Permits } from '../authorization.js';
 
 /**
  * A set of projects, each opened by its prefix. Handles it gives are the
@@ -21,6 +22,7 @@ export interface ProjectDirectory {
 
   /**
    * The actor's handle over the project with `prefix`.
+   * @param permits The host's policy for the actor on this project.
    * @param identity Git author of the actor's commits; unset lets git
    *   resolve it.
    * @throws ProjectNotFoundError if the directory has no such project.
@@ -28,6 +30,7 @@ export interface ProjectDirectory {
   open(
     prefix: string,
     actor: ActorRef,
+    permits: Permits,
     identity?: CommitIdentity,
   ): Promise<Workspace>;
 
@@ -41,24 +44,28 @@ export interface ProjectDirectory {
 
   /**
    * Creates a project in the directory as the actor, as `createProject` does.
+   * @param permits The host's policy for the actor.
    * @throws ProjectExistsError if the directory has a project `params.prefix`,
    *   or a renamed project has its folder.
    */
   create(
     params: CreateProjectParams,
     actor: ActorRef,
+    permits: Permits,
     identity?: CommitIdentity,
   ): Promise<CreateProjectResult>;
 
   /**
    * Clones the repository at `url` into the directory and adds the projects
    * in it whose prefixes the directory does not have yet.
+   * @param permits The host's policy for the caller.
    */
-  clone(url: string): Promise<CloneProjectResult>;
+  clone(url: string, permits: Permits): Promise<CloneProjectResult>;
 
   /**
    * Changes the prefix of the project with `prefix` to `newPrefix`, as the
    * actor; the directory has it under `newPrefix` from then on.
+   * @param permits The host's policy for the actor on the project.
    * @param options.force Rename even though a version has been published.
    * @throws ProjectNotFoundError if the directory has no such project.
    * @throws ProjectExistsError if the directory has a project `newPrefix`.
@@ -67,6 +74,7 @@ export interface ProjectDirectory {
     prefix: string,
     newPrefix: string,
     actor: ActorRef,
+    permits: Permits,
     identity?: CommitIdentity,
     options?: { force?: boolean },
   ): Promise<void>;

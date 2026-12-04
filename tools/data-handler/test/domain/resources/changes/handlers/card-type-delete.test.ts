@@ -11,6 +11,7 @@ import { getTestProject } from '../../../../helpers/test-utils.js';
 import { resourceName } from '../../../../../src/shared/utils/resource-utils.js';
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-card-type-delete');
@@ -35,7 +36,7 @@ describe('CardTypeDeleteHandler', () => {
       .cards()
       .filter((c) => c.metadata?.cardType === cardTypeName());
     expect(before.length).toBeGreaterThan(0);
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(cardTypeName()),
     });
@@ -48,7 +49,7 @@ describe('CardTypeDeleteHandler', () => {
   });
 
   it('strips the card type from every link type sourceCardTypes/destinationCardTypes', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(cardTypeName()),
     });
@@ -60,7 +61,7 @@ describe('CardTypeDeleteHandler', () => {
   });
 
   it('deletes the card type resource file from disk', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(cardTypeName()),
     });

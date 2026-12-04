@@ -27,10 +27,13 @@ import { Workspace, type WorkspaceOptions } from '../workspace.js';
 import { createAndOpen } from './create-project.js';
 import type { ProjectDirectory } from './project-directory.js';
 import { renameProject } from './rename-project.js';
+import { PERMIT_ALL, PERMIT_READ, type Permits } from '../authorization.js';
 
 /**
  * The actor's handle over the project at `path`, on a checkout of its own
  * that the caller disposes.
+ * @param permits The host's policy for the actor on the project; PERMIT_ALL
+ *   for a local, single-user host.
  * @param identity Git author of the actor's commits; unset lets git resolve
  *   it.
  * @throws if `path` is not a project, or its schema version is not supported.
@@ -38,6 +41,7 @@ import { renameProject } from './rename-project.js';
 export async function openProjectAt(
   path: string,
   actor: ActorRef,
+  permits: Permits,
   identity?: CommitIdentity,
   options?: WorkspaceOptions,
 ): Promise<Workspace> {
@@ -46,7 +50,12 @@ export async function openProjectAt(
       `'${path}' is not a project: it has no '.cards' and 'cardRoot'`,
     );
   }
-  return Workspace.over(await Checkout.open(path, options), actor, identity);
+  return Workspace.over(
+    await Checkout.open(path, options),
+    actor,
+    permits,
+    identity,
+  );
 }
 
 /**
@@ -128,7 +137,7 @@ const logger = getChildLogger({ module: 'localFolder' });
 
 // The directory reads settings as the system; it owns the checkout, not the handle.
 function systemSettings(checkout: Checkout) {
-  return Workspace.over(checkout, SYSTEM_ACTOR).settings;
+  return Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_READ).settings;
 }
 
 // prefix -> Checkout of the projects under one folder.
@@ -235,18 +244,20 @@ class LocalFolder implements ProjectDirectory {
   async open(
     prefix: string,
     actor: ActorRef,
+    permits: Permits,
     identity?: CommitIdentity,
   ): Promise<Workspace> {
-    return Workspace.over(await this.lookup(prefix), actor, identity);
+    return Workspace.over(await this.lookup(prefix), actor, permits, identity);
   }
 
   async openAsSystem(prefix: string): Promise<Workspace> {
-    return this.open(prefix, SYSTEM_ACTOR);
+    return this.open(prefix, SYSTEM_ACTOR, PERMIT_ALL);
   }
 
   async create(
     params: CreateProjectParams,
     actor: ActorRef,
+    permits: Permits,
     identity?: CommitIdentity,
   ): Promise<CreateProjectResult> {
     const path = join(this.root, params.prefix);
@@ -267,7 +278,8 @@ class LocalFolder implements ProjectDirectory {
     });
   }
 
-  async clone(url: string): Promise<CloneProjectResult> {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async clone(url: string, permits: Permits): Promise<CloneProjectResult> {
     const folders = await cloneProject(url, this.root);
 
     return this.serially(async () => {
@@ -306,11 +318,12 @@ class LocalFolder implements ProjectDirectory {
     prefix: string,
     newPrefix: string,
     actor: ActorRef,
+    permits: Permits,
     identity?: CommitIdentity,
     { force = false }: { force?: boolean } = {},
   ): Promise<void> {
     await this.serially(async () => {
-      const ws = await this.open(prefix, actor, identity);
+      const ws = await this.open(prefix, actor, permits, identity);
       if (newPrefix !== prefix && this.holds(newPrefix)) {
         throw new ProjectExistsError(newPrefix);
       }

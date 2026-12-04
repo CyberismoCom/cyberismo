@@ -32,6 +32,7 @@ import {
 } from '../../helpers/project-snapshot.js';
 import { folders } from './folder.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
+import { PERMIT_ALL } from '../../../src/api/authorization.js';
 
 const folder = folders();
 
@@ -100,7 +101,7 @@ describe('localFolder', () => {
     );
     const { directory, failed } = await localFolder(root);
     await (
-      await directory.open('two', SYSTEM_ACTOR)
+      await directory.open('two', SYSTEM_ACTOR, PERMIT_ALL)
     ).settings.update({ category: 'Ops' });
 
     expect(failed).toEqual([]);
@@ -139,9 +140,9 @@ describe('localFolder', () => {
         ],
       },
     ]);
-    await expect(directory.open('broken', SYSTEM_ACTOR)).rejects.toThrow(
-      ProjectNotFoundError,
-    );
+    await expect(
+      directory.open('broken', SYSTEM_ACTOR, PERMIT_ALL),
+    ).rejects.toThrow(ProjectNotFoundError);
   });
 
   it('opens a project two folders down', async () => {
@@ -215,7 +216,7 @@ describe('directory.open', () => {
     });
     const { directory } = await localFolder(root, { autocommit: true });
 
-    const ws = await directory.open('one', ann.actor, ann.identity);
+    const ws = await directory.open('one', ann.actor, PERMIT_ALL, ann.identity);
     await ws.cards.addLabel(keys.one[0], 'first');
 
     expect([ws.actor, ws.identity]).toEqual([ann.actor, ann.identity]);
@@ -232,7 +233,7 @@ describe('directory.open', () => {
 
     expect(system.actor).toEqual(SYSTEM_ACTOR);
     expect(checkoutOf(system)).toBe(
-      checkoutOf(await directory.open('one', ann.actor)),
+      checkoutOf(await directory.open('one', ann.actor, PERMIT_ALL)),
     );
     await expect(directory.openAsSystem('nope')).rejects.toThrow(
       ProjectNotFoundError,
@@ -244,9 +245,9 @@ describe('directory.open', () => {
     const { directory } = await localFolder(root);
 
     const [a, b, other] = await Promise.all([
-      directory.open('one', SYSTEM_ACTOR),
-      directory.open('one', ann.actor),
-      directory.open('two', SYSTEM_ACTOR),
+      directory.open('one', SYSTEM_ACTOR, PERMIT_ALL),
+      directory.open('one', ann.actor, PERMIT_ALL),
+      directory.open('two', SYSTEM_ACTOR, PERMIT_ALL),
     ]);
     expect(checkoutOf(a)).toBe(checkoutOf(b));
     expect(checkoutOf(other)).not.toBe(checkoutOf(a));
@@ -256,9 +257,9 @@ describe('directory.open', () => {
     const { root } = await folder({ prefix: 'one' });
     const { directory } = await localFolder(root);
 
-    await expect(directory.open('nope', SYSTEM_ACTOR)).rejects.toThrow(
-      new ProjectNotFoundError('nope'),
-    );
+    await expect(
+      directory.open('nope', SYSTEM_ACTOR, PERMIT_ALL),
+    ).rejects.toThrow(new ProjectNotFoundError('nope'));
   });
 });
 
@@ -266,7 +267,7 @@ describe('directory.replace', () => {
   it('reopens the project from its files and refuses the old handle', async () => {
     const { root } = await folder({ prefix: 'one', name: 'Before' });
     const { directory } = await localFolder(root);
-    const before = await directory.open('one', SYSTEM_ACTOR);
+    const before = await directory.open('one', SYSTEM_ACTOR, PERMIT_ALL);
     const config = join(root, 'one', '.cards', 'local', 'cardsConfig.json');
     await writeFile(
       config,
@@ -275,7 +276,7 @@ describe('directory.replace', () => {
 
     await directory.replace('one');
 
-    const after = await directory.open('one', SYSTEM_ACTOR);
+    const after = await directory.open('one', SYSTEM_ACTOR, PERMIT_ALL);
     await expect(
       before.modules.install(`file:${join(root, 'one')}`),
     ).rejects.toMatchObject({ code: 'workspace-disposed' });
@@ -305,16 +306,16 @@ describe('directory.rename', () => {
   it('keeps the project under its new prefix', async () => {
     const { root } = await folder({ prefix: 'one' }, { prefix: 'two' });
     const { directory } = await localFolder(root);
-    const before = await directory.open('one', SYSTEM_ACTOR);
+    const before = await directory.open('one', SYSTEM_ACTOR, PERMIT_ALL);
 
-    await directory.rename('one', 'uno', ann.actor);
+    await directory.rename('one', 'uno', ann.actor, PERMIT_ALL);
 
-    expect(checkoutOf(await directory.open('uno', SYSTEM_ACTOR))).toBe(
-      checkoutOf(before),
-    );
-    await expect(directory.open('one', SYSTEM_ACTOR)).rejects.toThrow(
-      ProjectNotFoundError,
-    );
+    expect(
+      checkoutOf(await directory.open('uno', SYSTEM_ACTOR, PERMIT_ALL)),
+    ).toBe(checkoutOf(before));
+    await expect(
+      directory.open('one', SYSTEM_ACTOR, PERMIT_ALL),
+    ).rejects.toThrow(ProjectNotFoundError);
     expect((await directory.list()).map((p) => p.prefix).sort()).toEqual([
       'two',
       'uno',
@@ -326,7 +327,7 @@ describe('directory.rename', () => {
     const { root } = await folder({ prefix: 'one', git: true });
     const { directory } = await localFolder(root, { autocommit: true });
 
-    await directory.rename('one', 'uno', ann.actor, ann.identity);
+    await directory.rename('one', 'uno', ann.actor, PERMIT_ALL, ann.identity);
 
     const repo = join(root, 'one');
     expect(await git(repo, 'log', '-1', '--format=%an <%ae>')).toBe(
@@ -338,9 +339,9 @@ describe('directory.rename', () => {
     const { root } = await folder({ prefix: 'one' }, { prefix: 'two' });
     const { directory } = await localFolder(root);
 
-    await expect(directory.rename('one', 'two', ann.actor)).rejects.toThrow(
-      new ProjectExistsError('two'),
-    );
+    await expect(
+      directory.rename('one', 'two', ann.actor, PERMIT_ALL),
+    ).rejects.toThrow(new ProjectExistsError('two'));
     expect(prefixOf(root, 'one')).toBe('one');
     expect((await directory.list()).map((p) => p.prefix).sort()).toEqual([
       'one',
@@ -352,50 +353,39 @@ describe('directory.rename', () => {
     const { root } = await folder({ prefix: 'one' });
     const { directory } = await localFolder(root);
 
-    await expect(directory.rename('one', 'one', ann.actor)).rejects.toThrow(
-      "Project prefix is already 'one'",
-    );
+    await expect(
+      directory.rename('one', 'one', ann.actor, PERMIT_ALL),
+    ).rejects.toThrow("Project prefix is already 'one'");
   });
 
   it('refuses a prefix an earlier rename is taking', async () => {
     const { root } = await folder({ prefix: 'one' }, { prefix: 'two' });
     const { directory } = await localFolder(root);
-    let reached!: () => void;
-    let release!: () => void;
-    const atRename = new Promise<void>((resolve) => (reached = resolve));
-    const released = new Promise<void>((resolve) => (release = resolve));
-    const original = PrefixRename.prototype.rename;
-    const spy = vi
-      .spyOn(PrefixRename.prototype, 'rename')
-      .mockImplementationOnce(async function (this: PrefixRename, to, force) {
-        reached();
-        await released;
-        return original.call(this, to, force);
-      });
+    const rename = hold(PrefixRename.prototype, 'rename');
     try {
-      const first = directory.rename('one', 'uno', ann.actor);
-      await atRename;
-      const second = directory.rename('two', 'uno', ann.actor);
-      release();
+      const first = directory.rename('one', 'uno', ann.actor, PERMIT_ALL);
+      await rename.reached;
+      const second = directory.rename('two', 'uno', ann.actor, PERMIT_ALL);
+      rename.release();
 
       await first;
       await expect(second).rejects.toThrow(new ProjectExistsError('uno'));
       expect(prefixOf(root, 'two')).toBe('two');
     } finally {
-      spy.mockRestore();
+      rename.restore();
     }
   });
 
   it('refuses a prefix a rename inside a write still open has taken', async () => {
     const { root } = await folder({ prefix: 'one' }, { prefix: 'two' });
     const { directory } = await localFolder(root);
-    const ws = await directory.open('one', ann.actor);
+    const ws = await directory.open('one', ann.actor, PERMIT_ALL);
 
     await ws.atomic(async () => {
-      await directory.rename('one', 'uno', ann.actor);
-      await expect(directory.rename('two', 'uno', ann.actor)).rejects.toThrow(
-        new ProjectExistsError('uno'),
-      );
+      await directory.rename('one', 'uno', ann.actor, PERMIT_ALL);
+      await expect(
+        directory.rename('two', 'uno', ann.actor, PERMIT_ALL),
+      ).rejects.toThrow(new ProjectExistsError('uno'));
     }, 'Update project settings');
 
     expect(prefixOf(root, 'two')).toBe('two');
@@ -409,13 +399,13 @@ describe('directory.rename', () => {
     const { root } = await folder({ prefix: 'one' });
     const { directory } = await localFolder(root);
     await directory.replace('one');
-    const reopened = await directory.open('one', SYSTEM_ACTOR);
+    const reopened = await directory.open('one', SYSTEM_ACTOR, PERMIT_ALL);
 
-    await directory.rename('one', 'uno', ann.actor);
+    await directory.rename('one', 'uno', ann.actor, PERMIT_ALL);
 
-    expect(checkoutOf(await directory.open('uno', SYSTEM_ACTOR))).toBe(
-      checkoutOf(reopened),
-    );
+    expect(
+      checkoutOf(await directory.open('uno', SYSTEM_ACTOR, PERMIT_ALL)),
+    ).toBe(checkoutOf(reopened));
     expect((await directory.list()).map((p) => p.prefix)).toEqual(['uno']);
   });
 
@@ -423,10 +413,10 @@ describe('directory.rename', () => {
     const { root } = await folder({ prefix: 'one', version: '1.0.0' });
     const { directory } = await localFolder(root);
 
-    await expect(directory.rename('one', 'uno', ann.actor)).rejects.toThrow(
-      'is this module',
-    );
-    await directory.rename('one', 'uno', ann.actor, undefined, {
+    await expect(
+      directory.rename('one', 'uno', ann.actor, PERMIT_ALL),
+    ).rejects.toThrow('is this module');
+    await directory.rename('one', 'uno', ann.actor, PERMIT_ALL, undefined, {
       force: true,
     });
 
@@ -436,11 +426,17 @@ describe('directory.rename', () => {
   it('keeps the old prefix when the write the rename is part of fails', async () => {
     const { root } = await folder({ prefix: 'one', git: true });
     const { directory } = await localFolder(root, { autocommit: true });
-    const ws = await directory.open('one', ann.actor, ann.identity);
+    const ws = await directory.open('one', ann.actor, PERMIT_ALL, ann.identity);
 
     await expect(
       ws.atomic(async () => {
-        await directory.rename('one', 'uno', ann.actor, ann.identity);
+        await directory.rename(
+          'one',
+          'uno',
+          ann.actor,
+          PERMIT_ALL,
+          ann.identity,
+        );
         throw new Error('a later step fails');
       }, 'Update project settings'),
     ).rejects.toThrow('a later step fails');
@@ -468,9 +464,10 @@ describe('directory.create', () => {
     const created = await directory.create(
       { name: 'New', prefix: 'newp', category: 'Test', description: 'A test' },
       ann.actor,
+      PERMIT_ALL,
     );
 
-    const ws = await directory.open('newp', SYSTEM_ACTOR);
+    const ws = await directory.open('newp', SYSTEM_ACTOR, PERMIT_ALL);
     expect(ws.path).toBe(join(root, 'newp'));
     expect(
       checkoutOf(ws).configuration.hubs.map((hub) => hub.location),
@@ -496,10 +493,15 @@ describe('directory.create', () => {
     }
     const { directory } = await localFolder(root, { autocommit });
 
-    await directory.create({ name: 'New', prefix: 'newp' }, ann.actor, {
-      name: 'Bea',
-      email: 'bea@example.com',
-    });
+    await directory.create(
+      { name: 'New', prefix: 'newp' },
+      ann.actor,
+      PERMIT_ALL,
+      {
+        name: 'Bea',
+        email: 'bea@example.com',
+      },
+    );
 
     expect(
       await git(
@@ -516,11 +518,12 @@ describe('directory.create', () => {
     const { directory } = await localFolder(root);
     const rename = hold(PrefixRename.prototype, 'rename');
     try {
-      const first = directory.rename('one', 'uno', ann.actor);
+      const first = directory.rename('one', 'uno', ann.actor, PERMIT_ALL);
       await rename.reached;
       const second = directory.create(
         { name: 'New', prefix: 'uno' },
         ann.actor,
+        PERMIT_ALL,
       );
       rename.release();
 
@@ -535,10 +538,10 @@ describe('directory.create', () => {
   it("refuses the prefix a renamed project's folder still has", async () => {
     const { root } = await folder({ prefix: 'one' });
     const { directory } = await localFolder(root);
-    await directory.rename('one', 'uno', ann.actor);
+    await directory.rename('one', 'uno', ann.actor, PERMIT_ALL);
 
     await expect(
-      directory.create({ name: 'New', prefix: 'one' }, ann.actor),
+      directory.create({ name: 'New', prefix: 'one' }, ann.actor, PERMIT_ALL),
     ).rejects.toThrow(new ProjectExistsError('one'));
   });
 
@@ -551,9 +554,10 @@ describe('directory.create', () => {
       const first = directory.create(
         { name: 'New', prefix: 'newp' },
         ann.actor,
+        PERMIT_ALL,
       );
       await init.reached;
-      const second = directory.clone(source.root);
+      const second = directory.clone(source.root, PERMIT_ALL);
       init.release();
 
       await first;
@@ -561,9 +565,9 @@ describe('directory.create', () => {
         projects: [],
         skippedDuplicates: ['newp'],
       });
-      expect((await directory.open('newp', SYSTEM_ACTOR)).path).toBe(
-        join(root, 'newp'),
-      );
+      expect(
+        (await directory.open('newp', SYSTEM_ACTOR, PERMIT_ALL)).path,
+      ).toBe(join(root, 'newp'));
     } finally {
       init.restore();
     }
@@ -576,7 +580,7 @@ describe('directory.clone', () => {
     const source = await repoOf({ prefix: 'one' }, { prefix: 'two' });
     const { directory } = await localFolder(root);
 
-    const result = await directory.clone(source.root);
+    const result = await directory.clone(source.root, PERMIT_ALL);
 
     expect(result).toEqual({
       projects: [{ prefix: 'two', name: expect.any(String) }],
@@ -596,18 +600,18 @@ describe('directory.clone', () => {
     const { root } = await folder({ prefix: 'one' });
     const source = await repoOf({ prefix: 'uno' });
     const { directory } = await localFolder(root);
-    const ws = await directory.open('one', ann.actor);
+    const ws = await directory.open('one', ann.actor, PERMIT_ALL);
 
     await ws.atomic(async () => {
-      await directory.rename('one', 'uno', ann.actor);
-      expect(await directory.clone(source.root)).toEqual({
+      await directory.rename('one', 'uno', ann.actor, PERMIT_ALL);
+      expect(await directory.clone(source.root, PERMIT_ALL)).toEqual({
         projects: [],
         skippedDuplicates: ['uno'],
       });
     }, 'Update project settings');
 
     expect((await directory.list()).map((p) => p.prefix)).toEqual(['uno']);
-    expect((await directory.open('uno', SYSTEM_ACTOR)).path).toBe(
+    expect((await directory.open('uno', SYSTEM_ACTOR, PERMIT_ALL)).path).toBe(
       join(root, 'one'),
     );
   });
@@ -623,7 +627,7 @@ describe('directory.clone', () => {
     const { directory } = await localFolder(root);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await expect(directory.clone(source.root)).rejects.toThrow(
+    await expect(directory.clone(source.root, PERMIT_ALL)).rejects.toThrow(
       `Failed to clone repository '${source.root}': Cloned repository does not contain any Cyberismo projects`,
     );
     expect(await readdir(root)).toEqual(['one']);
@@ -637,7 +641,7 @@ describe('directory.clone', () => {
     await commitAll(repo);
     const { directory } = await localFolder(root);
 
-    await expect(directory.clone(repo)).rejects.toThrow(
+    await expect(directory.clone(repo, PERMIT_ALL)).rejects.toThrow(
       `Failed to clone repository '${repo}': Invalid JSON`,
     );
     expect(await readdir(root)).toEqual(['one']);

@@ -18,6 +18,7 @@ import type { Card } from '@cyberismo/model';
 import { checkoutOf } from '../../src/state/checkout/internal.js';
 import type { ProjectDirectory } from '../../src/api/directory/project-directory.js';
 import { buildProject } from '../helpers/project-builder.js';
+import { PERMIT_ALL } from '../../src/api/authorization.js';
 
 // Clingo, recording each backend made: whether it was closed, whether the
 // backends made before it were, and how many rebuilds it committed. It
@@ -140,13 +141,13 @@ async function open(logic?: LogicBackendFactory) {
   });
   cleanups.push(() => disposeAll(directory));
   const [{ prefix }] = await directory.list();
-  const ws = await directory.open(prefix, SYSTEM_ACTOR);
+  const ws = await directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL);
   return { directory, prefix, ws, made, state, key: project.keys[0] };
 }
 
 async function disposeAll(directory: ProjectDirectory) {
   for (const { prefix } of await directory.list()) {
-    const ws = await directory.open(prefix, SYSTEM_ACTOR);
+    const ws = await directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL);
     await checkoutOf(ws).dispose();
   }
 }
@@ -165,7 +166,7 @@ describe('logic backend', () => {
     const replaced = directory.replace(prefix);
     await vi.waitFor(() => expect(checkoutOf(ws).disposed).toBe(true));
     // Opened during the reopen, it waits for the reopened checkout.
-    const reopened = directory.open(prefix, SYSTEM_ACTOR);
+    const reopened = directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL);
     expect(made).toHaveLength(1);
     release();
 
@@ -188,13 +189,13 @@ describe('logic backend', () => {
     await expect(directory.replace(prefix)).rejects.toThrow(
       'Cannot open the backend',
     );
-    await expect(directory.open(prefix, SYSTEM_ACTOR)).rejects.toThrow(
-      /failed to reopen: Cannot open the backend/,
-    );
+    await expect(
+      directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL),
+    ).rejects.toThrow(/failed to reopen: Cannot open the backend/);
 
     state.failOpen = false;
     await directory.replace(prefix);
-    const ws = await directory.open(prefix, SYSTEM_ACTOR);
+    const ws = await directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL);
     expect(await ws.queries.program()).toContain('First');
   });
 

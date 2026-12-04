@@ -20,6 +20,7 @@ import { runAction } from '../domain/actions/index.js';
 import { performed, runHooks, type Visited } from '../domain/hooks/index.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
 import type { ContextOption } from './queries.js';
+import type { Permits } from './authorization.js';
 import {
   addAttachment,
   removeAttachment,
@@ -74,6 +75,7 @@ export class Cards {
     private readonly checkout: Checkout,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    private readonly permits: Permits,
   ) {}
 
   /**

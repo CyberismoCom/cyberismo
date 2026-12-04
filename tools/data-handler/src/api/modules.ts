@@ -78,6 +78,7 @@ import type {
 } from '@cyberismo/model';
 import type { Checkout } from '../state/checkout/checkout.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
+import type { Permits } from './authorization.js';
 import type { ResolveConflict } from '../domain/modules/index.js';
 import type { ResolvedModule } from '../domain/resources/index.js';
 import type { SourceLayer } from '../infra/modules/source.js';
@@ -146,6 +147,7 @@ export class Modules {
     private readonly checkout: Checkout,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    private readonly permits: Permits,
   ) {
     this.fetchCmd = new Fetch(checkout);
   }

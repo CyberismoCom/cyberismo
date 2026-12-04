@@ -10,6 +10,7 @@ import { resourceName } from '../../../../../src/shared/utils/resource-utils.js'
 import { copyDir } from '../../../../../src/shared/utils/file-utils.js';
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const FIXTURE_PATH = join(
   import.meta.dirname,
@@ -38,7 +39,7 @@ describe('workflow states add routing and cascade', () => {
   });
 
   it('apply appends the new state to the workflow definition', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName('decision/workflows/decision'),
       updateKey: { key: 'states' },
