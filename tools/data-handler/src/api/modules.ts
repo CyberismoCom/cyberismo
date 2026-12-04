@@ -14,6 +14,7 @@ import { isValidFolderName, pathExists } from '../shared/utils/file-utils.js';
 import { readJsonFile } from '../shared/utils/json.js';
 import { getChildLogger } from '../shared/utils/log-utils.js';
 import { read, write } from '../infra/tx/rw-lock.js';
+import { notInChangeSet } from '../infra/changesets/blocked.js';
 import { Validate } from '../domain/validation/index.js';
 import {
   Fetch,
@@ -258,6 +259,7 @@ export class Modules {
    *        private: If true, uses credentials to clone the repository
    *        version: Semver version or range (e.g. '1.0.0', '^1.0.0')
    */
+  @notInChangeSet('Install module')
   public async install(
     source: string,
     options?: ModuleSettingOptions,
@@ -472,6 +474,7 @@ export class Modules {
    * @param credentials Optional credentials for private modules.
    * @throws if the module is not part of the project, or the update is blocked
    */
+  @notInChangeSet('Update module')
   public async update(
     target: UpdateTarget,
     credentials?: Credentials,
@@ -534,6 +537,7 @@ export class Modules {
    * directly — their lifetime is controlled by the parent installation.
    * @param moduleName Name (prefix) of module to remove.
    */
+  @notInChangeSet('Remove module')
   public async remove(moduleName: string) {
     // Ensure module list is up to date when removing modules
     await this.fetchCmd.ensureModuleListUpToDate();
@@ -737,6 +741,7 @@ export class Modules {
    * version unless 'force' is set.
    * @returns the hubs that could not be read, in configuration order.
    */
+  @notInChangeSet('Fetch hubs')
   public async fetchHubs(force: boolean = false): Promise<HubFetchFailure[]> {
     return this.fetchCmd.fetchHubs(force);
   }

@@ -111,19 +111,38 @@ export async function rankAt(
   cardKey: string,
   index: number,
 ) {
+  const after = rankAtNeighbour(checkout, cardKey, index);
+  if (after === undefined) {
+    await rankFirst(checkout, cardKey);
+    return;
+  }
+  await rankAfter(checkout, cardKey, after);
+}
+
+/**
+ * The sibling that ranking a card at a position puts it after.
+ * @param cardKey card key
+ * @param index to which position the card is ranked
+ * @returns the sibling; undefined when the card goes first
+ * @throws if the index is negative or past the last sibling
+ */
+export function rankAtNeighbour(
+  checkout: Checkout,
+  cardKey: string,
+  index: number,
+): string | undefined {
   if (index < 0) {
     throw new DHValidationError(`Index must be greater than 0`);
   }
   if (index === 0) {
-    await rankFirst(checkout, cardKey);
-    return;
+    return undefined;
   }
 
   const siblings = checkout.treeOf(cardKey).siblingsOf(cardKey);
   if (siblings.length < index) {
     throw new DHValidationError(`Index ${index} is out of bounds`);
   }
-  await rankAfter(checkout, cardKey, siblings[index - 1]);
+  return siblings[index - 1];
 }
 
 /**

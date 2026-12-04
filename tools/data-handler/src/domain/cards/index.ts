@@ -15,6 +15,7 @@ export {
   moveCard,
   rankAfter,
   rankAt,
+  rankAtNeighbour,
   rankFirst,
   rebalanceAll,
   rebalanceUnder,

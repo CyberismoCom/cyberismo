@@ -10,6 +10,8 @@ import type {
 import type { Checkout } from '../state/checkout/checkout.js';
 import { ResourceMutations } from '../domain/resources/index.js';
 import { write } from '../infra/tx/rw-lock.js';
+import { OPS } from '../domain/changesets/index.js';
+import { recorded } from './changesets/recorded.js';
 
 /**
  * Resource changes of one handle. Writes through it are the handle's
@@ -32,6 +34,7 @@ export class Changes {
    * logs it unless it is classified 'none'.
    */
   @write()
+  @recorded(OPS.changes.apply)
   public async apply(input: MutationInput): Promise<void> {
     await this.mutations.apply(input);
   }

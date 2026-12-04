@@ -12,10 +12,12 @@ import {
 } from '../../../shared/utils/resource-utils.js';
 import type { ChangeOperation, MutationInput } from '@cyberismo/model';
 
-// Generic edit surfaces (CLI strings, HTTP bodies) encode a rename as a
-// 'change' on the 'name' key. Normalize here so handlers only ever see
-// kind 'rename'.
-function normalized(input: MutationInput): MutationInput {
+/**
+ * The change as the handlers see it. Generic edit surfaces (CLI strings,
+ * HTTP bodies) encode a rename as a 'change' on the 'name' key; it is
+ * normalized here so handlers only ever see kind 'rename'.
+ */
+export function normalizedMutation(input: MutationInput): MutationInput {
   if (
     input.kind === 'edit' &&
     input.updateKey.key === 'name' &&
@@ -72,7 +74,7 @@ export class ResourceMutations {
     rawInput: MutationInput,
     origin: MutationOrigin = { kind: 'local' },
   ): Promise<void> {
-    const input = normalized(rawInput);
+    const input = normalizedMutation(rawInput);
     const ctx: MutationContext = {
       checkout: this.checkout,
       input,

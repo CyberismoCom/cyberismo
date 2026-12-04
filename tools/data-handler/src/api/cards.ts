@@ -15,6 +15,8 @@ import type {
 } from '@cyberismo/model';
 import type { Checkout } from '../state/checkout/checkout.js';
 import { read, write } from '../infra/tx/rw-lock.js';
+import { OPS } from '../domain/changesets/index.js';
+import { recorded } from './changesets/recorded.js';
 import { runAction } from '../domain/actions/index.js';
 import { performed, runHooks, type Visited } from '../domain/hooks/index.js';
 import {
@@ -72,6 +74,7 @@ export class Cards {
    *   own container, or 'root:project' / 'root:<template>'.
    */
   @write((source, destination) => `Move card ${source} to ${destination}`)
+  @recorded(OPS.cards.move)
   public async move(source: string, destination: string): Promise<void> {
     await moveCard(this.checkout, source, destination);
   }
@@ -82,6 +85,7 @@ export class Cards {
    * @param afterCardKey Sibling the card goes after.
    */
   @write((cardKey) => `Reorder card ${cardKey}`)
+  @recorded(OPS.cards.rankAfter)
   public async rank(cardKey: string, afterCardKey: string): Promise<void> {
     await rankAfter(this.checkout, cardKey, afterCardKey);
   }
@@ -91,6 +95,7 @@ export class Cards {
    * @param cardKey Card to rank.
    */
   @write((cardKey) => `Rank card ${cardKey} first`)
+  @recorded(OPS.cards.rankFirst)
   public async rankFirst(cardKey: string): Promise<void> {
     await rankFirst(this.checkout, cardKey);
   }
@@ -101,6 +106,7 @@ export class Cards {
    * @param index Position; 0 is first.
    */
   @write((cardKey) => `Reorder card ${cardKey}`)
+  @recorded(OPS.cards.rankAt)
   public async rankAt(cardKey: string, index: number): Promise<void> {
     await rankAt(this.checkout, cardKey, index);
   }
@@ -110,12 +116,14 @@ export class Cards {
    * @param parentCardKey Parent card.
    */
   @write((parentCardKey) => `Rebalance children of ${parentCardKey}`)
+  @recorded(OPS.cards.rebalance)
   public async rebalance(parentCardKey: string): Promise<void> {
     await rebalanceUnder(this.checkout, parentCardKey);
   }
 
   /** Rebalances the ranks of every card in the project and its templates. */
   @write(() => 'Rebalance project')
+  @recorded(OPS.cards.rebalanceAll)
   public async rebalanceAll(): Promise<void> {
     await rebalanceAll(this.checkout);
   }
@@ -126,6 +134,7 @@ export class Cards {
    * @param changedContent New content for the card.
    */
   @write((cardKey) => `Edit content of ${cardKey}`)
+  @recorded(OPS.cards.edit)
   public async edit(cardKey: string, changedContent: string): Promise<void> {
     await editCardContent(this.checkout, cardKey, changedContent);
   }
@@ -137,6 +146,7 @@ export class Cards {
    * @param newValue New value for the metadata property.
    */
   @write((cardKey) => `Edit metadata of ${cardKey}`)
+  @recorded(OPS.cards.editField)
   public async editField(
     cardKey: string,
     changedKey: string,
@@ -153,6 +163,7 @@ export class Cards {
    * @param transitionName Name of the transition to do.
    */
   @write((cardKey) => `Transition card ${cardKey}`)
+  @recorded(OPS.cards.transition)
   public async transition(
     cardKey: string,
     transitionName: string,
@@ -176,6 +187,7 @@ export class Cards {
    * @param programs The action's logic programs, one or more.
    */
   @write((cardKey) => `Run action on ${cardKey}`)
+  @recorded(OPS.cards.runAction)
   public async runAction(
     cardKey: string,
     programs: string[],
@@ -192,6 +204,7 @@ export class Cards {
    * @param cardKey Card to remove.
    */
   @write((cardKey) => `Remove card ${cardKey}`)
+  @recorded(OPS.cards.remove)
   public async remove(cardKey: string): Promise<void> {
     await removeCard(this.checkout, cardKey);
   }
@@ -202,6 +215,7 @@ export class Cards {
    * @param label Label to add.
    */
   @write((cardKey, label) => `Add label ${label} to ${cardKey}`)
+  @recorded(OPS.cards.addLabel)
   public async addLabel(cardKey: string, label: string): Promise<void> {
     await addLabel(this.checkout, cardKey, label);
   }
@@ -212,6 +226,7 @@ export class Cards {
    * @param label Label to remove; may be empty if the card has just one.
    */
   @write((cardKey) => `Remove label ${cardKey}`)
+  @recorded(OPS.cards.removeLabel)
   public async removeLabel(cardKey: string, label: string): Promise<void> {
     await removeLabel(this.checkout, cardKey, label);
   }
@@ -228,6 +243,7 @@ export class Cards {
     (source, destination, linkType) =>
       `Create ${linkType} link from ${source} to ${destination}`,
   )
+  @recorded(OPS.cards.addLink)
   public async addLink(
     source: string,
     destination: string,
@@ -254,6 +270,7 @@ export class Cards {
    * @param direction Direction of an external link; auto-detected by default.
    */
   @write((source) => `Remove link ${source}`)
+  @recorded(OPS.cards.removeLink)
   public async removeLink(
     source: string,
     destination: string,
@@ -278,6 +295,7 @@ export class Cards {
    * @param buffer Attachment data.
    */
   @write((cardKey, attachment) => `Add attachment ${attachment} to ${cardKey}`)
+  @recorded(OPS.cards.addAttachment)
   public async addAttachment(
     cardKey: string,
     attachment: string,
@@ -292,6 +310,7 @@ export class Cards {
    * @param attachment File name of the attachment.
    */
   @write((cardKey) => `Remove attachment ${cardKey}`)
+  @recorded(OPS.cards.removeAttachment)
   public async removeAttachment(
     cardKey: string,
     attachment?: string,
@@ -306,6 +325,7 @@ export class Cards {
    * @param newFileName New attachment file name.
    */
   @write((cardKey) => `Rename attachment of ${cardKey}`)
+  @recorded(OPS.cards.renameAttachment)
   public async renameAttachment(
     cardKey: string,
     fileName: string,
@@ -321,6 +341,7 @@ export class Cards {
    * the creation hooks left them.
    */
   @write((templateName) => `Create card from template ${templateName}`)
+  @recorded(OPS.cards.create)
   public async create(
     templateName: string,
     parentCardKey?: string,
@@ -334,6 +355,7 @@ export class Cards {
    * Returns the keys of the cards created.
    */
   @write(() => 'Import cards from CSV')
+  @recorded(OPS.cards.importCsv)
   public async importCsv(
     csv: string,
     parentCardKey?: string,
@@ -369,6 +391,7 @@ export class Cards {
     (cardTypeName, templateName) =>
       `Add cards of type ${cardTypeName} to template ${templateName}`,
   )
+  @recorded(OPS.cards.addToTemplate)
   public async addToTemplate(
     cardTypeName: string,
     templateName: string,

@@ -10,6 +10,7 @@ import {
 import { MissingActorError } from '../../shared/exceptions/index.js';
 import { runAt } from '../../shared/utils/clock.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
+import { tagMethod } from '../../shared/utils/method-tags.js';
 import { createTxRecord, type TxRecord, type WriteFrame } from './tx-record.js';
 
 interface LockContext {
@@ -363,6 +364,9 @@ function handleFrame(instance: object): WriteFrame | undefined {
   return actor ? { actor, identity } : undefined;
 }
 
+/** Tag of a method that the write decorator wraps; see methodTags(). */
+export const WRITE = Symbol('write');
+
 /**
  * A Helper decorator built for commands that automatically handles using a write lock.
  *
@@ -384,7 +388,7 @@ export function write<This extends object, Args extends unknown[], Return>(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function write(message?: (...args: any[]) => string): unknown {
   return function (target: (...args: unknown[]) => Promise<unknown>) {
-    return function (this: object, ...args: unknown[]) {
+    const wrapper = function (this: object, ...args: unknown[]) {
       const run = () => {
         const fn = () => target.call(this, ...args);
         const frame = handleFrame(this);
@@ -396,5 +400,7 @@ export function write(message?: (...args: any[]) => string): unknown {
       const label = message(...args);
       return runWithDefaultCommitMessage(label, run);
     };
+    tagMethod(wrapper, target, WRITE);
+    return wrapper;
   };
 }

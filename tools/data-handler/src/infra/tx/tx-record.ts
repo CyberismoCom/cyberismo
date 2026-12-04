@@ -50,6 +50,11 @@ export interface TxRecord {
   };
   /** Ops that the public write calls of this write recorded, in call order. */
   ops: RecordedOp[];
+  /**
+   * Cards changed by the op being recorded, while one is: kept as
+   * `touched.cards` is, but for that op alone.
+   */
+  opCards?: { updated: Set<string>; removed: Set<string> };
   /** Full SHA of the write's commit, if it made one. */
   commit?: string;
   /** Commit to move the checked-out branch back to if the write fails. */

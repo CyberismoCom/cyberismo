@@ -6,6 +6,7 @@ import { checkoutOf } from '../../state/checkout/internal.js';
 import type { Workspace } from '../workspace.js';
 import { renameProjectPrefix } from './prefix-rename.js';
 import { write } from '../../infra/tx/rw-lock.js';
+import { notInChangeSet } from '../../infra/changesets/blocked.js';
 import type { ActorRef, CommitIdentity } from '@cyberismo/model';
 
 /**
@@ -38,6 +39,7 @@ export class PrefixRename {
    * @param to New project prefix
    * @param force Rename even though a version has been published
    */
+  @notInChangeSet('Rename project prefix')
   @write((to) => `Rename project prefix to ${to}`)
   public async rename(to: string, force = false) {
     if (!to) {

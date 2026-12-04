@@ -17,6 +17,7 @@ import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { readJsonFile, writeJsonFile } from '../../shared/utils/json.js';
 import { validateJson } from '../../shared/utils/validate.js';
 import { write } from '../../infra/tx/rw-lock.js';
+import { notInChangeSet } from '../../infra/changesets/blocked.js';
 
 import type { HubFetchFailure, ModuleSetting } from '@cyberismo/model';
 import type { Checkout } from './checkout.js';
@@ -281,6 +282,7 @@ export class Fetch {
    * only at the next fetch. A missing or unreadable cache is not an error,
    * since nothing can then be offering them either.
    */
+  @notInChangeSet('Prune hub data')
   @write()
   public async pruneUnconfiguredHubs() {
     let cached: ModuleListFile | undefined;

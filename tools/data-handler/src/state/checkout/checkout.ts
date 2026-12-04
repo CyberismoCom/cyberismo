@@ -11,6 +11,8 @@ import { CardKeyRegistry } from '../cards/card-keys.js';
 import { CardTree, type CardTreeChange } from '../cards/card-tree.js';
 import {
   CardNotFoundError,
+  ChangeSetBusyError,
+  ChangeSetUnrecordedError,
   DuplicateCardKeyError,
   WorkspaceDisposedError,
 } from '../../shared/exceptions/index.js';
@@ -27,7 +29,12 @@ import { getChildLogger, initLogger } from '../../shared/utils/log-utils.js';
 import { RWLock } from '../../infra/tx/rw-lock.js';
 import { GitSync } from '../../infra/git/git-sync.js';
 import { GitManager } from '../../infra/git/git-manager.js';
-import { commitTrailers } from '../../infra/tx/tx-record.js';
+import { GitHistory } from '../../infra/git/git-history.js';
+import {
+  commitTrailers,
+  type TxRecord,
+  type WriteFrame,
+} from '../../infra/tx/tx-record.js';
 import {
   ChangeFeed,
   changedAnything,
@@ -36,6 +43,8 @@ import {
 import { Validate } from '../../domain/validation/validate.js';
 import type { LogicBackendFactory } from '../../infra/logic/logic-backend.js';
 import { clingoLogicBackend } from '../../infra/logic/clingo-backend.js';
+import type { ChangeSetBinding } from './change-set-binding.js';
+import { SCHEMA_VERSION } from '@cyberismo/migrations';
 
 import type { TemplateResource } from '../../domain/resources/template-resource.js';
 import type { Level } from 'pino';
@@ -50,12 +59,16 @@ import type { Level } from 'pino';
  * autopush - Also push each autocommit to the remote, in the background.
  *   Requires autocommit; see the note in the constructor.
  * logic - Makes the logic backend of each opened checkout; clingo when unset.
+ * changeSet - Binds the checkout to a changeset: it then always autocommits,
+ *   and records each public write as a step. Internal.
  */
 export interface CheckoutOptions {
   watchResourceChanges?: boolean;
   autocommit?: boolean;
   autopush?: boolean;
   logic?: LogicBackendFactory;
+  /** @internal */
+  changeSet?: ChangeSetBinding;
 }
 
 /** How a checkout is opened: its options and the level it logs at. */
@@ -73,11 +86,9 @@ export class Checkout {
   public static schemaContentFile = '.schema';
 
   public basePath: string;
-  // Nothing runs on a disposed checkout, also what was queued before the
-  // dispose: once the running ones end, its holder may reopen the files.
-  public readonly lock = new RWLock('Checkout', () => {
-    if (this.disposed) throw new WorkspaceDisposedError();
-  });
+  public readonly lock = new RWLock('Checkout', (mode, frame) =>
+    this.admit(mode, frame),
+  );
   public readonly changeFeed = new ChangeFeed('main');
   /** Set once the holder has let go of this checkout; nothing may apply into it. */
   public disposed = false;
@@ -88,6 +99,7 @@ export class Checkout {
   private templateCardTrees: Map<string, CardTree> = new Map();
   public readonly keyRegistry: CardKeyRegistry;
   private gitManager: GitManager;
+  private readonly gitHistory: GitHistory;
   private readonly gitSync: GitSync;
   private logger = getChildLogger({ module: 'Project' });
   private projectPaths: ProjectPaths;
@@ -116,6 +128,11 @@ export class Checkout {
       keys: this.keyRegistry,
       onChange: (change) => this.recordCardChange(change),
     });
+
+    // A changeset's history is its record: every write is a commit.
+    if (this.options.changeSet) {
+      this.options.autocommit = true;
+    }
 
     // Pushing only makes sense for commits this process makes, and both
     // autopush call sites sit inside the autocommit branch below, so autopush
@@ -160,6 +177,7 @@ export class Checkout {
     }
 
     this.gitManager = new GitManager(path);
+    this.gitHistory = new GitHistory(path);
 
     // Registered first: a write that moved the checked-out branch, such as a
     // merge, has it moved back before anything restores or re-reads files.
@@ -179,10 +197,18 @@ export class Checkout {
 
     this.gitSync = new GitSync(this.gitManager);
 
+    const changeSet = this.options.changeSet;
     if (this.options.autocommit) {
+      // A changeset saves the step of a write before its commit, so a step
+      // whose commit lands is never lost.
+      if (changeSet) {
+        this.lock.onAfterWrite((tx) => this.prepareStep(changeSet, tx));
+      }
+
       // Commit after successful writes. A write that brought in commits
       // made elsewhere, such as a merge, has nothing left to commit and
-      // keeps the commit it set.
+      // keeps the commit it set. A changeset being rebuilt is pushed once,
+      // when the rebuild ends.
       this.lock.onAfterWrite(async (tx) => {
         tx.commit =
           (await this.gitManager.commit(
@@ -191,14 +217,38 @@ export class Checkout {
             commitTrailers(tx.actor),
             { authorDate: tx.at },
           )) ?? tx.commit;
-        if (this.options.autopush) void this.gitSync.push();
+        if (this.options.autopush && !changeSet?.rebuilding) {
+          void this.gitSync.push();
+        }
       });
+
+      // The step is filed under the commit. A write that made no commit
+      // changed nothing, and leaves no step.
+      if (changeSet) {
+        this.lock.onAfterWrite(async (tx) => {
+          if (tx.commit && tx.ops.length > 0) {
+            await changeSet.journal.commit(tx.commit);
+          } else {
+            await changeSet.journal.abort();
+          }
+        });
+      }
 
       // Rollback on failed writes
       this.lock.onWriteError(async () => {
         await this.gitManager.rollback();
         await this.repopulate();
       });
+
+      // A failed write leaves no step. If its commit landed all the same,
+      // the pending step is kept for the next open to adopt.
+      if (changeSet) {
+        this.lock.onWriteError(async (_error, tx) => {
+          if (!tx.commit) {
+            await changeSet.journal.abort();
+          }
+        });
+      }
     } else {
       // Without a rollback, a failed write that changed something may leave
       // the caches and the files apart; clients are told to reload.
@@ -244,6 +294,7 @@ export class Checkout {
       autocommit: options?.autocommit,
       autopush: options?.autopush,
       logic: options?.logic,
+      changeSet: options?.changeSet,
     });
     const compat = checkout.configuration.checkSchemaVersion();
     if (!compat.isCompatible) {
@@ -266,23 +317,90 @@ export class Checkout {
     this.resources.changedModules();
     await this.populateCaches();
     await this.initializeGit();
+    if (this.options.changeSet) {
+      await this.adoptStep(this.options.changeSet);
+    }
     await this.calculationEngine.generate();
   }
 
-  // Records a tree mutation into the write running it; outside a write
-  // (loading, direct tree use) there is nothing to record into.
-  private recordCardChange({ updated = [], removed = [] }: CardTreeChange) {
-    const cards = this.lock.currentTx()?.touched.cards;
-    if (!cards) {
+  /** The changeset this checkout is bound to, if any. @internal */
+  public get changeSet(): ChangeSetBinding | undefined {
+    return this.options.changeSet;
+  }
+
+  // Nothing runs on a disposed checkout, also what was queued before the
+  // dispose: once the running ones end, its holder may reopen the files.
+  // A changeset's checkout refuses a write while something holds the
+  // changeset, unless the write has its token. It also refuses a write over
+  // files changed outside the API: the write's commit would take them in,
+  // and its rollback would erase them.
+  private async admit(mode: 'read' | 'write', frame?: WriteFrame) {
+    if (this.disposed) throw new WorkspaceDisposedError();
+    const changeSet = this.options.changeSet;
+    if (mode !== 'write' || !changeSet) {
       return;
     }
-    for (const key of updated) {
-      cards.removed.delete(key);
-      cards.updated.add(key);
+    if (changeSet.gate && frame?.pass !== changeSet.gate.token) {
+      throw new ChangeSetBusyError(changeSet.id, changeSet.gate.doing);
     }
-    for (const key of removed) {
-      cards.updated.delete(key);
-      cards.removed.add(key);
+    if (!frame?.pass && (await this.gitManager.hasUncommittedChanges())) {
+      throw new ChangeSetUnrecordedError(changeSet.id, {
+        dirty: true,
+        commits: [],
+      });
+    }
+  }
+
+  // Saves the step of a write that recorded ops, before its commit.
+  private async prepareStep(changeSet: ChangeSetBinding, tx: TxRecord) {
+    if (tx.ops.length === 0) {
+      return;
+    }
+    await changeSet.journal.prepare({
+      v: 1,
+      id: randomUUID(),
+      parent: await this.gitHistory.headCommit(),
+      actor: tx.actor,
+      identity: tx.identity,
+      at: tx.at.toISOString(),
+      message: tx.message ?? 'Autocommit',
+      schemaVersion: this.settings.schemaVersion ?? SCHEMA_VERSION,
+      ops: tx.ops,
+    });
+  }
+
+  // Files a step whose commit landed before its file did.
+  private async adoptStep(changeSet: ChangeSetBinding) {
+    const head = await this.gitHistory.headCommit();
+    let parent: string | undefined;
+    try {
+      parent = await this.gitHistory.resolveRef(`${head}^`);
+    } catch {
+      // A root commit has no parent.
+    }
+    await changeSet.journal.adopt(head, parent);
+  }
+
+  // Records a tree mutation into the write running it, and into the op
+  // being recorded; outside a write (loading, direct tree use) there is
+  // nothing to record into.
+  private recordCardChange({ updated = [], removed = [] }: CardTreeChange) {
+    const tx = this.lock.currentTx();
+    if (!tx) {
+      return;
+    }
+    for (const cards of [tx.touched.cards, tx.opCards]) {
+      if (!cards) {
+        continue;
+      }
+      for (const key of updated) {
+        cards.removed.delete(key);
+        cards.updated.add(key);
+      }
+      for (const key of removed) {
+        cards.updated.delete(key);
+        cards.removed.add(key);
+      }
     }
   }
 

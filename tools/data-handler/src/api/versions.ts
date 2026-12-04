@@ -20,6 +20,7 @@ import { classify } from '../domain/resources/index.js';
 import { entryToMutationInput } from '../domain/resources/index.js';
 import { recordSettingsChange } from '../infra/tx/change-feed.js';
 import { write } from '../infra/tx/rw-lock.js';
+import { notInChangeSet } from '../infra/changesets/blocked.js';
 import { tagVersion } from '../domain/versions/index.js';
 import { errorFunction } from '../shared/utils/error-utils.js';
 
@@ -85,6 +86,7 @@ export class Versions {
    * @throws if the bump type is not valid or the project has validation
    *   errors; the project is validated before the write starts.
    */
+  @notInChangeSet('Bump version')
   public async bump(bumpType: BumpType): Promise<VersionBump> {
     if (!(validBumps as readonly string[]).includes(bumpType)) {
       throw new Error(
@@ -112,6 +114,7 @@ export class Versions {
    * @throws if there is no version or it is already published; or, with the
    *   tag kept, if the push fails.
    */
+  @notInChangeSet('Publish version')
   public async publish(
     dryRun: boolean,
     remote?: string,

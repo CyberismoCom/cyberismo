@@ -10,6 +10,8 @@ import {
 import { getChildLogger } from '../shared/utils/log-utils.js';
 import { sortCards } from '../shared/utils/card-utils.js';
 import { read, write } from '../infra/tx/rw-lock.js';
+import { OPS } from '../domain/changesets/index.js';
+import { recorded } from './changesets/recorded.js';
 
 import type {
   ActorRef,
@@ -97,7 +99,10 @@ export class Clean {
     return this.scan(true, cardType);
   }
 
+  // Recorded here rather than on run(), which has no write: a dry run
+  // reads, and records nothing.
   @write(() => 'Remove dormant field values')
+  @recorded(OPS.clean.run)
   private async removeUnused(cardType?: string): Promise<CleanResult> {
     return this.scan(false, cardType);
   }

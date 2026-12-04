@@ -11,6 +11,9 @@ import type { Checkout } from '../state/checkout/checkout.js';
 import { moduleInfos } from '../domain/modules/index.js';
 import { recordSettingsChange } from '../infra/tx/change-feed.js';
 import { read, write } from '../infra/tx/rw-lock.js';
+import { notInChangeSet } from '../infra/changesets/blocked.js';
+import { OPS } from '../domain/changesets/index.js';
+import { recorded } from './changesets/recorded.js';
 
 // Project information; the project's own name, prefix and the like, with its
 // modules and card count.
@@ -48,6 +51,7 @@ export class Hubs {
    * Adds a hub; it is stored as a directory URL.
    * @throws if the location is empty, not an HTTP(S) URL, or already a hub.
    */
+  @notInChangeSet('Add hub')
   @write((location) => `Add hub ${location}`)
   public async add(location: string): Promise<void> {
     await this.checkout.configuration.addHub(location);
@@ -58,6 +62,7 @@ export class Hubs {
    * Removes a hub, named by any spelling of its location.
    * @throws if the project has no such hub.
    */
+  @notInChangeSet('Remove hub')
   @write((location) => `Remove hub ${location}`)
   public async remove(location: string): Promise<void> {
     await this.checkout.configuration.removeHub(location);
@@ -130,6 +135,7 @@ export class Settings {
    * @throws if the name is not valid.
    */
   @write(() => 'Set project name')
+  @recorded(OPS.settings.setName)
   public async setName(name: string): Promise<void> {
     await this.checkout.configuration.setProjectName(name);
     recordSettingsChange(this.checkout.lock);
@@ -140,6 +146,7 @@ export class Settings {
    * @param description New project description.
    */
   @write(() => 'Set project description')
+  @recorded(OPS.settings.setDescription)
   public async setDescription(description: string): Promise<void> {
     await this.checkout.configuration.setDescription(description);
     recordSettingsChange(this.checkout.lock);
@@ -150,6 +157,7 @@ export class Settings {
    * @param category New project category.
    */
   @write(() => 'Set project category')
+  @recorded(OPS.settings.setCategory)
   public async setCategory(category: string): Promise<void> {
     await this.checkout.configuration.setCategory(category);
     recordSettingsChange(this.checkout.lock);
@@ -159,6 +167,7 @@ export class Settings {
    * Sets the git remote URL for the project.
    * @param url The remote URL to set.
    */
+  @notInChangeSet('Set git remote URL')
   @write(() => 'Set git remote URL')
   public async setGitRemoteUrl(url: string): Promise<void> {
     await this.checkout.git.setRemoteUrl(url);
