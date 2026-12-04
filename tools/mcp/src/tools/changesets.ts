@@ -6,11 +6,8 @@ import type { ProjectDirectory } from '@cyberismo/data-handler';
 import type { CardChange, ChangeList, ChangeSetInfo } from '@cyberismo/model';
 import { z } from 'zod';
 import { toolResult, toolError } from '../lib/mcp-helpers.js';
-import { resolveChangeSets } from '../lib/resolve-project.js';
-
-const projectPrefixParam = z
-  .string()
-  .describe('Project prefix. Call list_projects to see available projects.');
+import { callerOf, resolveChangeSets } from '../lib/resolve-project.js';
+import { projectPrefixParam } from './sharedSchemas.js';
 
 // What an agent needs to know of a changeset.
 function changeSetOf(info: ChangeSetInfo) {
@@ -64,7 +61,9 @@ function changesOf(list: ChangeList) {
 /**
  * Register the tools over the user's changesets, when the directory has
  * changesets. Merging, discarding and reviewing are left to the user: they
- * decide what goes into the project.
+ * decide what goes into the project. A directory that can have changesets
+ * may still have none for a project, for example one outside git or a
+ * folder with changesets turned off; the tools then refuse that project.
  */
 export function registerChangeSetTools(
   server: McpServer,
@@ -78,7 +77,7 @@ export function registerChangeSetTools(
     'start_changeset',
     {
       description:
-        "Start a changeset in a project and make it the user's active one. From then on, your reads and writes in that project go to the changeset instead of the project, until the user merges or discards it, or works in the project again. Start one only when the user asks for it.",
+        "Start a changeset in a project and make it the user's active one. From then on, your reads and writes in that project go to the changeset instead of the project, until the user merges or discards it, or works in the project again. The user's other agents and the app share the active changeset, so the writes of all of them go to it. Start one only when the user asks for it.",
       inputSchema: {
         projectPrefix: projectPrefixParam,
         title: z.string().describe('What the changeset is for'),
@@ -86,6 +85,13 @@ export function registerChangeSetTools(
     },
     async ({ projectPrefix, title }, extra) => {
       try {
+        // Only a user has an active changeset; a connector always works in
+        // the project, so its writes could never go to the changeset.
+        if (callerOf(extra).kind !== 'user') {
+          throw new Error(
+            'A connector works in the project itself; it cannot have an active changeset',
+          );
+        }
         const changeSets = await resolveChangeSets(
           directory,
           projectPrefix,

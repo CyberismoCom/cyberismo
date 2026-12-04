@@ -5,11 +5,11 @@
 // user's active changeset: an agent works where its user works.
 
 import { execFile } from 'node:child_process';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type {
@@ -31,6 +31,9 @@ import {
 } from './helpers/open-test-workspace.js';
 
 const run = promisify(execFile);
+
+// Each test starts a changeset: a branch, a worktree and commits.
+const CHANGESET_TESTS = { timeout: 30_000 };
 
 const OTHER_USER: McpUser = {
   id: 'other-user',
@@ -128,7 +131,7 @@ const git = async (...args: string[]) =>
 const content = async (cardKey: string, as: Client = client) =>
   (await call('get_card', { cardKey, raw: true }, as)).card.content;
 
-describe('start_changeset', () => {
+describe('start_changeset', CHANGESET_TESTS, () => {
   test("starts a changeset and makes it the user's active one", async () => {
     const { changeSet } = await call('start_changeset', { title: 'Work' });
     expect(changeSet).toEqual({
@@ -153,9 +156,25 @@ describe('start_changeset', () => {
   });
 
   test('refuses an empty title', async () => {
-    expect(await fail('start_changeset', { title: '' })).toMatch(
-      /^Error starting changeset: /,
+    expect(await fail('start_changeset', { title: ' ' })).toBe(
+      'Error starting changeset: A changeset needs a title',
     );
+  });
+
+  test('refuses a connector, which always works in the project', async () => {
+    const connector = await connect(directory, {
+      ...OTHER_USER,
+      kind: 'connector',
+    });
+    const result = await connector.callTool({
+      name: 'start_changeset',
+      arguments: { projectPrefix: 'test', title: 'Work' },
+    });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(
+      'Error starting changeset: A connector works in the project itself; it cannot have an active changeset',
+    );
+    expect(await git('branch', '--list', 'cyberismo/changesets/*')).toBe('');
   });
 
   test('says which projects there are for an unknown one', async () => {
@@ -170,7 +189,7 @@ describe('start_changeset', () => {
   });
 });
 
-describe('get_changeset', () => {
+describe('get_changeset', CHANGESET_TESTS, () => {
   test('says there is none when the user works in the project', async () => {
     expect(await call('get_changeset')).toEqual({
       success: true,
@@ -224,6 +243,7 @@ describe('get_changeset', () => {
 
   test('shows a changeset by its id, also one the user does not work in', async () => {
     const { changeSet } = await call('start_changeset', { title: 'Work' });
+    await call('edit_card_content', { cardKey: alpha, content: 'Changed' });
     const other = await connect(directory, OTHER_USER);
     const shown = await call('get_changeset', { id: changeSet.id }, other);
     expect(shown.changeSet).toMatchObject({
@@ -231,12 +251,18 @@ describe('get_changeset', () => {
       owner: TEST_USER.name,
       active: false,
     });
-    expect(shown.changes.cards).toEqual([]);
+    expect(shown.changes.cards).toEqual([
+      expect.objectContaining({
+        key: alpha,
+        contentChanged: true,
+        changes: ['Edit content'],
+      }),
+    ]);
   });
 
   test('refuses an unknown id', async () => {
-    expect(await fail('get_changeset', { id: 'zzzzzzzz' })).toMatch(
-      /^Error reading changeset: /,
+    expect(await fail('get_changeset', { id: 'zzzzzzzz' })).toBe(
+      "Error reading changeset: Changeset 'zzzzzzzz' not found",
     );
   });
 
@@ -262,7 +288,7 @@ describe('get_changeset', () => {
   });
 });
 
-describe('the active changeset', () => {
+describe('the active changeset', CHANGESET_TESTS, () => {
   test('takes the writes of the tools, and the project keeps its own', async () => {
     const head = await git('rev-parse', 'HEAD');
     const before = (await ws.cards.details(alpha)).content;
@@ -324,6 +350,25 @@ describe('the active changeset', () => {
     ]);
   });
 
+  test('does not hide the project when it cannot be read', async () => {
+    await call('start_changeset', { title: 'Work' });
+    await writeFile(
+      join(project.path, '.git', 'cyberismo', 'projects', '%2F', 'active.json'),
+      '{',
+    );
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const listed = await call('list_projects');
+      expect(listed.projects).toEqual([{ prefix: 'test', name: 'test' }]);
+      expect(logged).toHaveBeenCalledWith(
+        "Could not read the active changeset in project 'test':",
+        expect.any(Error),
+      );
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   test('is read by the resources', async () => {
     await call('start_changeset', { title: 'Work' });
     await call('edit_card_metadata', {
@@ -339,7 +384,7 @@ describe('the active changeset', () => {
   });
 });
 
-describe('without changesets in the directory', () => {
+describe('without changesets in the directory', CHANGESET_TESTS, () => {
   test('has no changeset tools and lists projects as they are', async () => {
     const plain = {
       list: () => directory.list(),
@@ -358,7 +403,7 @@ describe('without changesets in the directory', () => {
   });
 });
 
-describe('prompts', () => {
+describe('prompts', CHANGESET_TESTS, () => {
   test("are read from the user's active changeset", async () => {
     const opened: (OpenOptions | undefined)[] = [];
     const stub = {

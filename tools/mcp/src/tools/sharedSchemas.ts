@@ -3,6 +3,10 @@
 
 import { z } from 'zod';
 
+export const projectPrefixParam = z
+  .string()
+  .describe('Project prefix. Call list_projects to see available projects.');
+
 export const resourceNameRegex = (...types: string[]) =>
   new RegExp(`^[^/]+/(${types.join('|')})/[^/]+$`);
 

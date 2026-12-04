@@ -74,6 +74,8 @@ The server opens the projects in the current folder, like `cyberismo app`. Optio
 
 Use stdio when an agent works without a person at the keyboard, or when several agents work in parallel, each in its own folder or git worktree. Use the app when you also want to look at the projects in a browser.
 
+Every stdio server acts as the same local user, and the changesets of a git repository, with the user's active one, are kept for the whole repository and not for each git worktree of it. So when one agent starts a changeset, the writes of all agents and of the app in that project go to it, also from another git worktree of the repository. Agents that work in parallel in git worktrees should therefore not start changesets.
+
 ---
 
 ## HTTP Protocol Details
@@ -163,6 +165,8 @@ The MCP server exposes the following tools:
 ### Changesets
 
 A changeset holds changes apart from the project until the user merges it. When the user has an active changeset in a project, every tool, resource and prompt of that project reads and writes the changeset, not the project, and `list_projects` names it. The user and their agents share the active changeset. Merging, discarding and reviewing a changeset are left to the user.
+
+A connector always works in the project itself, so `start_changeset` refuses it. A project that is not in a git repository, or a server with changesets turned off, has no changesets: both tools then refuse the project.
 
 | Tool              | Description                                                                    |
 | ----------------- | ------------------------------------------------------------------------------ |

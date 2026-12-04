@@ -17,12 +17,16 @@ let client: Client;
 
 /**
  * The project's directory, also listing a project that does not open,
- * simulating a multi-project deployment.
+ * simulating a multi-project deployment. It forwards `changeSets`, so that
+ * list_projects asks each listed project for its active changeset.
  */
 function multiProjectDirectory(cmd: Workspace): ProjectDirectory {
   const directory = directoryOf(cmd);
   return {
-    open: (prefix, actor, identity) => directory.open(prefix, actor, identity),
+    open: (prefix, actor, identity, options) =>
+      directory.open(prefix, actor, identity, options),
+    changeSets: (prefix, actor, identity) =>
+      directory.changeSets!(prefix, actor, identity),
     list: async () => [
       ...(await directory.list()),
       { prefix: 'other', name: 'Other project' },

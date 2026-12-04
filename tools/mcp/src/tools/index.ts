@@ -19,6 +19,7 @@ import {
 } from '../lib/resolve-project.js';
 
 import {
+  projectPrefixParam,
   resourceNameRegex,
   BASE_PROPERTY_KEYS,
   changeOperationSchema,
@@ -33,10 +34,6 @@ const QUERY_NAMES = ['card', 'tree'] as const;
 // Said when the user has an active changeset in a listed project.
 const ACTIVE_CHANGESET_NOTE =
   'In a project with an activeChangeSet, your reads and writes go to that changeset, not to the project itself. The user reviews the changeset and merges it into the project. Use get_changeset to see what it changes.';
-
-const projectPrefixParam = z
-  .string()
-  .describe('Project prefix. Call list_projects to see available projects.');
 
 /**
  * Rejects a content 'change' whose target is given but is not the file's

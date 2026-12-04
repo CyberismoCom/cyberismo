@@ -30,7 +30,8 @@ function textResult(text: string, description?: string): GetPromptResult {
 }
 
 // The caller's handle over a listed project, or over their active changeset
-// in it, as the tools have; none if the project has gone since.
+// in it, as the tools have; none if the project has gone since, or does not
+// open. The latter is logged, so that one project cannot hide the others.
 async function listedWorkspace(
   directory: ProjectDirectory,
   prefix: string,
@@ -42,10 +43,10 @@ async function listedWorkspace(
       target: 'active',
     });
   } catch (error) {
-    if (error instanceof ProjectNotFoundError) {
-      return undefined;
+    if (!(error instanceof ProjectNotFoundError)) {
+      console.error(`Could not open project '${prefix}':`, error);
     }
-    throw error;
+    return undefined;
   }
 }
 

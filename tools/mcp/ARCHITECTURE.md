@@ -26,7 +26,9 @@ those live in data-handler.
 
 - Adapter only: tool input -> Workspace call -> rendered text for an agent. No business rules or defaults.
 - The acting user comes from `McpUser` via `resolve-project.ts`; a tool never picks a project on its own.
-- A tool, resource or prompt opens a project with the target `'active'`: it works in the user's active changeset when there is one, as the user does. Only `start_changeset` and `get_changeset` act on changesets; merging and discarding are the user's.
+- A tool, resource or prompt opens a project with the target `'active'`: it works in the user's active changeset when there is one, as the user does. Only `start_changeset` and `get_changeset` act on changesets; merging and discarding are the user's. A connector always works in the project, so `start_changeset` refuses it.
+- The changeset tools are registered when the directory has a `changeSets` method. `LocalFolder` always has one, so a project without changesets (outside git, or changesets turned off) is refused per call.
+- One project cannot hide the others: `list_projects` lists a project whose changesets cannot be read without an active changeset, and the prompts leave out a project that does not open. Both log the error.
 - Write tools go through the same Workspace operations as every other adapter, so they obey the same guards.
 - Adapter tests check mapping (input, Workspace call, rendered result), not domain behaviour.
 

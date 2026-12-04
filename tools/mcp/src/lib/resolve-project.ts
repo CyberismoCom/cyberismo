@@ -106,8 +106,9 @@ export async function resolveChangeSets(
 /**
  * The active changeset of the caller in the project with `prefix`.
  * @returns undefined when the caller works in the project itself, the
- *   project cannot have changesets, or the project has gone since it was
- *   listed.
+ *   project cannot have changesets, the project has gone since it was
+ *   listed, or its changesets cannot be read. The last is logged, so that
+ *   one project cannot hide the others.
  */
 export async function activeChangeSetOf(
   directory: ProjectDirectory,
@@ -119,10 +120,13 @@ export async function activeChangeSetOf(
       await directory.changeSets?.(prefix, actor, identity)
     )?.active();
   } catch (error) {
-    if (error instanceof ProjectNotFoundError) {
-      return undefined;
+    if (!(error instanceof ProjectNotFoundError)) {
+      console.error(
+        `Could not read the active changeset in project '${prefix}':`,
+        error,
+      );
     }
-    throw error;
+    return undefined;
   }
 }
 
