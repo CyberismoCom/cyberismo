@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import * as treeService from './service.js';
 import { isSSGContext } from 'hono/ssg';
 import type { AppContext } from '../../types.js';
 import { UserRole } from '../../types.js';
@@ -28,13 +27,16 @@ router.get('/', requireRole(UserRole.Reader), async (c: AppContext) => {
   const ws = c.get('ws');
   const tree = c.get('tree');
 
-  const response = await treeService.getCardTree(
-    ws,
-    isSSGContext(c),
-    tree?.cardKey,
-    tree?.recursive,
-    tree?.includeHidden,
-  );
+  const isSsg = isSSGContext(c);
+  // The app filters hidden cards from its navigation tree itself, and shows
+  // the way to a hidden card, so it gets them all; a static site holds only
+  // the exported cards, so the hidden ones only when they are included.
+  const response = await ws.cards.tree({
+    context: isSsg ? 'exportedSite' : 'localApp',
+    cardKey: tree?.cardKey,
+    recursive: tree?.recursive,
+    includeHidden: isSsg ? tree?.includeHidden : true,
+  });
   return c.json(response);
 });
 

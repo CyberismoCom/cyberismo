@@ -3,7 +3,7 @@
 
 import { Hono } from 'hono';
 import { ssgParams } from 'hono/ssg';
-import * as resourceService from './service.js';
+import { resourceName, resourceNameToString } from '@cyberismo/data-handler';
 import type { AppContext, ResourceValidationResponse } from '../../types.js';
 import { UserRole } from '../../types.js';
 import { resourceParamsSchema } from '../../common/validationSchemas.js';
@@ -90,8 +90,9 @@ router.get(
     const ws = c.get('ws');
     const resourceParams = c.req.valid('param');
 
-    const response: ResourceValidationResponse =
-      await resourceService.validateResource(ws, resourceParams);
+    const response: ResourceValidationResponse = {
+      errors: await ws.resources.validate(resourceNameToString(resourceParams)),
+    };
     return c.json(response);
   },
 );
@@ -103,7 +104,10 @@ router.delete(
   async (c) => {
     const ws = c.get('ws');
     const resourceParams = c.req.valid('param');
-    await resourceService.deleteResource(ws, resourceParams);
+    await ws.resources.remove(
+      resourceNameToString(resourceParams),
+      resourceParams.type,
+    );
     return c.json({
       message: 'Resource deleted',
     });
@@ -160,8 +164,11 @@ router.get(
   '/:prefix/workflows/:identifier/graph',
   requireRole(UserRole.Reader),
   ssgParams(async (c: AppContext) => {
-    const ws = c.get('ws');
-    return resourceService.listWorkflowGraphParams(ws);
+    const workflows = await c.get('ws').resources.list('workflows');
+    return workflows.map((name) => {
+      const { prefix, identifier } = resourceName(name);
+      return { prefix, identifier };
+    });
   }),
   zValidator('param', prefixIdentifierParamsSchema),
   zValidator('query', workflowGraphQuerySchema),
@@ -170,7 +177,15 @@ router.get(
     const { prefix, identifier } = c.req.valid('param');
     const { card } = c.req.valid('query');
     const workflowName = `${prefix}/workflows/${identifier}`;
-    const svg = await resourceService.getWorkflowGraph(ws, workflowName, card);
+    // One consistency window, so the highlighted state matches the diagram
+    // even if the card is being transitioned concurrently.
+    const svg = await ws.consistent(async () => {
+      await ws.resources.show(workflowName, 'workflows');
+      const currentState = card
+        ? (await ws.cards.details(card)).metadata?.workflowState
+        : undefined;
+      return ws.queries.runWorkflowGraph(workflowName, { currentState });
+    });
     return c.json({ svg });
   },
 );
@@ -249,13 +264,15 @@ router.post(
   async (c) => {
     const ws = c.get('ws');
     const { prefix, identifier } = c.req.valid('param');
-    const body = c.req.valid('json');
+    const { cardKey, skillContent, skillQuery } = c.req.valid('json');
     const skillName = `${prefix}/skills/${identifier}`;
-    const instructions = await resourceService.previewSkill(
-      ws,
-      skillName,
-      body,
-    );
+    // Unlike the MCP `get_skill` tool, the preview does not require the skill
+    // to be enabled; unsaved editor content is rendered when given.
+    const instructions = await ws.resources.skillPreview(skillName, {
+      cardKey,
+      skillContent,
+      skillQuery,
+    });
     return c.json({ instructions });
   },
 );
@@ -270,7 +287,9 @@ router.post(
     const resourceParams = c.req.valid('param');
     const { updateKey, operation } = c.req.valid('json');
 
-    await resourceService.updateResourceWithOperation(ws, resourceParams, {
+    await ws.changes.apply({
+      kind: 'edit',
+      target: resourceParams,
       updateKey,
       operation,
     });

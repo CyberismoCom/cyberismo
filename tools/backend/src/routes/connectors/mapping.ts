@@ -1,22 +1,23 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { Workspace } from '@cyberismo/data-handler';
+import type { QueryResult } from '@cyberismo/model';
 
-export interface ExternalItem {
+interface ExternalItem {
   key: string;
   title: string;
 }
 
-export interface Connector {
+interface Connector {
   name: string;
   displayName: string;
   items: ExternalItem[];
 }
 
-export async function getConnectors(ws: Workspace): Promise<Connector[]> {
-  const results = await ws.queries.runQuery('connectors');
-
+/** Groups the flat rows of the connectors query into connectors with their items. */
+export function toConnectors(
+  results: QueryResult<'connectors'>[],
+): Connector[] {
   // Separate connectors from items based on type field
   const connectorsMap = new Map<string, Connector>();
   const items: { connector: string; key: string; title: string }[] = [];

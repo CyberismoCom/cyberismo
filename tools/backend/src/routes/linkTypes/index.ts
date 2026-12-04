@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import * as linkTypeService from './service.js';
 import { createLinkTypeSchema } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
 import { UserRole } from '../../types.js';
@@ -27,8 +26,7 @@ const router = new Hono();
 router.get('/', requireRole(UserRole.Reader), async (c) => {
   const ws = c.get('ws');
 
-  const linkTypes = await linkTypeService.getLinkTypes(ws);
-  return c.json(linkTypes);
+  return c.json(await ws.resources.contents('linkTypes'));
 });
 
 /**
@@ -64,7 +62,7 @@ router.post(
     const ws = c.get('ws');
     const { identifier } = c.req.valid('json');
 
-    await linkTypeService.createLinkType(ws, identifier);
+    await ws.resources.create(identifier, 'linkTypes', {});
     return c.json({ message: 'Link type created successfully' });
   },
 );
