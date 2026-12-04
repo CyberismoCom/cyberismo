@@ -7,9 +7,32 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 // IANA time zone that dates of that time are in.
 const frozen = new AsyncLocalStorage<{ at: number; timeZone: string }>();
 
-/** The IANA time zone of this process. */
+/**
+ * The time zone of this process: its IANA name or, when Intl does not know
+ * it, its offset from UTC now, such as "+02:00". Intl does not know the zone
+ * when TZ is empty or a POSIX rule, for example.
+ */
 export function localTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // The type says string, but Intl gives undefined for a zone it cannot name.
+  const name: string | undefined =
+    Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (name !== undefined && knownTimeZone(name)) {
+    return name;
+  }
+  const offset = -new Date().getTimezoneOffset();
+  const hours = String(Math.trunc(Math.abs(offset) / 60)).padStart(2, '0');
+  const minutes = String(Math.abs(offset) % 60).padStart(2, '0');
+  return `${offset < 0 ? '-' : '+'}${hours}:${minutes}`;
+}
+
+// Whether Intl can give dates in a time zone; it cannot in "Etc/Unknown".
+function knownTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -38,24 +61,13 @@ export function frozenTimeZone(): string | undefined {
 /**
  * Runs `fn` with the clock frozen at `at`.
  * @param at Time that now() gives inside `fn`.
- * @param timeZone IANA time zone of the dates of `at`; the process's when
- *   left out.
+ * @param timeZone Time zone of the dates of `at`.
  * @param fn Work to run.
  */
-export function runAt<T>(at: Date, fn: () => Promise<T>): Promise<T>;
 export function runAt<T>(
   at: Date,
   timeZone: string,
   fn: () => Promise<T>,
-): Promise<T>;
-export function runAt<T>(
-  at: Date,
-  timeZoneOrFn: string | (() => Promise<T>),
-  maybeFn?: () => Promise<T>,
 ): Promise<T> {
-  const [timeZone, fn] =
-    typeof timeZoneOrFn === 'function'
-      ? [localTimeZone(), timeZoneOrFn]
-      : [timeZoneOrFn, maybeFn!];
   return frozen.run({ at: at.getTime(), timeZone }, fn);
 }

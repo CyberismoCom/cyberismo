@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { clingoLogicBackend } from '../../src/infra/logic/clingo-backend.js';
-import { runAt } from '../../src/shared/utils/clock.js';
+import { localTimeZone, runAt } from '../../src/shared/utils/clock.js';
 
 import { describeLogicBackendContract } from './contract.js';
 
@@ -24,7 +24,9 @@ describe('clingo date functions', () => {
     const at = new Date(2026, 0, 15, 12);
     const days = Math.floor((at.getTime() - Date.UTC(2026, 0, 10)) / 86400000);
     try {
-      const { answers } = await runAt(at, () => backend.query(query));
+      const { answers } = await runAt(at, localTimeZone(), () =>
+        backend.query(query),
+      );
       expect(answers[0].split('\n').sort()).toEqual([
         'day("2026-01-15")',
         `days(${days})`,
