@@ -185,7 +185,9 @@ describe('rebuild', { timeout: 60_000 }, () => {
     const opened = await open();
     const [create, edit] = await opened.steps();
 
-    const result = await rebuildOf(opened, { drop: [create.ops[0].id] });
+    const result = await rebuildOf(opened, {
+      drop: async () => [create.ops[0].id],
+    });
 
     expect(result).toMatchObject({
       status: 'updated',

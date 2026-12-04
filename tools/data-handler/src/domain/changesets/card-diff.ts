@@ -1,12 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type {
-  CardDiff,
-  CardSnapshot,
-  ContentLine,
-  JsonValue,
-} from '@cyberismo/model';
+import type { CardDiff, CardSnapshot, ContentLine } from '@cyberismo/model';
 import type { GitHistory } from '../../infra/git/git-history.js';
 import { compareText } from '../../shared/utils/common-utils.js';
 import { CARD_CONTENT_FILE } from '../../state/cards/card-tree-scan.js';
@@ -100,7 +95,7 @@ export async function cardSnapshots(
     const text = at < 0 ? null : found[at];
     const snapshot: CardSnapshot | null = metadata
       ? {
-          metadata: metadata as unknown as { [key: string]: JsonValue },
+          metadata,
           content: (text ?? '').replace(/\r\n/g, '\n'),
         }
       : null;

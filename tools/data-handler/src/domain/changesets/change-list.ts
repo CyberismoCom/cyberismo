@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { createHash } from 'node:crypto';
-
 import type {
   CardChange,
   CardMetadata,
@@ -18,7 +16,7 @@ import { CONFIGURATION_FILE } from '../../infra/paths/project-paths.js';
 import { compareText } from '../../shared/utils/common-utils.js';
 import { cardFileOf, resourceFileOf } from './card-paths.js';
 import { opSummary } from './describe.js';
-import { canonicalJson } from './slot-ids.js';
+import { canonicalJson, sha1 } from './slot-ids.js';
 import { SlotReader, type TreeCard } from './slots.js';
 
 /** A card change before its review marks and the project's state are known. */
@@ -38,16 +36,15 @@ export interface ChangeListCore {
   settingsChanged: boolean;
   /** The steps the list was made from, oldest first. */
   steps: Step[];
-  /** Title of a card at the head, or at the base for a card gone since. */
-  titleOf(cardKey: string): string | undefined;
+  /**
+   * Titles of the changed cards and of the cards the ops name: at the head,
+   * or at the base for a card gone since.
+   */
+  titles: ReadonlyMap<string, string>;
 }
 
 // Metadata that every write changes, or that the change shows apart
 const IGNORED_FIELDS = new Set(['lastUpdated', 'links', 'rank']);
-
-function sha1(text: string): string {
-  return createHash('sha1').update(text).digest('hex');
-}
 
 // Whether two maps hold the same entries.
 function sameEntries(a: Map<string, string>, b: Map<string, string>) {
@@ -82,17 +79,21 @@ function parentName(reader: SlotReader, card: Readonly<TreeCard>): string {
     : container;
 }
 
+// Metadata read from JSON holds JSON values only.
 function fieldDiff(
-  before: Record<string, JsonValue>,
-  after: Record<string, JsonValue>,
+  before: CardMetadata | undefined,
+  after: CardMetadata | undefined,
 ): CardChange['fields'] {
-  const names = new Set([...Object.keys(before), ...Object.keys(after)]);
+  const names = new Set([
+    ...Object.keys(before ?? {}),
+    ...Object.keys(after ?? {}),
+  ]);
   return [...names]
     .filter((name) => !IGNORED_FIELDS.has(name))
     .sort(compareText)
     .flatMap((name) => {
-      const was = before[name] ?? null;
-      const is = after[name] ?? null;
+      const was = (before?.[name] ?? null) as JsonValue;
+      const is = (after?.[name] ?? null) as JsonValue;
       return canonicalJson(was) === canonicalJson(is)
         ? []
         : [{ name, before: was, after: is }];
@@ -168,9 +169,11 @@ function opsByCard(
 
 /**
  * The fingerprint of a card's change: what the changeset does to the card,
- * with the content and the attachments it ends with, so that a card changed
- * again has another one. Its ops, its paths and its review are left out:
- * an update that makes the same change elsewhere keeps it.
+ * with the content and the attachments it changes, as they are before and
+ * after, so that a card changed again has another one. Its ops, its paths
+ * and its review are left out, and so is what the changeset leaves as it
+ * is, such as content it does not change: an update in which the project
+ * changed only that, or moved a card above it, keeps it.
  */
 export function changeFingerprint(
   change: Omit<CardChangeCore, 'fingerprint'>,
@@ -184,14 +187,15 @@ export function changeFingerprint(
     canonicalJson({
       kind: change.kind,
       template: change.template ?? null,
-      title: change.title,
       parent: change.parent ?? null,
       fields: change.fields,
       contentChanged: change.contentChanged,
       reordered: change.reordered,
-      links: change.links as unknown as JsonValue,
+      links: change.links,
       attachments: change.attachments,
-      content: [before?.content ?? null, after?.content ?? null],
+      content: change.contentChanged
+        ? [before?.content ?? null, after?.content ?? null]
+        : null,
       files,
     }),
   );
@@ -222,17 +226,12 @@ function cardChange(
         ? 'moved'
         : 'modified';
   const container = (after && head.containerOf(key)) ?? base.containerOf(key);
-  const fields = fieldDiff(
-    (before ?? {}) as unknown as Record<string, JsonValue>,
-    (after ?? {}) as unknown as Record<string, JsonValue>,
-  );
+  const fields = fieldDiff(before, after);
   const links = linkDiff(before?.links, after?.links);
   const attachments = attachmentDiff(was?.attachments, is?.attachments);
   const contentChanged = (was?.content ?? null) !== (is?.content ?? null);
   const reordered =
-    kind !== 'created' &&
-    kind !== 'deleted' &&
-    (before as CardMetadata).rank !== (after as CardMetadata).rank;
+    kind !== 'created' && kind !== 'deleted' && before?.rank !== after?.rank;
   const reviewable =
     kind !== 'modified' ||
     fields.length > 0 ||
@@ -302,8 +301,12 @@ export async function computeChangeList(
   );
   await before.load([], [...keys, ...named]);
   await after.load([], [...keys, ...named]);
-  const titleOf = (key: string) => after.titleOf(key) ?? before.titleOf(key);
-  const ops = opsByCard(steps, titleOf);
+  const titles = new Map<string, string>();
+  for (const key of new Set([...keys, ...named])) {
+    const title = after.titleOf(key) ?? before.titleOf(key);
+    if (title !== undefined) titles.set(key, title);
+  }
+  const ops = opsByCard(steps, (key) => titles.get(key));
   const cards = keys
     .flatMap(
       (key) => cardChange(key, { before, after }, ops.get(key) ?? []) ?? [],
@@ -331,7 +334,7 @@ export async function computeChangeList(
     });
   }
   resources.sort((a, b) => compareText(a.path, b.path));
-  return { base, head, cards, resources, settingsChanged, steps, titleOf };
+  return { base, head, cards, resources, settingsChanged, steps, titles };
 }
 
 /**

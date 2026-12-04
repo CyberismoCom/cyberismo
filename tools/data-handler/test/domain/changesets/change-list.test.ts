@@ -78,7 +78,7 @@ async function repository() {
   };
 }
 
-describe('computeChangeList', { timeout: 60_000 }, () => {
+describe('computeChangeList', { timeout: 30_000 }, () => {
   it('leaves out cards where only bookkeeping differs', async () => {
     const repo = await repository();
     await repo.card('cardRoot/demo_1', 'One');
@@ -189,6 +189,33 @@ describe('computeChangeList', { timeout: 60_000 }, () => {
     expect(resources).toEqual([]);
   });
 
+  it('leaves out a card that moved only with a card above it', async () => {
+    const repo = await repository();
+    await repo.card('cardRoot/demo_1', 'Moves');
+    await repo.card('cardRoot/demo_1/c/demo_2', 'Under it');
+    await repo.card('cardRoot/demo_1/c/demo_3', 'Edited', {}, 'Old\n');
+    await repo.card('cardRoot/demo_4', 'Holder');
+    const base = await repo.commit('Base');
+    await repo.write('cardRoot/demo_1/c/demo_3/index.adoc', 'New\n');
+    const edited = await repo.commit('Edit');
+    await repo.move('cardRoot/demo_1', 'cardRoot/demo_4/c/demo_1');
+    const head = await repo.commit('Move');
+
+    const { cards } = await repo.list(base, head);
+
+    expect(cards.map(({ key, kind }) => ({ key, kind }))).toEqual([
+      { key: 'demo_1', kind: 'moved' },
+      { key: 'demo_3', kind: 'modified' },
+    ]);
+    // The edited card is the same change wherever it is
+    const [before] = (await repo.list(base, edited)).cards;
+    expect(cards[1]).toMatchObject({
+      path: 'cardRoot/demo_4/c/demo_1/c/demo_3',
+      previousPath: 'cardRoot/demo_1/c/demo_3',
+      fingerprint: before.fingerprint,
+    });
+  });
+
   it('lists changed resources and settings apart from the cards', async () => {
     const repo = await repository();
     await repo.write('.cards/local/fieldTypes/owner.json', '{"a":1}');
@@ -219,7 +246,10 @@ describe('computeChangeList', { timeout: 60_000 }, () => {
     ]);
     expect(list.cards).toEqual([]);
   });
+});
 
+// Hundreds of card folders in git take longer than the other cases.
+describe('computeChangeList at scale', { timeout: 60_000 }, () => {
   it('counts 300 changed cards once, in the order of their paths', async () => {
     const repo = await repository();
     const key = (n: number) => `demo_${String(n).padStart(4, '0')}`;

@@ -5,6 +5,7 @@ import { SCHEMA_VERSION } from '@cyberismo/migrations';
 import type {
   ActorRef,
   JsonValue,
+  OpKind,
   ProjectCommit,
   QuestionId,
   RecordedOp,
@@ -26,7 +27,7 @@ import {
   CARD_METADATA_FILE,
 } from '../../state/cards/card-tree-scan.js';
 import { overlappingChanges } from './content-overlap.js';
-import { closure, Dependencies } from './dependencies.js';
+import { closure, Dependencies, hasEffects } from './dependencies.js';
 import { describeOp, opSummary } from './describe.js';
 import {
   cardSlot,
@@ -97,20 +98,25 @@ interface Question {
   failure?: Failure;
 }
 
-// Op kinds that run no hooks: when the project made the same change, they
-// have nothing left to do.
-const CONVERGING = new Set<string>([
-  'cards.edit',
-  'cards.editField',
-  'cards.addLabel',
-  'cards.removeLabel',
-  'cards.addLink',
-  'cards.removeLink',
-  'cards.removeAttachment',
-  'settings.setName',
-  'settings.setDescription',
-  'settings.setCategory',
+// Op kinds that run no hooks but are made again even when the project made
+// the same change: a move or a rank places a card among siblings that the
+// project may have changed, and adding or renaming an attachment makes a
+// file.
+const NOT_CONVERGING = new Set<OpKind>([
+  'cards.move',
+  'cards.rankAfter',
+  'cards.rankFirst',
+  'cards.rebalance',
+  'cards.rebalanceAll',
+  'cards.addAttachment',
+  'cards.renameAttachment',
 ]);
+
+// Whether ops of a kind have nothing left to do when the project made the
+// same change: those that run no hooks, but for the ones above.
+function converging(kind: OpKind): boolean {
+  return !hasEffects(kind) && !NOT_CONVERGING.has(kind);
+}
 
 // The questions that 'apply' can answer: the others are about what cannot
 // be made.
@@ -382,7 +388,7 @@ export class Classifier {
     const edit =
       op.kind === 'changes.apply' &&
       (op.args[0] as { kind?: string } | null)?.kind === 'edit';
-    if ((!CONVERGING.has(op.kind) && !edit) || op.writes.length === 0) {
+    if ((!converging(op.kind) && !edit) || op.writes.length === 0) {
       return false;
     }
     return op.writes.every(

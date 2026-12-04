@@ -6,7 +6,8 @@ import { slotCards } from './slots.js';
 import { cardSlot } from './slot-ids.js';
 
 // Op kinds that set off no hooks, actions or cascades: the other cards they
-// touch, such as the target of a link, keep their state.
+// touch, such as the target of a link, keep their state. Which ops converge
+// with the project (classify.ts) is told from this list too.
 const NO_EFFECTS = new Set<OpKind>([
   'cards.move',
   'cards.rankAfter',

@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { createHash } from 'node:crypto';
-
 import type {
   CardMetadata,
   ExternalLink,
@@ -26,6 +24,7 @@ import {
   parseLinkSlot,
   parseResourceSlot,
   parseTemplateSlot,
+  sha1,
   type CardPart,
 } from './slot-ids.js';
 
@@ -49,8 +48,6 @@ export interface TreeCard {
   attachments: Map<string, string>;
   children: string[];
 }
-
-type CardEntry = TreeCard;
 
 // A resource as the tree of a commit has it: its files, relative to its
 // type folder, with their object ids.
@@ -82,10 +79,6 @@ function linkHolder(link: { source: string; destination: string }): string {
   return isExternalItemKey(link.source) ? link.destination : link.source;
 }
 
-function sha1(text: string): string {
-  return createHash('sha1').update(text).digest('hex');
-}
-
 /**
  * Reads the values of slots from the tree of one commit: what a conflict
  * of an update is about, as git has it, whatever the changeset's checkout
@@ -93,7 +86,7 @@ function sha1(text: string): string {
  * `value`; index.json and resource files are read in one batch per load.
  */
 export class SlotReader {
-  private readonly cards = new Map<string, CardEntry>();
+  private readonly cards = new Map<string, TreeCard>();
   private readonly resources = new Map<string, ResourceEntry>();
   private readonly metadata = new Map<string, CardMetadata | null>();
   private readonly resourceJson = new Map<string, JsonValue | null>();
@@ -150,7 +143,7 @@ export class SlotReader {
     folder: string;
     container: string;
     parent?: string;
-  }): CardEntry {
+  }): TreeCard {
     let entry = this.cards.get(card.key);
     if (!entry) {
       entry = {

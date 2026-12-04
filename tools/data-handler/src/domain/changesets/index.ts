@@ -26,7 +26,12 @@ export {
   replayNotices,
   transitionOf,
 } from './replay.js';
-export { cardHistory, markFingerprint, reviewed } from './review.js';
-export { planRevert } from './revert-plan.js';
+export {
+  cardHistory,
+  markFingerprint,
+  reviewed,
+  type Rebuilt,
+} from './review.js';
+export { planRevert, type RevertPlanned } from './revert-plan.js';
 export { cardSlot } from './slot-ids.js';
 export { SlotReader } from './slots.js';

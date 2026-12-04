@@ -70,6 +70,7 @@ import {
   rebuild,
   scanSteps,
   type CheckedSteps,
+  type RebuildOptions,
 } from './rebuild.js';
 import {
   ensureWorktree,
@@ -662,17 +663,27 @@ export class ChangeSetManager {
   /**
    * Marks a changed card of an open changeset reviewed as it is now, or
    * takes its mark back. The mark lapses when the card's change changes.
+   * @param fingerprint The fingerprint of the card's change as the reviewer
+   *   saw it; when it is given, a card changed since is not marked.
    * @throws ChangeSetNotFoundError, ChangeSetClosedError
    * @throws CardUnchangedError if the changeset does not change the card.
+   * @throws ReviewStaleError if the card changed after the reviewer saw it.
    */
   public async markReviewed(
     actor: ActorRef,
     id: string,
     cardKey: string,
     isReviewed: boolean,
+    fingerprint?: string,
   ): Promise<void> {
     const marked = await this.store.serially(async () =>
-      this.review.mark(await this.openRecordOf(id), cardKey, isReviewed, actor),
+      this.review.mark(
+        await this.openRecordOf(id),
+        cardKey,
+        isReviewed,
+        actor,
+        fingerprint,
+      ),
     );
     if (marked) {
       this.emit('reviewed', id, actor);
@@ -717,18 +728,14 @@ export class ChangeSetManager {
     planId: string,
     decisions: Record<QuestionId, StopChoice> = {},
   ): Promise<UpdateResult> {
-    let reported = false;
-    const run = this.store.serially(async () => {
-      await this.reconcile(id);
-      const record = await this.openRecordOf(id);
-      this.running.set(id, undefined);
-      try {
-        const checkout = await this.acquire(id);
-        const result = await rebuild(checkout, {
-          base: record.base,
+    return this.rebuildAs(
+      actor,
+      id,
+      'reverted',
+      async (record, rebuildWith) => {
+        const result = await rebuildWith(async () => ({
           onto: record.base,
           mode: 'revert',
-          actor,
           // Planned again once the writes on the changeset have ended, so
           // that the ops left out are those of the plan asked for
           drop: async (checked) => {
@@ -743,33 +750,13 @@ export class ChangeSetManager {
             return drop;
           },
           decisions,
-          store: this.store,
-          main: this.main,
-          onProgress: (progress) => {
-            reported = true;
-            this.tell(id, actor, progress);
-          },
-        });
+        }));
         if (result.status === 'updated') {
           await this.review.clearMark(record, cardKey, actor);
         }
         return result;
-      } finally {
-        this.running.delete(id);
-        this.told.delete(id);
-      }
-    });
-    let result: UpdateResult;
-    try {
-      result = await run;
-    } catch (error) {
-      if (reported) {
-        this.emit('stopped', id, actor);
-      }
-      throw error;
-    }
-    this.emit(result.status === 'updated' ? 'reverted' : 'stopped', id, actor);
-    return result;
+      },
+    );
   }
 
   /**
@@ -793,41 +780,75 @@ export class ChangeSetManager {
     id: string,
     decisions: Record<QuestionId, StopChoice> = {},
   ): Promise<UpdateResult> {
-    let reported = false;
-    const run = this.store.serially(async () => {
-      await this.reconcile(id);
-      const record = await this.openRecordOf(id);
+    return this.rebuildAs(actor, id, 'updated', async (record, rebuildWith) => {
       const onto = await this.committedProjectHead();
       if (onto === record.base) {
         await this.store.saveDecisions(id, {});
-        return { status: 'up-to-date' } as const;
+        return { status: 'up-to-date' };
       }
-      this.running.set(id, undefined);
-      try {
+      return rebuildWith(async () => {
         const prepared = await this.prepareOldSchema(record, onto);
-        const checkout = await this.acquire(id);
-        return await rebuild(checkout, {
-          base: record.base,
+        return {
           onto,
           mode: 'update',
-          actor,
           decisions,
-          store: this.store,
-          main: this.main,
-          onProgress: (progress) => {
-            reported = true;
-            this.tell(id, actor, progress);
-          },
           ...(prepared && { prepared }),
-        });
-      } finally {
-        this.running.delete(id);
-        this.told.delete(id);
-      }
+        };
+      });
+    });
+  }
+
+  // Rebuilds an open changeset in the store's turn, once a rebuild of it
+  // that was cut short is finished or undone. `run` is given the changeset
+  // and makes the rebuild with `rebuildWith`, which marks the changeset as
+  // rebuilding while it gets the options and runs, and tells how far it
+  // is. The rebuild is told as `done` when it ends, and as 'stopped' when it
+  // stops with questions, or fails after it was told to run.
+  private async rebuildAs(
+    actor: ActorRef,
+    id: string,
+    done: Extract<ChangeSetLifecycleAction, 'updated' | 'reverted'>,
+    run: (
+      record: ChangeSetRecord,
+      rebuildWith: (
+        optionsOf: () => Promise<
+          Omit<
+            RebuildOptions,
+            'base' | 'actor' | 'store' | 'main' | 'onProgress'
+          >
+        >,
+      ) => Promise<UpdateResult>,
+    ) => Promise<UpdateResult>,
+  ): Promise<UpdateResult> {
+    let reported = false;
+    const running = this.store.serially(async () => {
+      await this.reconcile(id);
+      const record = await this.openRecordOf(id);
+      return run(record, async (optionsOf) => {
+        this.running.set(id, undefined);
+        try {
+          const options = await optionsOf();
+          const checkout = await this.acquire(id);
+          return await rebuild(checkout, {
+            ...options,
+            base: record.base,
+            actor,
+            store: this.store,
+            main: this.main,
+            onProgress: (progress) => {
+              reported = true;
+              this.tell(id, actor, progress);
+            },
+          });
+        } finally {
+          this.running.delete(id);
+          this.told.delete(id);
+        }
+      });
     });
     let result: UpdateResult;
     try {
-      result = await run;
+      result = await running;
     } catch (error) {
       // Those told that it runs are told that it ended
       if (reported) {
@@ -836,7 +857,7 @@ export class ChangeSetManager {
       throw error;
     }
     if (result.status === 'updated') {
-      this.emit('updated', id, actor);
+      this.emit(done, id, actor);
     } else if (result.status !== 'up-to-date') {
       this.emit('stopped', id, actor);
     }
@@ -1261,16 +1282,24 @@ export class ChangeSetManager {
 
   // How far the review of a changeset is. A changeset whose branch or
   // archive ref is gone from git, which a clean-up tidies up, counts as
-  // having no cards, so that it is still listed.
+  // having no cards, so that it is still listed. Any other failure to read
+  // its changes is not hidden.
   private async reviewProgressOf(
     record: ChangeSetRecord,
   ): Promise<ChangeSetInfo['reviewProgress']> {
     try {
       return await this.review.progress(record);
     } catch (error) {
+      const ref = this.review.refOf(record);
+      if (
+        ref === undefined ||
+        (await this.repository.listRefs(ref)).some((each) => each.ref === ref)
+      ) {
+        throw error;
+      }
       this.logger.warn(
-        { error, id: record.id },
-        'Could not read the changes of a changeset',
+        { error, id: record.id, ref },
+        'The ref of a changeset is gone; it counts as having no changes',
       );
       return { reviewed: 0, cards: 0 };
     }

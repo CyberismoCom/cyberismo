@@ -3,9 +3,9 @@
 
 import type {
   ActorRef,
+  CardChange,
   CardDiff,
   ChangeList,
-  RevertPlan,
   Step,
   UnrecordedEdits,
 } from '@cyberismo/model';
@@ -21,6 +21,8 @@ import {
   SlotReader,
   type CardChangeCore,
   type ChangeListCore,
+  type Rebuilt,
+  type RevertPlanned,
 } from '../../domain/changesets/index.js';
 import type {
   ChangeSetRecord,
@@ -30,6 +32,7 @@ import type { GitHistory } from '../../infra/git/git-history.js';
 import {
   CardRevertError,
   CardUnchangedError,
+  ReviewStaleError,
 } from '../../shared/exceptions/index.js';
 import { archiveRef } from './retire.js';
 
@@ -49,12 +52,6 @@ export interface LiveState {
   unrecordedEdits?: UnrecordedEdits;
 }
 
-/** A planned revert, with the ops it leaves out. */
-export interface Planned {
-  plan: RevertPlan;
-  drop: string[];
-}
-
 /**
  * The review of a project's changesets: what each changes compared with
  * its base, card by card, the review marks of the cards, and the plan of
@@ -71,18 +68,28 @@ export class ChangeSetReview {
   constructor(private readonly context: ReviewContext) {}
 
   /**
+   * The ref that holds the head of a changeset: its branch while it is
+   * open, else its archive ref. Undefined for a merged changeset, whose
+   * head is the merged commit.
+   */
+  public refOf(record: ChangeSetRecord): string | undefined {
+    if (record.status === 'merged' && record.merged) {
+      return undefined;
+    }
+    return record.status === 'active'
+      ? `refs/heads/${record.branch}`
+      : archiveRef(record);
+  }
+
+  /**
    * The head of a changeset: of its branch while it is open, else the
-   * commit its archive ref keeps.
+   * merged commit or the commit its archive ref keeps.
    */
   public async headOf(record: ChangeSetRecord): Promise<string> {
-    if (record.status === 'merged' && record.merged) {
-      return record.merged.commit;
-    }
-    return this.context.history.resolveRef(
-      record.status === 'active'
-        ? `refs/heads/${record.branch}`
-        : archiveRef(record),
-    );
+    const ref = this.refOf(record);
+    return ref === undefined
+      ? record.merged!.commit
+      : this.context.history.resolveRef(ref);
   }
 
   /**
@@ -182,10 +189,10 @@ export class ChangeSetReview {
     projectHead: string,
   ): Promise<ChangeList> {
     const list = await this.list(record);
-    const marks = await this.context.store.reviewMarks(record.id);
-    const flagged = await this.stateChanged(record, list.cards, projectHead);
-    const cards = list.cards.map((card) =>
-      reviewed(card, marks[card.key], flagged.has(card.key)),
+    const cards = await this.reviewedCards(
+      record,
+      list,
+      await this.stateChanged(record, list.cards, projectHead),
     );
     const counts = changeCounts(cards, list.resources, list.settingsChanged);
     return {
@@ -205,19 +212,30 @@ export class ChangeSetReview {
 
   /**
    * How many cards a changeset changes, and how many of them are marked
-   * reviewed as they are now.
+   * reviewed as they are now, counted as the change list counts them.
    */
   public async progress(
     record: ChangeSetRecord,
   ): Promise<{ reviewed: number; cards: number }> {
     const list = await this.list(record);
+    const counts = changeCounts(
+      await this.reviewedCards(record, list),
+      [],
+      false,
+    );
+    return { reviewed: counts.reviewed, cards: counts.cards };
+  }
+
+  // The cards of a change list with their review states.
+  private async reviewedCards(
+    record: ChangeSetRecord,
+    list: ChangeListCore,
+    flagged: ReadonlySet<string> = new Set(),
+  ): Promise<CardChange[]> {
     const marks = await this.context.store.reviewMarks(record.id);
-    return {
-      reviewed: list.cards.filter(
-        (card) => reviewed(card, marks[card.key], false).reviewed,
-      ).length,
-      cards: list.cards.length,
-    };
+    return list.cards.map((card) =>
+      reviewed(card, marks[card.key], flagged.has(card.key)),
+    );
   }
 
   /**
@@ -249,22 +267,42 @@ export class ChangeSetReview {
     return {
       change,
       ...(await cardSnapshots(history, { before, after }, key)),
-      history: cardHistory(change, events, mark, record.updatedAt),
+      history: cardHistory(change, events, mark, await this.rebuilds(record)),
     };
+  }
+
+  // The rebuilds of a changeset that are known: its last update, and its
+  // reverts, from the log of the ops they left out.
+  private async rebuilds(record: ChangeSetRecord): Promise<Rebuilt[]> {
+    const reverts = new Set(
+      (await this.context.store.dropped(record.id))
+        .filter((dropped) => dropped.why === 'reverted')
+        .map((dropped) => dropped.at),
+    );
+    return [
+      ...(record.updatedAt !== undefined
+        ? [{ at: record.updatedAt, cause: 'update' as const }]
+        : []),
+      ...[...reverts].map((at) => ({ at, cause: 'revert' as const })),
+    ];
   }
 
   /**
    * Marks a changed card reviewed as it is now, or takes its mark back.
    * Call holding the store's turn.
+   * @param seen The fingerprint of the change the reviewer saw; when it is
+   *   given, a card changed since is not marked.
    * @returns whether a mark was given or taken back.
    * @throws CardUnchangedError if the changeset does not change the card,
    *   and it has no mark to take back.
+   * @throws ReviewStaleError if the card changed after the reviewer saw it.
    */
   public async mark(
     record: ChangeSetRecord,
     key: string,
     isReviewed: boolean,
     actor: ActorRef,
+    seen?: string,
   ): Promise<boolean> {
     const { store } = this.context;
     const list = await this.list(record);
@@ -274,6 +312,9 @@ export class ChangeSetReview {
     if (isReviewed) {
       if (!change) {
         throw new CardUnchangedError(record.id, key);
+      }
+      if (seen !== undefined && seen !== change.fingerprint) {
+        throw new ReviewStaleError(record.id, key);
       }
       marks[key] = { fingerprint: markFingerprint(change), at, by: actor };
     } else if (marks[key]) {
@@ -325,14 +366,14 @@ export class ChangeSetReview {
     record: ChangeSetRecord,
     list: ChangeListCore,
     key: string,
-  ): Planned {
+  ): RevertPlanned {
     const planned = planRevert(
       list.steps,
       list.head,
       key,
       list.cards.find((card) => card.key === key),
       new Set(list.cards.map((card) => card.key)),
-      (cardKey) => list.titleOf(cardKey),
+      (cardKey) => list.titles.get(cardKey),
     );
     if (!planned) {
       throw new CardUnchangedError(record.id, key);

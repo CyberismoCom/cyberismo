@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { createHash } from 'node:crypto';
+
 import type { JsonValue, SlotId } from '@cyberismo/model';
 
 /** The part of a card that a card slot names. */
@@ -115,7 +117,7 @@ export function parseResourceSlot(
  * JSON with the keys of every object sorted, so equal values give equal
  * text.
  */
-export function canonicalJson(value: JsonValue): string {
+export function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, item: JsonValue) =>
     item && typeof item === 'object' && !Array.isArray(item)
       ? Object.fromEntries(
@@ -125,4 +127,9 @@ export function canonicalJson(value: JsonValue): string {
         )
       : item,
   );
+}
+
+/** The SHA-1 of a text, in hex. */
+export function sha1(text: string): string {
+  return createHash('sha1').update(text).digest('hex');
 }

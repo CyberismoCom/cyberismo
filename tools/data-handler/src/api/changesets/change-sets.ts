@@ -120,15 +120,26 @@ export class ChangeSets {
    * Marks a changed card reviewed as it is now, or takes the mark back. When
    * the card changes again, the mark lapses: the card shows as changed after
    * review until it is marked again.
+   * @param options.fingerprint The card change's fingerprint as the
+   *   reviewer saw it, so that a card changed meanwhile is not marked
+   *   reviewed in a state nobody saw. Pass it when a person marks the card.
    * @throws ChangeSetNotFoundError, ChangeSetClosedError
    * @throws CardUnchangedError if the changeset does not change the card.
+   * @throws ReviewStaleError if the card changed after the fingerprint.
    */
   public markReviewed(
     id: string,
     cardKey: string,
     reviewed: boolean,
+    options: { fingerprint?: string } = {},
   ): Promise<void> {
-    return this.manager.markReviewed(this.actor, id, cardKey, reviewed);
+    return this.manager.markReviewed(
+      this.actor,
+      id,
+      cardKey,
+      reviewed,
+      options.fingerprint,
+    );
   }
 
   /**

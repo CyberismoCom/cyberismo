@@ -55,22 +55,33 @@ export function reviewed(
   };
 }
 
+/** A rebuild of a changeset that can change a card without an op on it. */
+export interface Rebuilt {
+  /** ISO 8601 time of the rebuild. */
+  at: string;
+  /** An update onto the project, or the revert of another card. */
+  cause: 'update' | 'revert';
+}
+
 /**
  * The history of a changed card, oldest first: the changes made to it, and
  * its review marks given and taken back. When its mark lapsed, the history
  * says so right after the first change made to it after the mark, or, when
- * no change was made to it since, as made by the last update, in which the
- * project changed what the changeset changes.
+ * no change was made to it since, as made by the last rebuild after the
+ * mark: an update, in which the project changed what the changeset
+ * changes, or the revert of another card, which took away a change made to
+ * this one too.
  * @param change The card's change, with its review state.
  * @param events The review events of the card, oldest first.
  * @param mark The card's review mark, if it has one.
- * @param updatedAt ISO 8601 time of the changeset's last update.
+ * @param rebuilds The changeset's known rebuilds: its last update, and its
+ *   reverts.
  */
 export function cardHistory(
   change: CardChange,
   events: ReviewEvent[],
   mark: ReviewMark | undefined,
-  updatedAt?: string,
+  rebuilds: Rebuilt[] = [],
 ): CardHistoryEntry[] {
   const lapsedBy =
     change.review === 'changed-after-review' && mark
@@ -101,13 +112,14 @@ export function cardHistory(
   }
   entries.push(...marks.slice(next));
   if (change.review === 'changed-after-review' && mark && !lapsedBy) {
+    const last = rebuilds
+      .filter((rebuild) => compareText(rebuild.at, mark.at) > 0)
+      .sort((a, b) => compareText(a.at, b.at))
+      .at(-1);
     entries.push({
       kind: 'review-lapsed',
-      at:
-        updatedAt !== undefined && compareText(updatedAt, mark.at) > 0
-          ? updatedAt
-          : mark.at,
-      cause: 'update',
+      at: last?.at ?? mark.at,
+      cause: last?.cause ?? 'update',
     });
   }
   return entries;

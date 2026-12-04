@@ -1,19 +1,34 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { createHash } from 'node:crypto';
-
-import type { OpSummary, RecordedOp, RevertPlan, Step } from '@cyberismo/model';
+import type {
+  OpKind,
+  OpSummary,
+  RecordedOp,
+  RevertPlan,
+  Step,
+} from '@cyberismo/model';
 import { compareText } from '../../shared/utils/common-utils.js';
 import type { CardChangeCore } from './change-list.js';
-import { closure, hasEffects } from './dependencies.js';
+import { closure } from './dependencies.js';
 import { opSummary } from './describe.js';
+import { sha1 } from './slot-ids.js';
 
 /** A revert of one card as it is planned, with the ops it leaves out. */
-export type PlannedRevert =
-  | { plan: RevertPlan; drop: string[] }
-  /** The card changed only through `via`, an op on another card. */
-  | { via: OpSummary };
+export interface RevertPlanned {
+  plan: RevertPlan;
+  drop: string[];
+}
+
+/**
+ * A revert of one card as it is planned; or, when the card changed only
+ * through `via`, an op on another card, that op.
+ */
+export type PlannedRevert = RevertPlanned | { via: OpSummary };
+
+// Op kinds that name the other card they touch, the target of a link,
+// without changing it.
+const LINK_KINDS = new Set<OpKind>(['cards.addLink', 'cards.removeLink']);
 
 /**
  * Plans the revert of one card: the ops made on the card or that created
@@ -64,11 +79,11 @@ export function planRevert(
   for (const { op } of placed) {
     const dropped = dropIds.includes(op.id);
     if (!dropped && !dependents.has(op.id)) continue;
-    // The other cards an op without effects touched, such as the target of
-    // a link, are not changed by it
-    const observed = hasEffects(op.kind)
-      ? [...op.observed.updated, ...op.observed.removed]
-      : [];
+    // The other cards an op changed are undone with it, such as those its
+    // hooks changed and the siblings a rank moved; not the target of a link
+    const observed = LINK_KINDS.has(op.kind)
+      ? []
+      : [...op.observed.updated, ...op.observed.removed];
     for (const each of [
       ...observed,
       ...op.creates,
@@ -81,9 +96,7 @@ export function planRevert(
   collateral.delete(key);
   const summary = ({ step, op }: { step: Step; op: RecordedOp }) =>
     opSummary(step, op, titleOf);
-  const planId = createHash('sha1')
-    .update(`${[...dropIds].sort(compareText).join(',')}@${head}`)
-    .digest('hex');
+  const planId = sha1(`${[...dropIds].sort(compareText).join(',')}@${head}`);
   return {
     plan: {
       planId,

@@ -530,6 +530,21 @@ export class RevertPlanStaleError extends DomainError {
 }
 
 /**
+ * Thrown when a card is marked reviewed as the reviewer saw it, but it
+ * changed since.
+ */
+export class ReviewStaleError extends DomainError {
+  readonly code = 'conflict';
+  constructor(id: string, cardKey: string) {
+    super(
+      `Card '${cardKey}' of changeset '${id}' changed after it was shown; review it again`,
+    );
+    this.name = 'ReviewStaleError';
+    this.details = { id, cardKey };
+  }
+}
+
+/**
  * Thrown when a card a changeset does not change is marked as reviewed.
  */
 export class CardUnchangedError extends DomainError {

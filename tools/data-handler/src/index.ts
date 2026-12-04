@@ -84,6 +84,7 @@ export {
   ReadOnlyContainerError,
   ResourceNotFoundError,
   RevertPlanStaleError,
+  ReviewStaleError,
   SchemaNotFound,
   WorkspaceDisposedError,
 } from './shared/exceptions/index.js';

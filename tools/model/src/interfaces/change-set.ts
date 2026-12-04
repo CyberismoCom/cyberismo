@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ActorRef, CommitIdentity } from './actor.js';
+import type { CardMetadata } from './project-interfaces.js';
 
 /** A value that JSON can hold. */
 export type JsonValue =
@@ -296,7 +297,7 @@ export interface ChangeList {
 
 /** One side of a card diff. */
 export interface CardSnapshot {
-  metadata: { [key: string]: JsonValue };
+  metadata: CardMetadata;
   /** Card content, with LF line ends. */
   content: string;
 }
@@ -318,13 +319,14 @@ export type CardHistoryEntry =
   /** The card was marked reviewed, or the mark taken back. */
   | { kind: 'reviewed' | 'unreviewed'; at: string; by: ActorRef }
   /**
-   * The card changed after it was marked reviewed: by the change `op`, or
-   * by an update when the project changed what the changeset changes.
+   * The card changed after it was marked reviewed: by the change `op`, by
+   * an update when the project changed what the changeset changes, or by
+   * the revert of another card that had changed this one too.
    */
   | {
       kind: 'review-lapsed';
       at: string;
-      cause: 'change' | 'update';
+      cause: 'change' | 'update' | 'revert';
       op?: string;
     }
   /** A revert of the card took its review mark away. */

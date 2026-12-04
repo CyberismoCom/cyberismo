@@ -645,6 +645,14 @@ describe('merging a changeset', { timeout: 120_000 }, () => {
     await expect(changeSets.merge(id)).resolves.toMatchObject({
       cards: { updated: [keys.A] },
     });
+    // Its changes are read from the merged commit
+    expect(
+      (await changeSets.changes(id)).cards.map((card) => card.key),
+    ).toEqual([keys.A]);
+    expect((await changeSets.get(id)).reviewProgress).toEqual({
+      reviewed: 0,
+      cards: 1,
+    });
   });
 
   it('closes a merged changeset, keeping its work under the archive ref', async () => {

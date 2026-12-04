@@ -3,12 +3,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { RecordedOp } from '@cyberismo/model';
+import type { RecordedOp, Step } from '@cyberismo/model';
 import { cardFileOf } from '../../../src/domain/changesets/card-paths.js';
 import { overlappingChanges } from '../../../src/domain/changesets/content-overlap.js';
 import { closure } from '../../../src/domain/changesets/dependencies.js';
 import { describeOp } from '../../../src/domain/changesets/describe.js';
 import { newPolicyFailures } from '../../../src/domain/changesets/gates.js';
+import { planRevert } from '../../../src/domain/changesets/revert-plan.js';
 
 // An op with the given slots; nothing else of it matters here.
 function op(id: string, fields: Partial<RecordedOp> = {}): RecordedOp {
@@ -144,6 +145,50 @@ describe('closure', () => {
     const onB = op('onB', { cards: ['B'], reads: ['card:B:state'] });
 
     expect(closure([link, onB], ['link'])).toEqual([]);
+  });
+});
+
+describe('planRevert', () => {
+  // A step of one op.
+  const stepOf = (each: RecordedOp): Step => ({
+    v: 1,
+    id: `step-${each.id}`,
+    commit: `commit-${each.id}`,
+    parent: 'parent',
+    actor: { kind: 'user', id: 'ann', name: 'Ann' },
+    at: '2026-01-01T00:00:00.000Z',
+    timeZone: 'UTC',
+    message: 'Write',
+    schemaVersion: 1,
+    ops: [each],
+  });
+
+  it('undoes the siblings a rank moved, not the target of a link', () => {
+    const rank = op('rank', {
+      kind: 'cards.rankFirst',
+      cards: ['K'],
+      writes: ['card:K:rank'],
+      observed: { updated: ['K', 'S'], removed: [] },
+    });
+    const link = op('link', {
+      kind: 'cards.addLink',
+      cards: ['K'],
+      writes: ['link:K|relates|T|'],
+      observed: { updated: ['K', 'T'], removed: [] },
+    });
+
+    const planned = planRevert(
+      [rank, link].map(stepOf),
+      'head',
+      'K',
+      undefined,
+      new Set(['K', 'S', 'T']),
+    );
+
+    expect(planned).toMatchObject({
+      drop: ['rank', 'link'],
+      plan: { collateral: ['S'], dependents: [] },
+    });
   });
 });
 
