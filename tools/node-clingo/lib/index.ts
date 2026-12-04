@@ -125,7 +125,7 @@ export interface SolveOptions {
   now?: Date;
   /**
    * IANA time zone in which @today gives the date of the solve; the time zone
-   * of the process when unset. Given without `now`, the time is now.
+   * of the process when unset. It needs `now`.
    */
   timeZone?: string;
 }
@@ -145,8 +145,8 @@ function dateIn(time: Date, timeZone: string): string {
     day: '2-digit',
   }).formatToParts(time);
   const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((p) => p.type === type)?.value ?? '';
-  return `${part('year').padStart(4, '0')}-${part('month')}-${part('day')}`;
+    parts.find((p) => p.type === type)!.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
 /**
@@ -207,12 +207,12 @@ export class ClingoContext {
 
     // The native code knows only the time zone of the process, so the date
     // in another one is worked out here.
-    let { now } = options;
-    let today: string | undefined;
-    if (options.timeZone !== undefined) {
-      now ??= new Date();
-      today = dateIn(now, options.timeZone);
+    const { now, timeZone } = options;
+    if (timeZone !== undefined && now === undefined) {
+      throw new TypeError('A time zone of a solve needs its time');
     }
+    const today =
+      now && timeZone !== undefined ? dateIn(now, timeZone) : undefined;
 
     try {
       return await this._ctx.solve(

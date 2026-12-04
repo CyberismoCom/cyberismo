@@ -329,65 +329,60 @@ describe('Clingo solver', () => {
       expect(clockAgain.answers).toEqual(clock.answers);
     });
 
-    it('gives today as the date of the given time in the given time zone', async () => {
-      const program = 'day(@today()). zoned.';
-      const now = new Date('2026-01-15T23:30:00Z');
+    // UTC+14, UTC and UTC-11. All rows solve one program, so a time or a date
+    // left out of the cache key gives the date of an earlier row.
+    it.each([
+      ['2026-01-15T23:30:00Z', 'Pacific/Kiritimati', '2026-01-16'],
+      ['2026-01-15T23:30:00Z', 'UTC', '2026-01-15'],
+      ['2026-01-15T23:30:00Z', 'Pacific/Pago_Pago', '2026-01-15'],
+      ['2026-01-15T10:30:00Z', 'Pacific/Kiritimati', '2026-01-16'],
+      ['2026-01-15T10:30:00Z', 'UTC', '2026-01-15'],
+      ['2026-01-15T10:30:00Z', 'Pacific/Pago_Pago', '2026-01-14'],
+    ])('gives today at %s in %s as %s', async (time, timeZone, expected) => {
+      const result = await ctx.solve('day(@today()). zoned.', [], {
+        now: new Date(time),
+        timeZone,
+      });
 
-      const days = [];
-      for (const timeZone of [
-        'Pacific/Kiritimati',
-        'UTC',
-        'Pacific/Pago_Pago',
-      ]) {
-        const result = await ctx.solve(program, [], { now, timeZone });
-        days.push(result.answers[0].split('\n')[0]);
-      }
-
-      expect(days).toEqual([
-        'day("2026-01-16")',
-        'day("2026-01-15")',
-        'day("2026-01-15")',
-      ]);
+      expect(result.answers[0]).toContain(`day("${expected}")`);
     });
 
-    it('gives the date in a time zone across the date line', async () => {
+    it('refuses a time zone it does not know or without a time', async () => {
       const now = new Date('2026-01-15T10:30:00Z');
-      const east = await ctx.solve('day(@today()). line.', [], {
-        now,
-        timeZone: 'Pacific/Kiritimati',
-      });
-      const west = await ctx.solve('day(@today()). line.', [], {
-        now,
-        timeZone: 'Pacific/Pago_Pago',
-      });
-
-      expect(west.stats.cacheHit).toBe(false);
-      expect(east.answers[0]).toContain('day("2026-01-16")');
-      expect(west.answers[0]).toContain('day("2026-01-14")');
-    });
-
-    it('refuses a time zone it does not know', async () => {
       await expect(
-        ctx.solve('day(@today()).', [], { timeZone: 'Nowhere/Atlantis' }),
+        ctx.solve('day(@today()).', [], { now, timeZone: 'Nowhere/Atlantis' }),
       ).rejects.toThrow(RangeError);
+      await expect(
+        ctx.solve('day(@today()).', [], { timeZone: 'UTC' }),
+      ).rejects.toThrow(TypeError);
     });
 
     it('expires a result of the clock when a count of days since changes', async () => {
-      // A whole second about a second ahead; a day before it, the count of
-      // days since goes from 0 to 1 then.
+      // A whole second about a second ahead. A day before it, the count of
+      // days since goes from 0 to 1 then; a day after it, from -1 to 0.
       const changesAt = Math.ceil(Date.now() / 1000) * 1000 + 1000;
-      const since = new Date(changesAt - 86_400_000).toISOString().slice(0, 19);
-      const program = `days(@daysSince("${since}")). expires.`;
+      const iso = (ms: number) => new Date(ms).toISOString().slice(0, 19);
+      const rows = [
+        { since: iso(changesAt - 86_400_000), before: 0, after: 1 },
+        { since: iso(changesAt + 86_400_000), before: -1, after: 0 },
+      ].map((row) => ({
+        ...row,
+        program: `days(@daysSince("${row.since}")). expires.`,
+      }));
 
-      const before = await ctx.solve(program);
+      const before = [];
+      for (const { program } of rows) {
+        before.push(await ctx.solve(program));
+      }
       await new Promise((resolve) =>
         setTimeout(resolve, changesAt - Date.now() + 50),
       );
-      const after = await ctx.solve(program);
-
-      expect(before.answers[0]).toContain('days(0)');
-      expect(after.stats.cacheHit).toBe(false);
-      expect(after.answers[0]).toContain('days(1)');
+      for (const [i, row] of rows.entries()) {
+        const after = await ctx.solve(row.program);
+        expect(before[i].answers[0]).toContain(`days(${row.before})`);
+        expect(after.stats.cacheHit).toBe(false);
+        expect(after.answers[0]).toContain(`days(${row.after})`);
+      }
     });
   });
 
