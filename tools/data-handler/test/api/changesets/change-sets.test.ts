@@ -477,6 +477,30 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     );
   });
 
+  it('has no changesets in the worktree of a changeset', async () => {
+    const { directory, changeSets } = await demo();
+    const { id } = await changeSets.start('Inside');
+    const path = (await directory.open('demo', ann, identity, { target: id }))
+      .path;
+
+    const { directory: inside } = await localFolder(path, {
+      changeSets: { dir: await worktreeFolder() },
+    });
+    try {
+      expect(await inside.changeSets!('demo', ann, identity)).toBeUndefined();
+      await expect(
+        inside.open('demo', ann, identity, { target: id }),
+      ).rejects.toThrow(
+        new ChangeSetsUnavailableError(
+          'demo',
+          'The folder is the worktree of a changeset',
+        ),
+      );
+    } finally {
+      await inside.dispose?.();
+    }
+  });
+
   it('refuses writes to a changeset whose worktree is off its branch', async () => {
     const { key, directory, changeSets } = await demo();
     const { id, branch, base } = await changeSets.start('Detached');

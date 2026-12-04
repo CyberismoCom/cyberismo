@@ -453,12 +453,16 @@ class LocalFolder implements ProjectDirectory {
   ): Promise<ChangeSetAvailability> {
     let found: ChangeSetAvailability;
     try {
-      found = await ChangeSetManager.create(main, {
-        pool: this.pool,
-        dir,
-        checkoutOptions: this.options,
-        autopush: (this.options?.changeSets || {}).autopush ?? false,
-      });
+      // A changeset's worktree opened as a project would start changesets
+      // from the changeset, and merge them into it.
+      found = (await changeSetAt(main.basePath))
+        ? { reason: 'The folder is the worktree of a changeset' }
+        : await ChangeSetManager.create(main, {
+            pool: this.pool,
+            dir,
+            checkoutOptions: this.options,
+            autopush: (this.options?.changeSets || {}).autopush ?? false,
+          });
     } catch (error) {
       logger.error({ error, prefix }, 'Setting up changesets failed');
       found = { reason: 'Changesets could not be set up for the project' };
