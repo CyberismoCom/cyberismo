@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { execFile } from 'node:child_process';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { SCHEMA_VERSION } from '@cyberismo/migrations';
 import type { Step } from '@cyberismo/model';
 import type { ChangeSets } from '../../../src/api/changesets/change-sets.js';
 import {
@@ -17,6 +18,7 @@ import type { ProjectDirectory } from '../../../src/api/directory/project-direct
 import type { Workspace } from '../../../src/api/workspace.js';
 import { ChangeSetStore } from '../../../src/infra/changesets/store.js';
 import { GitHistory } from '../../../src/infra/git/git-history.js';
+import { GitRepository } from '../../../src/infra/git/git-repository.js';
 import type { ProjectSpec } from '../../helpers/project-builder.js';
 import { buildFolder } from '../directory/folder.js';
 
@@ -162,6 +164,55 @@ export async function demo(
       return list;
     },
   };
+}
+
+/**
+ * Puts the worktree of the changeset of `demo` on the schema before this
+ * version's, with a step that an older version recorded there: content
+ * 'Old' for card `key`. A checkout of the changeset cannot be opened then.
+ * @returns the project settings file in the worktree.
+ */
+export async function stepOnOlderSchema(
+  { project, id, store }: Demo,
+  key: string,
+): Promise<string> {
+  const { base } = (await store.record(id))!;
+  const worktree = (await new GitRepository(project).listWorktrees())[1].path;
+  const config = join(worktree, '.cards', 'local', 'cardsConfig.json');
+  const settings = JSON.parse(await readFile(config, 'utf-8'));
+  await writeFile(
+    config,
+    JSON.stringify({ ...settings, schemaVersion: SCHEMA_VERSION - 1 }),
+  );
+  await writeFile(join(worktree, 'cardRoot', key, 'index.adoc'), 'Old\n');
+  await commitAll(worktree, `Edit content of ${key}`);
+  const commit = await new GitHistory(worktree).headCommit();
+  await store.journal(id).prepare({
+    v: 1,
+    id: 'old-step',
+    parent: base,
+    actor: ann,
+    at: new Date().toISOString(),
+    timeZone: 'UTC',
+    message: `Edit content of ${key}`,
+    schemaVersion: SCHEMA_VERSION - 1,
+    ops: [
+      {
+        v: 1,
+        id: 'old-op',
+        kind: 'cards.edit',
+        args: [key, 'Old\n'],
+        cards: [key],
+        reads: [`card:${key}:exists`, `card:${key}:state`],
+        writes: [`card:${key}:content`],
+        creates: [],
+        keyTape: [],
+        observed: { updated: [key], removed: [] },
+      },
+    ],
+  });
+  await store.journal(id).commit(commit);
+  return config;
 }
 
 /**

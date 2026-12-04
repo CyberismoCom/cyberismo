@@ -188,7 +188,6 @@ router.post(
   },
 );
 
-// The app disables Merge with the first refusal, which names one cause
 router.get(
   '/:id/merge-check',
   requireRole(UserRole.Reader),

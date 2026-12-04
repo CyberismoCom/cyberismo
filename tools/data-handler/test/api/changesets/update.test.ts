@@ -43,6 +43,7 @@ import {
   git,
   identity,
   removeTempDirs,
+  stepOnOlderSchema,
   tempDir,
   type Demo as SharedDemo,
 } from './setup.js';
@@ -989,6 +990,7 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     const { cs, id, keys, changeSets, inProject, steps } = await demo();
     await cs.cards.transition(keys.B, 'Start');
     await cs.cards.edit(keys.D, 'Mine\n');
+    await cs.cards.edit(keys.C, 'Mine\n');
     const [start] = await steps();
     await inProject((ws) => ws.cards.transition(keys.C, 'Start'));
     const notice = {
@@ -996,7 +998,14 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
       opId: start.ops[0].id,
       cards: [keys.C],
     };
-    expect(await changeSets.update(id)).toMatchObject({ notices: [notice] });
+    const questions = stopped(await changeSets.update(id));
+    expect(
+      await changeSets.update(id, {
+        decisions: Object.fromEntries(
+          questions.map((question) => [question.id, 'apply']),
+        ),
+      }),
+    ).toMatchObject({ notices: [notice] });
 
     const noticesOf = async () => {
       const list = await changeSets.changes(id);
@@ -1007,10 +1016,10 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
         ),
       };
     };
-    // On the card whose change it was; C no longer changes
+    // On the card whose change it was, and on the card it names
     expect(await noticesOf()).toEqual({
       list: [notice],
-      cards: { [keys.B]: [notice], [keys.D]: [] },
+      cards: { [keys.B]: [notice], [keys.C]: [notice], [keys.D]: [] },
     });
     expect((await changeSets.cardDiff(id, keys.B)).change.notices).toEqual([
       notice,
@@ -1021,7 +1030,7 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     await changeSets.revert(id, keys.D, { planId });
     expect(await noticesOf()).toEqual({
       list: [notice],
-      cards: { [keys.B]: [notice] },
+      cards: { [keys.B]: [notice], [keys.C]: [notice] },
     });
 
     // The next update replaces them
@@ -1029,7 +1038,7 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     expect(await changeSets.update(id)).toMatchObject({ notices: [] });
     expect(await noticesOf()).toEqual({
       list: [],
-      cards: { [keys.B]: [] },
+      cards: { [keys.B]: [], [keys.C]: [] },
     });
   });
 
@@ -1288,7 +1297,8 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
   });
 
   it('refuses changes made outside Cyberismo before it reads the project, also when the project has not moved', async () => {
-    const { project, main, cs, id, base, keys, changeSets } = await demo();
+    const { root, dir, project, main, cs, id, base, keys, changeSets } =
+      await demo();
     await cs.cards.edit(keys.A, 'Mine\n');
     await main.cards.edit(keys.B, 'Not committed\n');
     const file = `cardRoot/${keys.A}/index.adoc`;
@@ -1308,6 +1318,13 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     await expect(changeSets.update(id)).rejects.toBeInstanceOf(
       ChangeSetUnrecordedError,
     );
+    // Also in another server over the same folders, which has not opened it
+    const { directory } = await localFolder(root, { changeSets: { dir } });
+    const other = (await directory.changeSets!('demo', ann, identity))!;
+    await expect(other.update(id)).rejects.toMatchObject({
+      code: 'changeset-unrecorded',
+      details: { dirty: true, files: [file], commits: [] },
+    });
     await changeSets.dropUnrecorded(id);
     expect(await changeSets.update(id)).toEqual({ status: 'up-to-date' });
   });
@@ -1347,46 +1364,10 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
   });
 
   it('updates a changeset left on an older schema', async () => {
-    const { root, dir, project, id, keys, store, inProject } = await demo();
-    const { base } = await store.record(id).then((record) => record!);
-    const worktree = (await new GitRepository(project).listWorktrees())[1].path;
+    const opened = await demo();
+    const { root, dir, id, keys, inProject } = opened;
     // A step recorded by an older version, on its schema
-    const config = join(worktree, '.cards', 'local', 'cardsConfig.json');
-    const settings = JSON.parse(await readFile(config, 'utf-8'));
-    await writeFile(
-      config,
-      JSON.stringify({ ...settings, schemaVersion: SCHEMA_VERSION - 1 }),
-    );
-    await writeFile(join(worktree, 'cardRoot', keys.A, 'index.adoc'), 'Old\n');
-    await commitAll(worktree, 'Edit content of A');
-    const history = new GitHistory(worktree);
-    const commit = await history.headCommit();
-    const at = new Date().toISOString();
-    await store.journal(id).prepare({
-      v: 1,
-      id: 'old-step',
-      parent: base,
-      actor: ann,
-      at,
-      timeZone: 'UTC',
-      message: 'Edit content of A',
-      schemaVersion: SCHEMA_VERSION - 1,
-      ops: [
-        {
-          v: 1,
-          id: 'old-op',
-          kind: 'cards.edit',
-          args: [keys.A, 'Old\n'],
-          cards: [keys.A],
-          reads: [`card:${keys.A}:exists`, `card:${keys.A}:state`],
-          writes: [`card:${keys.A}:content`],
-          creates: [],
-          keyTape: [],
-          observed: { updated: [keys.A], removed: [] },
-        },
-      ],
-    });
-    await store.journal(id).commit(commit);
+    const config = await stepOnOlderSchema(opened, keys.A);
     const onto = await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
 
     // Another server over the same folders, which cannot open it as it is
@@ -1463,7 +1444,9 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
       const opened = await demo();
       const { cs, id, keys, changeSets, inProject } = opened;
       await cs.cards.edit(keys.A, 'Mine\n');
-      await cs.cards.edit(keys.B, 'Mine too\n');
+      // Its hooks transition C, which the project transitioned too
+      await cs.cards.transition(keys.B, 'Start');
+      await inProject((ws) => ws.cards.transition(keys.C, 'Start'));
       const onto = await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
       const oldHead = await new GitHistory(cs.path).headCommit();
       at();
@@ -1553,6 +1536,11 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
       ).toBe(oldHead);
       expect((await cardOf(again, keys.D)).content).toBe('Theirs\n');
       expect((await cardOf(again, keys.A)).content).toBe('Mine\n');
+      // The notices of the update are kept all the same
+      const [, start] = await steps();
+      expect(await store.notices(id)).toEqual([
+        { kind: 'hooks-diverged', opId: start.ops[0].id, cards: [keys.C] },
+      ]);
     });
 
     it('is recovered by the next call of the same server, while its checkout is open', async () => {

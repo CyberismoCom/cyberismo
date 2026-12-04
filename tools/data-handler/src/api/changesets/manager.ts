@@ -125,6 +125,12 @@ export function changeSetBinding(
   return { id, journal: store.journal(id), rebuilding: false };
 }
 
+// Whether the project in `path` is on an older schema than this version.
+async function onOlderSchema(path: string): Promise<boolean> {
+  const version = await schemaVersionOf(path).catch(() => undefined);
+  return version !== undefined && version < SCHEMA_VERSION;
+}
+
 /**
  * The changesets of one project, for every actor: starts, lists, activates,
  * opens and closes them. Each changeset is a branch, checked out in a
@@ -489,7 +495,14 @@ export class ChangeSetManager {
     // What mergeCheck tells, found the same way; the first cause refuses
     const { head, refusals, warnings } = await checkMerge({
       record,
-      checkout,
+      scan: () =>
+        scanBetweenWrites(
+          checkout.basePath,
+          this.store.journal(id),
+          record,
+          checkout.lock,
+        ),
+      checkout: async () => checkout,
       main: this.main,
       projectHead: () => this.committedProjectHead(),
       all: false,
@@ -618,38 +631,83 @@ export class ChangeSetManager {
    * that finds is kept while neither the changeset nor the project moves.
    * Nothing is committed: when the project does not commit its writes, its
    * changes that are not committed count as the project moving on, since
-   * the merge would commit them first.
+   * the merge would commit them first. A rebuild cut short counts as an
+   * update holding the changeset, and is left to the next update or merge
+   * to finish or undo. The checkout is opened only for the content checks,
+   * or to put its worktree back on its branch.
    * @throws ChangeSetNotFoundError, ChangeSetClosedError
    */
   public async mergeCheck(id: string): Promise<MergeCheck> {
     const record = await this.openRecordOf(id);
-    let checkout: Checkout | undefined;
-    let busy: ChangeSetActivity | undefined;
-    try {
-      checkout = await this.checkout(id);
-    } catch (error) {
-      if (!(error instanceof ChangeSetBusyError)) {
-        throw error;
-      }
-      // Closing: a merge or a discard holds it
-      busy = (error.details?.doing as ChangeSetActivity) ?? 'merge';
-    }
-    busy ??=
-      checkout?.changeSet?.gate?.doing ??
+    const check = async (busy?: ChangeSetBusyError) =>
+      asMergeCheck(
+        await checkMerge({
+          record,
+          ...(busy && { busy }),
+          scan: () => this.scanForCheck(record),
+          checkout: () => this.checkoutForCheck(record),
+          main: this.main,
+          projectHead: () => this.history.headCommit(),
+          all: true,
+          cache: this.contents,
+        }),
+      );
+    const doing =
+      this.openOf(id)?.changeSet?.gate?.doing ??
       (this.running.has(id) || this.store.hasRebuild(id)
         ? 'update'
         : undefined);
-    return asMergeCheck(
-      await checkMerge({
-        record,
-        checkout,
-        ...(busy && { busy }),
-        main: this.main,
-        projectHead: () => this.history.headCommit(),
-        all: true,
-        cache: this.contents,
-      }),
-    );
+    if (doing) {
+      return check(new ChangeSetBusyError(id, doing));
+    }
+    try {
+      return await check();
+    } catch (error) {
+      // A merge or a discard that closes it refuses to open it meanwhile
+      if (!(error instanceof ChangeSetBusyError)) {
+        throw error;
+      }
+      return check(error);
+    }
+  }
+
+  // Reads an open changeset's steps, and what no step records, for a merge
+  // check. Its checkout is not opened for it while its worktree is on its
+  // branch: one left on an older schema cannot be. A worktree that is gone
+  // or off its branch is left to the checkout, which puts it back.
+  private async scanForCheck(record: ChangeSetRecord): Promise<StepScan> {
+    const journal = this.store.journal(record.id);
+    if (!this.openOf(record.id)) {
+      const worktree = await this.registeredWorktree(record.id);
+      if (worktree && pathExists(worktree)) {
+        const scan = await scanBetweenWrites(
+          join(worktree, this.pathInRepo),
+          journal,
+          record,
+        );
+        if (scan.branch === record.branch) {
+          return scan;
+        }
+      }
+    }
+    const checkout = await this.acquire(record.id);
+    return scanBetweenWrites(checkout.basePath, journal, record, checkout.lock);
+  }
+
+  // The checkout of an open changeset for the content checks of a merge
+  // check; none when its worktree is on an older schema, which a checkout
+  // cannot open. The project's migration has then moved on from the
+  // changeset's base, and the changeset needs an update first.
+  private async checkoutForCheck(
+    record: ChangeSetRecord,
+  ): Promise<Checkout | undefined> {
+    if (!this.openOf(record.id)) {
+      const worktree = await this.registeredWorktree(record.id);
+      if (worktree && (await onOlderSchema(join(worktree, this.pathInRepo)))) {
+        return undefined;
+      }
+    }
+    return this.acquire(record.id);
   }
 
   // Closes a merged changeset. Its record says so first; should the rest
@@ -1011,19 +1069,19 @@ export class ChangeSetManager {
   // an older schema cannot be. A worktree off its branch is left to the
   // checkout, which puts it back when it opens.
   private async refuseUnrecorded(record: ChangeSetRecord) {
-    const open = this.settings.pool.peek(this.poolKey(record.id));
-    let scan: StepScan;
-    if (open && !open.disposed) {
-      scan = await scanBetweenWrites(open, record);
-    } else {
-      const path = join(
+    const open = this.openOf(record.id);
+    const path =
+      open?.basePath ??
+      join(
         await ensureWorktree(await this.recoveryContext(record.id), record),
         this.pathInRepo,
       );
-      const journal = this.store.journal(record.id);
-      await journal.adoptPending(new GitHistory(path));
-      scan = await scanSteps(path, journal, record.id, record.base);
-    }
+    const scan = await scanBetweenWrites(
+      path,
+      this.store.journal(record.id),
+      record,
+      open?.lock,
+    );
     if (scan.branch === record.branch) {
       const unrecorded = unrecordedIn(record.id, scan);
       if (unrecorded) {
@@ -1045,8 +1103,7 @@ export class ChangeSetManager {
     }
     const context = await this.recoveryContext(record.id);
     const path = join(await ensureWorktree(context, record), this.pathInRepo);
-    const version = await schemaVersionOf(path).catch(() => undefined);
-    if (version === undefined || version >= SCHEMA_VERSION) {
+    if (!(await onOlderSchema(path))) {
       return undefined;
     }
     const prepared = await checkedSteps(
@@ -1336,6 +1393,12 @@ export class ChangeSetManager {
       throw new ChangeSetNotFoundError(id);
     }
     return record;
+  }
+
+  // The checkout of a changeset, when it is open.
+  private openOf(id: string): Checkout | undefined {
+    const checkout = this.settings.pool.peek(this.poolKey(id));
+    return checkout && !checkout.disposed ? checkout : undefined;
   }
 
   private async openRecordOf(id: string): Promise<ChangeSetRecord> {

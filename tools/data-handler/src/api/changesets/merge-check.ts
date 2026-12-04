@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type {
-  ChangeSetActivity,
   MergeCheck,
   MergeRefusalCode,
   PolicyCheckFailure,
@@ -13,11 +12,13 @@ import {
   newValidationErrors,
   policyFailures,
 } from '../../domain/changesets/index.js';
+import type { StepJournal } from '../../infra/changesets/step-journal.js';
 import type { ChangeSetRecord } from '../../infra/changesets/store.js';
 import { GitHistory } from '../../infra/git/git-history.js';
+import type { RWLock } from '../../infra/tx/rw-lock.js';
 import {
   ChangeSetBehindError,
-  ChangeSetBusyError,
+  type ChangeSetBusyError,
   ChangeSetInvalidError,
   ChangeSetLogicError,
   ChangeSetProjectEditedError,
@@ -61,10 +62,18 @@ export type ContentCache = Map<
 /** What a merge check works on. */
 export interface MergeCheckInput {
   record: ChangeSetRecord;
-  /** Checkout of the changeset; needed unless something holds it. */
-  checkout?: Checkout;
-  /** What holds the changeset, so that a merge would be refused as busy. */
-  busy?: ChangeSetActivity;
+  /** What holds the changeset: the error a merge would throw for it. */
+  busy?: ChangeSetBusyError;
+  /**
+   * Reads the changeset's steps, and what no step records; not called
+   * while something holds it.
+   */
+  scan: () => Promise<StepScan>;
+  /**
+   * The changeset's checkout, which is its head, for the content checks;
+   * undefined when it cannot be opened, and the content is not checked.
+   */
+  checkout: () => Promise<Checkout | undefined>;
   /** Checkout of the project. */
   main: Checkout;
   /**
@@ -116,26 +125,25 @@ export function projectRefusals(
 }
 
 /**
- * Reads the steps of an open changeset's checkout, and what no step
- * records, between its writes: a step whose commit landed before its file
- * did is filed first, as a write that failed after its commit leaves it.
- * @param checkout Checkout of the changeset.
+ * Reads the steps of a changeset, and what no step records, between its
+ * writes: a step whose commit landed before its file did is filed first,
+ * as a write that failed after its commit leaves it.
+ * @param path The project's folder in the changeset's worktree.
+ * @param journal The changeset's step files.
  * @param record The changeset.
+ * @param lock The lock of the changeset's checkout, when one is open.
  */
 export async function scanBetweenWrites(
-  checkout: Checkout,
+  path: string,
+  journal: StepJournal,
   record: ChangeSetRecord,
+  lock?: RWLock,
 ): Promise<StepScan> {
-  const binding = checkout.changeSet!;
-  return checkout.lock.exclusive(async () => {
-    await binding.journal.adoptPending(new GitHistory(checkout.basePath));
-    return scanSteps(
-      checkout.basePath,
-      binding.journal,
-      record.id,
-      record.base,
-    );
-  });
+  const scan = async () => {
+    await journal.adoptPending(new GitHistory(path));
+    return scanSteps(path, journal, record.id, record.base);
+  };
+  return lock ? lock.exclusive(scan) : scan();
 }
 
 /**
@@ -146,13 +154,14 @@ export async function scanBetweenWrites(
  * failures, which refuse it, and policy checks that fail, which it warns
  * of. A merge runs this holding the changeset, and throws the first
  * refusal. The content is checked on the changeset's checkout, which is
- * its head, only when nothing holds it and it has nothing unrecorded.
+ * its head, only when nothing holds it, it has nothing unrecorded, and its
+ * checkout can be opened.
  * @throws Error if the changeset's worktree is off its branch.
  */
 export async function checkMerge(
   input: MergeCheckInput,
 ): Promise<MergeChecked> {
-  const { record, checkout, busy, main, all } = input;
+  const { record, busy, main, all } = input;
   const history = new GitHistory(main.basePath);
   const refusals: MergeRefusalError[] = [];
   const done = (
@@ -167,21 +176,20 @@ export async function checkMerge(
     warnings: content?.warnings ?? [],
   });
   let head: string;
-  let clean = true;
   if (busy) {
-    refusals.push(new ChangeSetBusyError(record.id, busy));
+    refusals.push(busy);
     head = await history.resolveRef(`refs/heads/${record.branch}`);
-    clean = false;
   } else {
-    const scan = await scanBetweenWrites(checkout!, record);
+    const scan = await input.scan();
     head = scan.head;
     const unrecorded = unrecordedIn(record.id, scan);
     if (unrecorded) {
       refusals.push(unrecorded);
-      clean = false;
     }
   }
-  if (!all && refusals.length > 0) {
+  // What a merge would take is known only then
+  const clean = refusals.length === 0;
+  if (!all && !clean) {
     return done(head, record.base);
   }
   const projectHead = await input.projectHead();
@@ -190,8 +198,13 @@ export async function checkMerge(
   if (!clean || (!all && refusals.length > 0)) {
     return done(head, projectHead);
   }
+  const checkout = await input.checkout();
+  if (!checkout) {
+    return done(head, projectHead);
+  }
   const content = await contentOf(
-    { ...input, checkout: checkout! },
+    input,
+    checkout,
     head,
     projectHead,
     !status.dirty,
@@ -207,18 +220,19 @@ export async function checkMerge(
 
 // What the changeset's checkout adds to the project: from the cache while
 // both heads are those it was found on, and the project has nothing that
-// is not committed. A merge does not keep it.
+// is not committed. A merge gives no cache, and checks afresh.
 async function contentOf(
-  input: MergeCheckInput & { checkout: Checkout },
+  input: MergeCheckInput,
+  checkout: Checkout,
   head: string,
   projectHead: string,
   cacheable: boolean,
 ): Promise<ContentChecked> {
-  const { record, checkout, main, cache, all } = input;
+  const { record, main, cache, all } = input;
   // A rebuild that starts meanwhile changes the checkout, not its branch
   const idle = () =>
     !checkout.changeSet?.gate && !checkout.changeSet?.rebuilding;
-  const keep = all && cacheable && cache !== undefined && idle();
+  const keep = cacheable && cache !== undefined && idle();
   const key = `${head}#${projectHead}`;
   const cached = keep ? cache.get(record.id) : undefined;
   if (cached?.key === key) {

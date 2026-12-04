@@ -49,7 +49,7 @@ export function reviewed(
   change: CardChangeCore,
   mark: ReviewMark | undefined,
   stateChangedInProject: boolean,
-  notices: Notice[] = [],
+  notices: Notice[],
 ): CardChange {
   const review = reviewStateOf(change, mark);
   const ops = new Set(change.ops.map((op) => op.op));

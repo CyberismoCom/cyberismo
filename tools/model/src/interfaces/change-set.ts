@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ActorRef, CommitIdentity } from './actor.js';
-import type { ErrorCode } from './errors.js';
+import type { ErrorBody, ErrorCode } from './errors.js';
 import type { CardMetadata } from './project-interfaces.js';
 
 /** A value that JSON can hold. */
@@ -619,14 +619,12 @@ export type MergeRefusalCode = Extract<
  * through Cyberismo; `changeset-behind` update the changeset;
  * `project-uncommitted` commit or undo the changes made by hand in the
  * project; `changeset-invalid` and `changeset-logic-failed` fix the
- * changeset.
+ * changeset. The message is for the user, and holds no paths.
  */
-export interface MergeRefusal {
+export interface MergeRefusal extends Pick<ErrorBody, 'message'> {
   code: MergeRefusalCode;
-  /** For the user; holds no paths. */
-  message: string;
   /** What the error's details hold, such as the files or the errors. */
-  details: { [key: string]: unknown };
+  details: Record<string, unknown>;
 }
 
 /** What a merge of a changeset would meet now, found without merging it. */

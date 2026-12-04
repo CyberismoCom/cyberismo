@@ -290,7 +290,7 @@ describe('computeChangeList at scale', { timeout: 60_000 }, () => {
         ]),
     );
     const cards: CardChange[] = list.cards.map((card) =>
-      reviewed(card, marks[card.key], false),
+      reviewed(card, marks[card.key], false, []),
     );
     const counts = changeCounts(cards, list.resources, list.settingsChanged);
 

@@ -325,7 +325,9 @@ export class ChangeSets {
 
 /**
  * The methods of ChangeSets that do not write: a wrapper may let them
- * through on a project that is read-only.
+ * through on a project that is read-only. mergeCheck may open a
+ * changeset's checkout, which puts its worktree back on its branch, and
+ * files a step that a failed write left pending, as any open would.
  */
 export const CHANGESET_READ_METHODS = [
   'list',

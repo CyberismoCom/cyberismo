@@ -12,7 +12,10 @@ import type {
   MergeCheck,
 } from '@cyberismo/model';
 import type { ChangeSets } from '../../../src/api/changesets/change-sets.js';
-import type { LocalFolderOptions } from '../../../src/api/directory/local-folder.js';
+import {
+  localFolder,
+  type LocalFolderOptions,
+} from '../../../src/api/directory/local-folder.js';
 import { Validate } from '../../../src/domain/validation/validate.js';
 import { GitHistory } from '../../../src/infra/git/git-history.js';
 import { GitManager } from '../../../src/infra/git/git-manager.js';
@@ -44,6 +47,7 @@ import {
   git,
   identity,
   removeTempDirs,
+  stepOnOlderSchema,
   twoProjects,
 } from './setup.js';
 
@@ -962,6 +966,62 @@ describe('checking a merge without merging', { timeout: 120_000 }, () => {
     const after = await changeSets.mergeCheck(id);
     expect(after.canMerge).toBe(true);
     await mergeAsChecked(changeSets, id, after);
+  });
+
+  it('tells that an update cut short holds the changeset, and leaves it as it is', async () => {
+    const { cs, id, keys, store, changeSets, inProject } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+    const head = await new GitHistory(cs.path).headCommit();
+    // A crash after the worktree was put on the project
+    const checkoutDetached = GitManager.prototype.checkoutDetached;
+    vi.spyOn(GitManager.prototype, 'checkoutDetached').mockImplementation(
+      async function (this: GitManager, ref: string) {
+        await checkoutDetached.call(this, ref);
+        throw new Error('Crashed');
+      },
+    );
+    vi.spyOn(GitManager.prototype, 'forceCheckout').mockRejectedValue(
+      new Error('Crashed'),
+    );
+    await expect(changeSets.update(id)).rejects.toThrow();
+    vi.restoreAllMocks();
+    const events: ChangeSetLifecycleEvent[] = [];
+    changeSets.subscribe((event) => events.push(event));
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(check).toMatchObject({
+      canMerge: false,
+      refusals: [
+        { code: 'changeset-busy', details: { id, doing: 'update' } },
+        { code: 'changeset-behind' },
+      ],
+      contentChecked: false,
+    });
+    expect(store.hasRebuild(id)).toBe(true);
+    expect((await git(cs.path, 'rev-parse', branchOf(id))).trim()).toBe(head);
+    expect(await git(cs.path, 'branch', '--show-current')).toBe('');
+    expect(events).toEqual([]);
+  });
+
+  it('tells that a changeset left on an older schema is behind, without opening it', async () => {
+    const opened = await demo();
+    const { root, dir, id, keys, inProject } = opened;
+    await stepOnOlderSchema(opened, keys.A);
+    const onto = await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+    // Another server over the same folders, which cannot open it as it is
+    const { directory } = await localFolder(root, { changeSets: { dir } });
+    const changeSets = (await directory.changeSets!('demo', ann, identity))!;
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(check).toMatchObject({
+      projectHead: onto,
+      canMerge: false,
+      refusals: [{ code: 'changeset-behind' }],
+      contentChecked: false,
+    });
   });
 
   it('checks the content again only when the changeset or the project moves', async () => {
