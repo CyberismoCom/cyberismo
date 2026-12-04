@@ -16,9 +16,10 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ChangeSetLifecycleEvent } from '@cyberismo/model';
+import type { ChangeSetInfo, ChangeSetLifecycleEvent } from '@cyberismo/model';
 import type { ChangeSets } from '../../../src/api/changesets/change-sets.js';
 import { rebuild } from '../../../src/api/changesets/rebuild.js';
+import { ChangeSetPool } from '../../../src/api/directory/change-set-pool.js';
 import {
   localFolder,
   openProjectAt,
@@ -606,20 +607,33 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     const { project, key, directory, changeSets } = await demo();
     const { id } = await changeSets.start('Raced');
     // The changeset's checkout is still opening when the discard starts
+    let started!: () => void;
+    const starting = new Promise<void>((resolve) => (started = resolve));
     let opened!: () => void;
     const opening = new Promise<void>((resolve) => (opened = resolve));
     const open = Checkout.open.bind(Checkout);
     vi.spyOn(Checkout, 'open').mockImplementation(async (...args) => {
       const checkout = await open(...args);
+      started();
       await opening;
       return checkout;
     });
-    const writing = directory
-      .open('demo', ann, identity, { target: id })
-      .then((ws) => ws.cards.edit(key, 'Raced'));
-    const settled = writing.then(
-      () => undefined,
-      (error: unknown) => error,
+    const handle = directory.open('demo', ann, identity, { target: id });
+    const settled = handle
+      .then((ws) => ws.cards.edit(key, 'Raced'))
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    await starting;
+    // It opens once the discard holds the changeset
+    const whileClosing = ChangeSetPool.prototype.whileClosing;
+    vi.spyOn(ChangeSetPool.prototype, 'whileClosing').mockImplementation(
+      function (this: ChangeSetPool, ...args) {
+        const closing = whileClosing.apply(this, args);
+        opened();
+        return closing as never;
+      },
     );
     // The write lands while the discard archives the branch, unless the
     // discard waits for it
@@ -627,17 +641,16 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     vi.spyOn(GitRepository.prototype, 'updateRef').mockImplementation(
       async function (this: GitRepository, ...args) {
         if (args[0].startsWith('refs/cyberismo/changesets/discarded/')) {
-          opened();
           await settled;
         }
         return updateRef.apply(this, args);
       },
     );
-    const timer = setTimeout(opened, 500);
 
     await changeSets.discard(id);
-    clearTimeout(timer);
 
+    // The open under way ended, and the discard closed what it opened
+    expect(checkoutOf(await handle).disposed).toBe(true);
     const refused = await settled;
     const archived = await git(
       project,
@@ -874,7 +887,7 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
   });
 
   it('starts a changeset and renames the project at the same time', async () => {
-    const { directory, changeSets } = await demo();
+    const { project, directory, changeSets } = await demo();
 
     const [started, renamed] = await within(
       15_000,
@@ -885,10 +898,17 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     );
 
     expect(started.status).toBe('fulfilled');
-    // The rename ran first, or saw the changeset and was refused
+    // The rename ran first, and the changeset starts from the renamed
+    // project; or the rename saw the changeset and was refused
     if (renamed.status === 'rejected') {
       expect(renamed.reason).toBeInstanceOf(ChangeSetsOpenError);
     }
+    const { base } = (started as PromiseFulfilledResult<ChangeSetInfo>).value;
+    expect(
+      JSON.parse(
+        await git(project, 'show', `${base}:.cards/local/cardsConfig.json`),
+      ).cardKeyPrefix,
+    ).toBe(renamed.status === 'fulfilled' ? 'renamed' : 'demo');
   });
 
   it('refuses to rename a project that commits its writes, keeping its hand edits', async () => {
