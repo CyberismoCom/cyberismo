@@ -27,6 +27,7 @@ import { WorkflowResource } from '../../domain/resources/workflow-resource.js';
 import type { Checkout } from '../checkout/checkout.js';
 import type { ResourceFolderType, ResourceName } from '@cyberismo/model';
 import { ResourcesFrom } from './resources-from.js';
+import { compareText } from '../../shared/utils/common-utils.js';
 
 // Project resource, such as workflow, template or card type as file system object.
 // @todo: Once template constructor has been fixed, no need to export this.
@@ -630,15 +631,23 @@ export class ResourceCache {
    * @param type Type of resources to get.
    * @param from Where to return resources from (all, local, imported modules)
    * @template T Resource type
-   * @returns Array of resources with metadata.
+   * @returns Array of resources with metadata: the project's own first, then
+   *   the modules', each in name order.
    */
   public resources<T extends keyof ResourceMap>(
     type: T,
     from: ResourcesFrom = ResourcesFrom.all,
   ): Array<ResourceMap[T]> {
     const resources: ResourceMap[T][] = [];
+    // The registry holds resources in the order the files were found, which
+    // differs between file systems.
+    const entries = [...this.resourceRegistry].sort(
+      ([keyA, a], [keyB, b]) =>
+        Number(a.source !== 'local') - Number(b.source !== 'local') ||
+        compareText(keyA, keyB),
+    );
 
-    for (const [key, metadata] of this.resourceRegistry) {
+    for (const [key, metadata] of entries) {
       if (metadata.type !== type) continue;
 
       if (from === ResourcesFrom.localOnly && metadata.source !== 'local')

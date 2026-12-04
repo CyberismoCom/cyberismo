@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { compareText } from '../../shared/utils/common-utils.js';
 import { ROOT } from '../../shared/utils/constants.js';
 import type { CardTree } from '../../state/cards/card-tree.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
@@ -29,10 +30,6 @@ export function treeOrder(checkout: Checkout): Map<string, number> {
   }
   return new Map(keys.map((key, index) => [key, index]));
 }
-
-/** Orders two texts by their code units. */
-export const compareText = (a: string, b: string) =>
-  a < b ? -1 : a > b ? 1 : 0;
 
 /**
  * Orders two sort keys part by part: numbers by value, texts by code units,
