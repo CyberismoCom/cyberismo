@@ -7,6 +7,7 @@ import type {
   CardMetadata,
   CustomField,
   ExternalLink,
+  Link,
   MetadataContent,
 } from '@cyberismo/model';
 import { Validate } from '../validation/validate.js';
@@ -19,7 +20,10 @@ import {
 } from '../../shared/utils/constants.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { findCard } from './read.js';
-import { DHValidationError } from '../../shared/exceptions/index.js';
+import {
+  ContainerMismatchError,
+  DHValidationError,
+} from '../../shared/exceptions/index.js';
 
 const logger = getChildLogger({ module: 'edit' });
 
@@ -188,6 +192,37 @@ export async function editCardMetadata(
 
   const card = findCard(checkout, cardKey);
   assertFieldIsEditable(checkout, card, changedKey, newValue);
+  if (changedKey === 'links' && Array.isArray(newValue)) {
+    // Only the links the edit adds: each one stored before can still be
+    // kept, once.
+    const id = (link: Link) =>
+      JSON.stringify([
+        link.linkType,
+        link.cardKey,
+        descriptionOf(link.linkDescription),
+      ]);
+    const stored = new Map<string, number>();
+    for (const link of card.metadata?.links ?? []) {
+      stored.set(id(link), (stored.get(id(link)) ?? 0) + 1);
+    }
+    for (const link of newValue as unknown[]) {
+      if (
+        typeof link !== 'object' ||
+        link === null ||
+        typeof (link as Link).cardKey !== 'string'
+      ) {
+        throw new DHValidationError(
+          `Each link of card '${cardKey}' needs a 'cardKey'`,
+        );
+      }
+      const kept = stored.get(id(link as Link)) ?? 0;
+      if (kept > 0) {
+        stored.set(id(link as Link), kept - 1);
+      } else {
+        assertSameContainer(checkout, cardKey, (link as Link).cardKey);
+      }
+    }
+  }
 
   // A template card has no workflow state, so there is nothing to guard.
   if (checkout.treeOf(cardKey).kind !== 'project') {
@@ -353,6 +388,32 @@ export async function addLink(
 }
 
 /**
+ * Refuses a link between a project card and a template card: a template's
+ * cards are copied without their links, and a project card is no part of a
+ * template, so such a link means nothing. A key no tree holds is left to
+ * the caller's own checks.
+ */
+function assertSameContainer(
+  checkout: Checkout,
+  source: string,
+  destination: string,
+) {
+  const sourceTree = checkout.keyRegistry.ownerOf(source);
+  const destinationTree = checkout.keyRegistry.ownerOf(destination);
+  if (!sourceTree || !destinationTree) {
+    return;
+  }
+  if (
+    (sourceTree.kind === 'project') !==
+    (destinationTree.kind === 'project')
+  ) {
+    throw new ContainerMismatchError(
+      `Cannot link project card and template card ('${source}' to '${destination}')`,
+    );
+  }
+}
+
+/**
  * Creates a link between two cards.
  */
 async function createLocalLink(
@@ -364,6 +425,8 @@ async function createLocalLink(
 ) {
   const sourceCard = findCard(checkout, source);
   const destinationCard = findCard(checkout, destination);
+
+  assertSameContainer(checkout, source, destination);
 
   const linkTypeObject = getLinkTypeWithValidation(
     checkout,

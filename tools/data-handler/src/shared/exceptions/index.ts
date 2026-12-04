@@ -165,7 +165,8 @@ export class CycleError extends DomainError {
 }
 
 /**
- * Thrown when a card would move between the project and a template.
+ * Thrown when a card would move between the project and a template, or be
+ * linked to a card on the other side.
  */
 export class ContainerMismatchError extends DomainError {
   readonly code = 'container-mismatch';
