@@ -1,11 +1,26 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { WorkflowTransition } from '@cyberismo/model';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import { assertAllowed } from './guard.js';
 import { updateCardMetadata } from './update.js';
 import { findCard } from './read.js';
 import { DHValidationError } from '../../shared/exceptions/index.js';
+
+// Transitions from any state name this one among their from-states.
+const ANY_STATE = '*';
+
+/** The transitions of `transitions` that can be made from `state`. */
+export function transitionsFrom(
+  transitions: WorkflowTransition[],
+  state: string,
+): WorkflowTransition[] {
+  return transitions.filter(
+    (item) =>
+      item.fromState.includes(state) || item.fromState.includes(ANY_STATE),
+  );
+}
 
 /**
  * Performs a single workflow transition: writes the card's new state. The
@@ -50,10 +65,7 @@ export async function performTransition(
                           \nThe available transitions are: ${transitionNames.join(', ')}`);
   }
 
-  const found = byName.find(
-    (item) =>
-      item.fromState.includes(currentState) || item.fromState.includes('*'),
-  );
+  const found = transitionsFrom(byName, currentState).at(0);
   if (!found) {
     throw new DHValidationError(
       `Card's workflow '${cardType.workflow}' does not contain state transition from state '${currentState}' for '${transitionName}'`,

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { Context } from './project-interfaces.js';
+import type { CardAttachment, Context } from './project-interfaces.js';
+import type { QueryResult } from '../types/queries.js';
 import type { RenderedParts } from './parts.js';
 
 // Parameters of a report run; the card is the report's context.
@@ -61,3 +62,39 @@ export interface ExportedPdf {
 
 // An AsciiDoc export: file contents by path relative to the export folder.
 export type AdocFiles = { [path: string]: Uint8Array };
+
+// A workflow transition from the card's current state. A transition a
+// policy denies has the reason in 'denied'.
+export interface CardTransition {
+  name: string;
+  toState: string;
+  toStateCategory?: string;
+  denied?: string;
+}
+
+// A field of a viewed card, and whether it can be edited now: it is not
+// calculated, or its calculated value may be overridden, and no policy
+// denies editing it.
+export type CardViewField = QueryResult<'card'>['fields'][number] & {
+  isEditable: boolean;
+};
+
+// A card as a view shows it: what the card query gives (fields, links,
+// notifications, policy checks, denied operations), the card's place in the
+// tree, its attachments, the transitions from its state, and, unless left
+// out, its content stored and rendered.
+export interface CardViewResult extends QueryResult<'card'> {
+  fields: CardViewField[];
+  transitions: CardTransition[];
+  parent: string;
+  children: string[];
+  attachments: CardAttachment[];
+  // The stored AsciiDoc content.
+  rawContent?: string;
+  // The content as AsciiDoc, its macros evaluated and card xrefs rewritten.
+  renderedContent?: string;
+  // The parts the references in 'renderedContent' name, by id.
+  renderedParts?: RenderedParts;
+  // The message of the macro error 'renderedContent' shows, if any.
+  renderError?: string;
+}

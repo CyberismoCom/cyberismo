@@ -116,7 +116,7 @@ router.post(
  * @swagger
  * /api/cards/batch:
  *   post:
- *     summary: Returns the card query results of many cards in one solve.
+ *     summary: Returns the views of many cards from one card query, without content.
  *     description: Keys the project does not hold are left out of the response. Not served on the static site.
  *     requestBody:
  *       content:
@@ -132,7 +132,7 @@ router.post(
  *                 maxItems: 100
  *     responses:
  *       200:
- *         description: Object of card key to QueryResult<'card'>.
+ *         description: Object of card key to CardViewResult (see @cyberismo/model) - the card query result with each field's isEditable, the transitions from the card's state, its parent, children and attachments.
  *       400:
  *         description: Missing keys or more than 100 keys.
  */
@@ -157,7 +157,7 @@ const cardKeyParams = ssgParams(async (c: AppContext) => {
  * @swagger
  * /api/cards/{key}:
  *   get:
- *     summary: Returns the card query result of a specific card.
+ *     summary: Returns the view of a specific card.
  *     description: The key parameter is the unique identifier ("cardKey") of the card. The response holds the calculated card data only; use /content for the rendered content and /source for the stored card.
  *     parameters:
  *       - name: key
@@ -166,7 +166,7 @@ const cardKeyParams = ssgParams(async (c: AppContext) => {
  *         description: Card key (string)
  *     responses:
  *       200:
- *         description: The card query result. See QueryResult<'card'> in @cyberismo/model.
+ *         description: In the app, a CardViewResult (see @cyberismo/model) - the card query result with each field's isEditable, the transitions from the card's state, its parent, children and attachments. On the static site, the card query result, QueryResult<'card'>.
  *       400:
  *        description: No search key
  *       404:

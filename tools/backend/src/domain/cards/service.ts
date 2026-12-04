@@ -4,6 +4,7 @@
 import type {
   AttachmentContent,
   Card,
+  CardViewResult,
   ExportPdfOptions,
   MetadataContent,
   QueryResult,
@@ -27,21 +28,17 @@ export async function getCardData(
   ws: Workspace,
   key: string,
   staticMode: boolean,
-): Promise<QueryResult<'card'>> {
+): Promise<QueryResult<'card'> | CardViewResult> {
+  if (!staticMode) {
+    return ws.cards.view(key, { content: false });
+  }
   return ws.consistent(async () => {
     // The key reaches the logic program unchecked; details() rejects unknown keys first.
     await ws.cards.details(key);
-    const card = staticMode
-      ? await getCardQueryResult(ws, key)
-      : await ws.queries.runQuery('card', { cardKey: key });
-    if (card.length !== 1) {
-      throw new Error('Query failed. Check card-query syntax');
-    }
+    // One card query answers every card of the site.
+    const [card] = await getCardQueryResult(ws, key);
     // Hidden fields stay off the static site; the card view never shows them.
-    const data = staticMode
-      ? { ...card[0], fields: card[0].fields.filter((f) => f.visibility) }
-      : card[0];
-    return data;
+    return { ...card, fields: card.fields.filter((f) => f.visibility) };
   });
 }
 
@@ -49,17 +46,8 @@ export async function getCardData(
 export async function getCardBatch(
   ws: Workspace,
   keys: string[],
-): Promise<Record<string, QueryResult<'card'>>> {
-  return ws.consistent(async () => {
-    // The keys reach the logic program unchecked; only known ones go through.
-    const cardKeys = [...new Set(keys)].filter((key) => ws.cards.has(key));
-    // The card query reads an empty list as no list and answers every card.
-    if (cardKeys.length === 0) {
-      return {};
-    }
-    const cards = await ws.queries.runQuery('card', { cardKeys });
-    return Object.fromEntries(cards.map((card) => [card.key, card]));
-  });
+): Promise<Record<string, CardViewResult>> {
+  return ws.cards.views(keys);
 }
 
 export async function getCardContent(
