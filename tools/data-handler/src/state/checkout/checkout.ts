@@ -44,6 +44,7 @@ import { Validate } from '../../domain/validation/validate.js';
 import type { LogicBackendFactory } from '../../infra/logic/logic-backend.js';
 import { clingoLogicBackend } from '../../infra/logic/clingo-backend.js';
 import type { ChangeSetBinding } from './change-set-binding.js';
+import { changeSetBranch } from '../../infra/changesets/store.js';
 import { SCHEMA_VERSION } from '@cyberismo/migrations';
 
 import type { TemplateResource } from '../../domain/resources/template-resource.js';
@@ -339,9 +340,12 @@ export class Checkout {
   // Nothing runs on a disposed checkout, also what was queued before the
   // dispose: once the running ones end, its holder may reopen the files.
   // A changeset's checkout refuses a write while something holds the
-  // changeset, unless the write has its token. It also refuses a write over
-  // files changed outside the API: the write's commit would take them in,
-  // and its rollback would erase them.
+  // changeset, unless the write has its token. Without the token, it also
+  // refuses a write while the worktree is off the changeset's branch, as a
+  // rebuild leaves it until it ends or is recovered: the write's commit
+  // would move no branch. And it refuses a write over files changed outside
+  // the API: the write's commit would take them in, and its rollback would
+  // erase them.
   private async admit(mode: 'read' | 'write', frame?: WriteFrame) {
     if (this.disposed) throw new WorkspaceDisposedError();
     const changeSet = this.options.changeSet;
@@ -351,10 +355,15 @@ export class Checkout {
     if (changeSet.gate && frame?.pass !== changeSet.gate.token) {
       throw new ChangeSetBusyError(changeSet.id, changeSet.gate.doing);
     }
+    const held = changeSet.gate !== undefined;
+    const status = held ? undefined : await this.gitManager.worktreeStatus();
+    if (status && status.branch !== changeSetBranch(changeSet.id)) {
+      throw new ChangeSetBusyError(changeSet.id, 'update');
+    }
     // A step that an earlier write left pending, because its file failed
     // after its commit, is filed before this write saves its own.
     await this.adoptStep(changeSet);
-    if (!frame?.pass && (await this.gitManager.hasUncommittedChanges())) {
+    if (status?.dirty) {
       throw new ChangeSetUnrecordedError(changeSet.id, {
         dirty: true,
         commits: [],

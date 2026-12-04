@@ -19,6 +19,7 @@ import {
   type ChangeSetRecord,
 } from '../../infra/changesets/store.js';
 import { GitHistory } from '../../infra/git/git-history.js';
+import { GitManager } from '../../infra/git/git-manager.js';
 import {
   GitRepository,
   MIN_GIT_VERSION,
@@ -624,6 +625,7 @@ export class ChangeSetManager {
         this.pathInRepo,
       );
     }
+    await this.reattach(record, worktree);
     await this.pruneSteps(record);
     const options = this.settings.checkoutOptions;
     return Checkout.open(join(worktree, this.pathInRepo), {
@@ -633,6 +635,26 @@ export class ChangeSetManager {
       watchResourceChanges: false,
       changeSet: changeSetBinding(this.store, record.id),
     });
+  }
+
+  // Puts a worktree that a rebuild cut short left on a detached HEAD back
+  // on the changeset's branch, which never moved, dropping what the
+  // rebuild made, as a stopped rebuild does. A rebuild with its journal is
+  // left to its recovery; until then, writes are refused.
+  private async reattach(record: ChangeSetRecord, worktree: string) {
+    if (
+      this.store.hasRebuild(record.id) ||
+      (await new GitRepository(worktree).currentBranch()) !== undefined
+    ) {
+      return;
+    }
+    this.logger.warn(
+      { id: record.id },
+      'The worktree of a changeset is off its branch; putting it back',
+    );
+    await new GitManager(join(worktree, this.pathInRepo)).forceCheckout(
+      record.branch,
+    );
   }
 
   // Removes the step files of commits that are not on the changeset's

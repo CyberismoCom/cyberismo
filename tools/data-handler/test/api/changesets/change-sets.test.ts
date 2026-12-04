@@ -501,6 +501,53 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     );
   });
 
+  it('refuses writes to a changeset whose worktree is off its branch', async () => {
+    const { key, directory, changeSets } = await demo();
+    const { id, branch, base } = await changeSets.start('Detached');
+    const ws = await directory.open('demo', ann, identity, { target: id });
+    await git(ws.path, 'checkout', '--quiet', '--detach');
+
+    const refused = ws.cards.edit(key, 'Lost');
+
+    await expect(refused).rejects.toThrow(ChangeSetBusyError);
+    expect(
+      (await git(ws.path, 'rev-parse', branch, 'HEAD')).split('\n'),
+    ).toEqual([base, base, '']);
+    expect(await git(ws.path, 'status', '--porcelain')).toBe('');
+    // Back on the branch, writes are let through again
+    await git(ws.path, 'checkout', '--quiet', branch);
+    await ws.cards.edit(key, 'Kept');
+    expect(await contentOf(directory, key, id)).toBe('Kept');
+  });
+
+  it('puts a worktree that a rebuild left off its branch back on it', async () => {
+    const { root, key, dir, directory, changeSets } = await demo();
+    const { id, branch } = await changeSets.start('Cut short');
+    const ws = await directory.open('demo', ann, identity, { target: id });
+    await ws.cards.edit(key, 'Kept');
+    const kept = await new GitHistory(ws.path).headCommit();
+    // A rebuild made a commit on a detached HEAD, and a file, then stopped
+    await git(ws.path, 'checkout', '--quiet', '--detach');
+    const file = join(ws.path, 'cardRoot', key, 'index.adoc');
+    await writeFile(file, 'Rebuilt');
+    await git(ws.path, 'add', '.');
+    await commit(ws.path, '-m', 'Rebuilt');
+    await writeFile(file, 'Half rebuilt');
+
+    // Another server over the same folders
+    const { directory: later } = await localFolder(root, {
+      changeSets: { dir },
+    });
+    const again = await later.open('demo', ann, identity, { target: id });
+
+    expect(await new GitRepository(again.path).currentBranch()).toBe(branch);
+    expect(await new GitHistory(again.path).headCommit()).toBe(kept);
+    expect(await git(again.path, 'status', '--porcelain')).toBe('');
+    expect(await contentOf(later, key, id)).toBe('Kept');
+    await again.cards.edit(key, 'Written');
+    expect(await contentOf(later, key, id)).toBe('Written');
+  });
+
   it('closes a failed start again', async () => {
     const { project, changeSets } = await demo();
     vi.spyOn(GitRepository.prototype, 'addWorktree').mockRejectedValueOnce(
@@ -627,8 +674,10 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
   });
 
   it('leaves a changeset with a rebuild under way to its recovery', async () => {
-    const { root, project, dir, directory, changeSets } = await demo();
+    const { root, project, key, dir, directory, changeSets } = await demo();
     const { id, branch, base } = await changeSets.start('Rebuilding');
+    const worktree = (await new GitRepository(project).listWorktrees())[1].path;
+    await git(worktree, 'checkout', '--quiet', '--detach');
     const store = (await ChangeSetStore.forProject(project))!;
     await writeFile(join(store.changeSetDir(id), 'rebuild.json'), '{}');
     const stray = join(store.journal(id).dir, 'steps', `${base}.json`);
@@ -637,9 +686,13 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
 
     expect((await changeSets.get(id)).updating).toBe(true);
     await expect(changeSets.discard(id)).rejects.toThrow(ChangeSetBusyError);
-    // The recovery may need every step file
-    await directory.open('demo', ann, identity, { target: id });
+    // The recovery may need every step file, and the worktree as it is
+    const ws = await directory.open('demo', ann, identity, { target: id });
     expect(existsSync(stray)).toBe(true);
+    expect(await new GitRepository(ws.path).currentBranch()).toBeUndefined();
+    await expect(ws.cards.edit(key, 'Lost')).rejects.toThrow(
+      ChangeSetBusyError,
+    );
 
     // Even when its record says it was closed
     const record = (await store.record(id))!;

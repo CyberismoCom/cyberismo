@@ -294,6 +294,20 @@ export class GitManager {
     return !status.isClean();
   }
 
+  /**
+   * The branch checked out, and whether cardRoot and .cards have changes
+   * that are not committed, staged or not, from one git status.
+   * @returns the branch, without 'refs/heads/', unset on a detached HEAD;
+   *   and whether the project has uncommitted changes.
+   */
+  async worktreeStatus(): Promise<{ branch?: string; dirty: boolean }> {
+    const status = await this.git.status(['--', ...CONTENT_PATHS]);
+    return {
+      branch: (!status.detached && status.current) || undefined,
+      dirty: !status.isClean(),
+    };
+  }
+
   /** Check whether the project directory is a git repository. */
   async isRepo(): Promise<boolean> {
     try {
