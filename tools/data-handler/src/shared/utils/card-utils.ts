@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { sep } from 'node:path';
+import { compareText } from './common-utils.js';
 import { CARD_KEY_SEPARATOR } from './constants.js';
 
 import type {
@@ -149,7 +150,7 @@ export const sortCards = (a: string, b: string) => {
  * @returns Attachments ordered; first by card key, then by file name.
  */
 export const compareAttachments = (a: CardAttachment, b: CardAttachment) =>
-  sortCards(a.card, b.card) || a.fileName.localeCompare(b.fileName);
+  sortCards(a.card, b.card) || compareText(a.fileName, b.fileName);
 
 /**
  * Checks whether a value is an external item key (connector:itemKey format)

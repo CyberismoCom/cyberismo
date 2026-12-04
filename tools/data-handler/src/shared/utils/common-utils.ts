@@ -32,6 +32,17 @@ export function deepCompare(arg1: object, arg2: object): boolean {
 }
 
 /**
+ * Orders two texts by their UTF-16 code units, the same in every locale.
+ * Use it wherever the order decides what is written; `localeCompare`
+ * follows the process locale, which sorts 'aa' after 'z' in Danish.
+ * @param a First text
+ * @param b Second text
+ * @returns -1 if a < b, 0 if a === b, 1 if a > b
+ */
+export const compareText = (a: string, b: string) =>
+  a < b ? -1 : a > b ? 1 : 0;
+
+/**
  * Checks if string could be represented as BigInt.
  * @param value String value
  * @returns true, if 'value' can be represented as BigInt; false otherwise.

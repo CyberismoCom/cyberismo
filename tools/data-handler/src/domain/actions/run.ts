@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { compareText } from '../../shared/utils/common-utils.js';
 import { errorFunction } from '../../shared/utils/error-utils.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import {
@@ -11,7 +12,7 @@ import {
   type Trigger,
 } from './effects/define.js';
 import type { CreatedCard } from './facts.js';
-import { compareKeys, compareText, treeOrder } from './order.js';
+import { compareKeys, treeOrder } from './order.js';
 
 /** An effect the check refused, and why. */
 export interface Refusal {

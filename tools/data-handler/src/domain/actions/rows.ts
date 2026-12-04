@@ -3,9 +3,9 @@
 
 import { decodeClingoValue } from '../../infra/engine/clingo-parser.js';
 import { LogicInvalidError } from '../../infra/logic/logic-backend.js';
+import { compareText } from '../../shared/utils/common-utils.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import type { Arg, EffectKind, EffectRow } from './effects/define.js';
-import { compareText } from './order.js';
 
 // Effects reach the code as rows of a query result: actionEffect(E, Name)
 // holds each effect term with the name of its kind, the row's key is the

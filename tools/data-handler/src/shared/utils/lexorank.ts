@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { compareText } from './common-utils.js';
+
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz';
 const ALPHABET_SIZE = ALPHABET.length;
 
@@ -163,11 +165,12 @@ export function sortItems<T extends { key: string }>(
 }
 
 /**
- * default compare function
+ * default compare function, by code units so that the order is the same in
+ * every locale
  * @param a first string
  * @param b second string
  * @returns -1 if a < b, 0 if a === b, 1 if a > b
  */
 export function compare(a: string, b: string): number {
-  return a.localeCompare(b);
+  return compareText(a, b);
 }
