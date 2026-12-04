@@ -4,6 +4,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   CardNotFoundError,
+  ChangeSetBehindError,
+  ChangeSetBlockedError,
+  ChangeSetBusyError,
+  ChangeSetClosedError,
+  ChangeSetUnrecordedError,
   CycleError,
   LogicInternalError,
   LogicInvalidError,
@@ -52,6 +57,67 @@ describe('errorResponse', () => {
     expect(response.body).toMatchObject({ code });
     expect(response.headers).toEqual(headers);
   });
+
+  it.each([
+    [
+      new ChangeSetBehindError('abcd1234', 'base', 'head'),
+      409,
+      'changeset-behind',
+      { id: 'abcd1234', base: 'base', projectHead: 'head' },
+      undefined,
+    ],
+    [
+      new ChangeSetBusyError('abcd1234', 'update'),
+      409,
+      'changeset-busy',
+      { id: 'abcd1234', doing: 'update' },
+      { 'Retry-After': '2' },
+    ],
+    [
+      new ChangeSetUnrecordedError('abcd1234', {
+        dirty: true,
+        files: ['cardRoot/decision_5/index.adoc'],
+        commits: ['c0ffee'],
+      }),
+      409,
+      'changeset-unrecorded',
+      {
+        id: 'abcd1234',
+        dirty: true,
+        files: ['cardRoot/decision_5/index.adoc'],
+        commits: ['c0ffee'],
+      },
+      undefined,
+    ],
+    [
+      new ChangeSetBlockedError('Modules.install'),
+      409,
+      'changeset-blocked',
+      { operation: 'Modules.install' },
+      undefined,
+    ],
+    [
+      new ChangeSetClosedError('abcd1234', 'merged'),
+      410,
+      'changeset-closed',
+      { id: 'abcd1234', status: 'merged' },
+      undefined,
+    ],
+  ])(
+    'serves the changeset error %s as %i %s',
+    (error, status, code, details, headers) => {
+      const response = errorResponse(error);
+
+      expect(response.status).toBe(status);
+      expect(response.body).toEqual({
+        error: error.message,
+        code,
+        message: error.message,
+        details,
+      });
+      expect(response.headers).toEqual(headers);
+    },
+  );
 
   it('keeps the diagnostics of an internal logic failure off the wire', () => {
     const diagnostics = [

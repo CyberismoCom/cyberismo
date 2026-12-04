@@ -14,6 +14,8 @@ import { openTestWorkspace } from '../../helpers/open-test-workspace.js';
 import { mockEnsureModuleListUpToDate } from '../../helpers/test-utils.js';
 import { renameProject } from '../../../src/api/directory/rename-project.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
+import { ChangeFeed } from '../../../src/infra/tx/change-feed.js';
+import { createTxRecord } from '../../../src/infra/tx/tx-record.js';
 
 const testData = join(import.meta.dirname, '../../test-data/valid');
 const writer: ActorRef = { kind: 'user', id: 'writer', name: 'Writer' };
@@ -258,5 +260,70 @@ describe('change feed', () => {
 
     expect(checkoutOf(ws).configuration.modules).toEqual(modules);
     expect(checkoutOf(ws).allModulePrefixes()).toContain('mini');
+  });
+});
+
+describe('change feed seal', () => {
+  // A write that edited one card and removed another.
+  function editAndRemove(cause?: 'direct' | 'merge' | 'update') {
+    const tx = createTxRecord({ actor: writer }, 'Write');
+    tx.touched.cards.updated.add('decision_5');
+    tx.touched.cards.removed.add('decision_6');
+    tx.cause = cause;
+    return tx;
+  }
+
+  it('names the changeset of a changeset workspace on each event', () => {
+    const feed = new ChangeFeed({ changeSet: 'abcd1234' });
+    const first = editAndRemove();
+    const second = editAndRemove();
+    feed.seal(first, 'decision');
+    feed.seal(second, 'decision');
+
+    expect(first.event).toMatchObject({
+      project: 'decision',
+      workspace: { changeSet: 'abcd1234' },
+      revision: 1,
+      cause: 'direct',
+    });
+    expect(second.event?.revision).toBe(2);
+    expect(second.event?.workspace).not.toBe(first.event?.workspace);
+  });
+
+  it('seals a merge with its changes, naming the changeset merged', () => {
+    const feed = new ChangeFeed('main');
+    const tx = editAndRemove('merge');
+    tx.changeSet = 'abcd1234';
+    tx.commit = 'c0ffee';
+    feed.seal(tx, 'decision');
+
+    expect(tx.event).toEqual({
+      project: 'decision',
+      workspace: 'main',
+      epoch: expect.any(String),
+      revision: 1,
+      commit: 'c0ffee',
+      actor: writer,
+      cause: 'merge',
+      changeSet: 'abcd1234',
+      at: expect.any(String),
+      changes: [
+        { kind: 'card.updated', key: 'decision_5' },
+        { kind: 'card.removed', key: 'decision_6' },
+      ],
+    });
+  });
+
+  it('seals an update as a reload, even when it recorded nothing', () => {
+    const feed = new ChangeFeed({ changeSet: 'abcd1234' });
+    const tx = createTxRecord({ actor: writer }, 'Update');
+    tx.cause = 'update';
+    feed.seal(tx, 'decision');
+
+    expect(tx.event).toMatchObject({
+      cause: 'update',
+      changes: [{ kind: 'project.reloaded' }],
+    });
+    expect(tx.event).not.toHaveProperty('changeSet');
   });
 });

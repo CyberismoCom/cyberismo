@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ActorRef, ChangeCause, ChangeEvent } from '@cyberismo/model';
+import type {
+  ActorRef,
+  ChangeCause,
+  ChangeEvent,
+  CommitIdentity,
+} from '@cyberismo/model';
 
-/** Git author of a commit. Internal: never serialised into events. */
-export interface CommitIdentity {
-  name: string;
-  email: string;
-}
+export type { CommitIdentity } from '@cyberismo/model';
 
 /** Actor of writes that no user started. */
 export const SYSTEM_ACTOR: ActorRef = {
@@ -46,6 +47,8 @@ export interface TxRecord {
   };
   /** Full SHA of the write's commit, if it made one. */
   commit?: string;
+  /** Id of the changeset that a merge brought in. */
+  changeSet?: string;
   /** Event to publish once the lock is released. */
   event?: ChangeEvent;
 }

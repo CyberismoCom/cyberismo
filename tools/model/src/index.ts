@@ -6,6 +6,7 @@
 // root stays light for every consumer.
 export * from './interfaces/actor.js';
 export * from './interfaces/change-event.js';
+export * from './interfaces/change-set.js';
 export * from './interfaces/clean.js';
 export * from './interfaces/directory.js';
 export * from './interfaces/errors.js';

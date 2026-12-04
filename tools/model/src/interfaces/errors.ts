@@ -19,6 +19,11 @@ export const ERROR_CODES = [
   'logic-non-total',
   'logic-unavailable',
   'logic-internal',
+  'changeset-behind',
+  'changeset-busy',
+  'changeset-unrecorded',
+  'changeset-blocked',
+  'changeset-closed',
   'internal',
 ] as const;
 
@@ -56,6 +61,16 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   // The logic backend cannot answer now; see ERROR_HTTP_HEADERS.
   'logic-unavailable': 503,
   'logic-internal': 500,
+  // The project moved on since the changeset's base; update it first.
+  'changeset-behind': 409,
+  // The changeset is being updated or merged; see ERROR_HTTP_HEADERS.
+  'changeset-busy': 409,
+  // The changeset has edits or commits that no step records.
+  'changeset-unrecorded': 409,
+  // The operation cannot run inside a changeset.
+  'changeset-blocked': 409,
+  // The changeset was merged or discarded.
+  'changeset-closed': 410,
   internal: 500,
 };
 
@@ -65,4 +80,6 @@ export const ERROR_HTTP_HEADERS: Partial<
 > = {
   // Retry once the logic backend has rebuilt its programs.
   'logic-unavailable': { 'Retry-After': '5' },
+  // Retry once the changeset's update or merge has ended.
+  'changeset-busy': { 'Retry-After': '2' },
 };

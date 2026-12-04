@@ -3,7 +3,7 @@
 
 /**
  * Who performed a write. Carries no email: the git author is kept apart,
- * inside data-handler.
+ * as a CommitIdentity.
  */
 export interface ActorRef {
   /** 'connector' is a service account; 'system' is Cyberismo itself. */
@@ -12,4 +12,10 @@ export interface ActorRef {
   name: string;
   /** Set when an agent (e.g. an MCP client) acted for the actor. */
   agent?: { name: string };
+}
+
+/** Git author of a commit. Never serialised into events. */
+export interface CommitIdentity {
+  name: string;
+  email: string;
 }

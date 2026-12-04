@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ErrorObject } from 'ajv';
-import type { ErrorCode } from '@cyberismo/model';
+import type {
+  ChangeSetActivity,
+  ChangeSetStatus,
+  ErrorCode,
+} from '@cyberismo/model';
 
 /**
  * An error the edges (HTTP, CLI) map by its 'code'. 'details' is wire-safe
@@ -293,5 +297,184 @@ export class MissingActorError extends DomainError {
   constructor() {
     super('A write must be opened with an actor');
     this.name = 'MissingActorError';
+  }
+}
+
+/**
+ * Thrown when a changeset cannot be merged because the project moved on
+ * since its base.
+ */
+export class ChangeSetBehindError extends DomainError {
+  readonly code = 'changeset-behind';
+  constructor(id: string, base: string, projectHead: string) {
+    super(`Changeset '${id}' is behind the project; update it before merging`);
+    this.name = 'ChangeSetBehindError';
+    this.details = { id, base, projectHead };
+  }
+}
+
+const BUSY_TEXT: Record<ChangeSetActivity, string> = {
+  update: 'updated',
+  revert: 'reverted',
+  merge: 'merged',
+  discard: 'discarded',
+};
+
+/**
+ * Thrown when a write reaches a changeset that is being updated, reverted,
+ * merged or discarded.
+ */
+export class ChangeSetBusyError extends DomainError {
+  readonly code = 'changeset-busy';
+  constructor(id: string, doing: ChangeSetActivity) {
+    super(`Changeset '${id}' is being ${BUSY_TEXT[doing]}; try again shortly`);
+    this.name = 'ChangeSetBusyError';
+    this.details = { id, doing };
+  }
+}
+
+/**
+ * Thrown when a changeset has edits or commits that no step records.
+ * @param id The changeset.
+ * @param unrecorded Whether the worktree has edits, the files they are in
+ *        (relative to the project) and the commits made with plain git.
+ */
+export class ChangeSetUnrecordedError extends DomainError {
+  readonly code = 'changeset-unrecorded';
+  constructor(
+    id: string,
+    unrecorded: { dirty: boolean; files?: string[]; commits: string[] },
+  ) {
+    super(
+      `Changeset '${id}' has changes not made through Cyberismo; drop them first`,
+    );
+    this.name = 'ChangeSetUnrecordedError';
+    this.details = {
+      id,
+      dirty: unrecorded.dirty,
+      files: unrecorded.files ?? [],
+      commits: unrecorded.commits,
+    };
+  }
+}
+
+/**
+ * Thrown when an operation that cannot run inside a changeset is called on
+ * one.
+ */
+export class ChangeSetBlockedError extends DomainError {
+  readonly code = 'changeset-blocked';
+  constructor(operation: string) {
+    super(`'${operation}' cannot be done in a changeset; do it in the project`);
+    this.name = 'ChangeSetBlockedError';
+    this.details = { operation };
+  }
+}
+
+/**
+ * Thrown when a changeset that was merged or discarded is opened or used.
+ */
+export class ChangeSetClosedError extends DomainError {
+  readonly code = 'changeset-closed';
+  constructor(id: string, status: Exclude<ChangeSetStatus, 'active'>) {
+    super(`Changeset '${id}' was ${status}`);
+    this.name = 'ChangeSetClosedError';
+    this.details = { id, status };
+  }
+}
+
+/**
+ * Thrown when a project has no changeset of the given id.
+ */
+export class ChangeSetNotFoundError extends DomainError {
+  readonly code = 'not-found';
+  constructor(id: string) {
+    super(`Changeset '${id}' not found`);
+    this.name = 'ChangeSetNotFoundError';
+    this.details = { id };
+  }
+}
+
+/**
+ * Thrown when an operation needs a project without open changesets.
+ */
+export class ChangeSetsOpenError extends DomainError {
+  readonly code = 'conflict';
+  constructor(ids: string[]) {
+    super(
+      `The project has open changesets (${ids.join(', ')}); merge or discard them first`,
+    );
+    this.name = 'ChangeSetsOpenError';
+    this.details = { ids };
+  }
+}
+
+/**
+ * Thrown when a changeset management call reaches a project that cannot
+ * have changesets.
+ */
+export class ChangeSetsUnavailableError extends DomainError {
+  readonly code = 'conflict';
+  constructor(prefix: string) {
+    super(`Project '${prefix}' cannot have changesets`);
+    this.name = 'ChangeSetsUnavailableError';
+    this.details = { prefix };
+  }
+}
+
+/**
+ * Thrown when a merge would add validation or logic errors to the project.
+ */
+export class ChangeSetInvalidError extends DomainError {
+  readonly code = 'validation';
+  constructor(id: string, problems: { validation: string[]; logic: string[] }) {
+    super(
+      `Changeset '${id}' cannot be merged: it adds validation or logic errors`,
+    );
+    this.name = 'ChangeSetInvalidError';
+    this.details = { id, problems };
+  }
+}
+
+/**
+ * Thrown when a card cannot be reverted on its own: another card's op
+ * changed it.
+ * @param cardKey The card to revert.
+ * @param via The op that changed it, and the card that op was on.
+ */
+export class CardRevertError extends DomainError {
+  readonly code = 'conflict';
+  constructor(cardKey: string, via: { op: string; card: string }) {
+    super(
+      `Card '${cardKey}' was changed by ${via.op} on '${via.card}'; revert that card`,
+    );
+    this.name = 'CardRevertError';
+    this.details = { cardKey, via };
+  }
+}
+
+/**
+ * Thrown when a revert is given a plan made before the changeset changed.
+ */
+export class RevertPlanStaleError extends DomainError {
+  readonly code = 'conflict';
+  constructor(id: string, cardKey: string) {
+    super(
+      `The changeset changed since the revert of '${cardKey}' was planned; plan it again`,
+    );
+    this.name = 'RevertPlanStaleError';
+    this.details = { id, cardKey };
+  }
+}
+
+/**
+ * Thrown when a card a changeset does not change is marked as reviewed.
+ */
+export class CardUnchangedError extends DomainError {
+  readonly code = 'not-found';
+  constructor(id: string, cardKey: string) {
+    super(`Changeset '${id}' does not change card '${cardKey}'`);
+    this.name = 'CardUnchangedError';
+    this.details = { id, cardKey };
   }
 }

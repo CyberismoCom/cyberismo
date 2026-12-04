@@ -155,8 +155,10 @@ export class ProjectEvents {
     );
   }
 
-  // Only card changes go on the wire; a removed card is announced as updated.
+  // Only card changes in main go on the wire; a removed card is announced as
+  // updated.
   private changed(event: ChangeEvent): void {
+    if (event.workspace !== 'main') return;
     const cardKeys = event.changes.flatMap((change) =>
       change.kind === 'card.updated' || change.kind === 'card.removed'
         ? [change.key]

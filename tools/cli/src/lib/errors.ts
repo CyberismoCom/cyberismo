@@ -34,6 +34,11 @@ const EXIT_CODES: Record<ErrorCode, number> = {
   'logic-non-total': 1,
   'logic-unavailable': 1,
   'logic-internal': 1,
+  'changeset-behind': 1,
+  'changeset-busy': 1,
+  'changeset-unrecorded': 1,
+  'changeset-blocked': 1,
+  'changeset-closed': 1,
   internal: 1,
 };
 

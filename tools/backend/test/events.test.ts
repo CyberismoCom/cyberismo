@@ -690,6 +690,35 @@ describe('change events', () => {
         .map((message) => JSON.parse(String(message.data))),
     ).toEqual([{ cardKey: 'decision_5', userId: 'bot', userName: 'Bot' }]);
   });
+
+  test("do not announce a changeset's cards on the project's stream", () => {
+    let listener: ((event: ChangeEvent) => void) | undefined;
+    const events = new ProjectEvents({
+      subscribe: (added) => {
+        listener = added;
+        return () => (listener = undefined);
+      },
+    });
+    const messages: SSEMessage[] = [];
+    const editor = { id: 'editor', name: 'Editor' };
+    events.connect(editor, fullCapabilities, testDelivery(messages));
+
+    listener!({
+      project: 'decision',
+      workspace: { changeSet: 'abcd1234' },
+      epoch: 'epoch',
+      revision: 1,
+      actor: { kind: 'user', id: 'writer', name: 'Writer' },
+      cause: 'direct',
+      at: '2026-10-13T00:00:00.000Z',
+      changes: [{ kind: 'card.updated', key: 'decision_5' }],
+    });
+    events.dispose();
+
+    expect(
+      messages.filter((message) => message.event === 'card.updated'),
+    ).toEqual([]);
+  });
 });
 
 describe('stream rotation', () => {

@@ -6,7 +6,17 @@
 // (Uint8Array allowed for bytes): no functions, class instances or Dates.
 // `unknown` is trusted as an untyped JSON payload (an edit's value); `any` is not.
 
-import type { ChangeEvent } from '@cyberismo/model';
+import type {
+  CardDiff,
+  ChangeEvent,
+  ChangeList,
+  ChangeSetInfo,
+  ChangeSetLifecycleEvent,
+  MergeResult,
+  RevertPlan,
+  Step,
+  UpdateResult,
+} from '@cyberismo/model';
 import type { Cards } from '../../../src/api/cards.js';
 import type { Clean } from '../../../src/api/clean.js';
 import type { createProject } from '../../../src/api/directory/create-project.js';
@@ -139,6 +149,16 @@ export const changes: ApiSerializable<Omit<Changes, 'subscribe'>> &
 };
 
 export const changeEvent: Serializable<ChangeEvent> = true;
+
+// What the changeset API will take and return.
+export const changeSetInfo: Serializable<ChangeSetInfo> = true;
+export const changeList: Serializable<ChangeList> = true;
+export const cardDiff: Serializable<CardDiff> = true;
+export const updateResult: Serializable<UpdateResult> = true;
+export const revertPlan: Serializable<RevertPlan> = true;
+export const mergeResult: Serializable<MergeResult> = true;
+export const changeSetLifecycleEvent: Serializable<ChangeSetLifecycleEvent> = true;
+export const step: Serializable<Step> = true;
 
 export const resources: ApiSerializable<Resources> &
   PropertiesSerializable<Resources> = {

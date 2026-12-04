@@ -74,7 +74,7 @@ export class Checkout {
   public readonly lock = new RWLock('Checkout', () => {
     if (this.disposed) throw new WorkspaceDisposedError();
   });
-  public readonly changeFeed = new ChangeFeed();
+  public readonly changeFeed = new ChangeFeed('main');
   /** Set once the holder has let go of this checkout; nothing may apply into it. */
   public disposed = false;
   private disposing?: Promise<void>;

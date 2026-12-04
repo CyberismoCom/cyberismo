@@ -29,6 +29,11 @@ const TABLE = [
   ['logic-non-total', 422, 1],
   ['logic-unavailable', 503, 1],
   ['logic-internal', 500, 1],
+  ['changeset-behind', 409, 1],
+  ['changeset-busy', 409, 1],
+  ['changeset-unrecorded', 409, 1],
+  ['changeset-blocked', 409, 1],
+  ['changeset-closed', 410, 1],
   ['internal', 500, 1],
 ] as const;
 

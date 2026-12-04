@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { randomUUID } from 'node:crypto';
-import type { Change, ChangeEvent } from '@cyberismo/model';
+import type {
+  Change,
+  ChangeCause,
+  ChangeEvent,
+  WorkspaceRef,
+} from '@cyberismo/model';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import type { RWLock } from './rw-lock.js';
 import type { TxRecord } from './tx-record.js';
@@ -18,9 +23,12 @@ export function recordSettingsChange(lock: RWLock) {
   }
 }
 
-/** Whether the write recorded any change. */
+// Causes whose event lists what the write recorded; any other is a reload.
+const LISTED_CAUSES: ReadonlySet<ChangeCause> = new Set(['direct', 'merge']);
+
+/** Whether the write recorded any change. A reload always changes. */
 export function changedAnything(tx: TxRecord): boolean {
-  return tx.cause === 'rename' || changesOf(tx).length > 0;
+  return !LISTED_CAUSES.has(tx.cause ?? 'direct') || changesOf(tx).length > 0;
 }
 
 // What a write changed, from what it recorded.
@@ -56,6 +64,9 @@ export class ChangeFeed {
   private readonly listeners = new Set<ChangeListener>();
   private readonly logger = getChildLogger({ module: 'ChangeFeed' });
 
+  /** @param workspace The workspace of the checkout: main or a changeset. */
+  constructor(private readonly workspace: WorkspaceRef) {}
+
   /** Adds a listener; the returned function removes it. */
   public subscribe(listener: ChangeListener): () => void {
     this.listeners.add(listener);
@@ -64,25 +75,30 @@ export class ChangeFeed {
 
   /**
    * Numbers the write's event, for the project of prefix `project`, and puts
-   * it on the record. A write that changed nothing gets none; a rename or a
-   * failed write gets a reload.
+   * it on the record. A write that changed nothing gets none; a direct write
+   * or a merge lists its changes, and any other cause gets a reload.
    */
   public seal(tx: TxRecord, project: string) {
     if (!changedAnything(tx)) {
       return;
     }
-    const changes: Change[] =
-      (tx.cause ?? 'direct') === 'direct'
-        ? changesOf(tx)
-        : [{ kind: 'project.reloaded' }];
+    const cause = tx.cause ?? 'direct';
+    const changes: Change[] = LISTED_CAUSES.has(cause)
+      ? changesOf(tx)
+      : [{ kind: 'project.reloaded' }];
     tx.event = {
       project,
-      workspace: 'main',
+      // A copy per event, so that no listener can change another's.
+      workspace:
+        typeof this.workspace === 'string'
+          ? this.workspace
+          : { ...this.workspace },
       epoch: this.epoch,
       revision: ++this.revision,
       ...(tx.commit && { commit: tx.commit }),
       actor: tx.actor,
-      cause: tx.cause ?? 'direct',
+      cause,
+      ...(tx.changeSet && { changeSet: tx.changeSet }),
       at: new Date().toISOString(),
       changes,
     };

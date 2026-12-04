@@ -4,10 +4,15 @@
 import type { ActorRef } from './actor.js';
 
 /**
- * Why a change event was published. 'rename' and 'failed-write' come with
- * a 'project.reloaded' change: everything may have changed.
+ * Why a change event was published. 'rename', 'failed-write' and 'update'
+ * come with a 'project.reloaded' change: everything may have changed. A
+ * 'merge' lists what it brought into the project, as a 'direct' write does.
  */
-export type ChangeCause = 'direct' | 'rename' | 'failed-write';
+export type ChangeCause =
+  'direct' | 'rename' | 'failed-write' | 'update' | 'merge';
+
+/** The workspace of a project that an event is about: main or a changeset. */
+export type WorkspaceRef = 'main' | { changeSet: string };
 
 /** One thing a write changed. Carries keys and names, never content. */
 export type Change =
@@ -21,7 +26,7 @@ export type Change =
 export interface ChangeEvent {
   /** Prefix of the project. */
   project: string;
-  workspace: 'main';
+  workspace: WorkspaceRef;
   /** Identifies one opening of the workspace; revisions restart with it. */
   epoch: string;
   revision: number;
@@ -29,6 +34,8 @@ export interface ChangeEvent {
   commit?: string;
   actor: ActorRef;
   cause: ChangeCause;
+  /** Id of the changeset that a merge brought in. */
+  changeSet?: string;
   /** ISO 8601 time of publishing. */
   at: string;
   changes: Change[];
