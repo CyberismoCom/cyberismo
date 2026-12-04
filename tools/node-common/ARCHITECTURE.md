@@ -1,0 +1,42 @@
+# node-common
+
+Non-browser code shared by the Node packages (data-handler, cli, backend,
+migrations, mcp). Browser code (app) must not import it.
+
+## Layout
+
+- One subpath export per tenant (`@cyberismo/node-common/log`). There is no root
+  barrel and no `main`; consumers import the subpath they need.
+- A tenant lives in `src/<name>/` with an `index.ts` as its public surface.
+- Add a tenant only when two or more packages need the same Node-only code.
+
+## Logging (`/log`)
+
+Logging is process-wide and host-configured. A process entry point makes one
+call that sets where logs go, following Cyberismo's rules for that kind of
+host; library code calls `getLogger({ module: '...' })`.
+
+- Local hosts (the CLI, and the app and MCP server it starts) call
+  `logToSystemFolder`: one file per day in the operating system's log folder
+  (via `env-paths`), at debug, plus stderr at the `-L` level. Files older than
+  two weeks are deleted when logging starts. Logs never go inside a project:
+  `.logs` is gitignored so they never travelled with it, and a project may be
+  read-only or not yet known at startup.
+
+The destinations mechanism (`configureLogging`) is internal; add a new host
+kind as another function next to `logToSystemFolder`.
+
+The rule for data-handler, backend, mcp and migrations:
+
+- emit application logs through `getLogger` only;
+- never write to `console` or `process.stdout`/`process.stderr`;
+- hand information meant for the user back to the caller (return value or
+  thrown error); the entry point prints it;
+- never choose a log destination and never read logging configuration from env
+  or flags. Only process entry points set up logging.
+
+A logger obtained before `configureLogging` works afterwards: the handle
+resolves the current destinations on every call. Unconfigured, logging is a
+no-op. Setting up logging again replaces all destinations and closes the files
+it had opened. A file destination creates its folders; one that cannot be
+opened is dropped and the others still log.

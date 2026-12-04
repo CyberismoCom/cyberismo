@@ -1,0 +1,48 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, test } from 'vitest';
+
+import { getLogger, logToSystemFolder } from '../../src/log/index.js';
+import { configureLogging } from '../../src/log/logging.js';
+
+afterEach(() => configureLogging([]));
+
+const folder = () => join(mkdtempSync(join(tmpdir(), 'log-')), 'logs');
+
+test("logs at debug to the day's file, creating the folder", () => {
+  const dir = folder();
+  const file = logToSystemFolder({
+    folder: dir,
+    now: new Date(2026, 0, 5, 23, 59),
+  });
+  getLogger().debug('kept');
+  getLogger().trace('dropped');
+  expect(file).toBe(join(dir, 'cyberismo-2026-01-05.log'));
+  const text = readFileSync(file, 'utf8');
+  expect(text).toContain('"msg":"kept"');
+  expect(text).not.toContain('dropped');
+});
+
+test('deletes daily files older than two weeks and nothing else', () => {
+  const dir = folder();
+  logToSystemFolder({ folder: dir, now: new Date(2026, 0, 1) });
+  for (const name of [
+    'cyberismo-2025-12-18.log', // 14 days before: deleted
+    'cyberismo-2025-12-19.log', // 13 days before: kept
+    'cyberismo-2025-01-01.txt',
+    'other-2020-01-01.log',
+  ]) {
+    writeFileSync(join(dir, name), '');
+  }
+  logToSystemFolder({ folder: dir, now: new Date(2026, 0, 1) });
+  expect(readdirSync(dir).sort()).toEqual([
+    'cyberismo-2025-01-01.txt',
+    'cyberismo-2025-12-19.log',
+    'cyberismo-2026-01-01.log',
+    'other-2020-01-01.log',
+  ]);
+});
