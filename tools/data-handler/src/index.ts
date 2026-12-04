@@ -13,17 +13,13 @@ export type { ProjectDirectory } from './api/directory/project-directory.js';
 import { macroErrorText, notExportedWarning } from './domain/macros/index.js';
 import { validBumps } from './api/versions.js';
 import {
-  isResourceFolderType,
   resourceName,
   resourceNameToString,
 } from './shared/utils/resource-utils.js';
-import { moduleNameFromCardKey } from './shared/utils/card-utils.js';
 
 export {
   Workspace,
   ExportFormats,
-  isResourceFolderType,
-  moduleNameFromCardKey,
   resourceName,
   resourceNameToString,
   Validate,
@@ -67,8 +63,7 @@ export {
   queryOptions,
   type QueryOptions,
 } from './state/engine/query-options.js';
-export { SYSTEM_ACTOR, type CommitIdentity } from './infra/tx/tx-record.js';
-export { createGit } from './infra/git/git-config.js';
+export type { CommitIdentity } from './infra/tx/tx-record.js';
 export {
   LogicError,
   LogicInternalError,

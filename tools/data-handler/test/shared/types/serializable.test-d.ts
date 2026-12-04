@@ -149,6 +149,7 @@ export const resources: ApiSerializable<Resources> &
   validate: true,
   show: true,
   list: true,
+  tree: true,
   usage: true,
   contents: true,
   skills: true,

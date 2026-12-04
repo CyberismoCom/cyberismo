@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../../middleware/zvalidator.js';
 import type { ProjectDirectory } from '@cyberismo/data-handler';
 import { errorBody } from '../../common/errors.js';
-import { requireRole, getCurrentUser } from '../../middleware/auth.js';
+import { requireRole } from '../../middleware/auth.js';
 import { isProjectReadOnly } from '../../overlay.js';
 import { UserRole } from '../../types.js';
 import { createProjectSchema, cloneProjectSchema } from './schema.js';
@@ -66,7 +66,7 @@ export function createProjectsRouter(
       const result = await projectsService.createProject(
         directory,
         params,
-        getCurrentUser(c),
+        c.get('user'),
       );
       return c.json(result, 201);
     },

@@ -32,6 +32,14 @@ export interface ProjectDirectory {
   ): Promise<Workspace>;
 
   /**
+   * The system's handle over the project with `prefix`, for work no user
+   * started: exports, event feeds, validation. Writes through it are the
+   * system's.
+   * @throws ProjectNotFoundError if the directory has no such project.
+   */
+  openAsSystem(prefix: string): Promise<Workspace>;
+
+  /**
    * Creates a project in the directory as the actor, as `createProject` does.
    * @throws ProjectExistsError if the directory has a project `params.prefix`,
    *   or a renamed project has its folder.

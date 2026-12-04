@@ -14,7 +14,6 @@ import {
 import type { MockInstance } from 'vitest';
 import {
   ProjectNotFoundError,
-  SYSTEM_ACTOR,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
@@ -506,7 +505,7 @@ describe('presence bookkeeping', () => {
     // Each project's handle subscribes to its changes.
     const changes = { subscribe: () => () => {} };
     const directory = {
-      open: async (prefix: string) => {
+      openAsSystem: async (prefix: string) => {
         if (prefix !== 'one' && prefix !== 'two') {
           throw new ProjectNotFoundError(prefix);
         }
@@ -536,7 +535,11 @@ describe('presence bookkeeping', () => {
       const projects = new EventsByProject(directory);
       const first = await projects.for('decision');
 
-      await directory.rename('decision', 'renamed', SYSTEM_ACTOR);
+      await directory.rename('decision', 'renamed', {
+        kind: 'user',
+        id: 'test',
+        name: 'Test',
+      });
 
       expect(await projects.for('renamed')).toBe(first);
       await expect(projects.for('decision')).rejects.toThrow(

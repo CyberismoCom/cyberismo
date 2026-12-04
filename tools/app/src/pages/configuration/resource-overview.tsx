@@ -183,15 +183,16 @@ export default function ResourceOverviewPage() {
     if (!typedResourceType) return null;
     return (
       resourceTree?.find(
-        (n) => n.type === 'resourceGroup' && n.name === typedResourceType,
+        (n): n is Extract<AnyNode, { type: 'resourceGroup' }> =>
+          n.type === 'resourceGroup' && n.name === typedResourceType,
       ) || null
     );
   }, [resourceTree, typedResourceType]);
 
-  const modules = useMemo(() => {
+  const modules = useMemo<Extract<AnyNode, { type: 'module' }>[]>(() => {
     if (!typedResourceType) return [];
-    const moduleNodes = (groupNode?.children ?? []).filter(
-      (n): n is Extract<AnyNode, { type: 'module' }> => n.type === 'module',
+    const moduleNodes = (groupNode?.children ?? []).flatMap((n) =>
+      n.type === 'module' ? [n] : [],
     );
     // The tree leaves out the project's node, or the whole group, when the
     // project has none of these resources. The page still shows the project,

@@ -26,17 +26,19 @@ const testUser: UserInfo = {
 // A directory whose handles carry what open was given.
 function fakeDirectory(prefixes: string[]): ProjectDirectory {
   const changes = { subscribe: () => () => {} };
+  const open = async (
+    prefix: string,
+    actor?: ActorRef,
+    identity?: CommitIdentity,
+  ) => {
+    if (!prefixes.includes(prefix)) {
+      throw new ProjectNotFoundError(prefix);
+    }
+    return { path: `/tmp/${prefix}`, actor, identity, changes };
+  };
   return {
-    open: async (
-      prefix: string,
-      actor: ActorRef,
-      identity?: CommitIdentity,
-    ) => {
-      if (!prefixes.includes(prefix)) {
-        throw new ProjectNotFoundError(prefix);
-      }
-      return { path: `/tmp/${prefix}`, actor, identity, changes };
-    },
+    open,
+    openAsSystem: (prefix: string) => open(prefix),
   } as unknown as ProjectDirectory;
 }
 

@@ -9,13 +9,12 @@ import { MockAuthProvider, createServer } from '@cyberismo/backend';
 import { formatProjectErrors, type ProjectErrors } from '@cyberismo/model';
 import {
   localFolder,
-  SYSTEM_ACTOR,
   Validate,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 
 import { CommandWithPath } from '../lib/args.js';
-import { gitUser } from '../lib/git-user.js';
+import { gitAuthorConfig } from '../lib/git-author.js';
 import { isProjectFolder } from '../lib/open.js';
 import { confirm } from '../lib/prompts.js';
 import { validation } from './validate.js';
@@ -35,7 +34,7 @@ async function invalidProjects(
     ),
   }));
   for (const { prefix } of await directory.list()) {
-    const ws = await directory.open(prefix, SYSTEM_ACTOR);
+    const ws = await directory.openAsSystem(prefix);
     const message = Validate.validateFolder(ws.path)
       ? await validation(ws)
       : `Input validation error: folder name '${ws.path}' is invalid`;
@@ -108,7 +107,7 @@ export function registerApp(program: Command) {
       }
     }
 
-    const user = await gitUser();
+    const user = await gitAuthorConfig(basePath);
     if (!user.name || !user.email) {
       console.warn(
         'Warning: git user.name or user.email is not configured. Using defaults.',

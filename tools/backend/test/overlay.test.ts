@@ -5,7 +5,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import {
   ProjectNotFoundError,
-  SYSTEM_ACTOR,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 import {
@@ -162,13 +161,14 @@ describe('startPolicyPolling', () => {
 describe('writableProjects', () => {
   const directory = {
     open: async (prefix: string) => ({ prefix }),
+    openAsSystem: async (prefix: string) => ({ prefix }),
     list: async () => [
       { prefix: 'open', name: 'Open' },
       { prefix: 'frozen', name: 'Frozen' },
     ],
   } as unknown as ProjectDirectory;
   const open = (wrapped: ProjectDirectory, prefix: string) =>
-    wrapped.open(prefix, SYSTEM_ACTOR);
+    wrapped.open(prefix, { kind: 'user', id: 'test', name: 'Test' });
   const prefixes = async (wrapped: ProjectDirectory) =>
     (await wrapped.list()).map((p) => p.prefix);
 
@@ -185,6 +185,15 @@ describe('writableProjects', () => {
     await expect(open(wrapped, 'frozen')).rejects.toThrow(ProjectNotFoundError);
     await expect(open(wrapped, 'open')).resolves.toBeDefined();
     expect(await prefixes(wrapped)).toEqual(['open']);
+  });
+
+  it('hides a read-only project from system handles too', async () => {
+    setPolicy({ readOnly: false, projects: { frozen: { readOnly: true } } });
+    const wrapped = writableProjects(directory);
+    await expect(wrapped.openAsSystem('frozen')).rejects.toThrow(
+      ProjectNotFoundError,
+    );
+    await expect(wrapped.openAsSystem('open')).resolves.toBeDefined();
   });
 
   it('hides everything when the whole instance is read-only', async () => {
