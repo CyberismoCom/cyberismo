@@ -114,25 +114,83 @@ describe('Project endpoints', () => {
     expect(Array.isArray(result.modules)).toBe(true);
   });
 
-  test('PATCH /api/project updates name and prefix', async () => {
+  test('PATCH /api/project updates the name and answers with no body', async () => {
     const response = await app.request('/api/projects/test/project', {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Updated Project Name',
-        cardKeyPrefix: 'projtest',
-      }),
+      body: JSON.stringify({ name: 'Updated Project Name' }),
+    });
+
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe('');
+    const project = await app.request('/api/projects/test/project');
+    expect(((await project.json()) as ProjectResponse).name).toBe(
+      'Updated Project Name',
+    );
+  });
+
+  test.each([{ cardKeyPrefix: 'projtest' }, { unknown: 'x' }])(
+    'PATCH /api/project refuses the unknown setting in %j',
+    async (body) => {
+      const response = await app.request('/api/projects/test/project', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+      expect((await app.request('/api/projects/test/project')).status).toBe(
+        200,
+      );
+    },
+  );
+
+  test('PUT /api/project/prefix renames the prefix and answers with it only', async () => {
+    const response = await app.request('/api/projects/test/project/prefix', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cardKeyPrefix: 'projtest' }),
     });
 
     expect(response.status).toBe(200);
-    const result = (await response.json()) as ProjectResponse;
-    expect(result.name).toBe('Updated Project Name');
-    expect(result.cardKeyPrefix).toBe('projtest');
+    expect(await response.json()).toEqual({ cardKeyPrefix: 'projtest' });
   });
 
+  test.each([
+    {},
+    { cardKeyPrefix: '' },
+    { cardKeyPrefix: 'other', name: 'Other' },
+  ])('PUT /api/project/prefix refuses the body %j', async (body) => {
+    const response = await app.request('/api/projects/test/project/prefix', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(400);
+  });
+
+  // The data-handler owns the prefix rules; a prefix they refuse is the
+  // caller's error.
+  test.each(['ab', 'ABC', 'abcdefghijk', 'test'])(
+    'PUT /api/project/prefix refuses the prefix %j with 400, renaming nothing',
+    async (cardKeyPrefix) => {
+      const response = await app.request('/api/projects/test/project/prefix', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cardKeyPrefix }),
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: 'validation' });
+      const project = await app.request('/api/projects/test/project');
+      expect(((await project.json()) as ProjectResponse).cardKeyPrefix).toBe(
+        'test',
+      );
+    },
+  );
+
   test('a renamed project is served under its new prefix only', async () => {
-    const response = await app.request('/api/projects/test/project', {
-      method: 'PATCH',
+    const response = await app.request('/api/projects/test/project/prefix', {
+      method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ cardKeyPrefix: 'projtest' }),
     });
@@ -161,8 +219,10 @@ describe('Project endpoints', () => {
       }),
     });
 
-    expect(response.status).toBe(200);
-    const result = (await response.json()) as ProjectResponse;
+    expect(response.status).toBe(204);
+    const result = (await (
+      await app.request('/api/projects/test/project')
+    ).json()) as ProjectResponse;
     expect(result.description).toBe('A project for testing');
     expect(result.category).toBe('Testing');
   });
@@ -180,8 +240,10 @@ describe('Project endpoints', () => {
       body: JSON.stringify({ description: '', category: '' }),
     });
 
-    expect(response.status).toBe(200);
-    const result = (await response.json()) as ProjectResponse;
+    expect(response.status).toBe(204);
+    const result = (await (
+      await app.request('/api/projects/test/project')
+    ).json()) as ProjectResponse;
     expect(result.description).toBe('');
     expect(result.category).toBe('');
   });

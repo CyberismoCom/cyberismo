@@ -33,7 +33,8 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
   const { t } = useTranslation();
   const { general, isLoading } = useProjectSettings(undefined);
   const { publicKey } = usePublicKey();
-  const { isUpdating, updateProject } = useProjectSettingsMutations();
+  const { isUpdating, updateProject, renamePrefix } =
+    useProjectSettingsMutations();
   const isAdmin = useHasMinRole(UserRole.Admin);
   const navigate = useNavigate();
   const location = useLocation();
@@ -67,11 +68,9 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     readOnly: isDisabled,
     isLoading,
     isUpdating,
+    // The project is served under its new prefix only.
     saveValue: async (value) => {
-      const project = await updateProject(
-        { cardKeyPrefix: value },
-        'update-cardKeyPrefix',
-      );
+      const renamed = await renamePrefix(value);
       const fields: [DraftField, typeof nameField][] = [
         ['name', nameField],
         ['category', categoryField],
@@ -84,7 +83,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
       }
       // The old prefix no longer exists, so stay on this page under the new one.
       navigate(
-        `/projects/${encodeURIComponent(project.cardKeyPrefix)}/configuration/general`,
+        `/projects/${encodeURIComponent(renamed)}/configuration/general`,
         { replace: true, state: { drafts } },
       );
     },
