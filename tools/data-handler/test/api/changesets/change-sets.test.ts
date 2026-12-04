@@ -149,6 +149,23 @@ async function branches(path: string): Promise<string> {
   return git(path, 'branch', '--list', 'cyberismo/*');
 }
 
+// `promise`, unless it takes longer than `ms`: two that wait on each other
+// would wait forever.
+async function within<T>(ms: number, promise: Promise<T>): Promise<T> {
+  let timer!: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Still waiting after ${ms} ms`)),
+      ms,
+    );
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // The changesets that some actor has active, as the store keeps them.
 async function activeIds(project: string): Promise<string[]> {
   return Object.values(
@@ -675,6 +692,71 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     expect((await directory.list()).map((project) => project.prefix)).toEqual([
       'renamed',
     ]);
+  });
+
+  it('starts a changeset while a write of the project renames it', async () => {
+    const { project, directory, changeSets } = await demo();
+    const main = await directory.open('demo', ann, identity);
+    const lock = checkoutOf(main).lock;
+    let reached!: () => void;
+    const waiting = new Promise<void>((resolve) => (reached = resolve));
+    // The start runs outside the write, as another request's would
+    let go!: () => void;
+    const starting = new Promise<void>((resolve) => (go = resolve)).then(() =>
+      changeSets.start('Meanwhile'),
+    );
+
+    // The start waits for the project's lock, which the write holds
+    const renamed = main.atomic(async () => {
+      const spies = (['write', 'exclusive'] as const).map((method) => {
+        const original = lock[method].bind(lock) as (
+          ...args: unknown[]
+        ) => Promise<unknown>;
+        return vi.spyOn(lock, method).mockImplementation(((
+          ...args: unknown[]
+        ) => {
+          reached();
+          return original(...args);
+        }) as never);
+      });
+      go();
+      await waiting;
+      spies.forEach((spy) => spy.mockRestore());
+      await renameProject(main, 'renamed');
+    }, 'Rename the project');
+
+    const [, info] = await within(15_000, Promise.all([renamed, starting]));
+
+    expect((await directory.list()).map((p) => p.prefix)).toEqual(['renamed']);
+    // The changeset starts from the renamed project
+    expect(info.base).toBe(await new GitHistory(project).headCommit());
+    expect(
+      JSON.parse(
+        await git(
+          project,
+          'show',
+          `${info.base}:.cards/local/cardsConfig.json`,
+        ),
+      ).cardKeyPrefix,
+    ).toBe('renamed');
+  });
+
+  it('starts a changeset and renames the project at the same time', async () => {
+    const { directory, changeSets } = await demo();
+
+    const [started, renamed] = await within(
+      15_000,
+      Promise.allSettled([
+        changeSets.start('Meanwhile'),
+        directory.rename('demo', 'renamed', ann),
+      ]),
+    );
+
+    expect(started.status).toBe('fulfilled');
+    // The rename ran first, or saw the changeset and was refused
+    if (renamed.status === 'rejected') {
+      expect(renamed.reason).toBeInstanceOf(ChangeSetsOpenError);
+    }
   });
 
   it('turns changesets off for a folder inside the projects', async () => {

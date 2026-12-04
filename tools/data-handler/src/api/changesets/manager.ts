@@ -24,8 +24,7 @@ import {
   MIN_GIT_VERSION,
 } from '../../infra/git/git-repository.js';
 import { changeSetWorktreeFolder } from '../../infra/paths/changeset-dir.js';
-import { runWithCommitContext } from '../../infra/tx/commit-context.js';
-import { SYSTEM_ACTOR, SYSTEM_FRAME } from '../../infra/tx/tx-record.js';
+import { SYSTEM_ACTOR } from '../../infra/tx/tx-record.js';
 import {
   ChangeSetBusyError,
   ChangeSetClosedError,
@@ -265,21 +264,28 @@ export class ChangeSetManager {
       throw new DHValidationError('A changeset needs a title');
     }
     const record = await this.store.serially(async () => {
-      await this.commitProjectChanges();
-      const base = await this.history.headCommit();
       const id = await this.unusedId();
       const branch = changeSetBranch(id);
-      const record: ChangeSetRecord = {
-        v: 1,
-        id,
-        title: trimmed,
-        owner: actor,
-        created: new Date().toISOString(),
-        branch,
-        base,
-        status: 'active',
-      };
-      await this.store.saveRecord(record);
+      // Under the project's write lock, taken after the store's turn and
+      // never the other way round: a write of the project, such as a rename
+      // that refuses while changesets are open, runs wholly before the base
+      // is read or wholly after the record is saved.
+      const record = await this.main.lock.exclusive(async () => {
+        await this.commitProjectChanges();
+        const record: ChangeSetRecord = {
+          v: 1,
+          id,
+          title: trimmed,
+          owner: actor,
+          created: new Date().toISOString(),
+          branch,
+          base: await this.history.headCommit(),
+          status: 'active',
+        };
+        await this.store.saveRecord(record);
+        return record;
+      });
+      const { base } = record;
       try {
         await this.repository.updateRef(`refs/heads/${branch}`, base, '');
         await this.repository.addWorktree(
@@ -549,22 +555,18 @@ export class ChangeSetManager {
     }
   }
 
-  // Commits what the project has that is not committed, as the system, in
-  // a write of the project, so that no write of it runs meanwhile. A
-  // project that commits its writes has nothing of its own uncommitted:
-  // what is there was edited by hand, and is left to whoever edited it.
+  // Commits what the project has that is not committed, as the system.
+  // Call holding the project's write lock, so that no write of it runs
+  // meanwhile. A project that commits its writes has nothing of its own
+  // uncommitted: what is there was edited by hand, and is left to whoever
+  // edited it.
   private async commitProjectChanges() {
-    if (this.main.autocommits) {
-      return;
+    if (
+      !this.main.autocommits &&
+      (await this.main.git.hasUncommittedChanges())
+    ) {
+      await this.main.git.commit('Commit changes made in the project');
     }
-    const message = 'Commit changes made in the project';
-    await runWithCommitContext({ message }, () =>
-      this.main.lock.write(SYSTEM_FRAME, async () => {
-        if (await this.main.git.hasUncommittedChanges()) {
-          await this.main.git.commit(message);
-        }
-      }),
-    );
   }
 
   // Closes a changeset whose start failed after its record was saved.

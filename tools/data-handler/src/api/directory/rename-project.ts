@@ -17,25 +17,24 @@ const NOT_WITH_OPEN_CHANGESETS = Symbol('notWithOpenChangeSets');
 
 /**
  * Refuses the method while the project has open changesets, which were
- * started from the project under its current prefix. Throws
- * ChangeSetsOpenError before the lock and the write's record, as a refusal
- * must. The check and the method take their turn with the project's
- * changeset management, so that no changeset starts between them. Put it
- * above `@write`.
+ * started from the project under its current prefix. Put it below
+ * `@write`: the check runs holding the project's write lock, which a start
+ * also holds while it saves its record, so that no changeset starts between
+ * the check and the method. It reads the records without taking a turn
+ * with the project's changeset management: a start takes that turn before
+ * the write lock, and a rename inside a write would wait for it the other
+ * way round.
  */
 function notWithOpenChangeSets<Args extends unknown[], Return>(
   target: (this: PrefixRename, ...args: Args) => Promise<Return>,
 ): (this: PrefixRename, ...args: Args) => Promise<Return> {
   const wrapper = async function (this: PrefixRename, ...args: Args) {
     const store = await ChangeSetStore.forProject(this.path);
-    const run = async () => {
-      const open = (await store?.openIds()) ?? [];
-      if (open.length > 0) {
-        throw new ChangeSetsOpenError(open);
-      }
-      return target.call(this, ...args);
-    };
-    return store ? store.serially(run) : run();
+    const open = (await store?.openIds()) ?? [];
+    if (open.length > 0) {
+      throw new ChangeSetsOpenError(open);
+    }
+    return target.call(this, ...args);
   };
   tagMethod(wrapper, target, NOT_WITH_OPEN_CHANGESETS);
   return wrapper;
@@ -78,8 +77,8 @@ export class PrefixRename {
    * @param force Rename even though a version has been published
    */
   @notInChangeSet('Rename project prefix')
-  @notWithOpenChangeSets
   @write((to) => `Rename project prefix to ${to}`)
+  @notWithOpenChangeSets
   public async rename(to: string, force = false) {
     if (!to) {
       throw new Error(`Input validation error: empty 'to' is not allowed`);
