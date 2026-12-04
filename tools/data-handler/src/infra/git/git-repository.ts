@@ -294,18 +294,8 @@ export class GitRepository {
     const output = await createGit({ timeout: gitTimeout() }).raw([
       '--version',
     ]);
-    return GitRepository.parseVersion(output);
-  }
-
-  /**
-   * The installed git's version, and whether it is at least MIN_GIT_VERSION.
-   */
-  static async checkGitVersion(): Promise<{
-    version: string;
-    supported: boolean;
-  }> {
-    const version = await GitRepository.gitVersion();
-    return { version, supported: GitRepository.isSupportedVersion(version) };
+    // 'git version 2.39.5 (Apple Git-154)', 'git version 2.45.1.windows.1'
+    return semver.coerce(output)?.version ?? '0.0.0';
   }
 
   /**
@@ -313,13 +303,6 @@ export class GitRepository {
    * @param version Version such as '2.36.0'.
    */
   static isSupportedVersion(version: string): boolean {
-    return semver.gte(GitRepository.parseVersion(version), MIN_GIT_VERSION);
-  }
-
-  // The version number in 'git version 2.39.5 (Apple Git-154)',
-  // 'git version 2.45.1.windows.1' or '2.36'; '0.0.0' when there is none.
-  private static parseVersion(text: string): string {
-    const match = text.match(/(\d+)\.(\d+)(?:\.(\d+))?/);
-    return match ? `${match[1]}.${match[2]}.${match[3] ?? 0}` : '0.0.0';
+    return semver.gte(semver.coerce(version) ?? '0.0.0', MIN_GIT_VERSION);
   }
 }

@@ -57,6 +57,7 @@ export class GitManager {
    * @param options authorDate: when the change was made, if not now, e.g.
    *   for a change that is made again on a newer commit.
    * @returns the commit's full SHA; undefined when there was nothing to commit.
+   *   Throws, with nothing staged, while a merge or cherry-pick is in progress.
    */
   async commit(
     message: string = 'Autocommit',
@@ -64,6 +65,21 @@ export class GitManager {
     trailers: Record<string, string> = {},
     options: { authorDate?: Date } = {},
   ): Promise<string | undefined> {
+    // Git refuses to commit only some paths while either is in progress.
+    // Checked before staging, so that rollback() restores the files from an
+    // index that does not hold the write.
+    for (const [ref, operation] of [
+      ['MERGE_HEAD', 'merge'],
+      ['CHERRY_PICK_HEAD', 'cherry-pick'],
+    ]) {
+      // Exits 1 without a message when the ref does not exist
+      const pending = await this.git.raw(['rev-parse', '-q', '--verify', ref]);
+      if (pending.trim() !== '') {
+        throw new Error(
+          `Cannot commit: a ${operation} is in progress in the repository. Finish or abort it first.`,
+        );
+      }
+    }
     // Stage only the directories we care about
     this.logger.debug('Staging changes');
     await this.git.add(CONTENT_PATHS);
@@ -187,9 +203,16 @@ export class GitManager {
     const head = (await this.git.revparse(['HEAD'])).trim();
     this.logger.info({ branch, head, expected }, 'Moving branch here');
     const repository = new GitRepository(this.projectPath);
-    if ((await repository.currentBranch()) === branch && head === expected) {
-      // Already here
-      return;
+    if ((await repository.currentBranch()) === branch) {
+      // A repeat call. listWorktrees() lists this worktree too, so the check
+      // below would take a branch checked out here for one checked out
+      // elsewhere.
+      if (head === expected) {
+        return;
+      }
+      throw new Error(
+        `Cannot move branch '${branch}': it is checked out here, and not at '${expected}'`,
+      );
     }
     const elsewhere = (await repository.listWorktrees()).some(
       (worktree) => worktree.branch === branch,
@@ -253,7 +276,7 @@ export class GitManager {
 
   /** Check if the working tree has uncommitted changes in project directories (staged or unstaged). */
   async hasUncommittedChanges(): Promise<boolean> {
-    const status = await this.git.status(['--', 'cardRoot', '.cards']);
+    const status = await this.git.status(['--', ...CONTENT_PATHS]);
     return !status.isClean();
   }
 

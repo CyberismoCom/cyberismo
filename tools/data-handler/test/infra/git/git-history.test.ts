@@ -303,12 +303,7 @@ describe('GitHistory', { timeout: 30_000 }, () => {
   });
 
   describe('file names that git would quote', () => {
-    const names = [
-      'cardRoot/a/attachments/kuva ä.png',
-      'cardRoot/a/attachments/ space "quoted" \\ back.txt',
-    ];
-
-    it('gives the names as they are', async () => {
+    async function expectNamesAsTheyAre(names: string[]) {
       for (const name of names) {
         await put(dir, name, name);
       }
@@ -329,7 +324,24 @@ describe('GitHistory', { timeout: 30_000 }, () => {
         await history.readFiles(names.map((path) => ({ ref: head, path }))),
       ).toEqual(names);
       expect(await history.showFile(head, names[0])).toBe(names[0]);
+    }
+
+    it('gives the names as they are', async () => {
+      await expectNamesAsTheyAre([
+        'cardRoot/a/attachments/kuva ä.png',
+        'cardRoot/a/attachments/ space ö.txt',
+      ]);
     });
+
+    // Windows allows neither a double quote nor a backslash in a file name
+    it.skipIf(process.platform === 'win32')(
+      'gives names with quotes and backslashes as they are',
+      async () => {
+        await expectNamesAsTheyAre([
+          'cardRoot/a/attachments/ space "quoted" \\ back.txt',
+        ]);
+      },
+    );
   });
 
   describe('log() details', () => {

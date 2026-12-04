@@ -48,6 +48,16 @@ export interface TreeEntry {
 // A full object id: SHA-1 or SHA-256.
 const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
+// A 'cat-file --batch' name of a project file at a commit. The batch takes
+// paths from the repository root: 'prefix' is the project's folder in it.
+function specOf(prefix: string, ref: string, path: string): string {
+  if (/[\n\r]/.test(ref + path)) {
+    // The batch reads one name per line
+    throw new Error('A ref or path must not contain a line break');
+  }
+  return `${ref}:${prefix ? `${prefix}/` : ''}${toGitPath(path)}`;
+}
+
 /**
  * Read-only queries of a project's git history: commits, the files they hold
  * and how they differ. Paths in and out are relative to the project folder,
@@ -56,7 +66,6 @@ const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
  */
 export class GitHistory {
   private git: ReturnType<typeof createGit>;
-  private prefix?: Promise<string>;
 
   constructor(private readonly projectPath: string) {
     this.git = createGit({
@@ -173,7 +182,8 @@ export class GitHistory {
    *   commit does not exist.
    */
   async readFileBytes(ref: string, path: string): Promise<Buffer | null> {
-    const [bytes] = await this.readBlobs([await this.specOf(ref, path)]);
+    const prefix = await pathInRepo(this.git);
+    const [bytes] = await this.readBlobs([specOf(prefix, ref, path)]);
     if (bytes === null) {
       // A missing commit is the caller's mistake, not a missing file
       await this.resolveRef(ref);
@@ -194,9 +204,8 @@ export class GitHistory {
     if (files.length === 0) {
       return [];
     }
-    const specs = await Promise.all(
-      files.map(({ ref, path }) => this.specOf(ref, path)),
-    );
+    const prefix = await pathInRepo(this.git);
+    const specs = files.map(({ ref, path }) => specOf(prefix, ref, path));
     return (await this.readBlobs(specs)).map((bytes) =>
       bytes === null ? null : bytes.toString('utf-8'),
     );
@@ -307,18 +316,6 @@ export class GitHistory {
           oid: entry.slice(0, tab).split(' ')[2],
         };
       });
-  }
-
-  // A 'cat-file --batch' name of a project file at a commit. The batch
-  // takes paths from the repository root.
-  private async specOf(ref: string, path: string): Promise<string> {
-    if (/[\n\r]/.test(ref + path)) {
-      // The batch reads one name per line
-      throw new Error('A ref or path must not contain a line break');
-    }
-    this.prefix ??= pathInRepo(this.git);
-    const prefix = await this.prefix;
-    return `${ref}:${prefix ? `${prefix}/` : ''}${toGitPath(path)}`;
   }
 
   // Reads blobs by name with one git process: null for a name that does not

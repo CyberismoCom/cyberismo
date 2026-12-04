@@ -18,10 +18,7 @@ import { simpleGit } from 'simple-git';
 
 import { GitHistory } from '../../../src/infra/git/git-history.js';
 import { GitManager } from '../../../src/infra/git/git-manager.js';
-import {
-  GitRepository,
-  MIN_GIT_VERSION,
-} from '../../../src/infra/git/git-repository.js';
+import { GitRepository } from '../../../src/infra/git/git-repository.js';
 
 /** A git client with a test identity, so tests need no global git config. */
 function testGit(dir: string) {
@@ -375,22 +372,16 @@ describe('GitRepository', { timeout: 30_000 }, () => {
       expect(await GitRepository.gitVersion()).toMatch(/^\d+\.\d+\.\d+$/);
     });
 
-    it('tells whether a version is recent enough for changesets', async () => {
-      expect(MIN_GIT_VERSION).toBe('2.36.0');
-      expect(GitRepository.isSupportedVersion('2.34.1')).toBe(false);
-      expect(GitRepository.isSupportedVersion('2.35.9')).toBe(false);
-      expect(GitRepository.isSupportedVersion('2.36.0')).toBe(true);
-      expect(GitRepository.isSupportedVersion('2.36')).toBe(true);
-      expect(
-        GitRepository.isSupportedVersion('git version 2.39.5 (Apple Git-154)'),
-      ).toBe(true);
-      expect(GitRepository.isSupportedVersion('2.45.1.windows.1')).toBe(true);
-      expect(GitRepository.isSupportedVersion('unknown')).toBe(false);
-
-      const installed = await GitRepository.checkGitVersion();
-      expect(installed.supported).toBe(
-        GitRepository.isSupportedVersion(installed.version),
-      );
+    it.each([
+      ['2.34.1', false],
+      ['2.35.9', false],
+      ['2.36.0', true],
+      ['2.36', true],
+      ['git version 2.39.5 (Apple Git-154)', true],
+      ['2.45.1.windows.1', true],
+      ['unknown', false],
+    ])('tells whether %s is recent enough for changesets', (version, ok) => {
+      expect(GitRepository.isSupportedVersion(version)).toBe(ok);
     });
   });
 });
