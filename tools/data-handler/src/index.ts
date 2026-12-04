@@ -6,10 +6,23 @@ import { ExportFormats } from './api/export.js';
 import { Validate } from './domain/validation/validate.js';
 export { SCHEMA_VERSION } from '@cyberismo/migrations';
 export { createProject } from './api/directory/create-project.js';
-export { localFolder, openProjectAt } from './api/directory/local-folder.js';
+export {
+  localFolder,
+  openProjectAt,
+  type ChangeSetOptions,
+  type LocalFolderOptions,
+} from './api/directory/local-folder.js';
 export { renameProject } from './api/directory/rename-project.js';
 export { migrateProject } from './api/directory/migrate-project.js';
-export type { ProjectDirectory } from './api/directory/project-directory.js';
+export type {
+  OpenOptions,
+  OpenTarget,
+  ProjectDirectory,
+} from './api/directory/project-directory.js';
+export {
+  ChangeSets,
+  CHANGESET_READ_METHODS,
+} from './api/changesets/change-sets.js';
 import { macroErrorText } from './api/render.js';
 import { notExportedWarning } from './domain/macros/index.js';
 import { validBumps } from './api/versions.js';

@@ -413,10 +413,16 @@ export class ChangeSetsOpenError extends DomainError {
  */
 export class ChangeSetsUnavailableError extends DomainError {
   readonly code = 'conflict';
-  constructor(prefix: string) {
-    super(`Project '${prefix}' cannot have changesets`);
+  /**
+   * @param prefix The project.
+   * @param reason Why it cannot, in words that hold no paths.
+   */
+  constructor(prefix: string, reason?: string) {
+    super(
+      `Project '${prefix}' cannot have changesets${reason ? `: ${reason}` : ''}`,
+    );
     this.name = 'ChangeSetsUnavailableError';
-    this.details = { prefix };
+    this.details = { prefix, ...(reason && { reason }) };
   }
 }
 

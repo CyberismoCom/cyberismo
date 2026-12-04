@@ -13,25 +13,67 @@ import type {
 } from '@cyberismo/model';
 import { cloneProject } from './clone-project.js';
 import { Checkout } from '../../state/checkout/checkout.js';
+import type { ChangeSetBinding } from '../../state/checkout/change-set-binding.js';
 import {
+  ChangeSetNotFoundError,
+  ChangeSetsUnavailableError,
   ProjectExistsError,
   ProjectNotFoundError,
   WorkspaceDisposedError,
 } from '../../shared/exceptions/index.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import {
+  changeSetIdOf,
+  ChangeSetStore,
+  isChangeSetId,
+} from '../../infra/changesets/store.js';
+import { GitRepository } from '../../infra/git/git-repository.js';
+import {
+  defaultChangeSetsDir,
+  prepareChangeSetsDir,
+} from '../../infra/paths/changeset-dir.js';
+import {
   configuredFolders,
   isProjectFolder,
 } from '../../infra/paths/project-folders.js';
 import { SYSTEM_ACTOR } from '../../infra/tx/tx-record.js';
+import { ChangeSets } from '../changesets/change-sets.js';
+import {
+  ChangeSetManager,
+  type ChangeSetAvailability,
+} from '../changesets/manager.js';
 import { Workspace, type WorkspaceOptions } from '../workspace.js';
+import { ChangeSetPool } from './change-set-pool.js';
 import { createAndOpen } from './create-project.js';
-import type { ProjectDirectory } from './project-directory.js';
+import type { OpenOptions, ProjectDirectory } from './project-directory.js';
 import { renameProject } from './rename-project.js';
+
+/** Where changeset worktrees go, and how many changesets stay open. */
+export interface ChangeSetOptions {
+  /**
+   * Folder for changeset worktrees; `$XDG_STATE_HOME/cyberismo/changesets`,
+   * else `~/.local/state/cyberismo/changesets`, by default. It must be
+   * outside the folder of the projects and their repositories.
+   */
+  dir?: string;
+  /** How many changesets the directory keeps open; 3 by default. */
+  maxOpen?: number;
+  /** Push a changeset's writes when the project pushes its own; off by default. */
+  autopush?: boolean;
+}
+
+/** How a local folder opens its projects and their changesets. */
+export interface LocalFolderOptions extends WorkspaceOptions {
+  /** False turns changesets off for every project of the folder. */
+  changeSets?: ChangeSetOptions | false;
+}
+
+const DEFAULT_MAX_OPEN = 3;
 
 /**
  * The actor's handle over the project at `path`, on a checkout of its own
- * that the caller disposes.
+ * that the caller disposes. When `path` is in the worktree of an open
+ * changeset, the checkout is that changeset's: its writes are recorded.
  * @param identity Git author of the actor's commits; unset lets git resolve
  *   it.
  * @throws if `path` is not a project, or its schema version is not supported.
@@ -47,7 +89,35 @@ export async function openProjectAt(
       `'${path}' is not a project: it has no '.cards' and 'cardRoot'`,
     );
   }
-  return Workspace.over(await Checkout.open(path, options), actor, identity);
+  const changeSet = options?.changeSet ?? (await changeSetAt(path));
+  return Workspace.over(
+    await Checkout.open(path, { ...options, changeSet }),
+    actor,
+    identity,
+  );
+}
+
+// The changeset whose worktree has the project at `path`: its branch is
+// checked out there, and the changeset is open.
+async function changeSetAt(
+  path: string,
+): Promise<ChangeSetBinding | undefined> {
+  let branch: string | undefined;
+  try {
+    branch = await new GitRepository(path).currentBranch();
+  } catch {
+    // Not in a git repository
+    return undefined;
+  }
+  const id = branch && changeSetIdOf(branch);
+  if (!id) {
+    return undefined;
+  }
+  const store = await ChangeSetStore.forProject(path);
+  if ((await store?.record(id))?.status !== 'active') {
+    return undefined;
+  }
+  return { id, journal: store!.journal(id), rebuilding: false };
 }
 
 /**
@@ -58,7 +128,7 @@ export async function openProjectAt(
  */
 export async function localFolder(
   root: string,
-  options?: WorkspaceOptions,
+  options?: LocalFolderOptions,
 ): Promise<{ directory: ProjectDirectory; failed: ProjectErrors[] }> {
   const directory = new LocalFolder(root, options);
   const failed: ProjectErrors[] = [];
@@ -83,6 +153,7 @@ export async function localFolder(
       });
     }
   }
+  await directory.cleanUpChangeSets();
   return { directory, failed };
 }
 
@@ -140,11 +211,26 @@ class LocalFolder implements ProjectDirectory {
   // Projects whose reopen failed: their folder, and why.
   private readonly failed = new Map<string, { path: string; error: unknown }>();
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly pool: ChangeSetPool;
+  // The folder for changeset worktrees, checked once; or why changesets are
+  // off for the whole folder.
+  private changeSetsDir?: Promise<{ dir: string } | { reason: string }>;
+  // The changesets of each project, by its main checkout. Only a project
+  // that can have them is remembered: the others are asked again.
+  private readonly managers = new WeakMap<
+    Checkout,
+    Promise<ChangeSetAvailability>
+  >();
 
   constructor(
     private readonly root: string,
-    private readonly options: WorkspaceOptions | undefined,
-  ) {}
+    private readonly options: LocalFolderOptions | undefined,
+  ) {
+    const changeSets = options?.changeSets || {};
+    this.pool = new ChangeSetPool({
+      maxOpen: changeSets.maxOpen ?? DEFAULT_MAX_OPEN,
+    });
+  }
 
   add(prefix: string, checkout: Checkout) {
     if (this.checkouts.has(prefix)) {
@@ -237,8 +323,139 @@ class LocalFolder implements ProjectDirectory {
     prefix: string,
     actor: ActorRef,
     identity?: CommitIdentity,
+    options?: OpenOptions,
   ): Promise<Workspace> {
-    return Workspace.over(await this.lookup(prefix), actor, identity);
+    const main = await this.lookup(prefix);
+    const target = options?.target ?? 'main';
+    if (target === 'main') {
+      return Workspace.over(main, actor, identity);
+    }
+    if (target === 'active') {
+      // A connector or the system always works in the project
+      const found =
+        actor.kind === 'user' ? await this.changeSetsOf(prefix) : undefined;
+      const manager = found && 'manager' in found ? found.manager : undefined;
+      const record = await manager?.activeOf(actor);
+      return Workspace.over(
+        manager && record ? await manager.checkout(record.id) : main,
+        actor,
+        identity,
+      );
+    }
+    if (!isChangeSetId(target)) {
+      throw new ChangeSetNotFoundError(target);
+    }
+    const found = await this.changeSetsOf(prefix);
+    if ('reason' in found) {
+      throw new ChangeSetsUnavailableError(prefix, found.reason);
+    }
+    return Workspace.over(
+      await found.manager.checkout(target),
+      actor,
+      identity,
+    );
+  }
+
+  async changeSets(
+    prefix: string,
+    actor: ActorRef,
+    identity?: CommitIdentity,
+  ): Promise<ChangeSets | undefined> {
+    let found: ChangeSetAvailability;
+    try {
+      found = await this.changeSetsOf(prefix);
+    } catch (error) {
+      // A project that failed to load has none
+      if (error instanceof WorkspaceDisposedError) {
+        return undefined;
+      }
+      throw error;
+    }
+    return 'manager' in found
+      ? new ChangeSets(found.manager, actor, identity)
+      : undefined;
+  }
+
+  /**
+   * Finishes closing the changesets that the folder's projects left half
+   * closed. Only projects that have had a changeset are looked at. Failures
+   * are logged.
+   */
+  async cleanUpChangeSets(): Promise<void> {
+    if (this.options?.changeSets === false) {
+      return;
+    }
+    for (const [prefix, checkout] of this.checkouts) {
+      try {
+        if ((await ChangeSetStore.forProject(checkout.basePath))?.exists()) {
+          await this.changeSetsOf(prefix);
+        }
+      } catch (error) {
+        logger.error({ error, prefix }, 'Cleaning up changesets failed');
+      }
+    }
+  }
+
+  // The changesets of the project `prefix`, or why it has none. The first
+  // time, half-closed changesets are cleaned up.
+  private async changeSetsOf(prefix: string): Promise<ChangeSetAvailability> {
+    const main = await this.lookup(prefix);
+    const changeSets = this.options?.changeSets;
+    if (changeSets === false) {
+      return { reason: 'Changesets are turned off' };
+    }
+    this.changeSetsDir ??= prepareChangeSetsDir(
+      changeSets?.dir ?? defaultChangeSetsDir(),
+      this.root,
+    ).then((prepared) => {
+      if ('reason' in prepared) {
+        logger.warn(
+          { reason: prepared.reason, dir: changeSets?.dir },
+          'Changesets are turned off for the folder',
+        );
+      }
+      return prepared;
+    });
+    const dir = await this.changeSetsDir;
+    if ('reason' in dir) {
+      return dir;
+    }
+    let found = this.managers.get(main);
+    if (!found) {
+      found = this.createChangeSets(main, prefix, dir.dir);
+      this.managers.set(main, found);
+    }
+    return found;
+  }
+
+  private async createChangeSets(
+    main: Checkout,
+    prefix: string,
+    dir: string,
+  ): Promise<ChangeSetAvailability> {
+    let found: ChangeSetAvailability;
+    try {
+      found = await ChangeSetManager.create(main, {
+        pool: this.pool,
+        dir,
+        checkoutOptions: this.options,
+        autopush: (this.options?.changeSets || {}).autopush ?? false,
+      });
+    } catch (error) {
+      logger.error({ error, prefix }, 'Setting up changesets failed');
+      found = { reason: 'Changesets could not be set up for the project' };
+    }
+    if ('reason' in found) {
+      this.managers.delete(main);
+      logger.debug({ prefix, reason: found.reason }, 'No changesets');
+      return found;
+    }
+    try {
+      await found.manager.cleanUp();
+    } catch (error) {
+      logger.error({ error, prefix }, 'Cleaning up changesets failed');
+    }
+    return found;
   }
 
   async create(
@@ -329,6 +546,11 @@ class LocalFolder implements ProjectDirectory {
         new Promise((resolve) => (reopened = resolve)),
       );
       try {
+        // The changesets close before the project they were opened from.
+        const changeSets = old && (await this.managers.get(old));
+        if (changeSets && 'manager' in changeSets) {
+          await changeSets.manager.dispose();
+        }
         // The old checkout lets go of the files before the new one reads them.
         await old?.dispose();
         this.checkouts.delete(prefix);

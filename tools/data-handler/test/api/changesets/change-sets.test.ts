@@ -1,0 +1,639 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { ChangeSetLifecycleEvent } from '@cyberismo/model';
+import type { ChangeSets } from '../../../src/api/changesets/change-sets.js';
+import {
+  localFolder,
+  openProjectAt,
+  type ChangeSetOptions,
+} from '../../../src/api/directory/local-folder.js';
+import type { ProjectDirectory } from '../../../src/api/directory/project-directory.js';
+import { renameProject } from '../../../src/api/directory/rename-project.js';
+import { ChangeSetStore } from '../../../src/infra/changesets/store.js';
+import { GitHistory } from '../../../src/infra/git/git-history.js';
+import { GitRepository } from '../../../src/infra/git/git-repository.js';
+import { SYSTEM_FRAME } from '../../../src/infra/tx/tx-record.js';
+import {
+  ChangeSetBusyError,
+  ChangeSetClosedError,
+  ChangeSetNotFoundError,
+  ChangeSetsOpenError,
+  ChangeSetsUnavailableError,
+  DHValidationError,
+} from '../../../src/shared/exceptions/index.js';
+import { checkoutOf } from '../../../src/state/checkout/internal.js';
+import { folders } from '../directory/folder.js';
+
+const folder = folders();
+
+const ann = { kind: 'user', id: 'ann', name: 'Ann' } as const;
+const annsAgent = { ...ann, agent: { name: 'Helper' } } as const;
+const bob = { kind: 'user', id: 'bob', name: 'Bob' } as const;
+const sync = { kind: 'connector', id: 'sync', name: 'Sync' } as const;
+const identity = { name: 'Ann', email: 'ann@example.com' };
+
+const PROJECT = {
+  workflows: [{ name: 'flow' }],
+  cardTypes: [{ name: 'page' }],
+  cards: [{ title: 'A' }],
+};
+
+const git = (cwd: string, ...args: string[]) =>
+  promisify(execFile)('git', args, { cwd }).then(({ stdout }) => stdout);
+
+const removals: string[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  for (const path of removals.splice(0)) {
+    await rm(path, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+// A folder for changeset worktrees, outside the projects.
+async function worktreeFolder(): Promise<string> {
+  const dir = await realpath(
+    await mkdtemp(join(tmpdir(), 'cyberismo-changesets-')),
+  );
+  removals.push(dir);
+  return dir;
+}
+
+// Makes `path` a repository with its files committed.
+async function commitAll(path: string) {
+  await git(path, 'init', '--initial-branch=main');
+  await git(path, 'add', '.');
+  await git(
+    path,
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@example.com',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-m',
+    'Projects',
+  );
+}
+
+interface Demo {
+  root: string;
+  /** The project 'demo', a repository of its own. */
+  project: string;
+  /** Card A. */
+  key: string;
+  dir: string;
+  directory: ProjectDirectory;
+  /** Ann's changesets of 'demo'. */
+  changeSets: ChangeSets;
+  changeSetsOf(actor: typeof bob | typeof sync): Promise<ChangeSets>;
+}
+
+// A folder holding the project 'demo', which is a git repository of its own.
+async function demo(options: ChangeSetOptions = {}): Promise<Demo> {
+  const { root, keys } = await folder({
+    prefix: 'demo',
+    git: true,
+    ...PROJECT,
+  });
+  const dir = await worktreeFolder();
+  const { directory } = await localFolder(root, {
+    changeSets: { dir, ...options },
+  });
+  const changeSetsOf = async (actor: Parameters<Demo['changeSetsOf']>[0]) =>
+    (await directory.changeSets!('demo', actor))!;
+  return {
+    root,
+    project: join(root, 'demo'),
+    key: keys.demo[0],
+    dir,
+    directory,
+    changeSets: (await directory.changeSets!('demo', ann, identity))!,
+    changeSetsOf,
+  };
+}
+
+// The content of a card, as a handle sees it.
+async function contentOf(
+  directory: ProjectDirectory,
+  key: string,
+  target: string,
+): Promise<string | undefined> {
+  const ws = await directory.open('demo', ann, identity, { target });
+  return (await ws.cards.details(key)).content;
+}
+
+async function branches(path: string): Promise<string> {
+  return git(path, 'branch', '--list', 'cyberismo/*');
+}
+
+describe('changesets of a local folder', { timeout: 60_000 }, () => {
+  it('refuses a project that its repository ignores', async () => {
+    const { root } = await folder({ prefix: 'ignored', ...PROJECT });
+    await writeFile(join(root, '.gitignore'), 'ignored/\n');
+    await commitAll(root);
+    const { directory } = await localFolder(root, {
+      changeSets: { dir: await worktreeFolder() },
+    });
+
+    expect(await directory.changeSets!('ignored', ann)).toBeUndefined();
+    const ws = await directory.open('ignored', ann, identity, {
+      target: 'active',
+    });
+    expect(checkoutOf(ws).changeSet).toBeUndefined();
+    expect(ws.path).toBe(join(root, 'ignored'));
+    await expect(
+      directory.open('ignored', ann, identity, { target: 'abcd1234' }),
+    ).rejects.toThrow(ChangeSetsUnavailableError);
+    expect(await branches(root)).toBe('');
+  });
+
+  it('says so clearly when git is too old', async () => {
+    const version = vi
+      .spyOn(GitRepository, 'gitVersion')
+      .mockResolvedValue('2.30.1');
+    const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
+    const { directory } = await localFolder(root, {
+      changeSets: { dir: await worktreeFolder() },
+    });
+
+    expect(await directory.changeSets!('demo', ann)).toBeUndefined();
+    await expect(
+      directory.open('demo', ann, identity, { target: 'abcd1234' }),
+    ).rejects.toThrow(
+      "Project 'demo' cannot have changesets: Changesets need git 2.36.0 or newer; this system has 2.30.1",
+    );
+
+    // A no is not remembered
+    version.mockRestore();
+    expect(await directory.changeSets!('demo', ann)).toBeDefined();
+  });
+
+  it('starts from main, committing its uncommitted changes first', async () => {
+    const { project, key, directory, changeSets } = await demo();
+    await writeFile(
+      join(project, 'cardRoot', key, 'index.adoc'),
+      'Edited outside the app',
+    );
+    const events: ChangeSetLifecycleEvent[] = [];
+    changeSets.subscribe((event) => events.push(event));
+
+    const info = await changeSets.start('Rework', { activate: true });
+
+    expect(info).toMatchObject({
+      title: 'Rework',
+      owner: ann,
+      status: 'active',
+      branch: `cyberismo/changesets/${info.id}`,
+      active: true,
+      behind: false,
+      updating: false,
+    });
+    expect(info.id).toMatch(/^[a-z0-9]{8}$/);
+    expect(await git(project, 'status', '--porcelain')).toBe('');
+    expect(info.base).toBe(await new GitHistory(project).headCommit());
+    expect(await git(project, 'log', '-1', '--format=%an|%s')).toBe(
+      'Cyberismo Bot|Commit changes made in the project\n',
+    );
+    expect(await changeSets.list()).toEqual([info]);
+    expect(await changeSets.get(info.id)).toEqual(info);
+    expect(await changeSets.active()).toEqual(info);
+    expect(await contentOf(directory, key, info.id)).toBe(
+      'Edited outside the app',
+    );
+    expect(events.map(({ id, action, actor }) => [id, action, actor])).toEqual([
+      [info.id, 'started', ann],
+      [info.id, 'activated', ann],
+    ]);
+    expect(events[0].project).toBe('demo');
+    await expect(changeSets.start('  ')).rejects.toThrow(DHValidationError);
+  });
+
+  it('works in a changeset apart from the project', async () => {
+    const { project, key, directory, changeSets } = await demo();
+    const { id } = await changeSets.start('Apart');
+    const ws = await directory.open('demo', ann, identity, { target: id });
+
+    await ws.cards.edit(key, 'In the changeset');
+
+    expect(await contentOf(directory, key, 'main')).not.toBe(
+      'In the changeset',
+    );
+    expect(await contentOf(directory, key, id)).toBe('In the changeset');
+    // The write is a recorded step on the changeset's branch
+    const head = await new GitHistory(ws.path).headCommit();
+    const store = (await ChangeSetStore.forProject(project))!;
+    expect((await store.journal(id).step(head))?.ops).toMatchObject([
+      { kind: 'cards.edit', args: [key, 'In the changeset'] },
+    ]);
+    // The project moved on, so the changeset is behind
+    const main = await directory.open('demo', ann, identity);
+    await main.cards.edit(key, 'In the project');
+    await git(project, 'add', '.');
+    await git(
+      project,
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      'commit',
+      '-m',
+      'Project edit',
+    );
+    expect((await changeSets.get(id)).behind).toBe(true);
+    await expect(
+      directory.open('demo', ann, identity, { target: 'zzzzzzzz' }),
+    ).rejects.toThrow(ChangeSetNotFoundError);
+    await expect(
+      directory.open('demo', ann, identity, { target: '../etc' }),
+    ).rejects.toThrow(ChangeSetNotFoundError);
+  });
+
+  it("keeps each user's active changeset until it is discarded", async () => {
+    const { directory, changeSets, changeSetsOf } = await demo();
+    const bobs = await changeSetsOf(bob);
+    const one = await changeSets.start('One');
+    const two = await changeSets.start('Two');
+    expect(await changeSets.active()).toBeUndefined();
+
+    await changeSets.activate(one.id);
+    await bobs.activate(one.id);
+    expect((await changeSets.active())?.id).toBe(one.id);
+    await changeSets.activate(two.id);
+    expect((await changeSets.active())?.id).toBe(two.id);
+    expect(
+      (await changeSets.list()).map(({ id, active }) => [id, active]),
+    ).toEqual([
+      [one.id, false],
+      [two.id, true],
+    ]);
+
+    // Agents follow their user; a connector works in the project
+    const agents = await directory.open('demo', annsAgent, identity, {
+      target: 'active',
+    });
+    expect(checkoutOf(agents).changeSet?.id).toBe(two.id);
+    const syncs = await changeSetsOf(sync);
+    await syncs.activate(one.id);
+    expect(await syncs.active()).toBeUndefined();
+    const connector = await directory.open('demo', sync, undefined, {
+      target: 'active',
+    });
+    expect(checkoutOf(connector).changeSet).toBeUndefined();
+
+    await bobs.discard(one.id);
+    expect(await bobs.active()).toBeUndefined();
+    expect((await changeSets.active())?.id).toBe(two.id);
+    await expect(bobs.activate(one.id)).rejects.toThrow(ChangeSetClosedError);
+    await expect(bobs.activate(one.id)).rejects.toThrow('discarded');
+    await changeSets.deactivate();
+    expect(await changeSets.active()).toBeUndefined();
+    const ws = await directory.open('demo', ann, identity, {
+      target: 'active',
+    });
+    expect(checkoutOf(ws).changeSet).toBeUndefined();
+    expect((await changeSets.list()).map((info) => info.id)).toEqual([two.id]);
+    expect(
+      (await changeSets.list({ includeClosed: true })).map((info) => info.id),
+    ).toEqual([one.id, two.id]);
+  });
+
+  it('opens a changeset once, however many ask at the same time', async () => {
+    const { directory, changeSets } = await demo();
+    const { id } = await changeSets.start('Once');
+
+    const [first, second] = await Promise.all([
+      directory.open('demo', ann, identity, { target: id }),
+      directory.open('demo', bob, undefined, { target: id }),
+    ]);
+
+    expect(checkoutOf(first)).toBe(checkoutOf(second));
+    expect(first.actor).toBe(ann);
+    expect(second.actor).toBe(bob);
+  });
+
+  it('keeps a changeset in use open beyond the limit', async () => {
+    // The limit is per server: the changesets are of two projects
+    const { root } = await folder(
+      { prefix: 'one', git: true, ...PROJECT },
+      { prefix: 'two', git: true, ...PROJECT },
+    );
+    const { directory } = await localFolder(root, {
+      changeSets: { dir: await worktreeFolder(), maxOpen: 1 },
+    });
+    const ones = (await directory.changeSets!('one', ann))!;
+    const twos = (await directory.changeSets!('two', ann))!;
+    const a = await ones.start('A');
+    const b = await twos.start('B');
+    const c = await ones.start('C');
+    const open = async (prefix: string, id: string) =>
+      checkoutOf(await directory.open(prefix, ann, identity, { target: id }));
+
+    const inA = await open('one', a.id);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const write = inA.lock.write(SYSTEM_FRAME, () => held);
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 60_000);
+    const inB = await open('two', b.id);
+    expect(inA.disposed).toBe(false);
+
+    release();
+    await write;
+    vi.spyOn(Date, 'now').mockReturnValue(now + 120_000);
+    const inC = await open('one', c.id);
+
+    expect([inA.disposed, inB.disposed, inC.disposed]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    // A closed changeset opens again
+    expect(await open('one', a.id)).not.toBe(inA);
+  });
+
+  it('closes changesets left unused, keeping their worktrees', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const { directory, changeSets } = await demo();
+    const { id } = await changeSets.start('Idle');
+    const closed: ChangeSetLifecycleEvent[] = [];
+    changeSets.subscribe(
+      (event) => event.action === 'closed' && closed.push(event),
+    );
+    const ws = await directory.open('demo', ann, identity, { target: id });
+    const checkout = checkoutOf(ws);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(checkout.disposed).toBe(false);
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    // Closing runs on its own: wait for it in real time
+    for (let i = 0; i < 100 && closed.length === 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    expect(checkout.disposed).toBe(true);
+    expect(closed).toMatchObject([{ id, action: 'closed' }]);
+    expect(existsSync(ws.path)).toBe(true);
+    const again = await directory.open('demo', ann, identity, { target: id });
+    expect(checkoutOf(again)).not.toBe(checkout);
+  });
+
+  it('checks a changeset out again when its worktree went missing', async () => {
+    const { root, key, dir, directory, changeSets } = await demo();
+    const { id } = await changeSets.start('Recover');
+    const ws = await directory.open('demo', ann, identity, { target: id });
+    await ws.cards.edit(key, 'Kept');
+    await rm(ws.path, { recursive: true, force: true });
+
+    // Another server over the same folders
+    const { directory: later } = await localFolder(root, {
+      changeSets: { dir },
+    });
+
+    expect(await contentOf(later, key, id)).toBe('Kept');
+    expect(existsSync(ws.path)).toBe(true);
+  });
+
+  it('finds a worktree checked out under another folder', async () => {
+    const { root, key, directory, changeSets } = await demo();
+    const { id } = await changeSets.start('Elsewhere');
+    const path = (await directory.open('demo', ann, identity, { target: id }))
+      .path;
+    const other = await worktreeFolder();
+
+    const { directory: cli } = await localFolder(root, {
+      changeSets: { dir: other },
+    });
+    const ws = await cli.open('demo', ann, identity, { target: id });
+
+    expect(ws.path).toBe(path);
+    expect(await contentOf(cli, key, id)).toBe(
+      await contentOf(directory, key, id),
+    );
+  });
+
+  it('discards a changeset, keeping its work recoverable', async () => {
+    const { project, key, directory, changeSets } = await demo();
+    const { id, branch } = await changeSets.start('Abandon', {
+      activate: true,
+    });
+    const ws = await directory.open('demo', ann, identity, { target: id });
+    await ws.cards.edit(key, 'Draft');
+    const events: string[] = [];
+    changeSets.subscribe(({ action }) => events.push(action));
+
+    await changeSets.discard(id);
+
+    expect(await changeSets.get(id)).toMatchObject({
+      status: 'discarded',
+      discarded: { by: ann },
+      active: false,
+      behind: false,
+    });
+    expect(await changeSets.active()).toBeUndefined();
+    expect(checkoutOf(ws).disposed).toBe(true);
+    expect(existsSync(ws.path)).toBe(false);
+    expect(await branches(project)).toBe('');
+    expect(
+      await git(
+        project,
+        'show',
+        `refs/cyberismo/changesets/discarded/${id}:cardRoot/${key}/index.adoc`,
+      ),
+    ).toBe('Draft');
+    expect(events).toEqual(['closed', 'discarded']);
+    await expect(
+      directory.open('demo', ann, identity, { target: id }),
+    ).rejects.toThrow(ChangeSetClosedError);
+    await expect(changeSets.discard(id)).rejects.toThrow(ChangeSetClosedError);
+    expect(branch).toBe(`cyberismo/changesets/${id}`);
+  });
+
+  it('finishes closing a changeset left half closed', async () => {
+    const { root, project, dir, changeSets } = await demo();
+    const { id, branch } = await changeSets.start('Crashed', {
+      activate: true,
+    });
+    const worktree = (await new GitRepository(project).listWorktrees())[1].path;
+    // The record was saved as discarded, but nothing else happened
+    const record = join(
+      project,
+      '.git',
+      'cyberismo',
+      'projects',
+      '%2F',
+      'changesets',
+      id,
+      'record.json',
+    );
+    const saved = JSON.parse(await readFile(record, 'utf-8'));
+    await writeFile(record, JSON.stringify({ ...saved, status: 'discarded' }));
+
+    await localFolder(root, { changeSets: { dir } });
+
+    expect(existsSync(worktree)).toBe(false);
+    expect(await git(project, 'branch', '--list', branch)).toBe('');
+    expect(
+      (
+        await git(
+          project,
+          'rev-parse',
+          `refs/cyberismo/changesets/discarded/${id}`,
+        )
+      ).trim(),
+    ).toBe(saved.base);
+    expect(await changeSets.active()).toBeUndefined();
+    // Doing it again changes nothing
+    await localFolder(root, { changeSets: { dir } });
+    expect((await changeSets.get(id)).status).toBe('discarded');
+  });
+
+  it('can finish closing a changeset interrupted part-way', async () => {
+    const { root, project, dir, changeSets } = await demo();
+    const { id, branch } = await changeSets.start('Interrupted');
+    vi.spyOn(GitRepository.prototype, 'deleteBranch').mockRejectedValueOnce(
+      new Error('interrupted'),
+    );
+
+    await expect(changeSets.discard(id)).rejects.toThrow('interrupted');
+
+    // The record says discarded, so a clean-up knows what to finish
+    expect((await changeSets.get(id)).status).toBe('discarded');
+    expect(await git(project, 'branch', '--list', branch)).not.toBe('');
+    await localFolder(root, { changeSets: { dir } });
+    expect(await git(project, 'branch', '--list', branch)).toBe('');
+  });
+
+  it('marks a changeset whose branch is gone as discarded', async () => {
+    const { root, project, dir, changeSets } = await demo();
+    const { id, branch } = await changeSets.start('Lost');
+    const worktree = (await new GitRepository(project).listWorktrees())[1].path;
+    await git(project, 'worktree', 'remove', '--force', worktree);
+    await git(project, 'branch', '-D', branch);
+
+    await localFolder(root, { changeSets: { dir } });
+
+    expect(await changeSets.get(id)).toMatchObject({
+      status: 'discarded',
+      discarded: { by: { kind: 'system' } },
+    });
+    await expect(
+      git(project, 'rev-parse', `refs/cyberismo/changesets/discarded/${id}`),
+    ).rejects.toThrow();
+  });
+
+  it('leaves a changeset with a rebuild under way to its recovery', async () => {
+    const { root, project, dir, changeSets } = await demo();
+    const { id, branch } = await changeSets.start('Rebuilding');
+    const store = (await ChangeSetStore.forProject(project))!;
+    await writeFile(join(store.changeSetDir(id), 'rebuild.json'), '{}');
+
+    expect((await changeSets.get(id)).updating).toBe(true);
+    await expect(changeSets.discard(id)).rejects.toThrow(ChangeSetBusyError);
+
+    // Even when its record says it was closed
+    const record = (await store.record(id))!;
+    await store.saveRecord({ ...record, status: 'discarded' });
+    await localFolder(root, { changeSets: { dir } });
+    expect(await git(project, 'branch', '--list', branch)).not.toBe('');
+  });
+
+  it('leaves alone a changeset branch that has no record', async () => {
+    const { root, project, dir, changeSets } = await demo();
+    await changeSets.start('Has a record');
+    await git(project, 'branch', 'cyberismo/changesets/orphan00');
+
+    await localFolder(root, { changeSets: { dir } });
+
+    expect(await branches(project)).toContain('cyberismo/changesets/orphan00');
+  });
+
+  it('refuses to rename the project while changesets are open', async () => {
+    const { directory, changeSets } = await demo();
+    const { id } = await changeSets.start('Open');
+    const main = await directory.open('demo', ann, identity);
+
+    await expect(directory.rename('demo', 'renamed', ann)).rejects.toThrow(
+      ChangeSetsOpenError,
+    );
+    await expect(renameProject(main, 'renamed')).rejects.toThrow(
+      `The project has open changesets (${id})`,
+    );
+
+    await changeSets.discard(id);
+    await directory.rename('demo', 'renamed', ann);
+    expect((await directory.list()).map((project) => project.prefix)).toEqual([
+      'renamed',
+    ]);
+  });
+
+  it('turns changesets off for a folder inside the projects', async () => {
+    const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
+    const { directory } = await localFolder(root, {
+      changeSets: { dir: join(root, 'changesets') },
+    });
+
+    expect(await directory.changeSets!('demo', ann)).toBeUndefined();
+    await expect(
+      directory.open('demo', ann, identity, { target: 'abcd1234' }),
+    ).rejects.toThrow('must not be inside the folder of the projects');
+    expect(existsSync(join(root, 'changesets'))).toBe(false);
+  });
+
+  it('turns changesets off for a project whose repository holds the folder', async () => {
+    // The folder is outside the projects, but inside their repository
+    const { root } = await folder({ prefix: 'demo', ...PROJECT });
+    await commitAll(root);
+    const { directory } = await localFolder(join(root, 'demo'), {
+      changeSets: { dir: join(root, 'changesets') },
+    });
+
+    expect(await directory.changeSets!('demo', ann)).toBeUndefined();
+    await expect(
+      directory.open('demo', ann, identity, { target: 'abcd1234' }),
+    ).rejects.toThrow('inside the git repository of the project');
+  });
+
+  it('turns changesets off when told', async () => {
+    const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
+    const { directory } = await localFolder(root, { changeSets: false });
+
+    expect(await directory.changeSets!('demo', ann)).toBeUndefined();
+  });
+
+  it('records the writes made with the CLI in a worktree', async () => {
+    const { project, key, directory, changeSets } = await demo();
+    const { id } = await changeSets.start('From the CLI');
+    const path = (await directory.open('demo', ann, identity, { target: id }))
+      .path;
+
+    // The CLI opens the folder it is given, with a checkout of its own
+    const cli = await openProjectAt(path, ann, identity);
+    try {
+      expect(checkoutOf(cli).changeSet?.id).toBe(id);
+      await cli.cards.edit(key, 'From the CLI');
+
+      const head = await new GitHistory(path).headCommit();
+      const store = (await ChangeSetStore.forProject(project))!;
+      expect((await store.journal(id).step(head))?.ops).toMatchObject([
+        { kind: 'cards.edit', args: [key, 'From the CLI'] },
+      ]);
+    } finally {
+      await checkoutOf(cli).dispose();
+    }
+    // The project itself is not a changeset's
+    const main = await openProjectAt(project, ann, identity);
+    expect(checkoutOf(main).changeSet).toBeUndefined();
+    await checkoutOf(main).dispose();
+  });
+});

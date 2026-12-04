@@ -7,7 +7,34 @@ import type { Workspace } from '../workspace.js';
 import { renameProjectPrefix } from './prefix-rename.js';
 import { write } from '../../infra/tx/rw-lock.js';
 import { notInChangeSet } from '../../infra/changesets/blocked.js';
+import { ChangeSetStore } from '../../infra/changesets/store.js';
+import { ChangeSetsOpenError } from '../../shared/exceptions/index.js';
+import { tagMethod } from '../../shared/utils/method-tags.js';
 import type { ActorRef, CommitIdentity } from '@cyberismo/model';
+
+/** Tag of a method that is refused while changesets are open. */
+const NOT_WITH_OPEN_CHANGESETS = Symbol('notWithOpenChangeSets');
+
+/**
+ * Refuses the method while the project has open changesets, which were
+ * started from the project under its current prefix. Throws
+ * ChangeSetsOpenError before the lock and the write's record, as a refusal
+ * must. Put it above `@write`.
+ */
+function notWithOpenChangeSets<Args extends unknown[], Return>(
+  target: (this: PrefixRename, ...args: Args) => Promise<Return>,
+): (this: PrefixRename, ...args: Args) => Promise<Return> {
+  const wrapper = async function (this: PrefixRename, ...args: Args) {
+    const store = await ChangeSetStore.forProject(this.path);
+    const open = (await store?.openIds()) ?? [];
+    if (open.length > 0) {
+      throw new ChangeSetsOpenError(open);
+    }
+    return target.call(this, ...args);
+  };
+  tagMethod(wrapper, target, NOT_WITH_OPEN_CHANGESETS);
+  return wrapper;
+}
 
 /**
  * Handles the 'rename' command: an authoring helper that changes a project's
@@ -30,16 +57,23 @@ export class PrefixRename {
     this.identity = ws.identity;
   }
 
+  /** Folder of the project. */
+  public get path(): string {
+    return this.checkout.basePath;
+  }
+
   /**
    * Renames project prefix.
    * @throws if trying to use empty 'to'
    * @throws if trying to rename with the current name
    * @throws if the new prefix is not a valid prefix
    * @throws if the project has published a version and `force` is not set
+   * @throws ChangeSetsOpenError if the project has open changesets
    * @param to New project prefix
    * @param force Rename even though a version has been published
    */
   @notInChangeSet('Rename project prefix')
+  @notWithOpenChangeSets
   @write((to) => `Rename project prefix to ${to}`)
   public async rename(to: string, force = false) {
     if (!to) {

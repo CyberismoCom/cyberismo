@@ -9,27 +9,67 @@ import type {
   CreateProjectResult,
   ProjectSummary,
 } from '@cyberismo/model';
+import type { ChangeSets } from '../changesets/change-sets.js';
 import type { Workspace } from '../workspace.js';
+
+/**
+ * What `open` opens: the project itself ('main'), the changeset the actor
+ * works in ('active'; the project when there is none), or a changeset by
+ * its id.
+ */
+export type OpenTarget = 'main' | 'active' | (string & {});
+
+/** How `open` opens a project. */
+export interface OpenOptions {
+  /** Default 'main'. */
+  target?: OpenTarget;
+}
 
 /**
  * A set of projects, each opened by its prefix. Handles it gives are the
  * actor's; the directory holds what they work on and disposes it.
+ *
+ * A wrapper of a directory must forward `options` of `open`, and
+ * `changeSets`: both are optional, so the compiler does not say when one is
+ * dropped.
  */
 export interface ProjectDirectory {
   /** The projects in the directory. */
   list(): Promise<ProjectSummary[]>;
 
   /**
-   * The actor's handle over the project with `prefix`.
+   * The actor's handle over the project with `prefix`, or over one of its
+   * changesets.
    * @param identity Git author of the actor's commits; unset lets git
    *   resolve it.
+   * @param options.target What to open; the project itself by default.
    * @throws ProjectNotFoundError if the directory has no such project.
+   * @throws ChangeSetNotFoundError if the target names no changeset of the
+   *   project.
+   * @throws ChangeSetClosedError if the changeset was merged or discarded.
+   * @throws ChangeSetsUnavailableError if the target names a changeset and
+   *   the project cannot have changesets.
    */
   open(
     prefix: string,
     actor: ActorRef,
     identity?: CommitIdentity,
+    options?: OpenOptions,
   ): Promise<Workspace>;
+
+  /**
+   * The actor's handle over the changesets of the project with `prefix`.
+   * Absent: this directory has no changesets.
+   * @returns undefined when this project cannot have them: it failed to
+   *   load, it is not in a git repository of its own with a commit, or git
+   *   is too old.
+   * @throws ProjectNotFoundError if the directory has no such project.
+   */
+  changeSets?(
+    prefix: string,
+    actor: ActorRef,
+    identity?: CommitIdentity,
+  ): Promise<ChangeSets | undefined>;
 
   /**
    * Creates a project in the directory as the actor, as `createProject` does.
