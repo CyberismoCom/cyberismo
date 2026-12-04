@@ -105,6 +105,25 @@ describe('GitHistory', { timeout: 30_000 }, () => {
     });
   });
 
+  describe('commits()', () => {
+    it('lists every commit between two points, oldest first', async () => {
+      await put(dir, 'cardRoot/one.txt', 'one');
+      const one = (await gm.commit('One'))!;
+      // A commit that touches no project content is listed too.
+      await put(dir, 'README.md', 'readme');
+      const git = testGit(dir);
+      await git.add('README.md');
+      await git.commit('Readme');
+      const readme = (await git.revparse(['HEAD'])).trim();
+      await put(dir, 'cardRoot/two.txt', 'two');
+      const two = (await gm.commit('Two'))!;
+
+      expect(await history.commits(base, two)).toEqual([one, readme, two]);
+      expect(await history.commits(one, two)).toEqual([readme, two]);
+      expect(await history.commits(two, base)).toEqual([]);
+    });
+  });
+
   describe('changedFiles()', () => {
     it('lists added, modified and deleted project files', async () => {
       await put(dir, 'cardRoot/new.txt', 'new');

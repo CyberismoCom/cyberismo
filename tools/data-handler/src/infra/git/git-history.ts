@@ -156,6 +156,26 @@ export class GitHistory {
   }
 
   /**
+   * Every commit reachable from one commit but not from another, whatever
+   * files it touches, oldest first.
+   * @param from Commit whose history is left out.
+   * @param to Commit whose history is listed.
+   * @returns full SHAs; empty when `to` is in the history of `from`.
+   */
+  async commits(from: string, to: string): Promise<string[]> {
+    const output = await this.git.raw([
+      'rev-list',
+      '--reverse',
+      '--topo-order',
+      '--end-of-options',
+      to,
+      `^${from}`,
+      '--',
+    ]);
+    return output.split('\n').filter((line) => line !== '');
+  }
+
+  /**
    * Project content files that differ between two commits, with renames
    * detected.
    */

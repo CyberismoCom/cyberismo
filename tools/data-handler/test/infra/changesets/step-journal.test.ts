@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ChangeSetNotFoundError } from '../../../src/shared/exceptions/index.js';
 import {
   ChangeSetStore,
+  changeSetBranch,
   isChangeSetId,
 } from '../../../src/infra/changesets/store.js';
 import type { PendingStep } from '../../../src/infra/changesets/step-journal.js';
@@ -125,5 +126,22 @@ describe('changeset store and step journal', () => {
       await journal.adopt({ commit: HEAD, parent: PARENT, date: pending.at }),
     ).toBe(false);
     expect((await journal.step(HEAD))?.id).toBe('step-1');
+  });
+
+  it('prunes the step files of commits it is not told to keep', async () => {
+    const journal = ChangeSetStore.of(dir, '').journal('abcd1234');
+    const OTHER = 'c'.repeat(40);
+    for (const sha of [HEAD, OTHER]) {
+      await journal.prepare(pending);
+      await journal.commit(sha);
+    }
+
+    expect(await journal.prune([HEAD, PARENT])).toEqual([OTHER]);
+    expect(await journal.commits()).toEqual([HEAD]);
+    expect(await journal.prune([HEAD])).toEqual([]);
+  });
+
+  it('names the branch of a changeset', () => {
+    expect(changeSetBranch('abcd1234')).toBe('cyberismo/changesets/abcd1234');
   });
 });

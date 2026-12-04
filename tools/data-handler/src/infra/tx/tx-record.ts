@@ -53,6 +53,8 @@ export interface TxRecord {
   };
   /** Ops that the public write calls of this write recorded, in call order. */
   ops: RecordedOp[];
+  /** Id of the step that this write makes again, kept from the original. */
+  stepId?: string;
   /**
    * Cards changed by the op being recorded, while one is: kept as
    * `touched.cards` is, but for that op alone.

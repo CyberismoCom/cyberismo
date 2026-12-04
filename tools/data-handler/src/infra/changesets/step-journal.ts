@@ -112,6 +112,21 @@ export class StepJournal {
   }
 
   /**
+   * Removes the step files of the commits not in `keep`: those of a branch
+   * history that a rebuild replaced, or of a rebuild that stopped.
+   * @param keep Full SHAs of the commits whose step files stay.
+   * @returns the SHAs whose step files were removed, sorted.
+   */
+  public async prune(keep: Iterable<string>): Promise<string[]> {
+    const kept = new Set(keep);
+    const removed = (await this.commits()).filter((sha) => !kept.has(sha));
+    for (const sha of removed) {
+      await rm(this.stepPath(sha), { force: true });
+    }
+    return removed;
+  }
+
+  /**
    * Settles a pending step that a stopped write left. When the commit of
    * the step landed, the step is filed under it, unless that commit has a
    * step file already. The pending step is dropped in every case.

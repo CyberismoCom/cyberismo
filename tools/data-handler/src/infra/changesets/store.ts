@@ -10,6 +10,15 @@ import { StepJournal } from './step-journal.js';
 // id, so an id cannot reach outside its folder.
 const CHANGESET_ID = /^[a-z0-9]{8}$/;
 
+/**
+ * The branch of a changeset.
+ * @param id The changeset.
+ * @returns the branch, without 'refs/heads/'.
+ */
+export function changeSetBranch(id: string): string {
+  return `cyberismo/changesets/${id}`;
+}
+
 /** Whether `id` has the form of a changeset id. */
 export function isChangeSetId(id: string): boolean {
   return CHANGESET_ID.test(id);

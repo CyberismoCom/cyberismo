@@ -9,6 +9,7 @@ import { cardSlot, type OpSpec } from '../../domain/changesets/index.js';
 import { tagMethod } from '../../shared/utils/method-tags.js';
 import { KeyTape } from '../../state/cards/card-keys.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
+import { ReplayContext } from './replay-context.js';
 
 /** Tag of a method that a changeset records; see methodTags(). */
 export const RECORDED = Symbol('recorded');
@@ -41,6 +42,10 @@ function unique(slots: SlotId[]): SlotId[] {
  * runs. The key tape of the call, the cards it changed and the keys it
  * created are taken from the run. Nothing is recorded for a call that
  * throws. It throws only what the method, or its plan, throws.
+ *
+ * A call that a rebuild makes again (see ReplayContext) keeps the id of its
+ * op and plays the op's key tape, so it creates its cards with the same
+ * keys; the write keeps the id of its step.
  * @param spec How the method is recorded.
  */
 export function recorded<Args extends unknown[]>(
@@ -65,6 +70,15 @@ export function recorded<Args extends unknown[]>(
       }
 
       const plan = await spec.plan(checkout, args);
+      const replay = ReplayContext.current();
+      if (replay) {
+        if (plan.kind !== replay.op.original.kind) {
+          throw new Error(
+            `@recorded: replaying '${replay.op.original.kind}' ran '${plan.kind}'`,
+          );
+        }
+        tx.stepId = replay.stepId;
+      }
       const existed = plan.cards.filter((cardKey) =>
         checkout.keyRegistry.has(cardKey),
       );
@@ -76,7 +90,10 @@ export function recorded<Args extends unknown[]>(
       let scope;
       try {
         scope = await insideOp.run(true, () =>
-          KeyTape.scope({ record: true }, () => target.call(this, ...args)),
+          KeyTape.scope(
+            replay ? { play: replay.op.original.keyTape } : { record: true },
+            () => target.call(this, ...args),
+          ),
         );
       } finally {
         tx.opCards = undefined;
@@ -93,7 +110,7 @@ export function recorded<Args extends unknown[]>(
         spec.settle?.({ result: scope.result, observed, creates }) ?? {};
       const op: RecordedOp = {
         v: 1,
-        id: randomUUID(),
+        id: replay?.op.original.id ?? randomUUID(),
         kind: plan.kind,
         args: plan.args,
         cards: plan.cards,
@@ -116,6 +133,11 @@ export function recorded<Args extends unknown[]>(
         ...(settled.result !== undefined ? { result: settled.result } : {}),
       };
       tx.ops.push(op);
+      if (replay) {
+        replay.op.replayed = op;
+        replay.op.fresh = scope.fresh;
+        replay.op.unused = scope.unused;
+      }
       return scope.result;
     };
     tagMethod(wrapper, target, RECORDED);

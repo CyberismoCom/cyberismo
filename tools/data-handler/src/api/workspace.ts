@@ -42,9 +42,10 @@ export class Workspace {
     checkout: Checkout,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    pass?: symbol,
   ) {
     this.#checkout = checkout;
-    this.frame = { actor, identity };
+    this.frame = { actor, identity, ...(pass && { pass }) };
     setCheckout(this, checkout);
   }
 
@@ -62,6 +63,25 @@ export class Workspace {
     identity?: CommitIdentity,
   ): Workspace {
     return new Workspace(checkout, actor, identity);
+  }
+
+  /**
+   * A handle whose writes pass the gate that `pass` opens: for the writes
+   * that a rebuild of a changeset makes again, as their original actor.
+   * Not exported from the package.
+   * @internal
+   * @param checkout Checkout of the changeset.
+   * @param actor Who made the original writes.
+   * @param identity Git author of the original writes.
+   * @param pass Token of the gate the rebuild holds.
+   */
+  public static replaying(
+    checkout: Checkout,
+    actor: ActorRef,
+    identity: CommitIdentity | undefined,
+    pass: symbol,
+  ): Workspace {
+    return new Workspace(checkout, actor, identity, pass);
   }
 
   /** Card operations, as this handle's actor. */

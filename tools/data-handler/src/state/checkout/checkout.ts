@@ -89,7 +89,7 @@ export class Checkout {
   public readonly lock = new RWLock('Checkout', (mode, frame) =>
     this.admit(mode, frame),
   );
-  public readonly changeFeed = new ChangeFeed('main');
+  public readonly changeFeed: ChangeFeed;
   /** Set once the holder has let go of this checkout; nothing may apply into it. */
   public disposed = false;
   private disposing?: Promise<void>;
@@ -119,6 +119,9 @@ export class Checkout {
     );
     this.basePath = path;
     this.settings = settings;
+    this.changeFeed = new ChangeFeed(
+      options.changeSet ? { changeSet: options.changeSet.id } : 'main',
+    );
     this.keyRegistry = new CardKeyRegistry(() => settings.cardKeyPrefix);
     this.projectCardTree = new CardTree({
       name: 'project',
@@ -270,8 +273,12 @@ export class Checkout {
     }
 
     // Registered last: a write is numbered only once every hook before it,
-    // the commit included, has succeeded.
+    // the commit included, has succeeded. The writes a rebuild makes again
+    // get no event of their own; the rebuild seals one when it ends.
     this.lock.onAfterWrite(async (tx) => {
+      if (changeSet?.rebuilding) {
+        return;
+      }
       this.changeFeed.seal(tx, this.projectPrefix);
     });
     this.lock.onReleased((tx) => this.changeFeed.publish(tx));
@@ -362,7 +369,7 @@ export class Checkout {
     }
     await changeSet.journal.prepare({
       v: 1,
-      id: randomUUID(),
+      id: tx.stepId ?? randomUUID(),
       parent: await this.gitHistory.headCommit(),
       actor: tx.actor,
       identity: tx.identity,

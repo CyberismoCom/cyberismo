@@ -31,35 +31,39 @@ export type SlotId = string;
 /** A slot's value: canonical JSON or a blob oid. Null when it is absent. */
 export type SlotValue = string | null;
 
-/** The public write that an op records. */
-export type OpKind =
-  | 'cards.move'
-  | 'cards.rankAfter'
-  | 'cards.rankFirst'
-  | 'cards.rebalance'
-  | 'cards.rebalanceAll'
-  | 'cards.edit'
-  | 'cards.editField'
-  | 'cards.transition'
-  | 'cards.runAction'
-  | 'cards.remove'
-  | 'cards.addLabel'
-  | 'cards.removeLabel'
-  | 'cards.addLink'
-  | 'cards.removeLink'
-  | 'cards.addAttachment'
-  | 'cards.removeAttachment'
-  | 'cards.renameAttachment'
-  | 'cards.create'
-  | 'cards.importCsv'
-  | 'cards.addToTemplate'
-  | 'changes.apply'
-  | 'settings.setName'
-  | 'settings.setDescription'
-  | 'settings.setCategory'
-  | 'clean.run'
+/** Every kind of op, so that code can check it covers each one. */
+export const OP_KINDS = [
+  'cards.move',
+  'cards.rankAfter',
+  'cards.rankFirst',
+  'cards.rebalance',
+  'cards.rebalanceAll',
+  'cards.edit',
+  'cards.editField',
+  'cards.transition',
+  'cards.runAction',
+  'cards.remove',
+  'cards.addLabel',
+  'cards.removeLabel',
+  'cards.addLink',
+  'cards.removeLink',
+  'cards.addAttachment',
+  'cards.removeAttachment',
+  'cards.renameAttachment',
+  'cards.create',
+  'cards.importCsv',
+  'cards.addToTemplate',
+  'changes.apply',
+  'settings.setName',
+  'settings.setDescription',
+  'settings.setCategory',
+  'clean.run',
   // Made by a rebuild, never replayed.
-  | 'system.migrate';
+  'system.migrate',
+] as const;
+
+/** The public write that an op records. */
+export type OpKind = (typeof OP_KINDS)[number];
 
 /**
  * The card keys of one key allocation. `hints` are the template card keys
@@ -251,7 +255,10 @@ export type StopReason =
 
 /** A question about one slot or card that an update needs answered. */
 export interface StopQuestion {
-  /** `<reason>:<slot>`, `<reason>:card:<K>` or `<reason>:op:<opId>`. */
+  /**
+   * `<reason>:<slot>`, `<reason>:card:<K>`, `<reason>:op:<opId>`, or
+   * `<reason>:step:<stepId>` for a step refused as a whole.
+   */
   id: QuestionId;
   reason: StopReason;
   card?: string;
