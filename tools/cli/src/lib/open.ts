@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { changeSetOptionsFromEnv } from '@cyberismo/backend';
 import {
   ChangeSetsUnavailableError,
+  changeSetOfFolder,
   createGit,
   localFolder,
   openProjectAt,
@@ -166,6 +167,7 @@ export interface OpenedChangeSets {
  * agents work in. The folder of changeset worktrees and the other changeset
  * options come from the environment, as in the app.
  * @throws ChangeSetsUnavailableError if the project cannot have changesets.
+ * @throws Error if the folder is a changeset's, where they are not managed.
  */
 export async function openChangeSets(
   options: AllCommandOptions,
@@ -190,7 +192,12 @@ export async function openChangeSets(
     const identity = { name: user.name, email: user.email };
     const changeSets = await directory.changeSets?.(prefix, actor, identity);
     if (!changeSets) {
-      throw new ChangeSetsUnavailableError(prefix);
+      const id = await changeSetOfFolder(projectPath);
+      throw id
+        ? new Error(
+            `This is the folder of changeset ${id}; manage changesets from the project's folder`,
+          )
+        : new ChangeSetsUnavailableError(prefix);
     }
     return {
       changeSets,

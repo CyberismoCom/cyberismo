@@ -16,7 +16,6 @@ import {
   changeSetLine,
   mergeLines,
   revertPlanLines,
-  unrecordedLines,
   updateResultLines,
   type RunAgain,
 } from '../changeset-lines.js';
@@ -214,6 +213,9 @@ export function registerChangeSet(program: Command) {
         const decisions = decisionsOf(options);
         const planId = options.plan;
         if (planId === undefined) {
+          if (Object.keys(decisions).length > 0) {
+            fail('Give --skip only together with --plan');
+          }
           const plan = await run(options, ({ changeSets }) =>
             changeSets.revertPlan(id, cardKey),
           );
@@ -254,6 +256,9 @@ export function registerChangeSet(program: Command) {
     .action(async (id: string, options: ChangeSetCommandOptions) => {
       const decisions = decisionsOf(options);
       if (options.cancel) {
+        if (Object.keys(decisions).length > 0) {
+          fail('Give --cancel without --apply or --skip');
+        }
         await run(options, ({ changeSets }) => changeSets.cancelUpdate(id));
         printResult(`Forgot the answers given to update changeset ${id}`);
         return;
@@ -312,15 +317,11 @@ export function registerChangeSet(program: Command) {
     )
     .argument('<id>', 'Changeset id')
     .action(async (id: string, options: ChangeSetCommandOptions) => {
-      const dropped = await run(options, async ({ changeSets }) => {
-        const { unrecordedEdits } = await changeSets.get(id);
-        await changeSets.dropUnrecorded(id);
-        return unrecordedLines(unrecordedEdits);
-      });
-      print(
-        dropped.length
-          ? ['Dropped the changes not made through Cyberismo:', ...dropped]
-          : [`Changeset ${id} has no changes not made through Cyberismo`],
+      // The drop does not say what it dropped, and a read before it can
+      // miss changes; the refusal that led here listed them.
+      await run(options, ({ changeSets }) => changeSets.dropUnrecorded(id));
+      printResult(
+        `Dropped any changes of changeset ${id} not made through Cyberismo`,
       );
     });
 }

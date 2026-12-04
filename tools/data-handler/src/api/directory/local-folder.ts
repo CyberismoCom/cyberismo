@@ -99,6 +99,18 @@ export async function openProjectAt(
   );
 }
 
+/**
+ * The id of the open changeset whose worktree has the project at `path`.
+ * Such a folder has no changesets of its own: they are managed from the
+ * project's folder.
+ * @returns undefined if `path` is in no changeset's worktree.
+ */
+export async function changeSetOfFolder(
+  path: string,
+): Promise<string | undefined> {
+  return (await changeSetAt(path))?.id;
+}
+
 // The open changeset whose worktree has the project at `path`. Its writes
 // are recorded; and while the worktree is off the changeset's branch, as a
 // rebuild leaves it until it ends or is recovered, they are refused.

@@ -207,7 +207,7 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
     'dropUnrecorded',
     [ID],
     undefined,
-    `Changeset ${ID} has no changes not made through Cyberismo`,
+    `Dropped any changes of changeset ${ID} not made through Cyberismo`,
   ],
 ];
 
@@ -292,7 +292,7 @@ describe('changeset commands', () => {
     expect(await cli(`update ${ID}`)).toBe(1);
     expect(stderr).toBe(
       `Changeset '${ID}' has changes not made through Cyberismo; drop them first\n` +
-        '  cardRoot/t_a/index.adoc\n  c1\n',
+        '  cardRoot/t_a/index.adoc\n  commit c1\n',
     );
   });
 
@@ -340,22 +340,19 @@ describe('changeset commands', () => {
     );
   });
 
-  it('lists the changes it dropped', async () => {
-    opened.changeSets.get = vi.fn(async () =>
-      info({
-        unrecordedEdits: {
-          dirty: true,
-          files: ['cardRoot/t_a/index.adoc'],
-          commits: ['c1'],
-        },
-      }),
-    );
-    opened.changeSets.dropUnrecorded = vi.fn(async () => {});
-
-    expect(await cli(`drop-unrecorded ${ID}`)).toBe(0);
-    expect(stdout).toBe(
-      'Dropped the changes not made through Cyberismo:\n' +
-        '  cardRoot/t_a/index.adoc\n  commit c1\n',
-    );
+  it.each([
+    [`revert ${ID} t_a --skip q1`, 'Give --skip only together with --plan'],
+    [
+      `update ${ID} --cancel --apply q1`,
+      'Give --cancel without --apply or --skip',
+    ],
+    [
+      `update ${ID} --cancel --skip q1`,
+      'Give --cancel without --apply or --skip',
+    ],
+  ])('refuses %s, which would ignore an answer', async (argv, message) => {
+    expect(await cli(argv)).toBe(1);
+    expect({ stdout, stderr }).toEqual({ stdout: '', stderr: `${message}\n` });
+    expect(openChangeSets).not.toHaveBeenCalled();
   });
 });

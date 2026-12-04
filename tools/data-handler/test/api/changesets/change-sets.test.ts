@@ -11,6 +11,7 @@ import type { ChangeSets } from '../../../src/api/changesets/change-sets.js';
 import { rebuild } from '../../../src/api/changesets/rebuild.js';
 import { ChangeSetPool } from '../../../src/api/directory/change-set-pool.js';
 import {
+  changeSetOfFolder,
   localFolder,
   openProjectAt,
   type ChangeSetOptions,
@@ -478,7 +479,7 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
   });
 
   it('has no changesets in the worktree of a changeset', async () => {
-    const { directory, changeSets } = await demo();
+    const { directory, changeSets, project } = await demo();
     const { id } = await changeSets.start('Inside');
     const path = (await directory.open('demo', ann, identity, { target: id }))
       .path;
@@ -499,6 +500,9 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     } finally {
       await inside.dispose?.();
     }
+    // Which says where they are managed from
+    expect(await changeSetOfFolder(path)).toBe(id);
+    expect(await changeSetOfFolder(project)).toBeUndefined();
   });
 
   it('refuses writes to a changeset whose worktree is off its branch', async () => {

@@ -7,6 +7,7 @@ import { Validate } from './domain/validation/validate.js';
 export { SCHEMA_VERSION } from '@cyberismo/migrations';
 export { createProject } from './api/directory/create-project.js';
 export {
+  changeSetOfFolder,
   localFolder,
   openProjectAt,
   type ChangeSetOptions,

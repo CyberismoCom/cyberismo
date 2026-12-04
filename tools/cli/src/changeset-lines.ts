@@ -155,11 +155,9 @@ function detailLines(details: StopDetails): string[] {
 // A question of a stopped update or revert, with what answers it.
 function questionLines(question: StopQuestion): string[] {
   const { step, steps } = question.position;
-  const choices = question.canApply
-    ? question.choices.join(', ')
-    : `${question.choices.filter((choice) => choice !== 'apply').join(', ')}${
-        question.refusedBy ? ` (apply is refused: ${question.refusedBy})` : ''
-      }`;
+  const choices = `${question.choices.join(', ')}${
+    question.refusedBy ? ` (apply is refused: ${question.refusedBy})` : ''
+  }`;
   const commits = question.project.commits ?? [];
   return [
     `Change ${step} of ${steps}: ${question.message}`,
@@ -187,11 +185,11 @@ function questionLines(question: StopQuestion): string[] {
 
 // How to answer the questions of a stopped update or revert.
 function answerHint(questions: StopQuestion[], how: RunAgain): string[] {
-  const flags = questions.some((question) => question.canApply)
+  const flags = questions.some((question) => question.choices.includes('apply'))
     ? '--apply <question> or --skip <question>'
     : '--skip <question>';
   const [first] = questions;
-  const example = first.canApply ? first.choices[0] : 'skip';
+  const example = first.choices[0];
   return [
     `Answer each question with ${flags}, and run it again, for example:`,
     `  ${how.command} --${example} ${first.id}`,
@@ -217,11 +215,11 @@ const NOTICES: Record<Notice['kind'], string> = {
 
 /**
  * What an update or a revert did; a stop shows its questions and how to
- * answer them, and a failure why.
+ * answer them. A failure is the command's to report.
  * @param done What a completed one did.
  */
 export function updateResultLines(
-  result: UpdateResult,
+  result: Exclude<UpdateResult, { status: 'failed' }>,
   id: string,
   done: string,
   how: RunAgain,
@@ -229,8 +227,6 @@ export function updateResultLines(
   switch (result.status) {
     case 'up-to-date':
       return [`Changeset ${id} is up to date with the project`];
-    case 'failed':
-      return [result.message];
     case 'stopped': {
       return [
         `Changeset ${id} is as it was: ${result.questions.length} question(s) to answer, in the order of its changes.`,
@@ -277,19 +273,9 @@ export function updateResultLines(
   }
 }
 
-// Whether a changeset has changes that no step records.
-function hasUnrecorded(edits: UnrecordedEdits | undefined): boolean {
-  return !!edits && (edits.dirty || edits.commits.length > 0);
-}
-
-/**
- * The changes that no step records, which block update, merge and revert:
- * the files with edits, then the commits.
- */
-export function unrecordedLines(edits: UnrecordedEdits | undefined): string[] {
-  if (!edits || !hasUnrecorded(edits)) {
-    return [];
-  }
+// The changes that no step records, which block update, merge and revert:
+// the files with edits, then the commits.
+function unrecordedLines(edits: UnrecordedEdits): string[] {
   return [
     ...edits.files.map((file) => `  ${file}`),
     ...edits.commits.map((commit) => `  commit ${commit}`),
@@ -303,9 +289,7 @@ export function changeSetLine(info: ChangeSetInfo): string {
     `${info.reviewProgress.reviewed} of ${info.reviewProgress.cards} reviewed`,
     info.behind ? 'behind the project' : '',
     info.updating ? 'updating' : '',
-    hasUnrecorded(info.unrecordedEdits)
-      ? 'has changes not made through Cyberismo'
-      : '',
+    info.unrecordedEdits ? 'has changes not made through Cyberismo' : '',
   ].filter(Boolean);
   return `${info.active ? '*' : ' '} ${info.id}  ${info.title}  (${notes.join(', ')})`;
 }
@@ -358,7 +342,7 @@ export function changeListLines(id: string, list: ChangeList): string[] {
   if (list.updating) {
     lines.push('An update of the changeset is running');
   }
-  if (hasUnrecorded(list.unrecordedEdits)) {
+  if (list.unrecordedEdits) {
     lines.push(
       'Changes not made through Cyberismo:',
       ...unrecordedLines(list.unrecordedEdits),

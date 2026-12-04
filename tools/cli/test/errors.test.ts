@@ -71,7 +71,7 @@ describe('errorMessage', () => {
       commits: ['c1'],
     });
     expect(errorMessage(unrecorded)).toBe(
-      `${unrecorded.message}\n  cardRoot/a/index.adoc\n  cardRoot/b/index.json\n  c1`,
+      `${unrecorded.message}\n  cardRoot/a/index.adoc\n  cardRoot/b/index.json\n  commit c1`,
     );
     for (const refusal of [
       new ChangeSetInvalidError('abcd1234', ['bad field']),

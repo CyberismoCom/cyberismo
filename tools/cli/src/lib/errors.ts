@@ -59,20 +59,21 @@ export function fail(message: string | undefined, exitCode = 1): never {
   return program.error(message || GENERIC_FAILURE_MESSAGE, { exitCode });
 }
 
-// The lists in a changeset refusal's details that say what to fix: files
-// with changes, commits and errors.
-const LISTED: Partial<Record<ErrorCode, string[]>> = {
-  'changeset-unrecorded': ['files', 'commits'],
-  'changeset-invalid': ['errors'],
-  'changeset-logic-failed': ['errors'],
-  'project-uncommitted': ['files'],
+// The lists in a changeset refusal's details that say what to fix, with
+// the label of their items as 'changeset diff' shows them: files with
+// changes, commits and errors.
+const LISTED: Partial<Record<ErrorCode, Record<string, string>>> = {
+  'changeset-unrecorded': { files: '', commits: 'commit ' },
+  'changeset-invalid': { errors: '' },
+  'changeset-logic-failed': { errors: '' },
+  'project-uncommitted': { files: '' },
 };
 
 // The lines that a refusal's details list, indented.
 function listedLines(error: DomainError): string[] {
-  return (LISTED[error.code] ?? []).flatMap((key) => {
+  return Object.entries(LISTED[error.code] ?? {}).flatMap(([key, label]) => {
     const list = error.details?.[key];
-    return Array.isArray(list) ? list.map((item) => `  ${item}`) : [];
+    return Array.isArray(list) ? list.map((item) => `  ${label}${item}`) : [];
   });
 }
 

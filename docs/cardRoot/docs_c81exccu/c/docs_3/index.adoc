@@ -120,6 +120,8 @@ The command prints the id of the changeset and its folder. From then on, `cyberi
 $ cyberismo create label <cardKey> draft -p <folder>
 ----
 
+Run the `cyberismo changeset` commands in the project directory, not in the folder of a changeset.
+
 To list the changesets of the project, use `cyberismo changeset list`. To work in another changeset, use `cyberismo changeset use <id>`. To work in the project again, use `cyberismo changeset use main`.
 
 === Reviewing the changes

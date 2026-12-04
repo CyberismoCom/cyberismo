@@ -11,6 +11,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { MOCK_USER_ID } from '@cyberismo/backend';
+import { localFolder } from '@cyberismo/data-handler';
+
 import {
   buildProject,
   type BuiltProject,
@@ -23,12 +26,16 @@ let project: BuiltProject;
 let home: string;
 let env: NodeJS.ProcessEnv;
 
-function spawn(cwd: string, args: string[]): Promise<Transcript> {
+function spawn(
+  cwd: string,
+  args: string[],
+  extraEnv: NodeJS.ProcessEnv = {},
+): Promise<Transcript> {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
       [bin, ...args],
-      { cwd, env },
+      { cwd, env: { ...env, ...extraEnv } },
       (error, stdout, stderr) => {
         const code = error ? (error.signal ? -1 : Number(error.code)) : 0;
         resolve({ code, stdout, stderr });
@@ -50,6 +57,21 @@ const git = async (cwd: string, ...args: string[]) =>
       error ? reject(error) : resolve(stdout.trim()),
     ),
   );
+
+// Whether the app's user works in the changeset, as the app opens it.
+async function activeForApp(id: string): Promise<boolean | undefined> {
+  const { directory } = await localFolder(project.path, {
+    changeSets: { dir: join(home, 'state', 'cyberismo', 'changesets') },
+  });
+  try {
+    const [{ prefix }] = await directory.list();
+    const app = { kind: 'user', id: MOCK_USER_ID, name: 'App' } as const;
+    const changeSets = await directory.changeSets!(prefix, app);
+    return (await changeSets!.list()).find((info) => info.id === id)?.active;
+  } finally {
+    await directory.dispose?.();
+  }
+}
 
 // Starts a changeset; its id and the folder to change it in.
 async function start(...args: string[]) {
@@ -103,9 +125,23 @@ describe('changeset', { timeout: 180_000 }, () => {
       `* ${id}  Labels  (0 of 0 reviewed)\n`,
     );
 
-    // Changes in the changeset's folder are recorded in it
-    await cli('create', 'label', alpha, 'urgent', '-p', path);
-    await cli('create', 'label', beta, 'later', '-p', path);
+    // Changes in the changeset's folder are recorded in it, as their author
+    const editor = {
+      GIT_AUTHOR_NAME: 'Editor',
+      GIT_AUTHOR_EMAIL: 'editor@example.com',
+    };
+    for (const [key, label] of [
+      [alpha, 'urgent'],
+      [beta, 'later'],
+    ]) {
+      expect(
+        await spawn(
+          project.path,
+          ['create', 'label', key, label, '-p', path],
+          editor,
+        ),
+      ).toMatchObject({ code: 0, stderr: '' });
+    }
     // The project transitions the card meanwhile
     await cli('--autocommit', 'transition', alpha, 'To In Progress');
 
@@ -119,7 +155,7 @@ describe('changeset', { timeout: 180_000 }, () => {
           `Change 1 of 2: .*\\n` +
           `  Question: ${question}\\n` +
           `  The changes it covers:\\n` +
-          `    \\S+ Cli Tester: Add label urgent \\[${alpha} Alpha\\]\\n` +
+          `    \\S+ Editor: Add label urgent \\[${alpha} Alpha\\]\\n` +
           `  State: Open at the base, Open in the changeset, In Progress in the project\\n`,
       ),
     );
@@ -163,7 +199,7 @@ describe('changeset', { timeout: 180_000 }, () => {
     expect(plan).toMatch(
       new RegExp(
         `^Reverting ${beta} drops these changes:\\n` +
-          `  \\S+ Cli Tester: Add label later \\[${beta} Beta\\]\\n` +
+          `  \\S+ Editor: Add label later \\[${beta} Beta\\]\\n` +
           'To revert it as planned:\\n' +
           `  cyberismo changeset revert ${id} ${beta} --plan (\\w+)\\n$`,
       ),
@@ -173,14 +209,14 @@ describe('changeset', { timeout: 180_000 }, () => {
       await cli('changeset', 'revert', id, beta, '--plan', planId),
     ).toMatch(new RegExp(`^Reverted ${beta} in changeset ${id}\\n`));
 
-    // Merged, the project has the changes with their author
+    // Merged by another user, the project has the changes with their author
     expect(await cli('changeset', 'merge', id)).toMatch(
       new RegExp(
         `^Merged changeset ${id} into the project at \\w+: 1 card\\(s\\) updated, 0 removed\\n$`,
       ),
     );
     expect(await git(project.path, 'log', '-1', '--format=%an: %s')).toBe(
-      `Cli Tester: Add label urgent to ${alpha}`,
+      `Editor: Add label urgent to ${alpha}`,
     );
     const card = JSON.parse(await cli('show', 'card', alpha));
     expect(card.metadata).toMatchObject({
@@ -206,6 +242,8 @@ describe('changeset', { timeout: 180_000 }, () => {
         `To change it with the CLI, give its folder: -p ${path}\n`,
     );
     expect(await cli('changeset', 'list')).toMatch(new RegExp(`^\\* ${id} `));
+    // The CLI acts as the app's user: the app works in it too
+    expect(await activeForApp(id)).toBe(true);
 
     // An edit by hand blocks the merge, which names it
     const edited = join('cardRoot', alpha, 'index.adoc');
@@ -221,18 +259,18 @@ describe('changeset', { timeout: 180_000 }, () => {
     expect(await spawn(path, ['changeset', 'list'])).toEqual({
       code: 1,
       stdout: '',
-      stderr: "Project 'test' cannot have changesets\n",
+      stderr: `This is the folder of changeset ${id}; manage changesets from the project's folder\n`,
     });
 
     expect(await cli('changeset', 'drop-unrecorded', id)).toBe(
-      'Dropped the changes not made through Cyberismo:\n' +
-        `  ${edited.replaceAll('\\', '/')}\n`,
+      `Dropped any changes of changeset ${id} not made through Cyberismo\n`,
     );
     expect(await git(path, 'status', '--porcelain')).toBe('');
 
     expect(await cli('changeset', 'use', 'main')).toBe(
       'The app and its agents work in the project now\n',
     );
+    expect(await activeForApp(id)).toBe(false);
     expect(await cli('changeset', 'discard', id)).toBe(
       `Discarded changeset ${id}. Its work stays under refs/cyberismo/changesets/discarded/${id}\n`,
     );
