@@ -11,7 +11,9 @@
 
 import { z } from 'zod';
 import {
+  CHANGESET_READ_METHODS,
   ProjectNotFoundError,
+  type ChangeSets,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 
@@ -157,12 +159,42 @@ export function startPolicyPolling(
   return () => clearInterval(timer);
 }
 
+const CHANGESET_READS: ReadonlySet<PropertyKey> = new Set(
+  CHANGESET_READ_METHODS,
+);
+
+/**
+ * The changesets of a project, whose methods that write are refused while
+ * the project is read-only, as if it did not exist. Those that only read
+ * work whatever the policy. The policy is asked at each call.
+ */
+function readOnlyChangeSets(prefix: string, changeSets: ChangeSets) {
+  return new Proxy(changeSets, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property, target);
+      if (typeof value !== 'function') {
+        return value;
+      }
+      if (CHANGESET_READS.has(property)) {
+        return value.bind(target);
+      }
+      return async (...args: unknown[]) => {
+        if (isProjectReadOnly(prefix)) {
+          throw new ProjectNotFoundError(prefix);
+        }
+        return value.apply(target, args);
+      };
+    },
+  });
+}
+
 /**
  * Hide read-only projects from MCP.
  *
  * MCP takes the project as an argument rather than in the path, so the role cap
  * cannot see which one a call touches. Making a frozen project unresolvable
  * fails closed, at the cost of hiding it from reads and from administrators too.
+ * Its changesets can still be read; what would write to them is refused.
  */
 export function writableProjects(
   directory: ProjectDirectory,
@@ -176,10 +208,8 @@ export function writableProjects(
     },
     ...(directory.changeSets && {
       changeSets: async (prefix, actor, identity) => {
-        if (isProjectReadOnly(prefix)) {
-          throw new ProjectNotFoundError(prefix);
-        }
-        return directory.changeSets!(prefix, actor, identity);
+        const changeSets = await directory.changeSets!(prefix, actor, identity);
+        return changeSets && readOnlyChangeSets(prefix, changeSets);
       },
     }),
     list: async () =>

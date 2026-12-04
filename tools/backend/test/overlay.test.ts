@@ -4,6 +4,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import {
+  CHANGESET_READ_METHODS,
+  ChangeSets,
   ProjectNotFoundError,
   SYSTEM_ACTOR,
   type ProjectDirectory,
@@ -160,6 +162,23 @@ describe('startPolicyPolling', () => {
 });
 
 describe('writableProjects', () => {
+  // Every method of ChangeSets, each answering with its name and the
+  // prefix of its project.
+  const methods = Object.getOwnPropertyNames(ChangeSets.prototype).filter(
+    (name) => name !== 'constructor',
+  );
+  const changeSetsOf = (prefix: string) =>
+    Object.fromEntries([
+      ['prefix', prefix],
+      ...methods.map((name) => [
+        name,
+        function (this: { prefix: string }) {
+          return name === 'subscribe'
+            ? () => {}
+            : Promise.resolve(`${name} ${this.prefix}`);
+        },
+      ]),
+    ]) as unknown as ChangeSets;
   const directory = {
     open: async (
       prefix: string,
@@ -170,7 +189,7 @@ describe('writableProjects', () => {
       prefix,
       options,
     }),
-    changeSets: async (prefix: string) => ({ prefix }),
+    changeSets: async (prefix: string) => changeSetsOf(prefix),
     list: async () => [
       { prefix: 'open', name: 'Open' },
       { prefix: 'frozen', name: 'Frozen' },
@@ -194,9 +213,32 @@ describe('writableProjects', () => {
     await expect(open(wrapped, 'frozen')).rejects.toThrow(ProjectNotFoundError);
     await expect(open(wrapped, 'open')).resolves.toBeDefined();
     expect(await prefixes(wrapped)).toEqual(['open']);
-    await expect(wrapped.changeSets!('frozen', SYSTEM_ACTOR)).rejects.toThrow(
-      ProjectNotFoundError,
-    );
+  });
+
+  it('lets the changesets of a read-only project be read, and nothing else', async () => {
+    setPolicy({ readOnly: false, projects: {} });
+    const wrapped = writableProjects(directory);
+    const changeSets = (await wrapped.changeSets!('frozen', SYSTEM_ACTOR))!;
+    setPolicy({ readOnly: false, projects: { frozen: { readOnly: true } } });
+
+    const reads: string[] = [...CHANGESET_READ_METHODS];
+    expect(methods).toEqual(expect.arrayContaining(reads));
+    expect(methods.length).toBeGreaterThan(reads.length);
+    for (const name of methods) {
+      const call = (
+        changeSets as unknown as Record<string, () => Promise<unknown>>
+      )[name]();
+      if (name === 'subscribe') {
+        expect(call).toBeTypeOf('function');
+      } else if (reads.includes(name)) {
+        await expect(call).resolves.toBe(`${name} frozen`);
+      } else {
+        await expect(call).rejects.toThrow(ProjectNotFoundError);
+      }
+    }
+    // Writable again
+    setPolicy({ readOnly: false, projects: {} });
+    await expect(changeSets.start('Title')).resolves.toBe('start frozen');
   });
 
   it('forwards what to open, and the changesets', async () => {
@@ -205,9 +247,9 @@ describe('writableProjects', () => {
     expect(
       await wrapped.open('open', SYSTEM_ACTOR, undefined, { target: 'active' }),
     ).toMatchObject({ options: { target: 'active' } });
-    expect(await wrapped.changeSets!('open', SYSTEM_ACTOR)).toEqual({
-      prefix: 'open',
-    });
+    expect(
+      await (await wrapped.changeSets!('open', SYSTEM_ACTOR))!.list(),
+    ).toBe('list open');
     expect(
       writableProjects({ ...directory, changeSets: undefined }).changeSets,
     ).toBeUndefined();
