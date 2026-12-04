@@ -250,6 +250,55 @@ describe('Clingo solver', () => {
     });
   });
 
+  describe('Time of a solve', () => {
+    // A date of the local time zone, as @today writes it.
+    const localDate = (date: Date) =>
+      [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, '0'),
+        String(date.getDate()).padStart(2, '0'),
+      ].join('-');
+
+    it('gives today as the date of the given time', async () => {
+      const now = new Date(2026, 0, 15, 12);
+      const result = await ctx.solve('day(@today()).', [], { now });
+      expect(result.answers[0]).toBe('day("2026-01-15")');
+    });
+
+    it('counts days since a date up to the given time', async () => {
+      const now = new Date('2026-01-15T12:00:00Z');
+      const result = await ctx.solve('days(@daysSince("2026-01-10")).', [], {
+        now,
+      });
+      expect(result.answers[0]).toBe('days(5)');
+    });
+
+    it('uses the clock without a given time', async () => {
+      const before = localDate(new Date());
+      const result = await ctx.solve('day(@today()). clock.');
+      const after = localDate(new Date());
+      expect([`day("${before}")`, `day("${after}")`]).toContain(
+        result.answers[0].split('\n').find((atom) => atom.startsWith('day')),
+      );
+    });
+
+    it('caches a result for the time it was given only', async () => {
+      const program = 'days(@daysSince("2026-01-10")). cached.';
+      const first = new Date('2026-01-15T12:00:00Z');
+      const second = new Date('2026-01-16T12:00:00Z');
+
+      const fresh = await ctx.solve(program, [], { now: first });
+      const again = await ctx.solve(program, [], { now: first });
+      const later = await ctx.solve(program, [], { now: second });
+
+      expect(fresh.stats.cacheHit).toBe(false);
+      expect(again.stats.cacheHit).toBe(true);
+      expect(again.answers).toEqual(fresh.answers);
+      expect(later.stats.cacheHit).toBe(false);
+      expect(later.answers[0]).toContain('days(6)');
+    });
+  });
+
   describe('Resource parsing functions', () => {
     beforeEach(() => {
       // Set up a base program that shows common result predicates

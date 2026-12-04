@@ -51,6 +51,8 @@ namespace node_clingo
         std::vector<std::string> localAnswers;
         bool todayCalled = false;
         std::string currentKey;
+        const TimePoint now =
+            query.now_ms ? TimePoint{std::chrono::milliseconds{*query.now_ms}} : std::chrono::system_clock::now();
         auto timeStart = std::chrono::high_resolution_clock::now();
 
         Clingo::Logger logger = [&logMessages](Clingo::WarningCode code, char const* message) {
@@ -92,7 +94,7 @@ namespace node_clingo
 
             auto timeAfterAdd = std::chrono::high_resolution_clock::now();
 
-            const auto& handlers = node_clingo::get_function_handlers();
+            const auto handlers = node_clingo::get_function_handlers(now);
 
             Clingo::GroundCallback ground_cb = [&todayCalled, &handlers](
                                                    Clingo::Location,
@@ -133,7 +135,8 @@ namespace node_clingo
                         .solve =
                             std::chrono::duration_cast<std::chrono::microseconds>(timeAfterSolve - timeAfterGround),
                     },
-                .valid_until = todayCalled ? next_local_midnight_epoch_ms() : 0,
+                // A solve given its time has the same answers at any time.
+                .valid_until = todayCalled && !query.now_ms ? next_local_midnight_epoch_ms() : 0,
             };
         }
         catch (const std::exception& e)

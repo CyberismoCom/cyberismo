@@ -51,7 +51,7 @@ namespace node_clingo
         symbolCallback({&symbol, 1});
     }
 
-    void handle_days_since(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback)
+    void handle_days_since(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback, TimePoint now)
     {
         if (arguments.size() != 1)
         {
@@ -76,15 +76,14 @@ namespace node_clingo
             return;
         }
 
-        auto now_point = std::chrono::system_clock::now();
-        auto duration = now_point - date_point;
+        auto duration = now - date_point;
         int days = std::chrono::duration_cast<std::chrono::duration<int, std::ratio<86400>>>(duration).count();
 
         auto symbol = Clingo::Number(days);
         symbolCallback({&symbol, 1});
     }
 
-    void handle_today(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback)
+    void handle_today(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback, TimePoint now)
     {
         if (arguments.size() != 0)
         {
@@ -92,15 +91,14 @@ namespace node_clingo
         }
 
 #if USE_FORMAT_FALLBACK
-        time_t now = time(nullptr);
-        std::tm time_buffer = localtime_safe(&now);
+        time_t now_time = std::chrono::system_clock::to_time_t(now);
+        std::tm time_buffer = localtime_safe(&now_time);
         std::stringstream dateStream;
         dateStream << std::put_time(&time_buffer, "%Y-%m-%d");
         const auto today_str = dateStream.str();
 #else
-        const auto now_point = std::chrono::system_clock::now();
         const auto current_zone = std::chrono::current_zone();
-        const std::chrono::zoned_time localZonedTime{current_zone, now_point};
+        const std::chrono::zoned_time localZonedTime{current_zone, now};
         const auto today_str = std::format("{:%Y-%m-%d}", localZonedTime);
 #endif
 
@@ -172,12 +170,12 @@ namespace node_clingo
         symbolCallback({&symbol, 1});
     }
 
-    const std::unordered_map<std::string, FunctionHandler>& get_function_handlers()
+    std::unordered_map<std::string, FunctionHandler> get_function_handlers(TimePoint now)
     {
-        static const std::unordered_map<std::string, FunctionHandler> handlers = {
+        std::unordered_map<std::string, FunctionHandler> handlers = {
             {"concatenate", handle_concatenate},
-            {"daysSince", handle_days_since},
-            {"today", handle_today},
+            {"daysSince", [now](auto args, auto symbolCallback) { handle_days_since(args, symbolCallback, now); }},
+            {"today", [now](auto args, auto symbolCallback) { handle_today(args, symbolCallback, now); }},
             {"wrap", handle_wrap},
             {"resourcePrefix",
              [](auto args, auto symbolCallback) { handle_resource_part(args, symbolCallback, ResourcePart::PREFIX); }},

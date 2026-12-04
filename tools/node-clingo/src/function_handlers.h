@@ -4,6 +4,7 @@
 #ifndef NODE_CLINGO_FUNCTION_HANDLERS_H
 #define NODE_CLINGO_FUNCTION_HANDLERS_H
 
+#include <chrono>
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -16,6 +17,8 @@ namespace node_clingo
     using FunctionHandler =
         std::function<void(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback)>;
 
+    using TimePoint = std::chrono::system_clock::time_point;
+
     /**
      * Handler for the @concatenate function.
      * Concatenates string arguments.
@@ -24,15 +27,15 @@ namespace node_clingo
 
     /**
      * Handler for the @days_since function.
-     * Calculates the number of days between two dates.
+     * Calculates the number of whole days from a date to `now`.
      */
-    void handle_days_since(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback);
+    void handle_days_since(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback, TimePoint now);
 
     /**
      * Handler for the @today function.
-     * Returns the current date.
+     * Returns the date of `now` in the local time zone.
      */
-    void handle_today(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback);
+    void handle_today(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback, TimePoint now);
 
     /**
      * Handler for the @wrap function.
@@ -42,9 +45,10 @@ namespace node_clingo
 
     /**
      * Get the map of function names to their handlers.
-     * @returns A constant reference to the unordered map containing function handlers.
+     * @param now The time of the solve, which the date functions use.
+     * @returns The unordered map containing function handlers.
      */
-    const std::unordered_map<std::string, FunctionHandler>& get_function_handlers();
+    std::unordered_map<std::string, FunctionHandler> get_function_handlers(TimePoint now);
 
 } // namespace node_clingo
 

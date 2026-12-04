@@ -170,7 +170,9 @@ class ClingoContext : public Napi::ObjectWrap<ClingoContext> {
     }
 
     /**
-     * solve(program, refs) → Promise<SolveResult>
+     * solve(program, refs, now?) → Promise<SolveResult>
+     * now: time of the solve in epoch milliseconds, for @today and @daysSince;
+     * the system clock when absent. Results are cached per time given.
      */
     Napi::Value Solve(const Napi::CallbackInfo& info)
     {
@@ -185,6 +187,16 @@ class ClingoContext : public Napi::ObjectWrap<ClingoContext> {
         std::string program = info[0].As<Napi::String>().Utf8Value();
         std::vector<std::string> refs = parse_refs_or_throw(info);
         node_clingo::Query query = m_store.prepareQuery(program, refs);
+        if (info.Length() >= 3 && !info[2].IsUndefined())
+        {
+            if (!info[2].IsNumber())
+            {
+                throw Napi::TypeError::New(env, "Third argument must be a number (epoch milliseconds)");
+            }
+            const int64_t now_ms = info[2].As<Napi::Number>().Int64Value();
+            query.now_ms = now_ms;
+            query.hash = XXH3_64bits_withSeed(&now_ms, sizeof(now_ms), query.hash);
+        }
 
         // Cache hit — resolve immediately on the main thread.
         node_clingo::SolveResult result;

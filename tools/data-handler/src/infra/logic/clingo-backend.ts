@@ -15,6 +15,7 @@ import {
   type QueryResult,
 } from './logic-backend.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
+import { frozenTime } from '../../shared/utils/clock.js';
 
 // The category every program is stored in; a query solves all of them.
 const ALL = 'all';
@@ -176,7 +177,9 @@ class ClingoBackend implements LogicBackend {
     const ctx = await this.ctx();
     const { ClingoError } = await nodeClingo();
     try {
-      const result = await ctx.solve(text, references);
+      // Inside a write, @today and @daysSince take the write's time, so a
+      // write made again with its time gives the same results.
+      const result = await ctx.solve(text, references, { now: frozenTime() });
       this.logger.trace(
         { stats: result.stats, clingo: true },
         'Solve completed',

@@ -47,9 +47,12 @@ ctx.removeProgram('facts');
 
 `ClingoContext` exposes:
 
-- `solve(program, categories?)` -- ground and solve `program`, optionally
-  prepended with stored programs whose `key` (or assigned category)
-  appears in `categories`. Returns `{ answers, stats }`.
+- `solve(program, categories?, options?)` -- ground and solve `program`,
+  optionally prepended with stored programs whose `key` (or assigned category)
+  appears in `categories`. Returns `{ answers, stats }`. `options.now` sets the
+  time that `@today()` and `@daysSince(date)` use, so that a solve gives the
+  same answers whenever it runs; the result is cached for that time only.
+  Without it they use the system clock.
 - `setProgram(key, program, categories?)` -- store `program` under `key`,
   optionally tagging it with one or more categories so `solve` can pull
   it in by category instead of by key.

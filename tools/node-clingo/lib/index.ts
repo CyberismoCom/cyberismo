@@ -20,7 +20,11 @@ interface NativeClingoContext {
   setProgram(key: string, program: string, categories: string[]): void;
   removeProgram(key: string): boolean;
   removeAllPrograms(): void;
-  solve(program: string, categories: string[]): Promise<RawClingoResult>;
+  solve(
+    program: string,
+    categories: string[],
+    now?: number,
+  ): Promise<RawClingoResult>;
   buildProgram(program: string, categories: string[]): string;
 }
 
@@ -110,6 +114,17 @@ export interface ClingoResult {
 }
 
 /**
+ * Options of a solve.
+ */
+export interface SolveOptions {
+  /**
+   * Time of the solve, which @today and @daysSince use; the time now when
+   * unset. A solve given its time gives the same answers whenever it runs.
+   */
+  now?: Date;
+}
+
+/**
  * A Clingo solver instance with its own isolated program store.
  * The solve result cache is shared globally across all instances.
  */
@@ -153,15 +168,24 @@ export class ClingoContext {
    * Solves a logic program.
    * @param program The logic program as a string
    * @param categories Optional array of program keys or categories to include
+   * @param options Optional options of the solve
    * @returns Promise resolving to answers and execution stats
    */
-  async solve(program: string, categories?: string[]): Promise<ClingoResult> {
+  async solve(
+    program: string,
+    categories?: string[],
+    options: SolveOptions = {},
+  ): Promise<ClingoResult> {
     if (!program) {
       throw new Error('No program provided');
     }
 
     try {
-      return await this._ctx.solve(program, categories ?? []);
+      return await this._ctx.solve(
+        program,
+        categories ?? [],
+        options.now?.getTime(),
+      );
     } catch (error) {
       if (
         error instanceof Error &&

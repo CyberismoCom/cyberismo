@@ -8,6 +8,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -59,6 +60,9 @@ namespace node_clingo
     {
         std::vector<std::shared_ptr<const Program>> programs;
         Hash hash;
+        // Time of the solve in epoch milliseconds, if the caller gave one;
+        // the solve uses the system clock otherwise.
+        std::optional<int64_t> now_ms;
     };
 
     // Program store
