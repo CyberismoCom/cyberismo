@@ -1,0 +1,1128 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { execFile } from 'node:child_process';
+import { cp, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { SCHEMA_VERSION } from '@cyberismo/migrations';
+import type {
+  ChangeSetLifecycleEvent,
+  Step,
+  StopQuestion,
+  UpdateResult,
+} from '@cyberismo/model';
+import type { ChangeSets } from '../../../src/api/changesets/change-sets.js';
+import {
+  localFolder,
+  type LocalFolderOptions,
+} from '../../../src/api/directory/local-folder.js';
+import type { ProjectDirectory } from '../../../src/api/directory/project-directory.js';
+import type { Workspace } from '../../../src/api/workspace.js';
+import { ChangeSetStore } from '../../../src/infra/changesets/store.js';
+import { clingoLogicBackend } from '../../../src/infra/logic/clingo-backend.js';
+import {
+  LogicNonTotalError,
+  type LogicBackendFactory,
+} from '../../../src/infra/logic/logic-backend.js';
+import { GitHistory } from '../../../src/infra/git/git-history.js';
+import { GitManager } from '../../../src/infra/git/git-manager.js';
+import { GitRepository } from '../../../src/infra/git/git-repository.js';
+import {
+  ChangeSetBusyError,
+  ChangeSetUnrecordedError,
+} from '../../../src/shared/exceptions/index.js';
+import type { ProjectSpec } from '../../helpers/project-builder.js';
+import { folders } from '../directory/folder.js';
+
+const folder = folders();
+
+const ann = { kind: 'user', id: 'ann', name: 'Ann' } as const;
+const annsAgent = { ...ann, agent: { name: 'Helper' } } as const;
+const identity = { name: 'Ann', email: 'ann@example.com' };
+
+const OWNER = 'demo/fieldTypes/owner';
+const NOTE = 'demo/fieldTypes/note';
+const RELATES = 'demo/linkTypes/relates';
+const SINGLE = 'demo/templates/single';
+
+// Rules that depend on what the project does, so that a change the
+// changeset made is refused, or set off differently, after an update.
+const RULES = [
+  // A refuses an owner while it is in review
+  `editingFieldDenied(C, "${OWNER}", "Owner is locked in review") :- field(C, "title", "A"), field(C, "workflowState", "Review").`,
+  // B cannot start while A is in review
+  `transitionDenied(C, "Start", "B waits for A") :- field(C, "title", "B"), field(X, "title", "A"), field(X, "workflowState", "Review").`,
+  // Starting B closes C while C is open
+  `onTransitionExecuteTransition(X, "Start", Y, "Close") :- field(X, "title", "B"), field(Y, "title", "C"), field(Y, "workflowState", "Open").`,
+  // D fails a check while A is in review
+  `policyCheckFailure(C, "Readiness", "A is open", "A moved on") :- field(C, "title", "D"), field(X, "title", "A"), field(X, "workflowState", "Review").`,
+  // No owner may be 'Forbidden'
+  `:- field(_, "${OWNER}", "Forbidden").`,
+].join('\n');
+
+const PROJECT: ProjectSpec = {
+  workflows: [
+    {
+      name: 'flow',
+      states: [
+        { name: 'Open', category: 'initial' },
+        { name: 'Review', category: 'active' },
+        { name: 'Done', category: 'closed' },
+      ],
+      transitions: [
+        { name: 'Create', fromState: [], toState: 'Open' },
+        { name: 'Start', fromState: ['Open'], toState: 'Review' },
+        { name: 'Reopen', fromState: ['Review', 'Done'], toState: 'Open' },
+        { name: 'Close', fromState: ['*'], toState: 'Done' },
+      ],
+    },
+  ],
+  fieldTypes: [
+    { name: 'owner', dataType: 'shortText' },
+    { name: 'note', dataType: 'shortText' },
+  ],
+  cardTypes: [
+    { name: 'page', customFields: [{ name: 'owner' }, { name: 'note' }] },
+  ],
+  linkTypes: [{ name: 'relates' }],
+  cards: [
+    { title: 'A', content: 'one\ntwo\nthree\nfour\nfive\n' },
+    { title: 'B' },
+    { title: 'C', children: [{ title: 'D' }] },
+  ],
+  templates: [{ name: 'single', cards: [{ title: 'one' }] }],
+  calculations: { rules: RULES },
+};
+
+const git = (cwd: string, ...args: string[]) =>
+  promisify(execFile)('git', args, { cwd }).then(({ stdout }) => stdout);
+
+const commitAll = async (cwd: string, message: string) => {
+  await git(cwd, 'add', '-A');
+  await git(
+    cwd,
+    '-c',
+    'user.name=Test',
+    '-c',
+    'user.email=test@example.com',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '--quiet',
+    '-m',
+    message,
+  );
+};
+
+const removals: string[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const path of removals.splice(0)) {
+    await rm(path, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
+
+async function tempDir(name: string): Promise<string> {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), name)));
+  removals.push(dir);
+  return dir;
+}
+
+interface Demo {
+  root: string;
+  dir: string;
+  project: string;
+  directory: ProjectDirectory;
+  changeSets: ChangeSets;
+  /** The project, as Ann. */
+  main: Workspace;
+  /** The changeset 'Work', as Ann. */
+  cs: Workspace;
+  id: string;
+  keys: { A: string; B: string; C: string; D: string };
+  store: ChangeSetStore;
+  /** Makes writes in the project and commits them as 'Test'. */
+  inProject(fn: (main: Workspace) => Promise<unknown>): Promise<string>;
+  /** The changeset's steps, oldest first. */
+  steps(): Promise<Step[]>;
+  /** What an update that does not move the branch leaves as it was. */
+  state(): Promise<unknown>;
+}
+
+async function demo(options: LocalFolderOptions = {}): Promise<Demo> {
+  const { root, keys } = await folder({
+    prefix: 'demo',
+    git: true,
+    ...PROJECT,
+  });
+  const dir = await tempDir('cyberismo-changesets-');
+  const { directory } = await localFolder(root, {
+    ...options,
+    changeSets: { dir, ...(options.changeSets || {}) },
+  });
+  const project = join(root, 'demo');
+  const changeSets = (await directory.changeSets!('demo', ann, identity))!;
+  const { id } = await changeSets.start('Work');
+  const main = await directory.open('demo', ann, identity);
+  const cs = await directory.open('demo', annsAgent, identity, { target: id });
+  const [A, B, C, D] = keys.demo;
+  const store = (await ChangeSetStore.forProject(project))!;
+  const history = new GitHistory(cs.path);
+  const steps = async () => {
+    const { base } = await changeSets.get(id);
+    const list: Step[] = [];
+    for (const sha of await history.commits(
+      base,
+      `cyberismo/changesets/${id}`,
+    )) {
+      list.push((await store.journal(id).step(sha))!);
+    }
+    return list;
+  };
+  return {
+    root,
+    dir,
+    project,
+    directory,
+    changeSets,
+    main,
+    cs,
+    id,
+    keys: { A, B, C, D },
+    store,
+    inProject: async (fn) => {
+      await fn(main);
+      await commitAll(project, 'Project change');
+      return new GitHistory(project).headCommit();
+    },
+    steps,
+    state: async () => {
+      const stepDir = join(store.journal(id).dir, 'steps');
+      const files = await readdir(stepDir).catch(() => []);
+      return {
+        branch: await new GitRepository(cs.path).currentBranch(),
+        head: await history.headCommit(),
+        tree: (await git(cs.path, 'rev-parse', 'HEAD^{tree}')).trim(),
+        dirty: await git(cs.path, 'status', '--porcelain'),
+        steps: await Promise.all(
+          files.sort().map((file) => readFile(join(stepDir, file), 'utf-8')),
+        ),
+        record: await store.record(id),
+      };
+    },
+  };
+}
+
+// The content and metadata of a card, as a handle sees it.
+async function cardOf(
+  ws: Workspace,
+  key: string,
+): Promise<Record<string, unknown>> {
+  const card = await ws.cards.details(key);
+  return { content: card.content, ...card.metadata };
+}
+
+function stopped(result: UpdateResult): StopQuestion[] {
+  if (result.status !== 'stopped') {
+    throw new Error(`Expected a stop, got ${JSON.stringify(result)}`);
+  }
+  return result.questions;
+}
+
+describe('updating a changeset', { timeout: 120_000 }, () => {
+  it('replays changes to different fields of a card on both sides', async () => {
+    const { main, cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.editField(keys.A, OWNER, 'Ann');
+    const onto = await inProject((ws) => ws.cards.editField(keys.A, NOTE, 'x'));
+
+    const result = await changeSets.update(id);
+
+    expect(result).toMatchObject({
+      status: 'updated',
+      base: onto,
+      replayed: 1,
+      counts: {
+        replayed: 1,
+        asRecorded: 1,
+        alreadyInProject: 0,
+        applied: 0,
+        skipped: 0,
+      },
+      skipped: [],
+      problems: { validation: [], logic: [] },
+      policyChecks: [],
+    });
+    expect(await cardOf(cs, keys.A)).toMatchObject({
+      [OWNER]: 'Ann',
+      [NOTE]: 'x',
+    });
+    expect(await changeSets.get(id)).toMatchObject({
+      base: onto,
+      behind: false,
+      updating: false,
+    });
+    expect((await cardOf(main, keys.A))[OWNER]).toBeFalsy();
+    expect(await changeSets.update(id)).toEqual({ status: 'up-to-date' });
+  });
+
+  it('asks about a field both sides changed, and applies the change when told', async () => {
+    const { cs, id, keys, changeSets, inProject, steps } = await demo();
+    await cs.cards.editField(keys.A, OWNER, 'Ann');
+    const [step] = await steps();
+    const onto = await inProject((ws) =>
+      ws.cards.editField(keys.A, OWNER, 'Bob'),
+    );
+
+    const [question, ...others] = stopped(await changeSets.update(id));
+
+    const slot = `card:${keys.A}:field:${OWNER}`;
+    expect(others).toEqual([]);
+    expect(question).toMatchObject({
+      id: `changed-in-project:${slot}`,
+      reason: 'changed-in-project',
+      card: keys.A,
+      slot,
+      ops: [
+        {
+          op: step.ops[0].id,
+          step: step.id,
+          kind: 'cards.editField',
+          card: { key: keys.A, title: 'A' },
+          summary: 'Set owner to Ann',
+          actor: annsAgent,
+          at: step.at,
+        },
+      ],
+      dependents: [],
+      project: {
+        before: null,
+        after: '"Bob"',
+        commits: [{ sha: onto, author: 'Test' }],
+      },
+      mine: '"Ann"',
+      details: {
+        field: { name: OWNER, base: null, mine: 'Ann', project: 'Bob' },
+      },
+      choices: ['apply', 'skip'],
+      canApply: true,
+      position: { step: 1, steps: 1 },
+    });
+    expect(question.message).toContain('owner');
+
+    const result = await changeSets.update(id, {
+      decisions: { [question.id]: 'apply' },
+    });
+
+    expect(result).toMatchObject({
+      status: 'updated',
+      counts: { replayed: 1, applied: 1, asRecorded: 0 },
+    });
+    expect((await cardOf(cs, keys.A))[OWNER]).toBe('Ann');
+  });
+
+  it('shows the lines of the content that both sides changed', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.edit(keys.A, 'one\nTWO\nthree\nfour\nfive\nsix\n');
+    await inProject((ws) =>
+      ws.cards.edit(keys.A, 'zero\none\nDos\nthree\nfour\nfive\n'),
+    );
+
+    const [question] = stopped(await changeSets.update(id));
+
+    expect(question).toMatchObject({
+      id: `changed-in-project:card:${keys.A}:content`,
+      details: {
+        content: [{ base: ['two'], mine: ['TWO'], project: ['Dos'] }],
+      },
+    });
+  });
+
+  it('asks once about a card the project transitioned, for all its changes', async () => {
+    const { cs, id, keys, changeSets, inProject, steps } = await demo();
+    await cs.cards.editField(keys.A, NOTE, 'n');
+    await cs.cards.addLabel(keys.A, 'later');
+    await cs.cards.edit(keys.A, 'Mine\n');
+    const ops = (await steps()).map((step) => step.ops[0].id);
+    const onto = await inProject((ws) => ws.cards.transition(keys.A, 'Start'));
+    const before = await changeSets.get(id);
+
+    const questions = stopped(await changeSets.update(id));
+
+    const [transitioned, ...others] = questions;
+    expect(transitioned).toMatchObject({
+      id: `transitioned:card:${keys.A}`,
+      reason: 'transitioned',
+      card: keys.A,
+      details: { state: { base: 'Open', mine: 'Open', project: 'Review' } },
+      project: { commits: [{ sha: onto, author: 'Test' }] },
+      choices: ['apply', 'skip'],
+      canApply: true,
+    });
+    expect(transitioned.ops.map((op) => op.op)).toEqual(ops);
+    // The transition changed no content: only the guardrail asks
+    expect(others).toEqual([]);
+    expect(await changeSets.get(id)).toEqual(before);
+
+    // Skipping it leaves out every change of the card
+    const skipped = await changeSets.update(id, {
+      decisions: { [transitioned.id]: 'skip' },
+    });
+    expect(skipped).toMatchObject({
+      status: 'updated',
+      replayed: 0,
+      counts: { skipped: 3 },
+      skipped: ops.map((op) => ({ op, why: 'chosen' })),
+    });
+    expect(await cardOf(cs, keys.A)).toMatchObject({
+      workflowState: 'Review',
+      content: 'one\ntwo\nthree\nfour\nfive\n',
+    });
+  });
+
+  it('applies the changes of a transitioned card when told', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.editField(keys.A, NOTE, 'n');
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await inProject((ws) => ws.cards.transition(keys.A, 'Start'));
+
+    const [question] = stopped(await changeSets.update(id));
+    const result = await changeSets.update(id, {
+      decisions: { [question.id]: 'apply' },
+    });
+
+    expect(result).toMatchObject({
+      status: 'updated',
+      counts: { replayed: 2, applied: 2 },
+    });
+    expect(await cardOf(cs, keys.A)).toMatchObject({
+      workflowState: 'Review',
+      [NOTE]: 'n',
+      content: 'Mine\n',
+    });
+  });
+
+  it('asks about a card the project transitioned there and back', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.editField(keys.A, NOTE, 'n');
+    await inProject(async (ws) => {
+      await ws.cards.transition(keys.A, 'Start');
+      await ws.cards.transition(keys.A, 'Reopen');
+    });
+
+    const [question] = stopped(await changeSets.update(id));
+
+    expect(question).toMatchObject({
+      id: `transitioned:card:${keys.A}`,
+      details: { state: { base: 'Open', mine: 'Open', project: 'Open' } },
+    });
+  });
+
+  it('offers only to skip the changes of a transitioned card that a rule refuses now', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.editField(keys.A, OWNER, 'Ann');
+    await cs.cards.editField(keys.A, NOTE, 'n');
+    await inProject((ws) => ws.cards.transition(keys.A, 'Start'));
+
+    const [question] = stopped(await changeSets.update(id));
+
+    expect(question).toMatchObject({
+      id: `transitioned:card:${keys.A}`,
+      choices: ['skip'],
+      canApply: false,
+      refusedBy: 'Owner is locked in review',
+    });
+    expect(question.ops).toHaveLength(2);
+    // Apply is not what it was asked: it is asked again
+    const again = stopped(
+      await changeSets.update(id, { decisions: { [question.id]: 'apply' } }),
+    );
+    expect(again).toMatchObject([{ id: question.id, choices: ['skip'] }]);
+  });
+
+  it('asks about a card deleted here while the project added under it', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.remove(keys.C);
+    await inProject((ws) => ws.cards.create(SINGLE, keys.D));
+
+    const [question] = stopped(await changeSets.update(id));
+
+    expect(question).toMatchObject({
+      id: `changed-in-project:card:${keys.C}:subtree`,
+      reason: 'changed-in-project',
+      card: keys.C,
+      choices: ['apply', 'skip'],
+    });
+  });
+
+  it('offers only to skip a change to a card the project deleted, and skips what builds on it silently', async () => {
+    const { cs, id, keys, store, changeSets, inProject, steps } = await demo();
+    const [created] = await cs.cards.create(SINGLE, keys.A);
+    await cs.cards.edit(created.key, 'Under A\n');
+    await cs.cards.editField(keys.B, NOTE, 'unrelated');
+    const [create, edit, note] = await steps();
+    const onto = await inProject((ws) => ws.cards.remove(keys.A));
+
+    const questions = stopped(await changeSets.update(id));
+
+    expect(questions).toMatchObject([
+      {
+        id: `missing:card:${keys.A}`,
+        reason: 'missing',
+        card: keys.A,
+        ops: [{ op: create.ops[0].id, kind: 'cards.create' }],
+        dependents: [{ op: edit.ops[0].id, kind: 'cards.edit' }],
+        details: { missing: { card: keys.A, title: 'A' } },
+        project: { commits: [{ sha: onto, author: 'Test' }] },
+        choices: ['skip'],
+        canApply: false,
+      },
+    ]);
+
+    const result = await changeSets.update(id, {
+      decisions: { [questions[0].id]: 'skip' },
+    });
+
+    expect(result).toMatchObject({
+      status: 'updated',
+      replayed: 1,
+      skipped: [
+        { op: create.ops[0].id, why: 'chosen' },
+        { op: edit.ops[0].id, why: 'depends-on', on: create.ops[0].id },
+      ],
+      counts: { replayed: 1, asRecorded: 1, skipped: 2 },
+    });
+    expect((await steps()).map((step) => step.id)).toEqual([note.id]);
+    const dropped = await store.dropped(id);
+    expect(dropped.map((entry) => [entry.op, entry.why])).toEqual([
+      [create.ops[0].id, 'chosen'],
+      [edit.ops[0].id, 'depends-on'],
+    ]);
+  });
+
+  it('offers only to skip a link to a card the project deleted', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.addLink(keys.B, keys.D, RELATES);
+    await inProject((ws) => ws.cards.remove(keys.C));
+
+    expect(stopped(await changeSets.update(id))).toMatchObject([
+      { id: `missing:card:${keys.D}`, choices: ['skip'] },
+    ]);
+  });
+
+  it('offers only to skip a transition that a workflow rule refuses now', async () => {
+    const { cs, id, keys, changeSets, inProject, steps } = await demo();
+    await cs.cards.transition(keys.B, 'Start');
+    const [step] = await steps();
+    await inProject((ws) => ws.cards.transition(keys.A, 'Start'));
+
+    const [question] = stopped(await changeSets.update(id));
+
+    expect(question).toMatchObject({
+      id: `not-allowed:op:${step.ops[0].id}`,
+      reason: 'not-allowed',
+      card: keys.B,
+      choices: ['skip'],
+      canApply: false,
+      refusedBy: 'B waits for A',
+      details: { transition: { name: 'Start', from: 'Open', to: 'Review' } },
+      ops: [{ summary: 'Transition Start', card: { key: keys.B, title: 'B' } }],
+    });
+    expect(question.message).toContain('B waits for A');
+
+    const result = await changeSets.update(id, {
+      decisions: { [question.id]: 'skip' },
+    });
+    expect(result).toMatchObject({ status: 'updated', counts: { skipped: 1 } });
+    expect((await cardOf(cs, keys.B)).workflowState).toBe('Open');
+  });
+
+  it('offers only to skip a card whose key the project took', async () => {
+    const { project, cs, id, changeSets, steps } = await demo();
+    const [created] = await cs.cards.create(SINGLE);
+    const [step] = await steps();
+    // The project has a card with the same key now
+    await cp(
+      join(cs.path, 'cardRoot', created.key),
+      join(project, 'cardRoot', created.key),
+      { recursive: true },
+    );
+    await commitAll(project, 'Same key');
+
+    expect(stopped(await changeSets.update(id))).toMatchObject([
+      {
+        id: `key-taken:op:${step.ops[0].id}`,
+        reason: 'key-taken',
+        choices: ['skip'],
+      },
+    ]);
+  });
+
+  it('offers only to skip a step whose result the logic programs refuse', async () => {
+    // Clingo refuses nothing when a write commits: this backend refuses the
+    // next commit of a write when told to
+    const refuse = { next: 0 };
+    const logic: LogicBackendFactory = (owner) => {
+      const inner = clingoLogicBackend(owner);
+      return {
+        begin: async () => {
+          const tx = await inner.begin();
+          return {
+            ...tx,
+            commit: async (options) => {
+              if (!options?.keepNonTotal && refuse.next > 0) {
+                refuse.next--;
+                await tx.abort();
+                throw new LogicNonTotalError('The rules have no answer');
+              }
+              await tx.commit(options);
+            },
+          };
+        },
+        query: (text) => inner.query(text),
+        check: (programs) => inner.check(programs),
+        exportText: () => inner.exportText(),
+        close: () => inner.close(),
+      };
+    };
+    const { cs, id, keys, changeSets, inProject, steps } = await demo({
+      logic,
+    });
+    await cs.atomic(async () => {
+      await cs.cards.editField(keys.B, NOTE, 'n');
+      await cs.cards.editField(keys.B, OWNER, 'Ann');
+    }, 'Edit B');
+    const [step] = await steps();
+    await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+    refuse.next = 1;
+
+    const questions = stopped(await changeSets.update(id));
+
+    expect(questions).toMatchObject([
+      {
+        id: `not-allowed:step:${step.id}`,
+        reason: 'not-allowed',
+        ops: step.ops.map((op) => ({ op: op.id, step: step.id })),
+        choices: ['skip'],
+        canApply: false,
+        refusedBy: 'The rules have no answer',
+      },
+    ]);
+    expect(questions[0].message).toContain('Edit B');
+    refuse.next = 1;
+    expect(
+      await changeSets.update(id, {
+        decisions: { [questions[0].id]: 'skip' },
+      }),
+    ).toMatchObject({ status: 'updated', counts: { skipped: 2 } });
+  });
+
+  it('asks every question of a round at once, in log order', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.editField(keys.B, OWNER, 'Ann');
+    await cs.cards.create(SINGLE, keys.A);
+    await cs.cards.edit(keys.D, 'Mine\n');
+    await inProject(async (ws) => {
+      await ws.cards.edit(keys.D, 'Theirs\n');
+      await ws.cards.remove(keys.A);
+      await ws.cards.editField(keys.B, OWNER, 'Bob');
+    });
+
+    const questions = stopped(await changeSets.update(id));
+
+    expect(questions.map((question) => question.id)).toEqual([
+      `changed-in-project:card:${keys.B}:field:${OWNER}`,
+      `missing:card:${keys.A}`,
+      `changed-in-project:card:${keys.D}:content`,
+    ]);
+    expect(questions.map((question) => question.position)).toEqual([
+      { step: 1, steps: 3 },
+      { step: 2, steps: 3 },
+      { step: 3, steps: 3 },
+    ]);
+  });
+
+  it('does not ask again for the same project value, and asks again when the project changed it again', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.editField(keys.B, OWNER, 'Ann');
+    await cs.cards.create(SINGLE, keys.A);
+    await inProject(async (ws) => {
+      await ws.cards.remove(keys.A);
+      await ws.cards.editField(keys.B, OWNER, 'Bob');
+    });
+    const [owner, missing] = stopped(await changeSets.update(id));
+
+    // Answered, but the round still has a question
+    expect(
+      stopped(
+        await changeSets.update(id, { decisions: { [owner.id]: 'apply' } }),
+      ).map((question) => question.id),
+    ).toEqual([missing.id]);
+    // The answer is kept for the same project value
+    expect(
+      stopped(await changeSets.update(id)).map((question) => question.id),
+    ).toEqual([missing.id]);
+
+    await inProject((ws) => ws.cards.editField(keys.B, OWNER, 'Carl'));
+    expect(
+      stopped(await changeSets.update(id)).map((question) => question.id),
+    ).toEqual([owner.id, missing.id]);
+
+    // Cancelling forgets the answers
+    await changeSets.update(id, { decisions: { [owner.id]: 'apply' } });
+    await changeSets.cancelUpdate(id);
+    expect(
+      stopped(await changeSets.update(id)).map((question) => question.id),
+    ).toEqual([owner.id, missing.id]);
+  });
+
+  it('still replays an edit of the same card that does not build on a skipped one', async () => {
+    const { cs, id, keys, changeSets, inProject, steps } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await cs.cards.editField(keys.A, OWNER, 'Ann');
+    const [edit, owner] = await steps();
+    await inProject((ws) => ws.cards.edit(keys.A, 'Theirs\n'));
+
+    const [question] = stopped(await changeSets.update(id));
+    expect(question.ops.map((op) => op.op)).toEqual([edit.ops[0].id]);
+    const result = await changeSets.update(id, {
+      decisions: { [question.id]: 'skip' },
+    });
+
+    expect(result).toMatchObject({
+      status: 'updated',
+      skipped: [{ op: edit.ops[0].id, why: 'chosen' }],
+      counts: { replayed: 1, skipped: 1 },
+    });
+    expect((await steps()).map((step) => step.id)).toEqual([owner.id]);
+    expect(await cardOf(cs, keys.A)).toMatchObject({
+      content: 'Theirs\n',
+      [OWNER]: 'Ann',
+    });
+  });
+
+  it('reports a label or link the project added too as already in the project', async () => {
+    const { cs, id, keys, changeSets, inProject, steps } = await demo();
+    await cs.cards.addLabel(keys.B, 'both');
+    await cs.cards.addLink(keys.B, keys.D, RELATES);
+    const ops = (await steps()).map((step) => step.ops[0].id);
+    await inProject(async (ws) => {
+      await ws.cards.addLabel(keys.B, 'both');
+      await ws.cards.addLink(keys.B, keys.D, RELATES);
+    });
+
+    const result = await changeSets.update(id);
+
+    expect(result).toMatchObject({
+      status: 'updated',
+      replayed: 0,
+      alreadyInProject: ops,
+      counts: { alreadyInProject: 2, replayed: 0 },
+    });
+    expect(await steps()).toEqual([]);
+  });
+
+  it('notes the hooks of a change that set off something else now', async () => {
+    const { cs, id, keys, changeSets, inProject, steps } = await demo();
+    await cs.cards.transition(keys.B, 'Start');
+    const [step] = await steps();
+    expect(step.ops[0].observed.updated).toEqual([keys.B, keys.C].sort());
+    await inProject((ws) => ws.cards.transition(keys.C, 'Start'));
+
+    const result = await changeSets.update(id);
+
+    expect(result).toMatchObject({
+      status: 'updated',
+      notices: [
+        { kind: 'hooks-diverged', opId: step.ops[0].id, cards: [keys.C] },
+      ],
+    });
+  });
+
+  it('reports the policy checks that fail after the update', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.edit(keys.D, 'Mine\n');
+    await inProject((ws) => ws.cards.transition(keys.A, 'Start'));
+
+    expect(await changeSets.update(id)).toMatchObject({
+      status: 'updated',
+      policyChecks: [
+        { card: keys.D, category: 'Readiness', title: 'A is open' },
+      ],
+    });
+  });
+
+  it('leaves head, tree and step files as they were when it stops or is cancelled', async () => {
+    const { cs, id, keys, changeSets, inProject, state } = await demo();
+    await cs.cards.editField(keys.A, OWNER, 'Ann');
+    await cs.cards.create(SINGLE, keys.B);
+    await inProject((ws) => ws.cards.editField(keys.A, OWNER, 'Bob'));
+    const before = await state();
+
+    stopped(await changeSets.update(id));
+    expect(await state()).toEqual(before);
+    await changeSets.cancelUpdate(id);
+    expect(await state()).toEqual(before);
+    expect(await changeSets.get(id)).toMatchObject({
+      updating: false,
+      behind: true,
+    });
+  });
+
+  it('refuses writes while it updates, and tells how far it is', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await cs.cards.edit(keys.B, 'Mine\n');
+    await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+    const events: ChangeSetLifecycleEvent[] = [];
+    let refused: Promise<unknown> | undefined;
+    let info: ReturnType<ChangeSets['get']> | undefined;
+    changeSets.subscribe((event) => {
+      events.push(event);
+      if (event.action === 'updating' && !refused) {
+        refused = cs.cards.edit(keys.A, 'Meanwhile');
+        refused.catch(() => {});
+        info = changeSets.get(id);
+      }
+    });
+
+    expect((await changeSets.update(id)).status).toBe('updated');
+
+    await expect(refused).rejects.toBeInstanceOf(ChangeSetBusyError);
+    expect(await info).toMatchObject({
+      updating: true,
+      progress: { step: 0, steps: 2 },
+    });
+    expect(events[0]).toMatchObject({
+      action: 'updating',
+      id,
+      progress: {
+        step: 0,
+        steps: 2,
+        op: { kind: 'cards.edit', summary: 'Edit content' },
+      },
+    });
+    expect(events[events.length - 1]).toMatchObject({ action: 'updated' });
+    expect(await changeSets.get(id)).not.toHaveProperty('progress');
+  });
+
+  it('includes writes made while questions are open', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.editField(keys.A, OWNER, 'Ann');
+    await inProject((ws) => ws.cards.editField(keys.A, OWNER, 'Bob'));
+    const [question] = stopped(await changeSets.update(id));
+
+    await cs.cards.edit(keys.B, 'Written meanwhile\n');
+    const result = await changeSets.update(id, {
+      decisions: { [question.id]: 'skip' },
+    });
+
+    expect(result).toMatchObject({ status: 'updated', replayed: 1 });
+    expect((await cardOf(cs, keys.B)).content).toBe('Written meanwhile\n');
+  });
+
+  it('brings in project changes that were never committed', async () => {
+    const { project, main, cs, id, keys, changeSets } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await main.cards.edit(keys.B, 'Not committed\n');
+
+    const result = await changeSets.update(id);
+
+    expect(result).toMatchObject({ status: 'updated' });
+    expect((await cardOf(cs, keys.B)).content).toBe('Not committed\n');
+    expect(await git(project, 'log', '-1', '--format=%an|%s')).toBe(
+      'Cyberismo Bot|Commit changes made in the project\n',
+    );
+    expect(await git(project, 'status', '--porcelain')).toBe('');
+  });
+
+  it('reports and drops changes made outside Cyberismo', async () => {
+    const { cs, id, keys, changeSets, inProject, steps } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    const [step] = await steps();
+    await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+    const file = `cardRoot/${keys.A}/index.adoc`;
+    await writeFile(join(cs.path, file), 'By hand');
+
+    expect((await changeSets.get(id)).unrecordedEdits).toEqual({
+      dirty: true,
+      commits: [],
+    });
+    await expect(changeSets.update(id)).rejects.toMatchObject({
+      code: 'changeset-unrecorded',
+      details: { dirty: true, files: [file], commits: [] },
+    });
+    await commitAll(cs.path, 'By hand');
+    const unrecorded = (await git(cs.path, 'rev-parse', 'HEAD')).trim();
+    expect((await changeSets.get(id)).unrecordedEdits).toEqual({
+      dirty: false,
+      commits: [unrecorded],
+    });
+    await expect(changeSets.update(id)).rejects.toBeInstanceOf(
+      ChangeSetUnrecordedError,
+    );
+
+    await changeSets.dropUnrecorded(id);
+
+    expect((await changeSets.get(id)).unrecordedEdits).toBeUndefined();
+    expect(await new GitHistory(cs.path).headCommit()).toBe(step.commit);
+    expect((await cardOf(cs, keys.A)).content).toBe('Mine\n');
+    expect((await changeSets.update(id)).status).toBe('updated');
+  });
+
+  it('updates a changeset left on an older schema', async () => {
+    const { root, dir, project, id, keys, store, inProject } = await demo();
+    const { base } = await store.record(id).then((record) => record!);
+    const worktree = (await new GitRepository(project).listWorktrees())[1].path;
+    // A step recorded by an older version, on its schema
+    const config = join(worktree, '.cards', 'local', 'cardsConfig.json');
+    const settings = JSON.parse(await readFile(config, 'utf-8'));
+    await writeFile(
+      config,
+      JSON.stringify({ ...settings, schemaVersion: SCHEMA_VERSION - 1 }),
+    );
+    await writeFile(join(worktree, 'cardRoot', keys.A, 'index.adoc'), 'Old\n');
+    await commitAll(worktree, 'Edit content of A');
+    const history = new GitHistory(worktree);
+    const commit = await history.headCommit();
+    const at = new Date().toISOString();
+    await store.journal(id).prepare({
+      v: 1,
+      id: 'old-step',
+      parent: base,
+      actor: ann,
+      at,
+      timeZone: 'UTC',
+      message: 'Edit content of A',
+      schemaVersion: SCHEMA_VERSION - 1,
+      ops: [
+        {
+          v: 1,
+          id: 'old-op',
+          kind: 'cards.edit',
+          args: [keys.A, 'Old\n'],
+          cards: [keys.A],
+          reads: [`card:${keys.A}:exists`, `card:${keys.A}:state`],
+          writes: [`card:${keys.A}:content`],
+          creates: [],
+          keyTape: [],
+          observed: { updated: [keys.A], removed: [] },
+        },
+      ],
+    });
+    await store.journal(id).commit(commit);
+    const onto = await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+
+    // Another server over the same folders, which cannot open it as it is
+    const { directory } = await localFolder(root, { changeSets: { dir } });
+    const changeSets = (await directory.changeSets!('demo', ann, identity))!;
+    const result = await changeSets.update(id);
+
+    expect(result).toMatchObject({
+      status: 'updated',
+      base: onto,
+      replayed: 1,
+    });
+    const cs = await directory.open('demo', ann, identity, { target: id });
+    expect((await cardOf(cs, keys.A)).content).toBe('Old\n');
+    expect(JSON.parse(await readFile(config, 'utf-8')).schemaVersion).toBe(
+      SCHEMA_VERSION,
+    );
+  });
+
+  it('migrates a changeset rebuilt onto a project left on an older schema', async () => {
+    const { project, cs, id, keys, changeSets, steps } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    // The project was put on an older schema behind the tool's back
+    const configOf = (path: string) =>
+      join(path, '.cards', 'local', 'cardsConfig.json');
+    const older = async (message: string) => {
+      const settings = JSON.parse(await readFile(configOf(project), 'utf-8'));
+      await writeFile(
+        configOf(project),
+        JSON.stringify({ ...settings, schemaVersion: SCHEMA_VERSION - 1 }),
+      );
+      await writeFile(
+        join(project, 'cardRoot', keys.B, 'index.adoc'),
+        `${message}\n`,
+      );
+      await commitAll(project, message);
+    };
+    await older('Older');
+
+    expect(await changeSets.update(id)).toMatchObject({
+      status: 'updated',
+      replayed: 1,
+    });
+    const migrated = async () => {
+      const list = await steps();
+      expect(list.map((step) => step.ops.map((op) => op.kind))).toEqual([
+        ['system.migrate'],
+        ['cards.edit'],
+      ]);
+      expect(list[0].message).toBe(
+        `Migrate changeset to schema ${SCHEMA_VERSION}`,
+      );
+      expect(
+        JSON.parse(await readFile(configOf(cs.path), 'utf-8')).schemaVersion,
+      ).toBe(SCHEMA_VERSION);
+    };
+    await migrated();
+
+    // The migration is made anew, not made again, by the next update
+    await older('Older again');
+    expect(await changeSets.update(id)).toMatchObject({
+      status: 'updated',
+      replayed: 1,
+    });
+    await migrated();
+    expect((await cardOf(cs, keys.A)).content).toBe('Mine\n');
+    expect((await cardOf(cs, keys.B)).content).toBe('Older again\n');
+  });
+
+  describe('cut short', () => {
+    // A rebuild that stops at `at`, as a crash would: the stop path that
+    // would undo it fails as well.
+    async function cutShort(at: () => void) {
+      const opened = await demo();
+      const { cs, id, keys, changeSets, inProject } = opened;
+      await cs.cards.edit(keys.A, 'Mine\n');
+      await cs.cards.edit(keys.B, 'Mine too\n');
+      const onto = await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+      const oldHead = await new GitHistory(cs.path).headCommit();
+      at();
+      vi.spyOn(GitManager.prototype, 'forceCheckout').mockRejectedValue(
+        new Error('Crashed'),
+      );
+      await expect(changeSets.update(id)).rejects.toThrow();
+      vi.restoreAllMocks();
+      expect(opened.store.hasRebuild(id)).toBe(true);
+      // Another server over the same folders opens it
+      const { directory } = await localFolder(opened.root, {
+        changeSets: { dir: opened.dir },
+      });
+      const again = await directory.open('demo', ann, identity, {
+        target: id,
+      });
+      return { ...opened, again, onto, oldHead };
+    }
+
+    it('recovers the old head after the worktree was put on the project', async () => {
+      const checkoutDetached = GitManager.prototype.checkoutDetached;
+      const { again, id, keys, store, oldHead, steps } = await cutShort(() => {
+        vi.spyOn(GitManager.prototype, 'checkoutDetached').mockImplementation(
+          async function (this: GitManager, ref: string) {
+            await checkoutDetached.call(this, ref);
+            throw new Error('Crashed');
+          },
+        );
+      });
+
+      expect(store.hasRebuild(id)).toBe(false);
+      expect(await new GitRepository(again.path).currentBranch()).toBe(
+        `cyberismo/changesets/${id}`,
+      );
+      expect(await new GitHistory(again.path).headCommit()).toBe(oldHead);
+      expect(await steps()).toHaveLength(2);
+      expect((await cardOf(again, keys.A)).content).toBe('Mine\n');
+      await again.cards.edit(keys.C, 'Written after\n');
+    });
+
+    it('recovers the old head after a step was made again', async () => {
+      const commit = GitManager.prototype.commit;
+      let commits = 0;
+      const { again, id, store, oldHead } = await cutShort(() => {
+        vi.spyOn(GitManager.prototype, 'commit').mockImplementation(
+          async function (this: GitManager, ...args) {
+            if (++commits === 2) throw new Error('Crashed');
+            return commit.apply(this, args);
+          },
+        );
+      });
+
+      expect(store.hasRebuild(id)).toBe(false);
+      expect(await new GitHistory(again.path).headCommit()).toBe(oldHead);
+      expect(await git(again.path, 'status', '--porcelain')).toBe('');
+    });
+
+    it('finishes a rebuild whose branch moved before its record was saved', async () => {
+      const save = ChangeSetStore.prototype.saveRecord;
+      const { again, id, keys, store, onto, oldHead, steps } = await cutShort(
+        () => {
+          vi.spyOn(ChangeSetStore.prototype, 'saveRecord').mockImplementation(
+            async function (this: ChangeSetStore, record) {
+              if (record.base === onto) throw new Error('Crashed');
+              return save.call(this, record);
+            },
+          );
+        },
+      );
+
+      expect(store.hasRebuild(id)).toBe(false);
+      expect((await store.record(id))?.base).toBe(onto);
+      const head = await new GitHistory(again.path).headCommit();
+      expect(head).not.toBe(oldHead);
+      expect(await new GitHistory(again.path).isAncestor(onto, head)).toBe(
+        true,
+      );
+      expect(await steps()).toHaveLength(2);
+      expect(
+        (
+          await git(
+            again.path,
+            'rev-parse',
+            `refs/cyberismo/changesets/${id}/previous`,
+          )
+        ).trim(),
+      ).toBe(oldHead);
+      expect((await cardOf(again, keys.D)).content).toBe('Theirs\n');
+      expect((await cardOf(again, keys.A)).content).toBe('Mine\n');
+    });
+  });
+
+  it('pushes the rebuilt branch once with a lease', async () => {
+    const remote = await tempDir('cyberismo-remote-');
+    await git(remote, 'init', '--quiet', '--bare');
+    const opened = await demo({
+      autocommit: true,
+      autopush: true,
+      changeSets: { autopush: true },
+    });
+    const { project, cs, id, keys, changeSets } = opened;
+    await git(project, 'remote', 'add', 'origin', remote);
+    const branch = `cyberismo/changesets/${id}`;
+    await cs.cards.edit(keys.A, 'Mine\n');
+    const oldHead = await new GitHistory(cs.path).headCommit();
+    // The write pushed its commit, in the background
+    await vi.waitFor(
+      async () =>
+        expect((await git(remote, 'rev-parse', branch)).trim()).toBe(oldHead),
+      { timeout: 20_000, interval: 100 },
+    );
+    await opened.main.cards.edit(keys.D, 'Theirs\n');
+    const push = vi.spyOn(GitManager.prototype, 'pushBranch');
+
+    const result = await changeSets.update(id);
+
+    expect(result.status).toBe('updated');
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith(branch, { forceWithLease: oldHead });
+    expect((await git(remote, 'rev-parse', branch)).trim()).toBe(
+      await new GitHistory(cs.path).headCommit(),
+    );
+    // The reflog of the previous head
+    expect(
+      await git(
+        project,
+        'reflog',
+        'show',
+        '--format=%H',
+        `refs/cyberismo/changesets/${id}/previous`,
+      ),
+    ).toContain(oldHead);
+  });
+});

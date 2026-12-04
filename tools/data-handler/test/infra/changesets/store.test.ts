@@ -111,6 +111,44 @@ describe('ChangeSetStore', () => {
     expect(store.hasRebuild('aaaaaaaa')).toBe(true);
   });
 
+  it('keeps the journal of a rebuild, the answers and the dropped ops', async () => {
+    const id = 'abcd1234';
+    const journal = {
+      v: 1,
+      oldHead: 'a'.repeat(40),
+      base: 'b'.repeat(40),
+      onto: 'c'.repeat(40),
+      mode: 'update',
+      startedAt: '2026-12-04T10:00:00.000Z',
+    } as const;
+    await store.saveRebuild(id, journal);
+    expect(await store.rebuild(id)).toEqual(journal);
+    expect(store.hasRebuild(id)).toBe(true);
+    await store.removeRebuild(id);
+    expect(await store.rebuild(id)).toBeUndefined();
+
+    const decision = {
+      answer: 'skip',
+      projectAfter: null,
+      onto: journal.onto,
+      at: journal.startedAt,
+      by: owner,
+    } as const;
+    expect(await store.decisions(id)).toEqual({});
+    await store.saveDecisions(id, { 'missing:card:K': decision });
+    expect(await store.decisions(id)).toEqual({ 'missing:card:K': decision });
+    await store.saveDecisions(id, {});
+    expect(await store.decisions(id)).toEqual({});
+
+    const dropped = { op: 'o1', why: 'chosen', onto: 'c', at: 'now' } as const;
+    await store.appendDropped(id, [dropped]);
+    await store.appendDropped(id, [{ ...dropped, op: 'o2' }]);
+    expect((await store.dropped(id)).map((entry) => entry.op)).toEqual([
+      'o1',
+      'o2',
+    ]);
+  });
+
   it('runs the management writes of one project one at a time', async () => {
     const other = ChangeSetStore.of(join(dir, '.git'), 'projects/one');
     const order: string[] = [];

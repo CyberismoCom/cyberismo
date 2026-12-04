@@ -245,15 +245,19 @@ export class GitRepository {
    * @param target Commit to point at.
    * @param expected Commit the ref must point at now; '' means the ref must
    *   not exist. Omit to move the ref wherever it points.
+   * @param reflog Keep a reflog of the ref, with this message for the
+   *   move: refs outside 'refs/heads' have none otherwise.
    */
   async updateRef(
     ref: string,
     target: string,
     expected?: string,
+    reflog?: string,
   ): Promise<void> {
     this.logger.debug({ ref, target, expected }, 'Updating ref');
     await this.git.raw([
       'update-ref',
+      ...(reflog === undefined ? [] : ['--create-reflog', '-m', reflog]),
       '--end-of-options',
       ref,
       target,

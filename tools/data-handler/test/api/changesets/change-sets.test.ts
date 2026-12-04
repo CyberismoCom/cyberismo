@@ -741,32 +741,46 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     ).rejects.toThrow();
   });
 
-  it('leaves a changeset with a rebuild under way to its recovery', async () => {
+  it('leaves a changeset with a rebuild cut short to its recovery, which puts it back on its branch', async () => {
     const { root, project, key, dir, directory, changeSets } = await demo();
     const { id, branch, base } = await changeSets.start('Rebuilding');
     const worktree = (await new GitRepository(project).listWorktrees())[1].path;
     await git(worktree, 'checkout', '--quiet', '--detach');
     const store = (await ChangeSetStore.forProject(project))!;
-    await writeFile(join(store.changeSetDir(id), 'rebuild.json'), '{}');
-    const stray = join(store.journal(id).dir, 'steps', `${base}.json`);
+    const journal = {
+      v: 1,
+      oldHead: base,
+      base,
+      onto: base,
+      mode: 'update',
+      startedAt: new Date().toISOString(),
+    } as const;
+    await store.saveRebuild(id, journal);
+    const stray = join(
+      store.journal(id).dir,
+      'steps',
+      `${'0'.repeat(40)}.json`,
+    );
     await mkdir(dirname(stray), { recursive: true });
     await writeFile(stray, '{}');
 
     expect((await changeSets.get(id)).updating).toBe(true);
-    await expect(changeSets.discard(id)).rejects.toThrow(ChangeSetBusyError);
-    // The recovery may need every step file, and the worktree as it is
-    const ws = await directory.open('demo', ann, identity, { target: id });
-    expect(existsSync(stray)).toBe(true);
-    expect(await new GitRepository(ws.path).currentBranch()).toBeUndefined();
-    await expect(ws.cards.edit(key, 'Lost')).rejects.toThrow(
-      ChangeSetBusyError,
-    );
-
-    // Even when its record says it was closed
+    // A clean-up leaves it alone, even when its record says it was closed
     const record = (await store.record(id))!;
     await store.saveRecord({ ...record, status: 'discarded' });
     await localFolder(root, { changeSets: { dir } });
     expect(await git(project, 'branch', '--list', branch)).not.toBe('');
+    expect(existsSync(stray)).toBe(true);
+    await store.saveRecord(record);
+
+    // Opening it recovers it: the branch never moved
+    const ws = await directory.open('demo', ann, identity, { target: id });
+    expect(await new GitRepository(ws.path).currentBranch()).toBe(branch);
+    expect(existsSync(stray)).toBe(false);
+    expect(store.hasRebuild(id)).toBe(false);
+    expect((await changeSets.get(id)).updating).toBe(false);
+    await ws.cards.edit(key, 'Written');
+    expect(await contentOf(directory, key, id)).toBe('Written');
   });
 
   it('leaves alone a changeset branch that has no record', async () => {

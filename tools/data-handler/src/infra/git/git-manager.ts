@@ -8,6 +8,7 @@ import {
   CONTENT_PATHS,
   createGit,
   gitTimeout,
+  pathInRepo,
 } from './git-config.js';
 import { GitRepository } from './git-repository.js';
 import { utcOffset } from '../../shared/utils/clock.js';
@@ -297,13 +298,29 @@ export class GitManager {
    * The branch checked out, and whether cardRoot and .cards have changes
    * that are not committed, staged or not, from one git status.
    * @returns the branch, without 'refs/heads/', unset on a detached HEAD;
-   *   and whether the project has uncommitted changes.
+   *   whether the project has uncommitted changes; and the files that have
+   *   them, relative to the project, sorted.
    */
-  async worktreeStatus(): Promise<{ branch?: string; dirty: boolean }> {
+  async worktreeStatus(): Promise<{
+    branch?: string;
+    dirty: boolean;
+    files: string[];
+  }> {
     const status = await this.git.status(['--', ...CONTENT_PATHS]);
+    // Git gives the paths from the repository root
+    const prefix = await pathInRepo(this.git);
+    const files = status.files
+      .map((file) => file.path)
+      .map((path) =>
+        prefix && path.startsWith(`${prefix}/`)
+          ? path.slice(prefix.length + 1)
+          : path,
+      )
+      .sort();
     return {
       branch: (!status.detached && status.current) || undefined,
       dirty: !status.isClean(),
+      files: [...new Set(files)],
     };
   }
 

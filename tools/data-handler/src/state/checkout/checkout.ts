@@ -366,6 +366,7 @@ export class Checkout {
     if (status?.dirty) {
       throw new ChangeSetUnrecordedError(changeSet.id, {
         dirty: true,
+        files: status.files,
         commits: [],
       });
     }

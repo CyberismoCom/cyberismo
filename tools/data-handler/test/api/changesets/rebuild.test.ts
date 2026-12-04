@@ -15,9 +15,12 @@ import { Workspace } from '../../../src/api/workspace.js';
 import { GitHistory } from '../../../src/infra/git/git-history.js';
 import { GitManager } from '../../../src/infra/git/git-manager.js';
 import { GitRepository } from '../../../src/infra/git/git-repository.js';
+import { Cards } from '../../../src/api/cards.js';
 import {
+  CardNotFoundError,
   ChangeSetBusyError,
   ChangeSetUnrecordedError,
+  PermissionDeniedError,
 } from '../../../src/shared/exceptions/index.js';
 import { flow } from '../../domain/cards/fixture.js';
 import {
@@ -118,12 +121,15 @@ function rebuildOf(opened: Opened, options: Partial<RebuildOptions> = {}) {
 describe('rebuild', { timeout: 60_000 }, () => {
   it('stops with a question for an op that cannot be made again, leaving the changeset as it was', async () => {
     const opened = await open();
-    const [create, edit] = await opened.steps();
+    const [, edit] = await opened.steps();
     const before = await opened.state();
     const events: unknown[] = [];
     opened.checkout.changeFeed.subscribe((event) => events.push(event));
+    vi.spyOn(Cards.prototype, 'edit').mockRejectedValueOnce(
+      new CardNotFoundError(opened.created),
+    );
 
-    const result = await rebuildOf(opened, { drop: [create.ops[0].id] });
+    const result = await rebuildOf(opened);
 
     expect(result).toMatchObject({
       status: 'stopped',
@@ -134,6 +140,8 @@ describe('rebuild', { timeout: 60_000 }, () => {
           card: opened.created,
           ops: [{ op: edit.ops[0].id, step: edit.id, kind: 'cards.edit' }],
           choices: ['skip'],
+          canApply: false,
+          position: { step: 2, steps: 2 },
         },
       ],
       progress: { steps: 2, ops: 2 },
@@ -149,11 +157,35 @@ describe('rebuild', { timeout: 60_000 }, () => {
   it('skips an op the question was answered for, and leaves out a step with no ops left', async () => {
     const opened = await open();
     const [create, edit] = await opened.steps();
+    vi.spyOn(Cards.prototype, 'edit').mockRejectedValue(
+      new CardNotFoundError(opened.created),
+    );
 
     const result = await rebuildOf(opened, {
-      drop: [create.ops[0].id],
       decisions: { [`missing:op:${edit.ops[0].id}`]: 'skip' },
     });
+
+    expect(result).toMatchObject({
+      status: 'updated',
+      base: opened.base,
+      replayed: 1,
+      skipped: [{ op: edit.ops[0].id, why: 'chosen' }],
+      counts: { replayed: 1, asRecorded: 1, skipped: 1 },
+    });
+    const rebuilt = await opened.steps();
+    expect(rebuilt.map((step) => step.id)).toEqual([create.id]);
+    expect(await opened.state()).toMatchObject({
+      branch: BRANCH,
+      stepFiles: [rebuilt[0].commit],
+      dirty: false,
+    });
+  });
+
+  it('leaves out the ops that build on a dropped op, without a question', async () => {
+    const opened = await open();
+    const [create, edit] = await opened.steps();
+
+    const result = await rebuildOf(opened, { drop: [create.ops[0].id] });
 
     expect(result).toMatchObject({
       status: 'updated',
@@ -162,7 +194,7 @@ describe('rebuild', { timeout: 60_000 }, () => {
       replayed: 0,
       skipped: [
         { op: create.ops[0].id, why: 'reverted' },
-        { op: edit.ops[0].id, why: 'chosen' },
+        { op: edit.ops[0].id, why: 'depends-on', on: create.ops[0].id },
       ],
     });
     expect(await opened.state()).toEqual({
@@ -182,41 +214,59 @@ describe('rebuild', { timeout: 60_000 }, () => {
     await opened.ws.cards.transition(opened.A, 'Start');
     await opened.ws.atomic(async () => {
       await opened.ws.cards.edit(opened.A, 'Kept\n');
-      // Allowed only from the state that the transition above leads to.
       await opened.ws.cards.transition(opened.A, 'Finish');
     }, 'Edit and finish A');
     const [create, change, start, both] = await opened.steps();
     const [edit, finish] = both.ops;
     const question = `not-allowed:op:${finish.id}`;
+    // A rule that refuses the finish now
+    const transition = Cards.prototype.transition;
+    vi.spyOn(Cards.prototype, 'transition').mockImplementation(async function (
+      this: Cards,
+      cardKey: string,
+      name: string,
+    ) {
+      if (name === 'Finish') {
+        throw new PermissionDeniedError(['Not finished yet']);
+      }
+      return transition.call(this, cardKey, name);
+    });
 
-    expect(await rebuildOf(opened, { drop: [start.ops[0].id] })).toMatchObject({
+    expect(await rebuildOf(opened)).toMatchObject({
       status: 'stopped',
-      questions: [{ id: question, ops: [{ op: finish.id, step: both.id }] }],
+      questions: [
+        {
+          id: question,
+          reason: 'not-allowed',
+          ops: [{ op: finish.id, step: both.id, summary: 'Transition Finish' }],
+          refusedBy: 'Not finished yet',
+          details: {
+            transition: { name: 'Finish', from: 'Review', to: 'Done' },
+          },
+        },
+      ],
     });
 
     const result = await rebuildOf(opened, {
-      drop: [start.ops[0].id],
       decisions: { [question]: 'skip' },
     });
 
     expect(result).toMatchObject({
       status: 'updated',
-      replayed: 3,
-      skipped: [
-        { op: start.ops[0].id, why: 'reverted' },
-        { op: finish.id, why: 'chosen' },
-      ],
+      replayed: 4,
+      skipped: [{ op: finish.id, why: 'chosen' }],
     });
     const rebuilt = await opened.steps();
     expect(rebuilt.map((step) => step.id)).toEqual([
       create.id,
       change.id,
+      start.id,
       both.id,
     ]);
-    expect(rebuilt[2].ops.map((op) => op.id)).toEqual([edit.id]);
+    expect(rebuilt[3].ops.map((op) => op.id)).toEqual([edit.id]);
     const card = await opened.ws.cards.details(opened.A);
     expect(card.content).toBe('Kept\n');
-    expect(card.metadata?.workflowState).toBe('Open');
+    expect(card.metadata?.workflowState).toBe('Review');
   });
 
   it('fails for an error that no question covers, with a message without paths', async () => {
@@ -237,14 +287,13 @@ describe('rebuild', { timeout: 60_000 }, () => {
 
   it('keeps refusing writes when it cannot put the changeset back on its branch', async () => {
     const opened = await open();
-    const [create] = await opened.steps();
     const broken = new Error('Checkout refused');
     vi.spyOn(GitManager.prototype, 'forceCheckout').mockRejectedValue(broken);
+    vi.spyOn(Cards.prototype, 'edit').mockRejectedValueOnce(
+      new CardNotFoundError(opened.created),
+    );
 
-    const refused = rebuildOf(opened, {
-      mode: 'update',
-      drop: [create.ops[0].id],
-    });
+    const refused = rebuildOf(opened, { mode: 'update' });
 
     await expect(refused).rejects.toMatchObject({ cause: broken });
     expect(opened.binding).toMatchObject({

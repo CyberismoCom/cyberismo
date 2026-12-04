@@ -3,12 +3,18 @@
 
 import { join } from 'node:path';
 
+import { SCHEMA_VERSION } from '@cyberismo/migrations';
 import type {
   ActorRef,
   ChangeSetActivity,
   ChangeSetInfo,
   ChangeSetLifecycleAction,
   ChangeSetLifecycleEvent,
+  QuestionId,
+  StopChoice,
+  UnrecordedEdits,
+  UpdateProgress,
+  UpdateResult,
 } from '@cyberismo/model';
 import type { ChangeSetPool } from '../directory/change-set-pool.js';
 import type { WorkspaceOptions } from '../workspace.js';
@@ -26,6 +32,7 @@ import {
 } from '../../infra/git/git-repository.js';
 import { changeSetWorktreeFolder } from '../../infra/paths/changeset-dir.js';
 import { SYSTEM_ACTOR } from '../../infra/tx/tx-record.js';
+import { readJsonFile } from '../../shared/utils/json.js';
 import {
   ChangeSetBusyError,
   ChangeSetClosedError,
@@ -38,9 +45,19 @@ import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { generateRandomString } from '../../shared/utils/random.js';
 import type { ChangeSetBinding } from '../../state/checkout/change-set-binding.js';
 import { Checkout } from '../../state/checkout/checkout.js';
+import { checkedSteps, rebuild, type CheckedSteps } from './rebuild.js';
+import {
+  ensureWorktree,
+  recoverRebuild,
+  type RecoveryContext,
+} from './recovery.js';
 import { finishClosing, retire, type RetireContext } from './retire.js';
 
 const BRANCHES = `refs/heads/${changeSetBranch('')}`;
+
+// The 'updating' events of one update are this far apart at least, in
+// milliseconds.
+const PROGRESS_MS = 250;
 
 /** What the changesets of a directory's projects share. */
 export interface ChangeSetSettings {
@@ -86,6 +103,10 @@ export class ChangeSetManager {
   public readonly key: string;
   private readonly listeners = new Set<ChangeSetLifecycleListener>();
   private readonly stopListening: () => void;
+  // The changesets whose rebuild runs in this process, with how far it is
+  private readonly running = new Map<string, UpdateProgress | undefined>();
+  // When each running rebuild last told how far it is
+  private readonly told = new Map<string, number>();
   private readonly logger = getChildLogger({ module: 'ChangeSetManager' });
 
   private constructor(
@@ -183,7 +204,11 @@ export class ChangeSetManager {
     }
     const active = await this.activeIdOf(actor);
     const head = await this.history.headCommit();
-    return records.map((record) => this.infoOf(record, active, head));
+    const infos: ChangeSetInfo[] = [];
+    for (const record of records) {
+      infos.push(await this.infoOf(record, active, head));
+    }
+    return infos;
   }
 
   /**
@@ -213,9 +238,9 @@ export class ChangeSetManager {
   /** The active changeset of `actor`, as they see it. */
   public async active(actor: ActorRef): Promise<ChangeSetInfo | undefined> {
     const record = await this.activeOf(actor);
-    return (
-      record && this.infoOf(record, record.id, await this.history.headCommit())
-    );
+    return record
+      ? this.infoOf(record, record.id, await this.history.headCommit())
+      : undefined;
   }
 
   /**
@@ -327,6 +352,7 @@ export class ChangeSetManager {
    */
   public async discard(actor: ActorRef, id: string): Promise<void> {
     await this.store.serially(async () => {
+      await this.reconcile(id);
       const record = await this.openRecordOf(id);
       if (this.store.hasRebuild(id)) {
         throw new ChangeSetBusyError(id, 'update');
@@ -351,6 +377,243 @@ export class ChangeSetManager {
       );
     });
     this.emit('discarded', id, actor);
+  }
+
+  /**
+   * Updates a changeset with what the project has now: rebuilds it onto the
+   * project's last commit, making its steps again there. When the project
+   * does not commit its writes, its changes that are not committed are
+   * committed first, as the system. What the project changed after the
+   * changeset's base and the changeset changes too stops the update with
+   * questions, all at once; call again with answers to them. An answer
+   * holds for later calls while the project has the same value.
+   * @param actor Who updates; any editor may.
+   * @param id The changeset.
+   * @param decisions Answers to questions, by question id.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   * @throws ChangeSetBusyError if something else holds the changeset.
+   * @throws ChangeSetUnrecordedError if the changeset has edits or commits
+   *   that no step records.
+   */
+  public async update(
+    actor: ActorRef,
+    id: string,
+    decisions: Record<QuestionId, StopChoice> = {},
+  ): Promise<UpdateResult> {
+    const result = await this.store.serially(async () => {
+      await this.reconcile(id);
+      const record = await this.openRecordOf(id);
+      // Under the project's write lock, as a start reads its base
+      const onto = await this.main.lock.exclusive(async () => {
+        if (this.main.disposed) {
+          throw new WorkspaceDisposedError();
+        }
+        await this.commitProjectChanges();
+        return this.history.headCommit();
+      });
+      if (onto === record.base) {
+        await this.store.saveDecisions(id, {});
+        return { status: 'up-to-date' } as const;
+      }
+      this.running.set(id, undefined);
+      try {
+        const prepared = await this.prepareOldSchema(record, onto);
+        const checkout = await this.acquire(id);
+        return await rebuild(checkout, {
+          base: record.base,
+          onto,
+          mode: 'update',
+          actor,
+          decisions,
+          store: this.store,
+          main: this.main,
+          onProgress: (progress) => this.tell(id, actor, progress),
+          push: this.pushes,
+          ...(prepared && { prepared }),
+        });
+      } finally {
+        this.running.delete(id);
+        this.told.delete(id);
+      }
+    });
+    if (result.status === 'updated') {
+      this.emit('updated', id, actor);
+    } else if (result.status !== 'up-to-date') {
+      this.emit('stopped', id, actor);
+    }
+    return result;
+  }
+
+  /**
+   * Cancels an update that stopped with questions: forgets the answers
+   * given so far. The changeset is as it was before the update already.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   */
+  public async cancelUpdate(actor: ActorRef, id: string): Promise<void> {
+    await this.store.serially(async () => {
+      await this.reconcile(id);
+      await this.openRecordOf(id);
+      await this.store.saveDecisions(id, {});
+    });
+    this.emit('stopped', id, actor);
+  }
+
+  /**
+   * Drops the changes of a changeset that were not made through
+   * Cyberismo: edits in its worktree, and the commits on its branch after
+   * the last one that a step records. Writes that run on it end first.
+   * The error that refused them lists the files and commits, so their
+   * content can be rescued first.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   * @throws ChangeSetBusyError if something else holds the changeset.
+   */
+  public async dropUnrecorded(actor: ActorRef, id: string): Promise<void> {
+    const checkout = await this.store.serially(async () => {
+      await this.reconcile(id);
+      const record = await this.openRecordOf(id);
+      const path = join(
+        await ensureWorktree(await this.recoveryContext(id), record),
+        this.pathInRepo,
+      );
+      const open = this.settings.pool.peek(this.poolKey(id));
+      const checkout = open && !open.disposed ? open : undefined;
+      const release = await this.hold(checkout, id, 'update');
+      try {
+        const drop = () => this.dropUnrecordedIn(record, path);
+        if (checkout) {
+          await checkout.lock.exclusive(async () => {
+            await drop();
+            await checkout.reload();
+          });
+        } else {
+          await drop();
+        }
+      } finally {
+        release();
+      }
+      return checkout;
+    });
+    // Its listeners read it again
+    await checkout?.lock.write({ actor }, async () => {
+      checkout.lock.currentTx()!.cause = 'update';
+    });
+  }
+
+  // Puts the worktree back on the branch without its edits, and the branch
+  // back on its last commit that a step records.
+  private async dropUnrecordedIn(record: ChangeSetRecord, path: string) {
+    const git = new GitManager(path);
+    const history = new GitHistory(path);
+    const journal = this.store.journal(record.id);
+    await git.forceCheckout(record.branch);
+    const head = await history.resolveRef(record.branch);
+    let last = record.base;
+    if (await history.isAncestor(record.base, head)) {
+      const outside = new Set(
+        await history.commitsOutsideProject(record.base, head),
+      );
+      for (const commit of await history.commits(record.base, head)) {
+        if (outside.has(commit) || !(await journal.step(commit))) {
+          break;
+        }
+        last = commit;
+      }
+    }
+    if (last !== head) {
+      this.logger.warn(
+        { id: record.id, from: head, to: last },
+        'Dropping commits of a changeset that no step records',
+      );
+      await git.resetKeep(last);
+    }
+    await journal.prune(await history.commits(record.base, last));
+  }
+
+  // A changeset whose worktree is on an older schema than this version
+  // cannot be opened: its steps are checked and the worktree is put on the
+  // project's commit, which is on the current schema, before its checkout
+  // opens. The journal says so, should the update be cut short.
+  private async prepareOldSchema(
+    record: ChangeSetRecord,
+    onto: string,
+  ): Promise<CheckedSteps | undefined> {
+    if (this.settings.pool.peek(this.poolKey(record.id))) {
+      return undefined;
+    }
+    const context = await this.recoveryContext(record.id);
+    const path = join(await ensureWorktree(context, record), this.pathInRepo);
+    const config = await readJsonFile(
+      join(path, '.cards', 'local', 'cardsConfig.json'),
+    ).catch(() => undefined);
+    const version = config?.schemaVersion;
+    if (typeof version !== 'number' || version >= SCHEMA_VERSION) {
+      return undefined;
+    }
+    const prepared = await checkedSteps(
+      path,
+      this.store.journal(record.id),
+      record.id,
+      record.base,
+    );
+    await this.store.saveRebuild(record.id, {
+      v: 1,
+      oldHead: prepared.head,
+      base: record.base,
+      onto,
+      mode: 'update',
+      startedAt: new Date().toISOString(),
+    });
+    try {
+      await new GitManager(path).checkoutDetached(onto);
+    } catch (error) {
+      await recoverRebuild(context, record);
+      throw error;
+    }
+    return prepared;
+  }
+
+  // Finishes or undoes a rebuild of the changeset that was cut short, unless
+  // one runs. Call holding the store's turn.
+  private async reconcile(id: string) {
+    if (this.running.has(id) || !this.store.hasRebuild(id)) {
+      return;
+    }
+    const record = await this.recordOf(id);
+    const recovered = await recoverRebuild(
+      await this.recoveryContext(id),
+      record,
+    );
+    if (recovered) {
+      this.emit(recovered, id, SYSTEM_ACTOR);
+    }
+  }
+
+  private async recoveryContext(id: string): Promise<RecoveryContext> {
+    const checkout = this.settings.pool.peek(this.poolKey(id));
+    return {
+      store: this.store,
+      repository: this.repository,
+      pathInRepo: this.pathInRepo,
+      worktree: await this.worktreeOf(id),
+      ...(checkout && { checkout }),
+    };
+  }
+
+  // Tells how far an update is, a few times a second at most; the first
+  // and the last steps always.
+  private tell(id: string, actor: ActorRef, progress: UpdateProgress) {
+    this.running.set(id, progress);
+    const now = Date.now();
+    const last = this.told.get(id);
+    if (
+      last !== undefined &&
+      now - last < PROGRESS_MS &&
+      progress.step + 1 < progress.steps
+    ) {
+      return;
+    }
+    this.told.set(id, now);
+    this.emit('updating', id, actor, progress);
   }
 
   /**
@@ -433,6 +696,16 @@ export class ChangeSetManager {
    */
   public async checkout(id: string): Promise<Checkout> {
     await this.openRecordOf(id);
+    // A rebuild cut short is finished or undone first; one under way here
+    // is left to run
+    if (this.store.hasRebuild(id) && !this.running.has(id)) {
+      await this.store.serially(() => this.reconcile(id));
+    }
+    return this.acquire(id);
+  }
+
+  // The checkout of an open changeset, from the pool.
+  private acquire(id: string): Promise<Checkout> {
     // Read again as it opens: a discard may have closed it meanwhile.
     return this.settings.pool.acquire(this.poolKey(id), async () =>
       this.openCheckout(await this.openRecordOf(id)),
@@ -493,6 +766,66 @@ export class ChangeSetManager {
     );
   }
 
+  // Whether changeset checkouts push their writes, and rebuilds their
+  // branches: when the project's do, and the directory's options say so.
+  private get pushes(): boolean {
+    return Boolean(
+      this.settings.checkoutOptions?.autopush && this.settings.autopush,
+    );
+  }
+
+  // What an open changeset has that no step records: edits in its worktree,
+  // and commits on its branch. Read between its writes.
+  private async unrecordedOf(
+    record: ChangeSetRecord,
+  ): Promise<UnrecordedEdits | undefined> {
+    if (record.status !== 'active' || this.running.has(record.id)) {
+      return undefined;
+    }
+    const worktree = await this.registeredWorktree(record.id);
+    if (!worktree || !pathExists(worktree)) {
+      return undefined;
+    }
+    const path = join(worktree, this.pathInRepo);
+    const check = async (): Promise<UnrecordedEdits | undefined> => {
+      const status = await new GitManager(path).worktreeStatus();
+      if (status.branch !== record.branch) {
+        return undefined;
+      }
+      const history = new GitHistory(path);
+      const journal = this.store.journal(record.id);
+      const head = await history.resolveRef(record.branch);
+      const commits: string[] = [];
+      if (!(await history.isAncestor(record.base, head))) {
+        commits.push(head);
+      } else {
+        const outside = new Set(
+          await history.commitsOutsideProject(record.base, head),
+        );
+        for (const commit of await history.commits(record.base, head)) {
+          if (outside.has(commit) || !(await journal.step(commit))) {
+            commits.push(commit);
+          }
+        }
+      }
+      return status.dirty || commits.length > 0
+        ? { dirty: status.dirty, commits }
+        : undefined;
+    };
+    const checkout = this.settings.pool.peek(this.poolKey(record.id));
+    try {
+      return checkout && !checkout.disposed
+        ? await checkout.lock.read(check)
+        : await check();
+    } catch (error) {
+      this.logger.warn(
+        { error, id: record.id },
+        'Could not look for changes made outside Cyberismo',
+      );
+      return undefined;
+    }
+  }
+
   // The changeset `actor` works in, if it is still open.
   private async activeIdOf(actor: ActorRef): Promise<string | undefined> {
     if (actor.kind !== 'user') {
@@ -521,14 +854,21 @@ export class ChangeSetManager {
     return record;
   }
 
-  private infoOf(
+  private async infoOf(
     record: ChangeSetRecord,
     activeId: string | undefined,
     projectHead: string,
-  ): ChangeSetInfo {
+  ): Promise<ChangeSetInfo> {
     const doing = this.settings.pool.peek(this.poolKey(record.id))?.changeSet
       ?.gate?.doing;
     const open = record.status === 'active';
+    const updating =
+      open &&
+      (this.store.hasRebuild(record.id) ||
+        doing === 'update' ||
+        doing === 'revert');
+    const progress = this.running.get(record.id);
+    const unrecorded = updating ? undefined : await this.unrecordedOf(record);
     return {
       id: record.id,
       title: record.title,
@@ -542,11 +882,9 @@ export class ChangeSetManager {
       ...(record.discarded && { discarded: record.discarded }),
       active: record.id === activeId,
       behind: open && record.base !== projectHead,
-      updating:
-        open &&
-        (this.store.hasRebuild(record.id) ||
-          doing === 'update' ||
-          doing === 'revert'),
+      updating,
+      ...(updating && progress && { progress }),
+      ...(unrecorded && { unrecordedEdits: unrecorded }),
       // The review counts come with the change list
       reviewProgress: { reviewed: 0, cards: 0 },
     };
@@ -629,23 +967,21 @@ export class ChangeSetManager {
   // Opens the checkout of a changeset in its worktree, checking the
   // worktree out again if its folder is gone.
   private async openCheckout(record: ChangeSetRecord): Promise<Checkout> {
-    const worktree = await this.worktreeOf(record.id);
-    if (!pathExists(worktree)) {
-      await this.repository.pruneWorktrees();
-      await this.repository.addWorktree(
-        worktree,
-        record.branch,
-        undefined,
-        this.pathInRepo,
-      );
-    }
+    const worktree = await ensureWorktree(
+      {
+        repository: this.repository,
+        pathInRepo: this.pathInRepo,
+        worktree: await this.worktreeOf(record.id),
+      },
+      record,
+    );
     await this.reattach(record, worktree);
     await this.pruneSteps(record);
     const options = this.settings.checkoutOptions;
     return Checkout.open(join(worktree, this.pathInRepo), {
       logic: options?.logic,
       autocommit: true,
-      autopush: Boolean(options?.autopush && this.settings.autopush),
+      autopush: this.pushes,
       watchResourceChanges: false,
       changeSet: changeSetBinding(this.store, record.id),
     });
@@ -689,6 +1025,7 @@ export class ChangeSetManager {
     action: ChangeSetLifecycleAction,
     id: string,
     actor: ActorRef,
+    progress?: UpdateProgress,
   ): void {
     const event: ChangeSetLifecycleEvent = {
       project: this.main.projectPrefix,
@@ -696,6 +1033,7 @@ export class ChangeSetManager {
       action,
       actor,
       at: new Date().toISOString(),
+      ...(progress && { progress }),
     };
     for (const listener of this.listeners) {
       try {

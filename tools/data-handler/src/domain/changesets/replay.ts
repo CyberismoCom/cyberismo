@@ -1,13 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type {
-  Notice,
-  RecordedOp,
-  Step,
-  StopQuestion,
-  StopReason,
-} from '@cyberismo/model';
+import type { Notice, RecordedOp, StopReason } from '@cyberismo/model';
 import {
   LogicInvalidError,
   LogicNonTotalError,
@@ -24,6 +18,7 @@ import {
   ReadOnlyContainerError,
   ResourceNotFoundError,
 } from '../../shared/exceptions/index.js';
+import type { Checkout } from '../../state/checkout/checkout.js';
 
 // Errors a replayed op may fail with that a user can answer by skipping
 // the op: the rules, the cards or the keys are not what they were. A logic
@@ -57,83 +52,55 @@ export function failureReason(error: unknown): StopReason | undefined {
   return REASONS.find(([type]) => error instanceof type)?.[1];
 }
 
-// A short text of what an op does, for the user. Holds no paths.
-function opSummary(op: RecordedOp): string {
-  const on = op.cards.length > 0 ? ` on ${op.cards.join(', ')}` : '';
-  return `${op.kind}${on}`;
-}
-
-// The op as a question lists it.
-function questionOp(step: Step, op: RecordedOp): StopQuestion['ops'][number] {
-  return {
-    op: op.id,
-    step: step.id,
-    kind: op.kind,
-    summary: opSummary(op),
-    actor: step.actor,
-    at: step.at,
-  };
-}
-
-// What the user reads of a failure: the error's message, which domain
-// errors write for the user.
-function failureText(error: unknown): string {
+/**
+ * What the user reads of a failure: the error's message, which domain
+ * errors write for the user, without the checkout's folder.
+ * @param error What an op threw.
+ * @param basePath Folder of the checkout, which the message must not show.
+ */
+export function failureText(error: unknown, basePath: string): string {
   const cause = error instanceof ActionFailedError ? error.cause : error;
-  return cause instanceof Error ? cause.message : String(cause);
+  const message = cause instanceof Error ? cause.message : String(cause);
+  return message.split(basePath).join('.');
 }
 
 /**
- * The question of an op that failed when it was made again. Only skipping
- * it is offered: apply is what just failed.
- * @param step The step of the op.
- * @param op The op.
- * @param reason Why it failed.
- * @param error What it threw.
+ * The transition a transition op makes, as the checkout has the card and
+ * its workflow now: for the question of a refused transition.
+ * @returns undefined for another op, or when the card or the transition is
+ *   gone.
  */
-export function opFailureQuestion(
-  step: Step,
+export function transitionOf(
+  checkout: Checkout,
   op: RecordedOp,
-  reason: StopReason,
-  error: unknown,
-): StopQuestion {
-  const text = failureText(error);
-  return {
-    id: `${reason}:op:${op.id}`,
-    reason,
-    ...(op.cards.length > 0 && { card: op.cards[0] }),
-    ops: [questionOp(step, op)],
-    dependents: [],
-    project: { before: null, after: null },
-    choices: ['skip'],
-    refusedBy: text,
-    message: `${opSummary(op)} cannot be made again: ${text}`,
-  };
-}
-
-/**
- * The question of a step whose ops ran when made again, but whose result
- * the logic programs refuse. No one op is to blame, so the whole step is
- * the question, and only skipping it is offered.
- * @param step The step.
- * @param ops The ops of the step that ran.
- * @param error What the commit of the step threw.
- */
-export function stepFailureQuestion(
-  step: Step,
-  ops: RecordedOp[],
-  error: unknown,
-): StopQuestion {
-  const text = failureText(error);
-  return {
-    id: `not-allowed:step:${step.id}`,
-    reason: 'not-allowed',
-    ops: ops.map((op) => questionOp(step, op)),
-    dependents: [],
-    project: { before: null, after: null },
-    choices: ['skip'],
-    refusedBy: text,
-    message: `The changes of "${step.message}" cannot be made again: ${text}`,
-  };
+): { name: string; from: string; to: string } | undefined {
+  if (op.kind !== 'cards.transition') {
+    return undefined;
+  }
+  const [cardKey, name] = op.args;
+  if (typeof cardKey !== 'string' || typeof name !== 'string') {
+    return undefined;
+  }
+  try {
+    const metadata = checkout.keyRegistry
+      .ownerOf(cardKey)
+      ?.card(cardKey).metadata;
+    if (!metadata) {
+      return undefined;
+    }
+    const cardType = checkout.resources
+      .byType(metadata.cardType, 'cardTypes')
+      .show();
+    const workflow = checkout.resources
+      .byType(cardType.workflow, 'workflows')
+      .show();
+    const to = workflow.transitions.find((each) => each.name === name)?.toState;
+    return to === undefined
+      ? undefined
+      : { name, from: metadata.workflowState, to };
+  } catch {
+    return undefined;
+  }
 }
 
 // The items of one list and not the other, each once, sorted.

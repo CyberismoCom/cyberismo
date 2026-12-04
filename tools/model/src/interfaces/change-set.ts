@@ -150,9 +150,21 @@ export interface ChangeSetInfo {
   behind: boolean;
   /** Whether an update or a revert is running. */
   updating: boolean;
+  /** How far the running update or revert is; set while `updating`. */
+  progress?: UpdateProgress;
   /** Changes made outside the API, which block update, merge and revert. */
   unrecordedEdits?: UnrecordedEdits;
   reviewProgress: { reviewed: number; cards: number };
+}
+
+/** How far a running update or revert is. */
+export interface UpdateProgress {
+  /** Steps made again so far. */
+  step: number;
+  /** Steps to make again in all. */
+  steps: number;
+  /** The change being made again now. */
+  op?: OpSummary;
 }
 
 /**
@@ -170,7 +182,11 @@ export interface OpSummary {
   step: string;
   commit: string;
   kind: OpKind;
+  /** The op's first primary card, with its title, if it has one. */
+  card?: { key: string; title: string };
+  /** What the op does, for the user, such as "Set Owner to Ann". */
   summary: string;
+  /** Who made it; an agent's actor names the agent and whom it acts for. */
   actor: ActorRef;
   /** ISO 8601 time of the write. */
   at: string;
@@ -253,6 +269,40 @@ export type StopReason =
   | 'not-allowed'
   | 'key-taken';
 
+/** A commit of the project that made the change a question is about. */
+export interface ProjectCommit {
+  sha: string;
+  /** Name of the commit's author. */
+  author: string;
+  /** ISO 8601 author date. */
+  at: string;
+}
+
+/** What the stop dialog shows of a question, by its reason. */
+export interface StopDetails {
+  /**
+   * The card's workflow state at the changeset's base, in the changeset
+   * and in the project (transitioned). Null where the card does not exist.
+   */
+  state?: { base: string | null; mine: string | null; project: string | null };
+  /** A field's value at the base, in the changeset and in the project. */
+  field?: {
+    name: string;
+    base: JsonValue;
+    mine: JsonValue;
+    project: JsonValue;
+  };
+  /**
+   * The parts of a card's content that both the changeset and the project
+   * changed, as the lines of each side.
+   */
+  content?: { base: string[]; mine: string[]; project: string[] }[];
+  /** The card that no longer exists in the project (missing). */
+  missing?: { card: string; title?: string };
+  /** The transition that a workflow rule refuses now (not-allowed). */
+  transition?: { name: string; from: string; to: string };
+}
+
 /** A question about one slot or card that an update needs answered. */
 export interface StopQuestion {
   /**
@@ -263,25 +313,25 @@ export interface StopQuestion {
   reason: StopReason;
   card?: string;
   slot?: SlotId;
-  ops: {
-    op: string;
-    step: string;
-    kind: OpKind;
-    summary: string;
-    actor: ActorRef;
-    at: string;
-  }[];
-  /** Later ops that are skipped with these ones. */
-  dependents: { op: string; kind: OpKind; card?: string }[];
+  /** The ops the answer covers, oldest first. */
+  ops: OpSummary[];
+  /** Later ops that skipping this question skips with it. */
+  dependents: OpSummary[];
   project: {
     before: SlotValue;
     after: SlotValue;
-    commits?: { sha: string; author: string; at: string }[];
+    /** Project commits that changed it, newest first, as far as git tells. */
+    commits?: ProjectCommit[];
   };
   mine?: SlotValue;
+  details: StopDetails;
   choices: StopChoice[];
+  /** Whether 'apply' is offered: nothing refuses it. */
+  canApply: boolean;
   /** Why 'apply' is not offered: a rule or validation message. */
   refusedBy?: string;
+  /** Where its first op is: the step's number, from 1, of all steps. */
+  position: { step: number; steps: number };
   /** For the user; holds no paths. */
   message: string;
 }
@@ -310,12 +360,38 @@ export type UpdateResult =
       head: string;
       replayed: number;
       skipped: { op: string; why: SkipReason; on?: string }[];
+      /** Ops left out because the project made the same change. */
       alreadyInProject: string[];
       notices: Notice[];
+      /** What the report after an update counts. */
+      counts: UpdateCounts;
       problems: { validation: string[]; logic: string[] };
+      /** Policy checks that fail now and passed before the update. */
+      policyChecks: PolicyCheckFailure[];
     }
   // An op failed in a way no question covers; the branch did not move.
   | { status: 'failed'; message: string };
+
+/** The ops of an update, by what became of them. */
+export interface UpdateCounts {
+  /** Made again. */
+  replayed: number;
+  /** Made again without a question. */
+  asRecorded: number;
+  /** Left out: the project has the same change. */
+  alreadyInProject: number;
+  /** Made again because a question was answered 'apply'. */
+  applied: number;
+  /** Left out because a question was answered 'skip', or depends on one. */
+  skipped: number;
+}
+
+/** A policy check that a card fails. */
+export interface PolicyCheckFailure {
+  card: string;
+  category: string;
+  title: string;
+}
 
 /** The ops a revert of one card drops, and what else it undoes. */
 export interface RevertPlan {
@@ -358,4 +434,6 @@ export interface ChangeSetLifecycleEvent {
   actor: ActorRef;
   /** ISO 8601 time. */
   at: string;
+  /** How far the update is; set on 'updating'. */
+  progress?: UpdateProgress;
 }

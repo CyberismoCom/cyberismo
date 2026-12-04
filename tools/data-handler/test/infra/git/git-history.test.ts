@@ -463,6 +463,21 @@ describe('GitHistory', { timeout: 30_000 }, () => {
     });
   });
 
+  describe('diffHunks()', () => {
+    it('gives the lines that differ between two blobs', async () => {
+      const repository = new GitRepository(dir);
+      const before = await repository.writeBlob(Buffer.from('a\nb\nc\n'));
+      const after = await repository.writeBlob(Buffer.from('z\na\nB\nc\n'));
+
+      expect(await history.diffHunks(before, after)).toEqual([
+        { from: { start: 0, count: 0 }, to: { start: 1, count: 1 } },
+        { from: { start: 2, count: 1 }, to: { start: 3, count: 1 } },
+      ]);
+      expect(await history.diffHunks(before, before)).toEqual([]);
+      await expect(history.diffHunks('HEAD', after)).rejects.toThrow();
+    });
+  });
+
   describe('a project in a subfolder of its repository', () => {
     let repo: string;
     let project: string;

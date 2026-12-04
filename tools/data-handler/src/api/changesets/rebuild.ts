@@ -1,41 +1,72 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+
 import { SCHEMA_VERSION } from '@cyberismo/migrations';
 import type {
   ActorRef,
   ChangeSetActivity,
   CommitIdentity,
   Notice,
+  PolicyCheckFailure,
   QuestionId,
-  RecordedOp,
+  SlotId,
   Step,
   StopChoice,
-  StopQuestion,
+  UpdateCounts,
+  UpdateProgress,
   UpdateResult,
 } from '@cyberismo/model';
 import {
+  Classifier,
   failureReason,
-  opFailureQuestion,
+  failureText,
+  newLogicErrors,
+  newPolicyFailures,
+  newValidationErrors,
+  opSummary,
+  policyFailures,
   replayNotices,
-  stepFailureQuestion,
+  SlotReader,
+  transitionOf,
+  type OpStatus,
 } from '../../domain/changesets/index.js';
-import { changeSetBranch } from '../../infra/changesets/store.js';
+import type { StepJournal } from '../../infra/changesets/step-journal.js';
+import {
+  changeSetBranch,
+  type ChangeSetStore,
+  type RebuildJournal,
+} from '../../infra/changesets/store.js';
 import { GitHistory } from '../../infra/git/git-history.js';
+import { GitManager } from '../../infra/git/git-manager.js';
 import { GitRepository } from '../../infra/git/git-repository.js';
 import { runWithCommitContext } from '../../infra/tx/commit-context.js';
+import { SYSTEM_ACTOR } from '../../infra/tx/tx-record.js';
 import {
   ChangeSetBusyError,
   ChangeSetUnrecordedError,
 } from '../../shared/exceptions/index.js';
+import { readJsonFile } from '../../shared/utils/json.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import type { ChangeSetBinding } from '../../state/checkout/change-set-binding.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
+import { migrateProject } from '../directory/migrate-project.js';
 import { Workspace } from '../workspace.js';
 import { dispatch } from './dispatch.js';
 import { ReplayContext, type ReplayedOp } from './replay-context.js';
+import { previousRef } from './retire.js';
 
 const logger = () => getChildLogger({ module: 'rebuild' });
+
+/** The checked steps of a changeset, and the head they end at. */
+export interface CheckedSteps {
+  /** Head of the branch. */
+  head: string;
+  /** Every step from the base to the head, oldest first. */
+  steps: Step[];
+}
 
 /** How a changeset is rebuilt. */
 export interface RebuildOptions {
@@ -51,21 +82,42 @@ export interface RebuildOptions {
   drop?: Iterable<string>;
   /** Answers to the questions of earlier rounds, by question id. */
   decisions?: Record<QuestionId, StopChoice>;
+  /**
+   * Where the rebuild keeps its journal, the answers between rounds and the
+   * changeset's record. Without one, it keeps none of them. Call holding
+   * the store's turn.
+   */
+  store?: ChangeSetStore;
+  /**
+   * The project's checkout: the validation and logic errors the changeset
+   * adds to it are reported. Without one, none are looked for.
+   */
+  main?: Checkout;
+  /** Told how far the rebuild is, before each step. */
+  onProgress?: (progress: UpdateProgress) => void;
+  /** Push the moved branch to 'origin', if it is still where it was. */
+  push?: boolean;
+  /**
+   * The steps, checked already, when the worktree was put on `onto` before
+   * its checkout could open: one left on an older schema cannot.
+   */
+  prepared?: CheckedSteps;
 }
 
-// What the rounds of one rebuild have found so far.
-interface Round {
-  replayed: number;
+// What the steps of one rebuild did.
+interface Tally {
+  counts: UpdateCounts;
   skipped: Extract<UpdateResult, { status: 'updated' }>['skipped'];
+  alreadyInProject: string[];
   notices: Notice[];
-  questions: StopQuestion[];
 }
 
 // A failure that no question covers: the rebuild stops with it.
 class RebuildFailure extends Error {}
 
-// A stop path that did not end: the worktree may be off its branch, and the
-// checkout may hold what the rebuild made, so writes stay refused.
+// A stop path that did not end, or a commit point cut short after the
+// branch moved: the worktree may be off its branch, and the checkout may
+// hold what the rebuild made, so writes stay refused until a recovery.
 class RebuildStopError extends Error {}
 
 // What runs one rebuild needs.
@@ -79,18 +131,77 @@ interface Rebuild {
 }
 
 /**
+ * Checks that every commit of a changeset, from its base to the head of
+ * its branch, was made through Cyberismo, and reads their steps. Needs no
+ * checkout, so it works on a worktree that cannot be opened.
+ * @param path The project's folder in the changeset's worktree.
+ * @param journal The changeset's step files.
+ * @param id The changeset.
+ * @param base Commit the changeset's history starts from.
+ * @throws ChangeSetUnrecordedError if the worktree has edits, or the branch
+ *   has commits, that no step records, or does not start from `base`.
+ * @throws Error if the worktree is off its branch.
+ */
+export async function checkedSteps(
+  path: string,
+  journal: StepJournal,
+  id: string,
+  base: string,
+): Promise<CheckedSteps> {
+  const branch = changeSetBranch(id);
+  const history = new GitHistory(path);
+  const status = await new GitManager(path).worktreeStatus();
+  if (status.branch !== branch) {
+    throw new Error(`The changeset is not on its branch '${branch}'`);
+  }
+  const head = await history.resolveRef(branch);
+  const steps: Step[] = [];
+  const unrecorded: string[] = [];
+  if (!(await history.isAncestor(base, head))) {
+    unrecorded.push(head);
+  } else {
+    // A write commits the project's files alone: a commit that changes a
+    // file outside the project was not made through Cyberismo.
+    const outside = new Set(await history.commitsOutsideProject(base, head));
+    for (const commit of await history.commits(base, head)) {
+      const step = await journal.step(commit);
+      if (step && !outside.has(commit)) {
+        steps.push(step);
+      } else {
+        unrecorded.push(commit);
+      }
+    }
+  }
+  if (status.dirty || unrecorded.length > 0) {
+    throw new ChangeSetUnrecordedError(id, {
+      dirty: status.dirty,
+      files: status.files,
+      commits: unrecorded,
+    });
+  }
+  return { head, steps };
+}
+
+/**
  * Rebuilds a changeset: checks out a commit without a branch in the
  * changeset's worktree, makes the changeset's steps again on it through the
  * public API, with their original actor, author, time and time zone, and
  * then moves the changeset's branch to the result in one ref update. When
  * nothing differs, the rebuilt commits have the trees of the original ones.
  *
- * Writes to the changeset are refused as busy while it runs. A step whose
- * op fails, for a reason a user can answer, is made again without that op,
- * and the op becomes a question that offers to skip it, unless `decisions`
- * skips it already. If a question is left, or an op fails for another
- * reason, the branch is not moved, the worktree is put back on the branch,
- * and the step files of the rebuilt commits are removed.
+ * Each op is first classified from git (see Classifier): what the project
+ * changed after the base asks a question, an op that builds on a skipped
+ * one is skipped with it, and an op whose change the project has made too
+ * is left out. An unanswered question about a transition or a change is
+ * probed: its ops are made as if it were answered 'apply', so that 'apply'
+ * is offered only when nothing refuses it. A step whose op fails, for a
+ * reason a user can answer, is made again without that op.
+ *
+ * Writes to the changeset are refused as busy while it runs. If a question
+ * is left, or an op fails for another reason, the branch is not moved, the
+ * worktree is put back on the branch, and the step files of the rebuilt
+ * commits are removed: the changeset is byte for byte as it was. All the
+ * questions of the round are returned at once, in log order.
  * @param checkout Checkout of the changeset.
  * @param options What to rebuild onto, and what to leave out.
  * @returns 'updated' with the new head; 'stopped' with the questions;
@@ -98,8 +209,9 @@ interface Rebuild {
  * @throws ChangeSetBusyError if something else holds the changeset.
  * @throws ChangeSetUnrecordedError if the changeset has edits or commits
  *   that no step records, or does not start from `base`.
- * @throws Error if the worktree could not be put back on the branch; writes
- *   to the changeset are then refused as busy until it is recovered.
+ * @throws Error if the worktree could not be put back on the branch, or the
+ *   rebuild could not be finished after the branch moved; writes to the
+ *   changeset are then refused as busy until it is recovered.
  */
 export async function rebuild(
   checkout: Checkout,
@@ -138,80 +250,130 @@ export async function rebuild(
   }
 }
 
-// The steps of the changeset, oldest first. Every commit from the base to
-// the branch must have its step, and the worktree must hold no edits.
-async function recordedSteps(run: Rebuild, head: string): Promise<Step[]> {
-  const { checkout, binding, history, branch, options } = run;
-  const current = await new GitRepository(checkout.basePath).currentBranch();
-  if (current !== branch) {
-    throw new Error(`The changeset is not on its branch '${branch}'`);
+// Files a step whose commit landed before its file did: the write that
+// made it failed after its commit. The gate drained every write, so no
+// write's pending step is in flight.
+async function adoptPending(run: Rebuild) {
+  const { binding, history } = run;
+  if (!(await binding.journal.pending())) {
+    return;
   }
-  const dirty = await checkout.git.hasUncommittedChanges();
-  const steps: Step[] = [];
-  const unrecorded: string[] = [];
-  if (!(await history.isAncestor(options.base, head))) {
-    unrecorded.push(head);
-  } else {
-    // A write commits the project's files alone: a commit that changes a
-    // file outside the project was not made through Cyberismo.
-    const outside = new Set(
-      await history.commitsOutsideProject(options.base, head),
-    );
-    for (const commit of await history.commits(options.base, head)) {
-      const step = await binding.journal.step(commit);
-      if (step && !outside.has(commit)) {
-        steps.push(step);
-      } else {
-        unrecorded.push(commit);
-      }
-    }
-  }
-  if (dirty || unrecorded.length > 0) {
-    throw new ChangeSetUnrecordedError(binding.id, {
-      dirty,
-      commits: unrecorded,
-    });
-  }
-  return steps;
+  const commit = await history.headCommit();
+  const { parent, date } = await history.parentAndDate(commit);
+  await binding.journal.adopt({ commit, parent, date });
 }
 
 async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
-  const { checkout, binding, history, branch, options } = run;
-  const oldHead = await history.resolveRef(branch);
-  const steps = await recordedSteps(run, oldHead);
-  const round: Round = { replayed: 0, skipped: [], notices: [], questions: [] };
+  const { checkout, binding, history, options } = run;
+  const { store } = options;
+  if (!options.prepared) {
+    await adoptPending(run);
+  }
+  const { head: oldHead, steps: allSteps } =
+    options.prepared ??
+    (await checkedSteps(
+      checkout.basePath,
+      binding.journal,
+      binding.id,
+      options.base,
+    ));
+  // A migration made by a rebuild is made again by every rebuild
+  const steps = allSteps.filter(
+    (step) => !step.ops.every((op) => op.kind === 'system.migrate'),
+  );
+  const journal: RebuildJournal = {
+    v: 1,
+    oldHead,
+    base: options.base,
+    onto: options.onto,
+    mode: options.mode,
+    startedAt: new Date().toISOString(),
+  };
+  const policyBefore =
+    options.mode === 'update' && !options.prepared
+      ? await policyFailures(checkout)
+      : undefined;
+  const tally: Tally = {
+    counts: {
+      replayed: 0,
+      asRecorded: 0,
+      alreadyInProject: 0,
+      applied: 0,
+      skipped: 0,
+    },
+    skipped: [],
+    alreadyInProject: [],
+    notices: [],
+  };
+  const saved = store ? await store.decisions(binding.id) : {};
+  let classifier: Classifier | undefined;
+  let problems = { validation: [] as string[], logic: [] as string[] };
+  let policyChecks: PolicyCheckFailure[] = [];
 
   binding.rebuilding = true;
+  await store?.saveRebuild(binding.id, journal);
   try {
+    classifier = new Classifier({
+      steps,
+      ...(await readers(history, options.base, options.onto, oldHead, steps)),
+      drop: new Set(options.drop ?? []),
+      given: options.decisions ?? {},
+      saved,
+      actor: options.actor,
+    });
     await checkout.lock.exclusive(async () => {
       await checkout.git.checkoutDetached(options.onto);
+      await migrateOldSchema(run);
       await checkout.reload();
     });
-    for (const step of steps) {
-      await replayStep(run, step, round);
+    for (const [at, step] of steps.entries()) {
+      options.onProgress?.({
+        step: at,
+        steps: steps.length,
+        op: opSummary(step, step.ops[0]),
+      });
+      await replayStep(run, step, at, classifier, tally);
     }
-    if (round.questions.length > 0) {
-      await stopRound(run);
+    if (classifier.stopped) {
+      const questions = await classifier.openQuestions(history);
+      await stopRound(run, { ...saved, ...classifier.used });
       return {
         status: 'stopped',
-        questions: round.questions,
+        questions,
         progress: {
           steps: steps.length,
           ops: steps.reduce((sum, step) => sum + step.ops.length, 0),
         },
       };
     }
+    if (options.main) {
+      problems = {
+        validation: await newValidationErrors(checkout, options.main),
+        logic: await newLogicErrors(checkout, options.main),
+      };
+    }
+    if (policyBefore) {
+      policyChecks = newPolicyFailures(
+        policyBefore,
+        await policyFailures(checkout),
+      );
+    }
+    journal.done = { skipped: tally.skipped };
+    await store?.saveRebuild(binding.id, journal);
     try {
-      await checkout.git.moveBranchHere(branch, oldHead);
+      await checkout.git.moveBranchHere(run.branch, oldHead);
     } catch (error) {
-      logger().warn({ error, branch }, 'Branch moved during a rebuild');
+      logger().warn(
+        { error, branch: run.branch },
+        'Branch moved during a rebuild',
+      );
       throw new RebuildFailure(
         'The changeset changed while it was rebuilt; try again',
       );
     }
   } catch (error) {
     try {
-      await stopRound(run);
+      await stopRound(run, { ...saved, ...(classifier?.used ?? {}) });
     } catch (stopError) {
       logger().error({ error, stopError }, 'Could not stop a rebuild');
       throw new RebuildStopError('Could not stop a rebuild of the changeset', {
@@ -226,117 +388,175 @@ async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
 
   // The branch has moved: from here on, the rebuild is done.
   const head = await history.headCommit();
-  await binding.journal.prune(await history.commits(options.onto, head));
+  try {
+    if (store) {
+      await finishRebuild(store, checkout.basePath, binding.id, journal);
+    } else {
+      await binding.journal.prune(await history.commits(options.onto, head));
+    }
+  } catch (error) {
+    logger().error({ error }, 'Could not finish a rebuild');
+    throw new RebuildStopError('Could not finish a rebuild of the changeset', {
+      cause: error,
+    });
+  }
   binding.rebuilding = false;
   await sealReload(run);
+  if (options.push) {
+    await pushRebuilt(run, oldHead);
+  }
   return {
     status: 'updated',
     base: options.onto,
     head,
-    replayed: round.replayed,
-    skipped: round.skipped,
-    alreadyInProject: [],
-    notices: round.notices,
-    problems: { validation: [], logic: [] },
+    replayed: tally.counts.replayed,
+    skipped: tally.skipped,
+    alreadyInProject: tally.alreadyInProject,
+    notices: tally.notices,
+    counts: tally.counts,
+    problems,
+    policyChecks,
+  };
+}
+
+// Readers of the slots at the base, at the commit rebuilt onto and at the
+// head, with what the classification of `steps` reads loaded.
+async function readers(
+  history: GitHistory,
+  base: string,
+  onto: string,
+  head: string,
+  steps: Step[],
+): Promise<{ base: SlotReader; onto: SlotReader; head: SlotReader }> {
+  const slots = new Set<SlotId>();
+  const cards = new Set<string>();
+  for (const op of steps.flatMap((step) => step.ops)) {
+    for (const slot of [...op.reads, ...op.writes]) slots.add(slot);
+    for (const key of [...op.cards, ...op.creates]) {
+      cards.add(key);
+      slots.add(`card:${key}:state`);
+    }
+  }
+  const at = async (ref: string) => {
+    const reader = await SlotReader.at(history, ref);
+    await reader.load(slots, cards);
+    return reader;
+  };
+  const baseReader = await at(base);
+  return {
+    base: baseReader,
+    onto: onto === base ? baseReader : await at(onto),
+    head: head === base ? baseReader : await at(head),
   };
 }
 
 // Makes one step again, as one write. An op that fails for a reason a
-// question covers is left out, and the step is made again without it.
-async function replayStep(run: Rebuild, step: Step, round: Round) {
-  const { checkout, history, token, options } = run;
-  const drop = new Set(options.drop ?? []);
-  const decisions = options.decisions ?? {};
-  // A question that is answered skip leaves its ops out; one that is not
-  // is asked.
-  const ask = (question: StopQuestion, left: RecordedOp[]) => {
-    if (decisions[question.id] === 'skip') {
-      round.skipped.push(
-        ...left.map((op) => ({ op: op.id, why: 'chosen' as const })),
-      );
-    } else {
-      round.questions.push(question);
-    }
-  };
-  let ops = step.ops.filter((op) => {
-    if (drop.has(op.id)) {
-      round.skipped.push({ op: op.id, why: 'reverted' });
-      return false;
-    }
-    // A change a newer version made cannot be made again here.
-    if (op.v !== 1 || step.schemaVersion > SCHEMA_VERSION) {
-      ask(
-        opFailureQuestion(
-          step,
-          op,
-          'not-allowed',
-          new Error('The change was made by a newer version of Cyberismo'),
-        ),
-        [op],
-      );
-      return false;
-    }
-    return true;
-  });
-  if (ops.length === 0) {
-    return;
-  }
-  const ws = Workspace.replaying(
-    checkout,
-    step.actor,
-    step.identity ?? (await authorOf(history, step)),
-    token,
-  );
-
-  while (ops.length > 0) {
+// question covers is left out, and the step is classified and made again
+// without it.
+async function replayStep(
+  run: Rebuild,
+  step: Step,
+  stepIndex: number,
+  classifier: Classifier,
+  tally: Tally,
+) {
+  const { checkout, history, token } = run;
+  let ws: Workspace | undefined;
+  for (;;) {
+    const statuses = classifier.classifyStep(step, stepIndex);
+    const status = (id: string) => statuses.get(id)!;
+    const ops = step.ops.filter((op) => {
+      const kind = status(op.id).kind;
+      return kind === 'run' || kind === 'probe';
+    });
     const replays: ReplayedOp[] = ops.map((original) => ({
       original,
       fresh: [],
       unused: [],
     }));
-    let failed: ReplayedOp | undefined;
-    try {
-      await runWithCommitContext(
-        { at: new Date(step.at), timeZone: step.timeZone },
-        () =>
-          ws.atomic(async () => {
-            for (const replay of replays) {
-              failed = replay;
-              await ReplayContext.run(step.id, replay, () =>
-                dispatch(ws, replay.original, history),
-              );
-            }
-            failed = undefined;
-          }, step.message),
+    if (ops.length > 0) {
+      ws ??= Workspace.replaying(
+        checkout,
+        step.actor,
+        step.identity ?? (await authorOf(history, step)),
+        token,
       );
-    } catch (error) {
-      const reason = failureReason(error);
-      if (!reason) {
-        logger().warn({ error, step: step.id }, 'A step failed in a rebuild');
-        throw new RebuildFailure(failureMessage(checkout, error));
+      const replaying = ws;
+      let failed: ReplayedOp | undefined;
+      try {
+        await runWithCommitContext(
+          { at: new Date(step.at), timeZone: step.timeZone },
+          () =>
+            replaying.atomic(async () => {
+              for (const replay of replays) {
+                failed = replay;
+                await ReplayContext.run(step.id, replay, () =>
+                  dispatch(replaying, replay.original, history),
+                );
+              }
+              failed = undefined;
+            }, step.message),
+        );
+      } catch (error) {
+        classifier.rollback();
+        const reason = failureReason(error);
+        const message = failureText(error, checkout.basePath);
+        if (!reason) {
+          logger().warn({ error, step: step.id }, 'A step failed in a rebuild');
+          throw new RebuildFailure(message);
+        }
+        // A failure after the ops ran, such as a logic refusal of the
+        // commit, is no one op's: the whole step is the question.
+        if (failed) {
+          const op = failed.original;
+          const transition = transitionOf(checkout, op);
+          classifier.fail(op, status(op.id), {
+            reason,
+            message,
+            ...(transition && { transition }),
+          });
+        } else {
+          classifier.failStep(step, { reason, message });
+        }
+        continue;
       }
-      // A failure after the ops ran, such as a logic refusal of the
-      // commit, is no one op's: the whole step is the question.
-      const left: RecordedOp[] = failed ? [failed.original] : ops;
-      ask(
-        failed
-          ? opFailureQuestion(step, failed.original, reason, error)
-          : stepFailureQuestion(step, ops, error),
-        left,
-      );
-      ops = ops.filter((op) => !left.includes(op));
-      continue;
     }
+    classifier.commit();
     for (const { original, replayed, fresh, unused } of replays) {
-      round.notices.push(
+      tally.notices.push(
         ...replayNotices(original, replayed ?? original, {
           fresh,
           unused: unused.flatMap((entry) => entry.keys),
         }),
       );
     }
-    round.replayed += ops.length;
+    for (const op of step.ops) count(tally, op.id, status(op.id));
     return;
+  }
+}
+
+// Counts what became of an op.
+function count(tally: Tally, op: string, status: OpStatus) {
+  const { counts } = tally;
+  switch (status.kind) {
+    case 'run':
+    case 'probe':
+      counts.replayed++;
+      if (status.kind === 'run' && status.applied) counts.applied++;
+      else counts.asRecorded++;
+      break;
+    case 'converged':
+      counts.alreadyInProject++;
+      tally.alreadyInProject.push(op);
+      break;
+    case 'skip':
+      if (status.why !== 'reverted') counts.skipped++;
+      tally.skipped.push({
+        op,
+        why: status.why,
+        ...(status.on !== undefined && { on: status.on }),
+      });
+      break;
   }
 }
 
@@ -350,15 +570,64 @@ async function authorOf(
   return commits.find((commit) => commit.hash === step.commit)?.author;
 }
 
-// The message of a failure, without the checkout's path.
-function failureMessage(checkout: Checkout, error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.split(checkout.basePath).join('.');
+// Migrates a project checked out on an older schema, and commits that as a
+// step of the system. The project's own head is on the current schema,
+// unless it was migrated without a commit; a rebuild derives this step
+// again each time, and never makes it again.
+async function migrateOldSchema(run: Rebuild) {
+  const { checkout, binding, history } = run;
+  const config = await readJsonFile(
+    join(checkout.basePath, '.cards', 'local', 'cardsConfig.json'),
+  );
+  const from = config?.schemaVersion;
+  if (typeof from !== 'number' || from >= SCHEMA_VERSION) {
+    return;
+  }
+  await migrateProject(checkout.basePath);
+  const message = `Migrate changeset to schema ${SCHEMA_VERSION}`;
+  const parent = await history.headCommit();
+  const at = new Date();
+  await binding.journal.prepare({
+    v: 1,
+    id: randomUUID(),
+    parent,
+    actor: SYSTEM_ACTOR,
+    at: at.toISOString(),
+    timeZone: 'UTC',
+    message,
+    schemaVersion: SCHEMA_VERSION,
+    ops: [
+      {
+        v: 1,
+        id: randomUUID(),
+        kind: 'system.migrate',
+        args: [from, SCHEMA_VERSION],
+        cards: [],
+        reads: [],
+        writes: [],
+        creates: [],
+        keyTape: [],
+        observed: { updated: [], removed: [] },
+      },
+    ],
+  });
+  const commit = await checkout.git.commit(message, undefined, undefined, {
+    authorDate: { at, timeZone: 'UTC' },
+  });
+  if (commit) {
+    await binding.journal.commit(commit);
+  } else {
+    await binding.journal.abort();
+  }
 }
 
 // Puts the worktree back on the branch, which never moved, drops the step
-// files of the commits the rebuild made, and re-reads the checkout.
-async function stopRound(run: Rebuild) {
+// files of the commits the rebuild made, keeps the answers given so far,
+// and re-reads the checkout.
+async function stopRound(
+  run: Rebuild,
+  decisions: Parameters<ChangeSetStore['saveDecisions']>[1],
+) {
   const { checkout, binding, history, branch, options } = run;
   await checkout.lock.exclusive(async () => {
     await checkout.git.forceCheckout(branch);
@@ -367,8 +636,67 @@ async function stopRound(run: Rebuild) {
   await binding.journal.prune(
     await history.commits(options.base, await history.headCommit()),
   );
+  if (options.store) {
+    await options.store.saveDecisions(binding.id, decisions);
+    await options.store.removeRebuild(binding.id);
+  }
   binding.rebuilding = false;
   await sealReload(run);
+}
+
+/**
+ * Finishes a rebuild whose branch has moved: the changeset now starts from
+ * the commit it was rebuilt onto, the ops left out are logged, the answers
+ * are dropped, the old head is kept under the 'previous' ref, with a
+ * reflog, and the step files of the replaced history are removed. Its
+ * journal goes last, so a recovery can do this again. Call holding the
+ * store's turn.
+ * @param store The changeset's store.
+ * @param path The project's folder in the changeset's worktree.
+ * @param id The changeset.
+ * @param journal The rebuild's journal.
+ */
+export async function finishRebuild(
+  store: ChangeSetStore,
+  path: string,
+  id: string,
+  journal: RebuildJournal,
+): Promise<void> {
+  const history = new GitHistory(path);
+  const now = new Date().toISOString();
+  const record = await store.record(id);
+  if (record && journal.mode === 'update') {
+    await store.saveRecord({ ...record, base: journal.onto, updatedAt: now });
+  }
+  await store.appendDropped(
+    id,
+    (journal.done?.skipped ?? []).map((skipped) => ({
+      ...skipped,
+      onto: journal.onto,
+      at: now,
+    })),
+  );
+  await store.saveDecisions(id, {});
+  await new GitRepository(path).updateRef(
+    previousRef(id),
+    journal.oldHead,
+    undefined,
+    `Rebuild onto ${journal.onto}`,
+  );
+  const head = await history.resolveRef(changeSetBranch(id));
+  await store.journal(id).prune(await history.commits(journal.onto, head));
+  await store.removeRebuild(id);
+}
+
+// Pushes the moved branch to 'origin', in place of its old head there. The
+// writes the rebuild made pushed nothing. A failed push is logged: the
+// branch has moved all the same, and the next push of a write tries again.
+async function pushRebuilt(run: Rebuild, oldHead: string) {
+  try {
+    await run.checkout.git.pushBranch(run.branch, { forceWithLease: oldHead });
+  } catch (error) {
+    logger().warn({ error, branch: run.branch }, 'Could not push a rebuild');
+  }
 }
 
 // Tells the checkout's listeners to read it again: what they read while the

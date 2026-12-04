@@ -6,6 +6,9 @@ import type {
   ChangeSetInfo,
   ChangeSetLifecycleEvent,
   CommitIdentity,
+  QuestionId,
+  StopChoice,
+  UpdateResult,
 } from '@cyberismo/model';
 import type { ChangeSetManager } from './manager.js';
 
@@ -82,6 +85,51 @@ export class ChangeSets {
   /** Has the actor work in the project again. */
   public deactivate(): Promise<void> {
     return this.manager.deactivate(this.actor);
+  }
+
+  /**
+   * Updates a changeset with what the project has now: makes its changes
+   * again on the project's last commit. When the project does not commit
+   * its writes, its changes that are not committed are committed first, as
+   * the system. A change the project made too that conflicts with the
+   * changeset's stops the update: every question of the round is returned
+   * at once, in the order of the changeset's history, and the changeset is
+   * left as it was. Call again with the answers; not calling again cancels.
+   * Writes to the changeset are refused as busy while it updates.
+   * @param id The changeset.
+   * @param options.decisions Answers to the questions, by question id.
+   * @returns 'up-to-date', 'updated' with a report, 'stopped' with the
+   *   questions, or 'failed' with why.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   * @throws ChangeSetBusyError if something else holds the changeset.
+   * @throws ChangeSetUnrecordedError if the changeset has changes not made
+   *   through Cyberismo; see dropUnrecorded.
+   */
+  public update(
+    id: string,
+    options?: { decisions?: Record<QuestionId, StopChoice> },
+  ): Promise<UpdateResult> {
+    return this.manager.update(this.actor, id, options?.decisions ?? {});
+  }
+
+  /**
+   * Cancels an update that stopped with questions, forgetting the answers
+   * given so far. The changeset is as it was before the update.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   */
+  public cancelUpdate(id: string): Promise<void> {
+    return this.manager.cancelUpdate(this.actor, id);
+  }
+
+  /**
+   * Drops the changes of a changeset not made through Cyberismo: edits in
+   * its worktree, and commits on its branch that no step records. They
+   * block an update; the error that refused it lists them.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   * @throws ChangeSetBusyError if something else holds the changeset.
+   */
+  public dropUnrecorded(id: string): Promise<void> {
+    return this.manager.dropUnrecorded(this.actor, id);
   }
 
   /**

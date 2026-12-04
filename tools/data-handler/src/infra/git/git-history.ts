@@ -37,6 +37,12 @@ export interface CommitInfo {
   files: string[];
 }
 
+/** Lines that differ between two texts: where, and how many, on each side. */
+export interface DiffHunk {
+  from: { start: number; count: number };
+  to: { start: number; count: number };
+}
+
 /** A file in a commit's tree. */
 export interface TreeEntry {
   /** Path relative to the project folder. */
@@ -383,6 +389,43 @@ export class GitHistory {
           oid: entry.slice(0, tab).split(' ')[2],
         };
       });
+  }
+
+  /**
+   * Where two blobs differ, line by line, without context lines.
+   * @param from Object id of the blob before.
+   * @param to Object id of the blob after.
+   * @returns each changed range: the first line, from 1, and the number of
+   *   lines, on each side. A range of no lines starts after its line.
+   */
+  async diffHunks(from: string, to: string): Promise<DiffHunk[]> {
+    if (!isObjectId(from) || !isObjectId(to)) {
+      throw new Error(`Not object ids: '${from}', '${to}'`);
+    }
+    if (from === to) {
+      return [];
+    }
+    const output = await this.git.raw([
+      'diff',
+      '--no-ext-diff',
+      '--no-color',
+      '--no-textconv',
+      '-U0',
+      '--end-of-options',
+      from,
+      to,
+    ]);
+    const hunks: DiffHunk[] = [];
+    for (const line of output.split('\n')) {
+      const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+      if (match) {
+        hunks.push({
+          from: { start: Number(match[1]), count: Number(match[2] ?? 1) },
+          to: { start: Number(match[3]), count: Number(match[4] ?? 1) },
+        });
+      }
+    }
+    return hunks;
   }
 
   // Reads blobs by name with one git process: null for a name that does not
