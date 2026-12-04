@@ -136,6 +136,41 @@ describe('ChangeSetPool', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('hands out no checkout that a close holds, once an open of it has ended', async () => {
+    const pool = new ChangeSetPool({ maxOpen: 3 });
+    const a = fake();
+    let opened!: () => void;
+    const opening = pool.acquire('repo#one#a', async () => {
+      await new Promise<void>((resolve) => (opened = resolve));
+      return a as unknown as Checkout;
+    });
+    const seen: unknown[] = [];
+
+    const closing = pool.whileClosing(
+      'repo#one#a',
+      () => new Error('closing'),
+      async (checkout) => {
+        seen.push(checkout);
+        await expect(
+          pool.acquire('repo#one#a', opener(fake())),
+        ).rejects.toThrow('closing');
+        await expect(
+          pool.whileClosing(
+            'repo#one#a',
+            () => new Error('twice'),
+            async () => {},
+          ),
+        ).rejects.toThrow('closing');
+      },
+    );
+    opened();
+    await closing;
+
+    expect(await opening).toBe(a);
+    expect(seen).toEqual([a]);
+    expect(await pool.acquire('repo#one#a', opener(fake()))).toBe(a);
+  });
+
   it("closes a project's checkouts", async () => {
     const pool = new ChangeSetPool({ maxOpen: 3 });
     const [a, b, c] = [fake(), fake(), fake()];

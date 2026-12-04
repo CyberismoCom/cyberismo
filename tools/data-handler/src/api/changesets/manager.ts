@@ -326,16 +326,24 @@ export class ChangeSetManager {
       if (this.store.hasRebuild(id)) {
         throw new ChangeSetBusyError(id, 'update');
       }
-      const release = await this.hold(id, 'discard');
-      try {
-        await retire(this.retireContext, {
-          ...record,
-          status: 'discarded',
-          discarded: { at: new Date().toISOString(), by: actor },
-        });
-      } finally {
-        release();
-      }
+      // Nothing opens the changeset meanwhile, and the writes on it end
+      // before its branch head is archived: none is lost.
+      await this.settings.pool.whileClosing(
+        this.poolKey(id),
+        () => new ChangeSetBusyError(id, 'discard'),
+        async (checkout) => {
+          const release = await this.hold(checkout, id, 'discard');
+          try {
+            await retire(this.retireContext, {
+              ...record,
+              status: 'discarded',
+              discarded: { at: new Date().toISOString(), by: actor },
+            });
+          } finally {
+            release();
+          }
+        },
+      );
     });
     this.emit('discarded', id, actor);
   }
@@ -419,9 +427,10 @@ export class ChangeSetManager {
    * @throws ChangeSetNotFoundError, ChangeSetClosedError
    */
   public async checkout(id: string): Promise<Checkout> {
-    const record = await this.openRecordOf(id);
-    return this.settings.pool.acquire(this.poolKey(id), () =>
-      this.openCheckout(record),
+    await this.openRecordOf(id);
+    // Read again as it opens: a discard may have closed it meanwhile.
+    return this.settings.pool.acquire(this.poolKey(id), async () =>
+      this.openCheckout(await this.openRecordOf(id)),
     );
   }
 
@@ -590,10 +599,10 @@ export class ChangeSetManager {
   // Holds an open changeset's checkout for `doing`: the writes that run on
   // it end first, and later ones are refused as busy.
   private async hold(
+    checkout: Checkout | undefined,
     id: string,
     doing: ChangeSetActivity,
   ): Promise<() => void> {
-    const checkout = this.settings.pool.peek(this.poolKey(id));
     const binding = checkout?.changeSet;
     if (!checkout || !binding) {
       return () => {};

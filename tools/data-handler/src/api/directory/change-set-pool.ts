@@ -32,6 +32,8 @@ export class ChangeSetPool {
   // Least recently handed out first
   private readonly entries = new Map<string, Entry>();
   private readonly opening = new Map<string, Promise<Checkout>>();
+  // Keys that a close holds, with what refuses them meanwhile
+  private readonly closing = new Map<string, () => Error>();
   private readonly closedListeners = new Set<(key: string) => void>();
   private timer?: ReturnType<typeof setInterval>;
   private readonly logger = getChildLogger({ module: 'ChangeSetPool' });
@@ -47,6 +49,10 @@ export class ChangeSetPool {
     key: string,
     open: () => Promise<Checkout>,
   ): Promise<Checkout> {
+    const refusal = this.closing.get(key);
+    if (refusal) {
+      throw refusal();
+    }
     const entry = this.entries.get(key);
     if (entry && !entry.checkout.disposed) {
       this.handOut(key, entry.checkout);
@@ -75,6 +81,32 @@ export class ChangeSetPool {
    */
   public peek(key: string): Checkout | undefined {
     return this.entries.get(key)?.checkout;
+  }
+
+  /**
+   * Runs `fn` while the checkout under `key` is handed out to no one:
+   * `acquire` of the key throws what `refusal` makes. An open of the key
+   * that is under way ends first, so whoever asked for it before has it,
+   * and `fn` sees it.
+   * @param fn Gets the checkout under `key`; undefined when it is not open.
+   * @throws what `refusal` makes, if a close holds the key already.
+   */
+  public async whileClosing<T>(
+    key: string,
+    refusal: () => Error,
+    fn: (checkout: Checkout | undefined) => Promise<T>,
+  ): Promise<T> {
+    const held = this.closing.get(key);
+    if (held) {
+      throw held();
+    }
+    this.closing.set(key, refusal);
+    try {
+      await this.opening.get(key)?.catch(() => undefined);
+      return await fn(this.peek(key));
+    } finally {
+      this.closing.delete(key);
+    }
   }
 
   /**

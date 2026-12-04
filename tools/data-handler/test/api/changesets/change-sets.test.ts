@@ -40,6 +40,7 @@ import {
   ChangeSetUnrecordedError,
   DHValidationError,
 } from '../../../src/shared/exceptions/index.js';
+import { Checkout } from '../../../src/state/checkout/checkout.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
 import { folders } from '../directory/folder.js';
 
@@ -598,6 +599,59 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     ).rejects.toThrow(ChangeSetClosedError);
     await expect(changeSets.discard(id)).rejects.toThrow(ChangeSetClosedError);
     expect(branch).toBe(`cyberismo/changesets/${id}`);
+  });
+
+  it('archives a write under way when its changeset is discarded, or refuses it', async () => {
+    const { project, key, directory, changeSets } = await demo();
+    const { id } = await changeSets.start('Raced');
+    // The changeset's checkout is still opening when the discard starts
+    let opened!: () => void;
+    const opening = new Promise<void>((resolve) => (opened = resolve));
+    const open = Checkout.open.bind(Checkout);
+    vi.spyOn(Checkout, 'open').mockImplementation(async (...args) => {
+      const checkout = await open(...args);
+      await opening;
+      return checkout;
+    });
+    const writing = directory
+      .open('demo', ann, identity, { target: id })
+      .then((ws) => ws.cards.edit(key, 'Raced'));
+    const settled = writing.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    // The write lands while the discard archives the branch, unless the
+    // discard waits for it
+    const updateRef = GitRepository.prototype.updateRef;
+    vi.spyOn(GitRepository.prototype, 'updateRef').mockImplementation(
+      async function (this: GitRepository, ...args) {
+        if (args[0].startsWith('refs/cyberismo/changesets/discarded/')) {
+          opened();
+          await settled;
+        }
+        return updateRef.apply(this, args);
+      },
+    );
+    const timer = setTimeout(opened, 500);
+
+    await changeSets.discard(id);
+    clearTimeout(timer);
+
+    const refused = await settled;
+    const archived = await git(
+      project,
+      'show',
+      `refs/cyberismo/changesets/discarded/${id}:cardRoot/${key}/index.adoc`,
+    );
+    if (refused) {
+      expect(refused).toBeInstanceOf(ChangeSetBusyError);
+      expect(archived).not.toBe('Raced');
+    } else {
+      expect(archived).toBe('Raced');
+    }
+    await expect(
+      directory.open('demo', ann, identity, { target: id }),
+    ).rejects.toThrow(ChangeSetClosedError);
   });
 
   it('finishes closing a changeset left half closed', async () => {
