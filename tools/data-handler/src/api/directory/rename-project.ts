@@ -1,69 +1,34 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { type Checkout } from '../../state/checkout/checkout.js';
 import { checkoutOf } from '../../state/checkout/internal.js';
+import { renameProjectPrefix } from '../../domain/project/index.js';
 import type { Workspace } from '../workspace.js';
-import { renameProjectPrefix } from './prefix-rename.js';
-import { write } from '../../infra/tx/rw-lock.js';
-import type { CommitIdentity } from '../../infra/tx/tx-record.js';
-import type { ActorRef } from '@cyberismo/model';
+import { demandOf } from '../authorization.js';
 
 /**
- * Handles the 'rename' command: an authoring helper that changes a project's
- * card-key prefix and every reference to it.
+ * Changes the project's card-key prefix and every reference to it, as the
+ * handle's actor: an authoring helper (see renameProjectPrefix).
  *
  * The prefix is a published module's identity, so this is not a change
  * consumers can migrate: it is refused once the project has a version,
  * unless forced. A forced rename makes the next published version a new
  * module, and consumers cannot update to it from the old one.
+ * Needs 'configuration.write' of the handle's permits.
+ * @param options.force Rename even though a version has been published.
+ * @throws ActionDeniedError if the handle's permits do not allow it.
+ * @throws if `newPrefix` is empty, is the current prefix or is not a valid
+ *   prefix, or if the project has published a version and `force` is not
+ *   set.
  */
-export class PrefixRename {
-  private readonly checkout: Checkout;
-  public readonly actor: ActorRef;
-  public readonly identity?: CommitIdentity;
-
-  /** Acts on the handle's project as its actor. */
-  constructor(ws: Workspace) {
-    this.checkout = checkoutOf(ws);
-    this.actor = ws.actor;
-    this.identity = ws.identity;
-  }
-
-  /**
-   * Renames project prefix.
-   * @throws if trying to use empty 'to'
-   * @throws if trying to rename with the current name
-   * @throws if the new prefix is not a valid prefix
-   * @throws if the project has published a version and `force` is not set
-   * @param to New project prefix
-   * @param force Rename even though a version has been published
-   */
-  @write((to) => `Rename project prefix to ${to}`)
-  public async rename(to: string, force = false) {
-    if (!to) {
-      throw new Error(`Input validation error: empty 'to' is not allowed`);
-    }
-    const published = this.checkout.configuration.version;
-    if (published && !force) {
-      throw new Error(
-        `Project prefix '${this.checkout.projectPrefix}' is this module's ` +
-          `identity and was fixed when version ${published} was published. ` +
-          `Consumers reference every resource and card key by that prefix, ` +
-          `so a renamed module is a new module. Create a new module, or run ` +
-          `'cyberismo rename ${to} --force' to rename this one; consumers ` +
-          `must then install it and remove the old one.`,
-      );
-    }
-    await renameProjectPrefix(this.checkout, to);
-  }
-}
-
-/** Renames the project's prefix as the handle's actor; see PrefixRename. */
-export function renameProject(
+export async function renameProject(
   ws: Workspace,
   newPrefix: string,
   { force = false }: { force?: boolean } = {},
 ): Promise<void> {
-  return new PrefixRename(ws).rename(newPrefix, force);
+  demandOf(ws, { action: 'configuration.write' });
+  await ws.atomic(
+    () => renameProjectPrefix(checkoutOf(ws), newPrefix, { force }),
+    `Rename project prefix to ${newPrefix}`,
+  );
 }

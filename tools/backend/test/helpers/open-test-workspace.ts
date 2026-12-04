@@ -5,6 +5,7 @@ import type { ActorRef } from '@cyberismo/model';
 import {
   localFolder,
   PERMIT_ALL,
+  SYSTEM_ACTOR,
   type CommitIdentity,
   type ProjectDirectory,
   type Workspace,
@@ -16,8 +17,8 @@ const directories = new WeakMap<Workspace, ProjectDirectory>();
 
 /**
  * Opens the project at `path` through a directory of its own and returns a
- * handle over it. The system acts unless an actor is given; options (e.g.
- * autocommit) pass through.
+ * handle over it, with every action allowed. The system acts unless an
+ * actor is given; options (e.g. autocommit) pass through.
  * @throws if the project does not load.
  */
 export async function openTestWorkspace(
@@ -32,10 +33,13 @@ export async function openTestWorkspace(
   if (failed.length > 0) {
     throw new Error(failed.flatMap(({ errors }) => errors).join('\n'));
   }
-  const [project] = await directory.list();
-  const ws = actor
-    ? await directory.open(project.prefix, actor, PERMIT_ALL, identity)
-    : await directory.openAsSystem(project.prefix);
+  const [project] = await directory.list(() => PERMIT_ALL);
+  const ws = await directory.open(
+    project.prefix,
+    actor ?? SYSTEM_ACTOR,
+    PERMIT_ALL,
+    identity,
+  );
   directories.set(ws, directory);
   return ws;
 }

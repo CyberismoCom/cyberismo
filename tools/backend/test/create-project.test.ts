@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { localFolder } from '@cyberismo/data-handler';
+import { localFolder, PERMIT_ALL } from '@cyberismo/data-handler';
 import { createApp } from '../src/app.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import {
@@ -62,7 +62,7 @@ describe('POST /api/projects', { timeout: 30_000 }, () => {
     expect({
       status: response.status,
       body: await response.json(),
-      listed: await directory.list(),
+      listed: await directory.list(() => PERMIT_ALL),
       ...(await projectSnapshot(join(root, 'gold'))),
     }).toMatchSnapshot();
   });

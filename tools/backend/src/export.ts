@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 
 import {
   notExportedWarning,
+  PERMIT_READ,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
@@ -192,7 +193,9 @@ export async function exportSite(
     ...treeOpts,
   };
 
-  const prefixes = (await directory.list()).map((p) => p.prefix);
+  const prefixes = (await directory.list(() => PERMIT_READ)).map(
+    (p) => p.prefix,
+  );
   if (defaultProject && !prefixes.includes(defaultProject)) {
     throw new Error(
       `Default project '${defaultProject}' is not in the registry. Available: ${prefixes.join(', ')}`,

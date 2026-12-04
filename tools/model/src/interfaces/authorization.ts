@@ -8,12 +8,13 @@
  * An action an operation needs.
  * - project.read: read the project: cards, resources, queries, reports,
  *   graphs, logic programs, exports and the installed modules
- * - cards.write: change the project's cards, template cards included:
- *   create, edit, transition, move, link, label, attach, remove and import
- *   them
+ * - cards.write: change the project's cards: create them from templates,
+ *   edit, transition, move, link, label, attach, remove and import them
  * - configuration.write: change the project's definition (resources,
- *   modules, hubs, settings, versions, clean), and the lookups made to
- *   prepare such a change
+ *   template cards, modules, hubs, settings, versions, clean), and the
+ *   lookups made to prepare such a change. A template's cards define every
+ *   card created from it, so any write to one needs configuration.write on
+ *   'templates' instead of cards.write
  * - projects.create: create or clone a project; acts on a directory of
  *   projects, not on a project
  *

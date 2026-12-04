@@ -17,9 +17,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_HUB } from '@cyberismo/assets';
 
-import { PrefixRename } from '../../../src/api/directory/rename-project.js';
+import { Workspace } from '../../../src/api/workspace.js';
 import { localFolder } from '../../../src/api/directory/local-folder.js';
 import {
+  ActionDeniedError,
   ProjectExistsError,
   ProjectNotFoundError,
 } from '../../../src/shared/exceptions/index.js';
@@ -32,7 +33,11 @@ import {
 } from '../../helpers/project-snapshot.js';
 import { folders } from './folder.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
-import { PERMIT_ALL } from '../../../src/api/authorization.js';
+import {
+  PERMIT_ALL,
+  PERMIT_READ,
+  type Permits,
+} from '../../../src/api/authorization.js';
 
 const folder = folders();
 
@@ -105,18 +110,76 @@ describe('localFolder', () => {
     ).settings.update({ category: 'Ops' });
 
     expect(failed).toEqual([]);
-    const listed = await directory.list();
+    const listed = await directory.list(() => PERMIT_ALL);
     expect(listed.sort((a, b) => a.prefix.localeCompare(b.prefix))).toEqual([
       { prefix: 'one', name: 'One' },
       { prefix: 'two', name: 'Two', category: 'Ops' },
     ]);
   });
 
+  it('lists only the projects the permits for each let the caller read', async () => {
+    const { root } = await folder({ prefix: 'one' }, { prefix: 'two' });
+    const { directory } = await localFolder(root);
+    const asked: string[] = [];
+
+    const listed = await directory.list((prefix) => (request) => {
+      asked.push(`${prefix} ${request.action}`);
+      return prefix === 'two';
+    });
+
+    expect(listed.map((p) => p.prefix)).toEqual(['two']);
+    expect(asked.sort()).toEqual(['one project.read', 'two project.read']);
+  });
+
+  it("needs the caller's permits to list", async () => {
+    const { root } = await folder({ prefix: 'one' });
+    const { directory } = await localFolder(root);
+    // @ts-expect-error: the caller's permits are required
+    await expect(directory.list()).rejects.toThrow();
+  });
+
+  it('refuses to open a project the caller may do nothing in as if it did not exist', async () => {
+    const { root } = await folder({ prefix: 'one' });
+    const { directory } = await localFolder(root);
+    const nothing: Permits = () => false;
+    const failure = (prefix: string, permits: Permits) =>
+      directory.open(prefix, SYSTEM_ACTOR, permits).catch((error) => error);
+
+    const unreadable = await failure('one', nothing);
+    const unknown = await failure('one-gone', PERMIT_ALL);
+
+    expect(unreadable).toBeInstanceOf(ProjectNotFoundError);
+    expect(unknown).toBeInstanceOf(ProjectNotFoundError);
+    expect(unreadable.message).toBe(unknown.message.replace('one-gone', 'one'));
+    await expect(
+      directory.open('one', SYSTEM_ACTOR, PERMIT_READ),
+    ).resolves.toBeDefined();
+  });
+
+  it.each<[string, Permits]>([
+    ['reading', (request) => request.action === 'project.read'],
+    ['writing cards', (request) => request.action === 'cards.write'],
+    [
+      'changing calculations only',
+      (request) =>
+        request.action === 'configuration.write' &&
+        request.resourceType === 'calculations',
+    ],
+  ])('opens a project for a caller %s', async (_, permits) => {
+    const { root } = await folder({ prefix: 'one' });
+    const { directory } = await localFolder(root);
+    await expect(
+      directory.open('one', SYSTEM_ACTOR, permits),
+    ).resolves.toBeDefined();
+  });
+
   it('opens a folder that is itself a project', async () => {
     const { root } = await folder({ prefix: 'solo' });
     const { directory } = await localFolder(join(root, 'solo'));
 
-    expect((await directory.list()).map((p) => p.prefix)).toEqual(['solo']);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix),
+    ).toEqual(['solo']);
   });
 
   it('reports a project that fails to load under its prefix and still opens the others', async () => {
@@ -131,7 +194,9 @@ describe('localFolder', () => {
 
     const { directory, failed } = await localFolder(root);
 
-    expect((await directory.list()).map((p) => p.prefix)).toEqual(['good']);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix),
+    ).toEqual(['good']);
     expect(failed).toEqual([
       {
         prefix: 'broken',
@@ -152,7 +217,9 @@ describe('localFolder', () => {
 
     const { directory } = await localFolder(root);
 
-    expect((await directory.list()).map((p) => p.prefix)).toEqual(['deep']);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix),
+    ).toEqual(['deep']);
   });
 
   it('keeps one project of a prefix two folders have, warning of the other', async () => {
@@ -162,7 +229,9 @@ describe('localFolder', () => {
 
     const { directory, failed } = await localFolder(root);
 
-    expect((await directory.list()).map((p) => p.prefix)).toEqual(['dup']);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix),
+    ).toEqual(['dup']);
     expect(failed).toEqual([]);
     expect(warn).toHaveBeenCalledWith(
       expect.stringMatching(/^Skipping project '.*': duplicate prefix 'dup'/),
@@ -179,7 +248,9 @@ describe('localFolder', () => {
 
     const { directory, failed } = await localFolder(root);
 
-    expect((await directory.list()).map((p) => p.prefix)).toEqual(['good']);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix),
+    ).toEqual(['good']);
     expect(failed).toEqual([]);
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining(
@@ -316,10 +387,9 @@ describe('directory.rename', () => {
     await expect(
       directory.open('one', SYSTEM_ACTOR, PERMIT_ALL),
     ).rejects.toThrow(ProjectNotFoundError);
-    expect((await directory.list()).map((p) => p.prefix).sort()).toEqual([
-      'two',
-      'uno',
-    ]);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix).sort(),
+    ).toEqual(['two', 'uno']);
     expect(prefixOf(root, 'one')).toBe('uno');
   });
 
@@ -343,10 +413,19 @@ describe('directory.rename', () => {
       directory.rename('one', 'two', ann.actor, PERMIT_ALL),
     ).rejects.toThrow(new ProjectExistsError('two'));
     expect(prefixOf(root, 'one')).toBe('one');
-    expect((await directory.list()).map((p) => p.prefix).sort()).toEqual([
-      'one',
-      'two',
-    ]);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix).sort(),
+    ).toEqual(['one', 'two']);
+  });
+
+  it('refuses a reader before telling whether the prefix is taken', async () => {
+    const { root } = await folder({ prefix: 'one' }, { prefix: 'two' });
+    const { directory } = await localFolder(root);
+
+    await expect(
+      directory.rename('one', 'two', ann.actor, PERMIT_READ),
+    ).rejects.toBeInstanceOf(ActionDeniedError);
+    expect(prefixOf(root, 'one')).toBe('one');
   });
 
   it("refuses the project's own prefix as the rename does, not as taken", async () => {
@@ -361,7 +440,7 @@ describe('directory.rename', () => {
   it('refuses a prefix an earlier rename is taking', async () => {
     const { root } = await folder({ prefix: 'one' }, { prefix: 'two' });
     const { directory } = await localFolder(root);
-    const rename = hold(PrefixRename.prototype, 'rename');
+    const rename = hold(Workspace.prototype, 'atomic');
     try {
       const first = directory.rename('one', 'uno', ann.actor, PERMIT_ALL);
       await rename.reached;
@@ -389,10 +468,9 @@ describe('directory.rename', () => {
     }, 'Update project settings');
 
     expect(prefixOf(root, 'two')).toBe('two');
-    expect((await directory.list()).map((p) => p.prefix).sort()).toEqual([
-      'two',
-      'uno',
-    ]);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix).sort(),
+    ).toEqual(['two', 'uno']);
   });
 
   it('follows a rename of a reopened project', async () => {
@@ -406,7 +484,9 @@ describe('directory.rename', () => {
     expect(
       checkoutOf(await directory.open('uno', SYSTEM_ACTOR, PERMIT_ALL)),
     ).toBe(checkoutOf(reopened));
-    expect((await directory.list()).map((p) => p.prefix)).toEqual(['uno']);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix),
+    ).toEqual(['uno']);
   });
 
   it('refuses a published project unless forced', async () => {
@@ -420,7 +500,9 @@ describe('directory.rename', () => {
       force: true,
     });
 
-    expect((await directory.list()).map((p) => p.prefix)).toEqual(['uno']);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix),
+    ).toEqual(['uno']);
   });
 
   it('keeps the old prefix when the write the rename is part of fails', async () => {
@@ -442,7 +524,9 @@ describe('directory.rename', () => {
     ).rejects.toThrow('a later step fails');
 
     expect(prefixOf(root, 'one')).toBe('one');
-    expect((await directory.list()).map((p) => p.prefix)).toEqual(['one']);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix),
+    ).toEqual(['one']);
   });
 });
 
@@ -472,7 +556,7 @@ describe('directory.create', () => {
     expect(
       checkoutOf(ws).configuration.hubs.map((hub) => hub.location),
     ).toEqual([DEFAULT_HUB]);
-    expect(await directory.list()).toEqual([
+    expect(await directory.list(() => PERMIT_ALL)).toEqual([
       { prefix: 'newp', name: 'New', category: 'Test', description: 'A test' },
     ]);
     expect(created).toEqual({
@@ -516,7 +600,7 @@ describe('directory.create', () => {
   it('refuses a prefix an earlier rename is taking, writing nothing', async () => {
     const { root } = await folder({ prefix: 'one' });
     const { directory } = await localFolder(root);
-    const rename = hold(PrefixRename.prototype, 'rename');
+    const rename = hold(Workspace.prototype, 'atomic');
     try {
       const first = directory.rename('one', 'uno', ann.actor, PERMIT_ALL);
       await rename.reached;
@@ -586,10 +670,9 @@ describe('directory.clone', () => {
       projects: [{ prefix: 'two', name: expect.any(String) }],
       skippedDuplicates: ['one'],
     });
-    expect((await directory.list()).map((p) => p.prefix).sort()).toEqual([
-      'one',
-      'two',
-    ]);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix).sort(),
+    ).toEqual(['one', 'two']);
     // Cloned under the repository's name; the temporary clone is gone.
     expect((await readdir(root)).sort()).toEqual(
       ['one', basename(source.root)].sort(),
@@ -610,7 +693,9 @@ describe('directory.clone', () => {
       });
     }, 'Update project settings');
 
-    expect((await directory.list()).map((p) => p.prefix)).toEqual(['uno']);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix),
+    ).toEqual(['uno']);
     expect((await directory.open('uno', SYSTEM_ACTOR, PERMIT_ALL)).path).toBe(
       join(root, 'one'),
     );

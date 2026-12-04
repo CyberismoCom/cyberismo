@@ -36,7 +36,10 @@ import { read, write } from '../infra/tx/rw-lock.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
 import type { Changes } from './changes.js';
 import type { ContextOption } from './queries.js';
-import type { Permits } from './authorization.js';
+import { requires, type Permits } from './authorization.js';
+
+// Changing a resource of a type needs changing the configuration of that type.
+const changingType = (_: string, type: string) => type;
 
 /**
  * Resources of one handle. Writes go through the handle's changes. Holds no
@@ -73,6 +76,7 @@ export class Resources {
    * resource name. Sugar for a 'create' change.
    * @throws if `name` names a resource of another type.
    */
+  @requires('configuration.write', changingType)
   public async create<T extends keyof CreateParamsByType>(
     name: string,
     type: T,
@@ -89,6 +93,7 @@ export class Resources {
    * in this project or its full resource name.
    * @throws if `name` names a resource of another type.
    */
+  @requires('configuration.write', changingType)
   @write((name, type) => removeSubject(type, name))
   public async remove(name: string, type: ResourceType): Promise<void> {
     const target = this.qualify(name, type);
@@ -108,6 +113,7 @@ export class Resources {
    * @throws ResourceNotFoundError if the card type, or the field in it, does
    *   not exist.
    */
+  @requires({ action: 'configuration.write', resourceType: 'cardTypes' })
   @write((cardTypeName) => `Update field visibility for ${cardTypeName}`)
   public async setFieldVisibility(
     cardTypeName: string,
@@ -129,6 +135,7 @@ export class Resources {
    * valid.
    * @param name Full resource name.
    */
+  @requires('project.read')
   @read
   public async validate(name: string): Promise<string[]> {
     const errors = await Validate.getInstance().validateResource(
@@ -150,6 +157,7 @@ export class Resources {
     name: string,
     resourceType: T,
   ): Promise<ResourceContent<T>>;
+  @requires('project.read')
   @read
   public async show(
     name: string,
@@ -169,6 +177,7 @@ export class Resources {
    * modules', each in name order.
    * @throws DHValidationError if `type` is no resource type.
    */
+  @requires('project.read')
   @read
   public async list(type: string): Promise<string[]> {
     if (!Object.hasOwn(this.resourceFunctions, type)) {
@@ -185,12 +194,14 @@ export class Resources {
    * resources with their files and templates with their cards in rank order.
    * A module's resources and cards are read-only.
    */
+  @requires('project.read')
   @read
   public async tree(): Promise<ResourceTreeNode[]> {
     return resourceTree(this.checkout);
   }
 
   /** Where the resource is used: card keys first, then resource names. */
+  @requires('project.read')
   @read
   public async usage(name: string): Promise<string[]> {
     const type = this.checkout.resources.extractType(name);
@@ -202,6 +213,7 @@ export class Resources {
    * Copies of the contents of every readable resource of `type`: the
    * project's own first, then the modules', each in name order.
    */
+  @requires('project.read')
   @read
   public async contents<T extends ResourceType>(
     type: T,
@@ -215,6 +227,7 @@ export class Resources {
   }
 
   /** The skills the project's logic programs enable, as copies. */
+  @requires('project.read')
   @read
   public async skills(
     options: { cardKey?: string; category?: string } & ContextOption = {},
@@ -224,6 +237,7 @@ export class Resources {
   }
 
   /** An enabled skill with its rendered instructions, as a copy. */
+  @requires('project.read')
   @read
   public async skill(
     name: string,
@@ -237,7 +251,9 @@ export class Resources {
 
   /**
    * A skill's rendered instructions, enabled or not; skillContent/skillQuery render unsaved content.
+   * It previews a change to a skill, so it needs what changing skills does.
    */
+  @requires({ action: 'configuration.write', resourceType: 'skills' })
   @read
   public async skillPreview(
     name: string,
