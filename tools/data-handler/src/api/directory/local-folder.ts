@@ -527,18 +527,20 @@ class LocalFolder implements ProjectDirectory {
 
   async dispose(): Promise<void> {
     await this.serially(async () => {
-      // The changesets close before the projects they were opened from.
-      for (const checkout of this.checkouts.values()) {
-        const changeSets = await this.managers.get(checkout);
-        if (changeSets && 'manager' in changeSets) {
-          await changeSets.manager.dispose();
-        }
-      }
       await this.pool.dispose();
       for (const checkout of this.checkouts.values()) {
-        await checkout.dispose();
+        await this.close(checkout);
       }
     });
+  }
+
+  // Closes a project's checkout, after the changesets opened from it.
+  private async close(checkout: Checkout): Promise<void> {
+    const changeSets = await this.managers.get(checkout);
+    if (changeSets && 'manager' in changeSets) {
+      await changeSets.manager.dispose();
+    }
+    await checkout.dispose();
   }
 
   // Reopens a project that failed to reopen, too.
@@ -555,13 +557,10 @@ class LocalFolder implements ProjectDirectory {
         new Promise((resolve) => (reopened = resolve)),
       );
       try {
-        // The changesets close before the project they were opened from.
-        const changeSets = old && (await this.managers.get(old));
-        if (changeSets && 'manager' in changeSets) {
-          await changeSets.manager.dispose();
-        }
         // The old checkout lets go of the files before the new one reads them.
-        await old?.dispose();
+        if (old) {
+          await this.close(old);
+        }
         this.checkouts.delete(prefix);
         try {
           this.hold(prefix, await Checkout.open(path, this.options));

@@ -157,12 +157,7 @@ export class ChangeSetPool {
    * @param projectKey `<commonDir>#<pathInRepo>`.
    */
   public async evictProject(projectKey: string): Promise<void> {
-    const keys = [...this.entries.keys(), ...this.opening.keys()].filter(
-      (key) => key.startsWith(`${projectKey}#`),
-    );
-    for (const key of new Set(keys)) {
-      await this.evict(key);
-    }
+    await this.evictWhere((key) => key.startsWith(`${projectKey}#`));
   }
 
   /**
@@ -171,10 +166,7 @@ export class ChangeSetPool {
    */
   public async dispose(): Promise<void> {
     this.disposed = true;
-    const keys = new Set([...this.entries.keys(), ...this.opening.keys()]);
-    for (const key of keys) {
-      await this.evict(key);
-    }
+    await this.evictWhere(() => true);
     clearInterval(this.timer);
     this.timer = undefined;
   }
@@ -191,6 +183,14 @@ export class ChangeSetPool {
   // Closes the checkouts left unused for longer than the idle time, and
   // those beyond the limit that nothing uses. Runs every minute while a
   // checkout is open.
+  // Closes the checkouts open or opening under the keys that `match`
+  private async evictWhere(match: (key: string) => boolean): Promise<void> {
+    const keys = [...this.entries.keys(), ...this.opening.keys()];
+    for (const key of new Set(keys.filter(match))) {
+      await this.evict(key);
+    }
+  }
+
   private async closeIdle(): Promise<void> {
     for (const [key, entry] of [...this.entries]) {
       if (

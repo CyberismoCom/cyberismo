@@ -290,8 +290,7 @@ export class GitManager {
 
   /** Check if the working tree has uncommitted changes in project directories (staged or unstaged). */
   async hasUncommittedChanges(): Promise<boolean> {
-    const status = await this.git.status(['--', ...CONTENT_PATHS]);
-    return !status.isClean();
+    return (await this.worktreeStatus()).dirty;
   }
 
   /**
