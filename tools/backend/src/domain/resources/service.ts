@@ -417,10 +417,7 @@ async function groupResourcesByPrefix(
  * @param resource Resource to delete.
  */
 export async function deleteResource(ws: Workspace, resource: ResourceParams) {
-  return ws.resources.remove(
-    resourceNameToString(resource),
-    resource.type.substring(0, resource.type.length - 1),
-  );
+  return ws.resources.remove(resourceNameToString(resource), resource.type);
 }
 
 /**
@@ -433,10 +430,8 @@ export async function validateResource(
   ws: Workspace,
   resource: ValidateResourceParams,
 ) {
-  const errors = await ws.resources.validate(resource);
-
   return {
-    errors: errors.split('\n\n').filter((error) => error !== ''),
+    errors: await ws.resources.validate(resourceNameToString(resource)),
   };
 }
 

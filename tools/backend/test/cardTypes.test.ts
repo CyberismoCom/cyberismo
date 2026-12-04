@@ -61,7 +61,7 @@ test('POST /api/projects/:prefix/cardTypes creates a card type successfully', as
   expect(result.message).toBe('Card type created successfully');
 });
 
-test('POST /api/projects/:prefix/cardTypes returns error for non-existent workflow', async () => {
+test('POST /api/projects/:prefix/cardTypes refuses a malformed workflow name', async () => {
   const response = await app.request('/api/projects/decision/cardTypes', {
     method: 'POST',
     headers: {
@@ -74,7 +74,7 @@ test('POST /api/projects/:prefix/cardTypes returns error for non-existent workfl
   });
 
   expect(response).not.toBe(null);
-  expect(response.status).toBe(500);
+  expect(response.status).toBe(400);
 
   const result = await response.json();
   expect(result).toHaveProperty('error');

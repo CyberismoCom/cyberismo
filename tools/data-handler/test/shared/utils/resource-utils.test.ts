@@ -12,6 +12,7 @@ import {
   resourceNameToString,
   resourceFilePath,
 } from '../../../src/shared/utils/resource-utils.js';
+import { DHValidationError } from '../../../src/shared/exceptions/index.js';
 import { getTestProject } from '../../helpers/test-utils.js';
 
 describe('resource utils', () => {
@@ -38,12 +39,24 @@ describe('resource utils', () => {
         "Name 'test' is not valid resource name",
       );
     });
-    it.each(['', 'test/test', 'test/test/test/test'])(
-      'throws when resource name is invalid - %s',
-      (invalidName) => {
-        expect(() => resourceName(invalidName)).toThrow();
-      },
-    );
+    it('keeps a dotted identifier whole', () => {
+      expect(resourceName('a/b/c.d')).toEqual({
+        prefix: 'a',
+        type: 'b',
+        identifier: 'c.d',
+      });
+      expect(resourceName('c.d').identifier).toBe('c.d');
+    });
+    it.each([
+      '',
+      'test/test',
+      'test/test/test/test',
+      'test/test/',
+      '/test/test',
+      'test//test',
+    ])('throws when resource name is invalid - %s', (invalidName) => {
+      expect(() => resourceName(invalidName)).toThrow(DHValidationError);
+    });
   });
   describe('resourceNameToString', () => {
     it('returns the resource name when provided a valid ResourceName', () => {

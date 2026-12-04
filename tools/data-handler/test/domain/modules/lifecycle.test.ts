@@ -49,6 +49,8 @@ describe('modules.install', () => {
       cardTypes: ['lib/cardTypes/page'],
       templates: ['lib/templates/tpl'],
     });
+    // Where the module is installed stays on the server.
+    expect(await ws.modules.show('lib')).not.toHaveProperty('path');
   });
 
   it('lets the project use what the module brings', async () => {

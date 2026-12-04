@@ -19,11 +19,11 @@ export async function getCardTree(
   recursive?: boolean,
   includeHidden?: boolean,
 ): ReturnType<typeof ws.queries.runQuery> {
-  const tree = await ws.queries.runQuery(
-    'tree',
-    isSsg ? 'exportedSite' : 'localApp',
-    { cardKey, recursive },
-  );
+  const tree = await ws.queries.runQuery('tree', {
+    context: isSsg ? 'exportedSite' : 'localApp',
+    cardKey,
+    recursive,
+  });
   // The app filters hidden cards from its navigation tree; a static site holds
   // only the exported cards, so the hidden ones only when they are included.
   return isSsg ? exportedTree(tree, { cardKey, includeHidden }) : tree;

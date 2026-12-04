@@ -158,7 +158,7 @@ const wildcardEditKeys: Record<string, string[]> = {
 
 /** The keys an edit may change on a resource type. */
 export function editableKeys(type: string): readonly string[] {
-  return wildcardEditKeys[type] ?? [];
+  return Object.hasOwn(wildcardEditKeys, type) ? wildcardEditKeys[type] : [];
 }
 
 export const ROUTES: Registration[] = [

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { Workspace } from '@cyberismo/data-handler';
+import { resourceNameToString, type Workspace } from '@cyberismo/data-handler';
 import type { ResourceParamsWithCard } from '../../common/validationSchemas.js';
 
 export async function getLogicProgram(
@@ -11,6 +11,6 @@ export async function getLogicProgram(
   if (resource.type === 'cards') {
     return ws.cards.logicProgram(resource.identifier);
   } else {
-    return ws.queries.logicProgram(resource);
+    return ws.queries.logicProgram(resourceNameToString(resource));
   }
 }

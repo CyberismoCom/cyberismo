@@ -10,6 +10,7 @@ import {
   commandTarget,
   commandType,
   hubLocation,
+  pluralResourceType,
   ResourceTypeParser as Parser,
   Resources,
 } from '../lib/args.js';
@@ -163,7 +164,10 @@ export async function removeAction(
     const removed = commandType(type);
     if (Resources.includes(removed)) {
       const note = await onProject(commandOptions, async (ws) => {
-        await ws.resources.remove(commandTarget(type, parameter1!), removed);
+        await ws.resources.remove(
+          commandTarget(type, parameter1!),
+          pluralResourceType(removed),
+        );
         // Card types stop declaring a deleted field type, so the values its
         // cards stored are left in place; nothing else removed here can strand
         // a value that 'clean' would find.

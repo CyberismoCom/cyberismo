@@ -4,7 +4,6 @@
 import type {
   ActorRef,
   AnyResourceContent,
-  Context,
   CreateParamsByType,
   ResourceContent,
   ResourceName,
@@ -16,13 +15,14 @@ import { findCard } from '../domain/cards/index.js';
 import { Validate } from '../domain/validation/index.js';
 import type { Checkout } from '../state/checkout/checkout.js';
 import type { ResourceMap } from '../state/resources/resource-cache.js';
-import { pluralResourceType } from '../state/resources/resource-handler.js';
 import type { ResourcesFrom } from '../state/resources/resources-from.js';
 import {
   createSubject,
+  removeSubject,
   setFieldVisibility,
   type FieldVisibility,
 } from '../domain/resources/index.js';
+import { DHValidationError } from '../shared/exceptions/index.js';
 import {
   getSkill,
   listSkills,
@@ -33,6 +33,7 @@ import { resourceName } from '../shared/utils/resource-utils.js';
 import { read, write } from '../infra/tx/rw-lock.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
 import type { Changes } from './changes.js';
+import type { ContextOption } from './queries.js';
 
 /**
  * Resources of one handle. Writes go through the handle's changes. Holds no
@@ -73,35 +74,21 @@ export class Resources {
     type: T,
     params: CreateParamsByType[T],
   ): Promise<void> {
-    const target = resourceName(
-      name && name.split('/').length === 1
-        ? `${this.checkout.projectPrefix}/${type}/${name}`
-        : name,
-    );
-    if (target.type !== type) {
-      throw new Error(`Resource '${name}' is not of type '${type}'`);
-    }
+    const target = this.qualify(name, type);
     await runWithDefaultCommitMessage(createSubject(type, name), () =>
       this.changes.apply({ kind: 'create', target, params }),
     );
   }
 
   /**
-   * Deletes a resource, with its cascade. `name` is its full resource name,
-   * or its identifier in this project when `type` (singular, e.g.
-   * 'workflow') says which.
+   * Deletes a resource of `type`, with its cascade; `name` is its identifier
+   * in this project or its full resource name.
+   * @throws if `name` names a resource of another type.
    */
-  @write((name, type) => `Remove ${type} ${name}`)
-  public async remove(name: string, type: string): Promise<void> {
-    const parsed = resourceName(name);
-    await this.changes.apply({
-      kind: 'delete',
-      target: {
-        prefix: parsed.prefix || this.checkout.configuration.cardKeyPrefix,
-        type: parsed.type || pluralResourceType(type),
-        identifier: parsed.identifier,
-      },
-    });
+  @write((name, type) => removeSubject(type, name))
+  public async remove(name: string, type: ResourceType): Promise<void> {
+    const target = this.qualify(name, type);
+    await this.changes.apply({ kind: 'delete', target });
   }
 
   /**
@@ -133,10 +120,21 @@ export class Resources {
     );
   }
 
-  /** The resource's validation errors; '' when it is valid. */
+  /**
+   * The resource's validation issues, one message each; none when it is
+   * valid.
+   * @param name Full resource name.
+   */
   @read
-  public async validate(name: ResourceName): Promise<string> {
-    return Validate.getInstance().validateResource(name, this.checkout);
+  public async validate(name: string): Promise<string[]> {
+    const errors = await Validate.getInstance().validateResource(
+      resourceName(name, true),
+      this.checkout,
+    );
+    return errors
+      .split('\n\n')
+      .map((error) => error.trim())
+      .filter((error) => error !== '');
   }
 
   /**
@@ -162,12 +160,18 @@ export class Resources {
     return structuredClone(this.checkout.resources.byType(name, type).show());
   }
 
-  /** The sorted names of the resources of `type`; none if it is no type. */
+  /**
+   * The sorted names of the resources of `type`.
+   * @throws DHValidationError if `type` is no resource type.
+   */
   @read
   public async list(type: string): Promise<string[]> {
-    const func = this.resourceFunctions[type];
-    if (!func) return [];
-    return func().sort();
+    if (!Object.hasOwn(this.resourceFunctions, type)) {
+      throw new DHValidationError(
+        `Unknown resource type '${type}'. Must be one of: ${Object.keys(this.resourceFunctions).join(', ')}`,
+      );
+    }
+    return this.resourceFunctions[type]().sort();
   }
 
   /** Where the resource is used: card keys first, then resource names. */
@@ -194,21 +198,21 @@ export class Resources {
   /** The skills the project's logic programs enable, as copies. */
   @read
   public async skills(
-    options: { cardKey?: string; category?: string } = {},
-    context: Context = 'localApp',
+    options: { cardKey?: string; category?: string } & ContextOption = {},
   ): Promise<SkillSummary[]> {
-    return structuredClone(await listSkills(this.checkout, options, context));
+    const { context = 'localApp', ...filter } = options;
+    return structuredClone(await listSkills(this.checkout, filter, context));
   }
 
   /** An enabled skill with its rendered instructions, as a copy. */
   @read
   public async skill(
     name: string,
-    options: { cardKey?: string } = {},
-    context: Context = 'localApp',
+    options: { cardKey?: string } & ContextOption = {},
   ): Promise<SkillLookupResult> {
+    const { context = 'localApp', ...lookup } = options;
     return structuredClone(
-      await getSkill(this.checkout, name, options, context),
+      await getSkill(this.checkout, name, lookup, context),
     );
   }
 
@@ -222,16 +226,32 @@ export class Resources {
       cardKey?: string;
       skillContent?: string;
       skillQuery?: string;
-    } = {},
-    context: Context = 'localApp',
+    } & ContextOption = {},
   ): Promise<string> {
+    const { context = 'localApp', ...preview } = options;
     const skill = this.checkout.resources.byType(name, 'skills').show();
 
-    if (options.cardKey) {
-      findCard(this.checkout, options.cardKey);
+    if (preview.cardKey) {
+      findCard(this.checkout, preview.cardKey);
     }
 
-    return renderSkillTemplates(this.checkout, skill.content, options, context);
+    return renderSkillTemplates(this.checkout, skill.content, preview, context);
+  }
+
+  // The full name of the resource of `type` that `name` (an identifier in
+  // this project, or a full name) names.
+  private qualify(name: string, type: ResourceType): ResourceName {
+    const target = resourceName(name);
+    if (target.type === '') {
+      target.prefix = this.checkout.projectPrefix;
+      target.type = type;
+    }
+    if (target.type !== type) {
+      throw new DHValidationError(
+        `Resource '${name}' is not of type '${type}'`,
+      );
+    }
+    return target;
   }
 
   // Fetch resource names as a list

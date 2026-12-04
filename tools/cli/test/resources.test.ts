@@ -182,14 +182,14 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
   [
     'remove cardType c',
     'resources.remove',
-    ['c', 'cardType'],
+    ['c', 'cardTypes'],
     undefined,
     'Done',
   ],
   [
     'remove test/workflows/w',
     'resources.remove',
-    ['test/workflows/w', 'workflow'],
+    ['test/workflows/w', 'workflows'],
     undefined,
     'Done',
   ],

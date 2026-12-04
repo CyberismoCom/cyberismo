@@ -98,14 +98,14 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
   [
     `calc run ${programFile}`,
     'queries.runLogicProgram',
-    ['a.', 'commandLine'],
+    ['a.', { context: 'commandLine' }],
     { results: [] },
     json({ results: [] }),
   ],
   [
     `calc run ${programFile} -c exportedSite`,
     'queries.runLogicProgram',
-    ['a.', 'exportedSite'],
+    ['a.', { context: 'exportedSite' }],
     { results: [] },
     json({ results: [] }),
   ],

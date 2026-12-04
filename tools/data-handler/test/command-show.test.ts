@@ -10,7 +10,6 @@ import { join } from 'node:path';
 
 import { type Workspace } from '../src/api/workspace.js';
 import { copyDir } from '../src/shared/utils/file-utils.js';
-import { resourceName } from '../src/shared/utils/resource-utils.js';
 import { getTestBaseDir, getTestProject } from './helpers/test-utils.js';
 import { Cards } from '../src/api/cards.js';
 import { SYSTEM_ACTOR } from '../src/infra/tx/tx-record.js';
@@ -308,7 +307,6 @@ describe('show', () => {
     const results = await ws.queries.runReport(
       parameters.name,
       parameters.parameters,
-      'localApp',
     );
     expect(results).not.toBeUndefined();
     expect(results).to.include('xref');
@@ -322,7 +320,7 @@ describe('show', () => {
     };
     await checkoutOf(ws).calculationEngine.generate();
     await expect(
-      ws.queries.runReport(parameters.name, { cardKey: 'wrong' }, 'localApp'),
+      ws.queries.runReport(parameters.name, { cardKey: 'wrong' }),
     ).rejects.toThrow(`Report 'decision/reports/wrongReport' does not exist`);
   });
 
@@ -356,7 +354,7 @@ describe('show', () => {
 
   it('showLogicProgram (success)', async () => {
     const resourceNameStr = 'decision/cardTypes/decision';
-    const result = await ws.queries.logicProgram(resourceName(resourceNameStr));
+    const result = await ws.queries.logicProgram(resourceNameStr);
     expect(result).not.toBeUndefined();
     expect(result).to.be.a('string');
   });
@@ -364,9 +362,7 @@ describe('show', () => {
   it('showLogicProgram - resource does not exist', async () => {
     const resourceNameStr = 'decision/cardTypes/nonexistent';
 
-    await expect(
-      ws.queries.logicProgram(resourceName(resourceNameStr)),
-    ).rejects.toThrow(
+    await expect(ws.queries.logicProgram(resourceNameStr)).rejects.toThrow(
       `Resource 'decision/cardTypes/nonexistent' does not exist in the project`,
     );
   });
