@@ -80,16 +80,38 @@ describe('changeset store and step journal', () => {
 
   it('adopts a pending step only when its commit landed', async () => {
     const journal = ChangeSetStore.of(dir, '').journal('abcd1234');
-    expect(await journal.adopt(HEAD, PARENT)).toBe(false);
+    // Git keeps whole seconds, in the author's time zone.
+    const landed = {
+      commit: HEAD,
+      parent: PARENT,
+      date: '2026-01-02T05:04:05+02:00',
+    };
+    expect(await journal.adopt(landed)).toBe(false);
 
     await journal.prepare(pending);
-    expect(await journal.adopt(PARENT, undefined)).toBe(false);
+    expect(await journal.adopt({ commit: PARENT, date: pending.at })).toBe(
+      false,
+    );
     expect(await journal.pending()).toBeUndefined();
     expect(await journal.commits()).toEqual([]);
 
     await journal.prepare(pending);
-    expect(await journal.adopt(HEAD, PARENT)).toBe(true);
+    expect(await journal.adopt(landed)).toBe(true);
     expect(await journal.step(HEAD)).toEqual({ ...pending, commit: HEAD });
+    expect(await journal.pending()).toBeUndefined();
+  });
+
+  it('does not adopt a step for a commit made at another time', async () => {
+    const journal = ChangeSetStore.of(dir, '').journal('abcd1234');
+    await journal.prepare(pending);
+    expect(
+      await journal.adopt({
+        commit: HEAD,
+        parent: PARENT,
+        date: '2026-01-02T03:09:00Z',
+      }),
+    ).toBe(false);
+    expect(await journal.commits()).toEqual([]);
     expect(await journal.pending()).toBeUndefined();
   });
 
@@ -98,7 +120,9 @@ describe('changeset store and step journal', () => {
     await journal.prepare(pending);
     await journal.commit(HEAD);
     await journal.prepare({ ...pending, id: 'other' });
-    expect(await journal.adopt(HEAD, PARENT)).toBe(false);
+    expect(
+      await journal.adopt({ commit: HEAD, parent: PARENT, date: pending.at }),
+    ).toBe(false);
     expect((await journal.step(HEAD))?.id).toBe('step-1');
   });
 });

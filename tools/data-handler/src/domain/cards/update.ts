@@ -296,6 +296,73 @@ export async function removeLabel(
 }
 
 /**
+ * The ends of a link, as the link functions route it.
+ */
+export interface LinkEnds {
+  /** The card that stores the link. */
+  cardKey: string;
+  /** The other end: a card key, or an external item as 'connector:itemKey'. */
+  other: string;
+  /** Direction of a link to an external item; unset between two cards. */
+  direction?: 'outbound' | 'inbound';
+}
+
+/**
+ * Routes a link between two cards, or between a card and an external item.
+ * A card-to-card link is stored on its source. A link to an external item
+ * is stored on the card; without a direction, the order of the arguments
+ * settles it: a card before the item links outbound, after it inbound.
+ * @param source Source of the link: a card key or an external item.
+ * @param destination Destination of the link: a card key or an external item.
+ * @param direction Direction of a link to an external item, if given.
+ */
+export function linkEnds(
+  source: string,
+  destination: string,
+  direction?: 'outbound' | 'inbound',
+): LinkEnds {
+  if (isExternalItemKey(destination)) {
+    return {
+      cardKey: source,
+      other: destination,
+      direction: direction ?? 'outbound',
+    };
+  }
+  if (isExternalItemKey(source)) {
+    return {
+      cardKey: destination,
+      other: source,
+      direction: direction ?? 'inbound',
+    };
+  }
+  return { cardKey: source, other: destination };
+}
+
+/**
+ * Which external links of a card a removal takes away: those to the item in
+ * the direction, of any link type and description that it is not given.
+ * @param externalItem The external item, as 'connector:itemKey'.
+ * @param direction Direction of the link.
+ * @param linkType Link type, if given.
+ * @param linkDescription Link description, if given.
+ */
+export function externalLinkMatcher(
+  externalItem: string,
+  direction: 'outbound' | 'inbound',
+  linkType?: string,
+  linkDescription?: string,
+): (link: ExternalLink) => boolean {
+  const [connector, ...rest] = externalItem.split(':');
+  const externalItemKey = rest.join(':');
+  return (link) =>
+    link.connector === connector &&
+    link.externalItemKey === externalItemKey &&
+    link.direction === direction &&
+    (!linkType || link.linkType === linkType) &&
+    (!linkDescription || link.linkDescription === linkDescription);
+}
+
+/**
  * Creates a link between two cards, or between a card and an external item.
  * Target can be external using format "connector:itemKey" (e.g., "jira:PROJECT-1032").
  * @param cardKey The card key making the request
@@ -325,18 +392,14 @@ export async function addLink(
     );
   }
 
-  if (isExternalSource || isExternalDestination) {
-    const cardKey = isExternalDestination ? source : destination;
-    const externalItem = isExternalDestination ? destination : source;
-    // Use provided direction, or auto-detect from argument order
-    const effectiveDirection =
-      direction ?? (isExternalDestination ? 'outbound' : 'inbound');
+  const ends = linkEnds(source, destination, direction);
+  if (ends.direction) {
     return createExternalLink(
       checkout,
-      cardKey,
-      externalItem,
+      ends.cardKey,
+      ends.other,
       linkType,
-      effectiveDirection,
+      ends.direction,
       linkDescription,
     );
   }
@@ -558,17 +621,13 @@ export async function removeLink(
     );
   }
 
-  if (isExternalDestination || isExternalSource) {
-    const cardKey = isExternalDestination ? source : destination;
-    const externalItem = isExternalDestination ? destination : source;
-    // Use provided direction, or auto-detect from argument order
-    const effectiveDirection =
-      direction ?? (isExternalDestination ? 'outbound' : 'inbound');
+  const ends = linkEnds(source, destination, direction);
+  if (ends.direction) {
     return removeExternalLink(
       checkout,
-      cardKey,
-      externalItem,
-      effectiveDirection,
+      ends.cardKey,
+      ends.other,
+      ends.direction,
       linkType,
       linkDescription,
     );
@@ -650,12 +709,12 @@ async function removeExternalLink(
 
   const card = findCard(checkout, cardKey);
 
-  const matches = (l: ExternalLink) =>
-    l.connector === connector &&
-    l.externalItemKey === externalItemKey &&
-    l.direction === direction &&
-    (!linkType || l.linkType === linkType) &&
-    (!linkDescription || l.linkDescription === linkDescription);
+  const matches = externalLinkMatcher(
+    externalItem,
+    direction,
+    linkType,
+    linkDescription,
+  );
 
   const extLink = card.metadata?.externalLinks?.find(matches);
 

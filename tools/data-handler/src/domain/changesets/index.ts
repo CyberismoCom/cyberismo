@@ -3,19 +3,5 @@
 
 /** The door of this domain: api/ imports it only through here. */
 
-export {
-  OPS,
-  toJson,
-  type OpOutcome,
-  type OpPlan,
-  type OpSpec,
-} from './plan.js';
-export {
-  canonicalJson,
-  cardSlot,
-  linkSlot,
-  resourceSlot,
-  settingsSlot,
-  templateCardsSlot,
-  type CardPart,
-} from './slot-ids.js';
+export { OPS, type OpSpec } from './plan.js';
+export { cardSlot } from './slot-ids.js';

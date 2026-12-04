@@ -48,6 +48,11 @@ export interface TreeEntry {
 // A full object id: SHA-1 or SHA-256.
 const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
+/** Whether `value` is a full object id: SHA-1 or SHA-256, in lower case. */
+export function isObjectId(value: string): boolean {
+  return OBJECT_ID.test(value);
+}
+
 // A 'cat-file --batch' name of a project file at a commit. The batch takes
 // paths from the repository root: 'prefix' is the project's folder in it.
 function specOf(prefix: string, ref: string, path: string): string {
@@ -92,6 +97,29 @@ export class GitHistory {
         `${ref}^{commit}`,
       ])
     ).trim();
+  }
+
+  /**
+   * The first parent and the author date of a commit.
+   * @param commit Commit to read.
+   * @returns parent: undefined for a root commit; date: the author date, in
+   *   strict ISO 8601. Throws if there is no such commit.
+   */
+  async parentAndDate(
+    commit: string,
+  ): Promise<{ parent?: string; date: string }> {
+    const output = await this.git.raw([
+      'log',
+      '-1',
+      '--format=%P%x1f%aI',
+      '--no-show-signature',
+      '--end-of-options',
+      commit,
+      '--',
+    ]);
+    const [parents, date] = output.trim().split('\x1f');
+    const [parent] = parents.split(' ').filter((sha) => sha !== '');
+    return { parent, date };
   }
 
   /**
@@ -218,7 +246,7 @@ export class GitHistory {
    * @returns the content as stored. Throws if there is no blob with that id.
    */
   async readBlob(oid: string): Promise<Buffer> {
-    if (!OBJECT_ID.test(oid)) {
+    if (!isObjectId(oid)) {
       throw new Error(`Not an object id: '${oid}'`);
     }
     const [bytes] = await this.readBlobs([oid]);

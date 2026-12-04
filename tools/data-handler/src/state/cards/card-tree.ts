@@ -378,6 +378,15 @@ export class CardTree {
   }
 
   /**
+   * The keys of a card and all its descendants, parents before children.
+   * @param cardKey Card key whose subtree to return.
+   * @returns the keys; none when the tree does not hold the card.
+   */
+  public subtreeKeysOf(cardKey: string): string[] {
+    return this.subtreeOf(cardKey).map((card) => card.key);
+  }
+
+  /**
    * Whether the tree holds a card.
    * @param cardKey Card key to check.
    */

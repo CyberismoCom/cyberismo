@@ -18,5 +18,4 @@ export type { ReplayStep } from './changes/replay/replay.js';
 export {
   ResourceMutations,
   createSubject,
-  normalizedMutation,
 } from './changes/resource-mutations.js';

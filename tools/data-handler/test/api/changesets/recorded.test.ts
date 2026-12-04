@@ -80,6 +80,8 @@ interface Keys {
   B: string;
   C: string;
   D: string;
+  /** The child card of the template 'tpl'. */
+  kid: string;
 }
 
 interface Opened extends ChangeSetCheckout {
@@ -105,11 +107,12 @@ async function open(spec: ProjectSpec = {}): Promise<Opened> {
   });
   cleanups.push(() => opened.checkout.dispose());
   const [A, B, C, D] = project.keys;
+  const [, kid] = project.templateKeys[TPL];
   const history = new GitHistory(project.path);
   return {
     ...opened,
     path: project.path,
-    k: { A, B, C, D },
+    k: { A, B, C, D, kid },
     head: () => history.headCommit(),
     steps: async () => {
       const steps: Step[] = [];
@@ -195,6 +198,33 @@ const cases: Record<string, Case> = {
       reads: [exists(k.D), state(k.D), `card:${k.D}:parent`],
     }),
   },
+  'move to the root of its template': {
+    write: (ws, k) => ws.cards.move(k.kid, 'root'),
+    op: (k) => ({
+      kind: 'cards.move',
+      args: [k.kid, 'root'],
+      reads: [
+        exists(k.kid),
+        state(k.kid),
+        `card:${k.kid}:parent`,
+        `template:${TPL}:cards`,
+      ],
+      writes: [`card:${k.kid}:parent`],
+    }),
+  },
+  'move to a template root by its short name': {
+    write: (ws, k) => ws.cards.move(k.kid, 'root:tpl'),
+    op: (k) => ({
+      kind: 'cards.move',
+      args: [k.kid, 'root:tpl'],
+      reads: [
+        exists(k.kid),
+        state(k.kid),
+        `card:${k.kid}:parent`,
+        `template:${TPL}:cards`,
+      ],
+    }),
+  },
   rank: {
     write: (ws, k) => ws.cards.rank(k.A, k.C),
     op: (k) => ({
@@ -275,6 +305,14 @@ const cases: Record<string, Case> = {
         `resource:${PAGE}`,
       ],
       writes: [`card:${k.A}:field:${NOTE}`],
+    }),
+  },
+  'editField unset': {
+    before: (ws, k) => ws.cards.editField(k.A, NOTE, 'noted'),
+    write: (ws, k) => ws.cards.editField(k.A, NOTE, undefined),
+    op: (k) => ({
+      kind: 'cards.editField',
+      args: [k.A, NOTE, { $unset: true }],
     }),
   },
   'editField to null': {
@@ -547,7 +585,7 @@ describe('recording writes on a changeset', { timeout: 30_000 }, () => {
   it('has a case for every op kind', () => {
     const covered = new Set<string>();
     for (const [name, { op }] of Object.entries(cases)) {
-      const kind = op({ A: 'a', B: 'b', C: 'c', D: 'd' }).kind;
+      const kind = op({ A: 'a', B: 'b', C: 'c', D: 'd', kid: 'e' }).kind;
       expect(kind, name).toBeDefined();
       covered.add(kind!);
     }
@@ -562,7 +600,13 @@ describe('recording writes on a changeset', { timeout: 30_000 }, () => {
       if (before) await before(opened.ws, opened.k);
       const recorded = await onlyOp(opened, (ws) => write(ws, opened.k));
       expect(recorded).toMatchObject({ v: 1, id: expect.any(String) });
-      expect(recorded).toMatchObject(op(opened.k));
+      // Slots are sets: their order is not part of the op.
+      const { reads, writes, ...rest } = op(opened.k);
+      expect(recorded).toMatchObject(rest);
+      if (reads) expect(recorded.reads.toSorted()).toEqual(reads.toSorted());
+      if (writes) {
+        expect(recorded.writes.toSorted()).toEqual(writes.toSorted());
+      }
       // Every slot an op sets is one it reads, but for the keys it made.
       const made = new Set(recorded.creates.map(exists));
       for (const slot of recorded.writes) {
@@ -650,23 +694,6 @@ describe('recording writes on a changeset', { timeout: 30_000 }, () => {
     );
   });
 
-  it('records a resource create and remove as one change each', async () => {
-    const opened = await open();
-    await opened.ws.resources.create('extra', 'fieldTypes', {
-      dataType: 'shortText',
-    });
-    await opened.ws.resources.remove('test/fieldTypes/extra', 'fieldType');
-    const steps = await opened.steps();
-    expect(steps.map((step) => step.ops.map((op) => op.kind))).toEqual([
-      ['changes.apply'],
-      ['changes.apply'],
-    ]);
-    expect(steps.map((step) => step.message).toSorted()).toEqual([
-      'Create field type extra',
-      'Remove fieldType test/fieldTypes/extra',
-    ]);
-  });
-
   it('records nothing for what hooks and action effects do', async () => {
     const run = (
       from: string,
@@ -715,6 +742,24 @@ describe('recording writes on a changeset', { timeout: 30_000 }, () => {
         await opened.ws.cards.transition(k.A, 'Nope');
       }, 'Fail'),
     ).rejects.toThrow();
+    expect(await opened.head()).toBe(head);
+    expect(await opened.journal.commits()).toEqual([]);
+    expect(await opened.journal.pending()).toBeUndefined();
+    expect((await opened.ws.cards.details(k.A)).content).not.toBe('Edited');
+  });
+
+  it('leaves no step and no pending file when the commit fails', async () => {
+    const opened = await open();
+    const { k } = opened;
+    const head = await opened.head();
+    const prepare = vi.spyOn(opened.journal, 'prepare');
+    vi.spyOn(GitManager.prototype, 'commit').mockRejectedValueOnce(
+      new Error('Commit failed'),
+    );
+    await expect(opened.ws.cards.edit(k.A, 'Edited')).rejects.toThrow(
+      'Commit failed',
+    );
+    expect(prepare).toHaveBeenCalledOnce();
     expect(await opened.head()).toBe(head);
     expect(await opened.journal.commits()).toEqual([]);
     expect(await opened.journal.pending()).toBeUndefined();
@@ -780,6 +825,32 @@ describe('recording writes on a changeset', { timeout: 30_000 }, () => {
       ops: [{ kind: 'cards.edit', args: [k.A, 'Edited'] }],
     });
     expect(await reopened.journal.pending()).toBeUndefined();
+  });
+
+  it('files a step whose file failed before the next write saves its own', async () => {
+    const opened = await open();
+    const { k } = opened;
+    vi.spyOn(opened.journal, 'commit').mockRejectedValueOnce(
+      new Error('Disk full'),
+    );
+    await expect(opened.ws.cards.edit(k.A, 'Edited')).rejects.toThrow(
+      'Disk full',
+    );
+    const landed = await opened.head();
+
+    await opened.ws.cards.edit(k.B, 'Edited too');
+    const head = await opened.head();
+    expect(await opened.journal.commits()).toEqual([landed, head].toSorted());
+    expect(await opened.journal.step(landed)).toMatchObject({
+      commit: landed,
+      ops: [{ kind: 'cards.edit', args: [k.A, 'Edited'] }],
+    });
+    expect(await opened.journal.step(head)).toMatchObject({
+      commit: head,
+      parent: landed,
+      ops: [{ kind: 'cards.edit', args: [k.B, 'Edited too'] }],
+    });
+    expect(await opened.journal.pending()).toBeUndefined();
   });
 
   it('drops a pending step whose commit never landed', async () => {

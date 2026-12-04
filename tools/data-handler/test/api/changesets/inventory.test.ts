@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { Cards } from '../../../src/api/cards.js';
 import { Changes } from '../../../src/api/changes.js';
-import { BLOCKED, RECORDED } from '../../../src/api/changesets/recorded.js';
+import { RECORDED } from '../../../src/api/changesets/recorded.js';
 import { Clean } from '../../../src/api/clean.js';
 import { PrefixRename } from '../../../src/api/directory/rename-project.js';
 import { Export } from '../../../src/api/export.js';
@@ -15,6 +15,7 @@ import { Render } from '../../../src/api/render.js';
 import { Resources } from '../../../src/api/resources.js';
 import { Hubs, Settings } from '../../../src/api/settings.js';
 import { Versions } from '../../../src/api/versions.js';
+import { BLOCKED } from '../../../src/infra/changesets/blocked.js';
 import { WRITE } from '../../../src/infra/tx/rw-lock.js';
 import { methodTags } from '../../../src/shared/utils/method-tags.js';
 import { Fetch } from '../../../src/state/checkout/hub-store.js';

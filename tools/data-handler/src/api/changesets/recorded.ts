@@ -10,8 +10,6 @@ import { tagMethod } from '../../shared/utils/method-tags.js';
 import { KeyTape } from '../../state/cards/card-keys.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
 
-export { BLOCKED, notInChangeSet } from '../../infra/changesets/blocked.js';
-
 /** Tag of a method that a changeset records; see methodTags(). */
 export const RECORDED = Symbol('recorded');
 

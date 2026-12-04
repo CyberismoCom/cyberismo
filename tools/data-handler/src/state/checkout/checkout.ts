@@ -241,7 +241,8 @@ export class Checkout {
       });
 
       // A failed write leaves no step. If its commit landed all the same,
-      // the pending step is kept for the next open to adopt.
+      // the pending step is kept for the next write, or the next open, to
+      // adopt.
       if (changeSet) {
         this.lock.onWriteError(async (_error, tx) => {
           if (!tx.commit) {
@@ -343,6 +344,9 @@ export class Checkout {
     if (changeSet.gate && frame?.pass !== changeSet.gate.token) {
       throw new ChangeSetBusyError(changeSet.id, changeSet.gate.doing);
     }
+    // A step that an earlier write left pending, because its file failed
+    // after its commit, is filed before this write saves its own.
+    await this.adoptStep(changeSet);
     if (!frame?.pass && (await this.gitManager.hasUncommittedChanges())) {
       throw new ChangeSetUnrecordedError(changeSet.id, {
         dirty: true,
@@ -364,21 +368,20 @@ export class Checkout {
       identity: tx.identity,
       at: tx.at.toISOString(),
       message: tx.message ?? 'Autocommit',
-      schemaVersion: this.settings.schemaVersion ?? SCHEMA_VERSION,
+      // Open refuses a project on any other schema version.
+      schemaVersion: SCHEMA_VERSION,
       ops: tx.ops,
     });
   }
 
   // Files a step whose commit landed before its file did.
   private async adoptStep(changeSet: ChangeSetBinding) {
-    const head = await this.gitHistory.headCommit();
-    let parent: string | undefined;
-    try {
-      parent = await this.gitHistory.resolveRef(`${head}^`);
-    } catch {
-      // A root commit has no parent.
+    if (!(await changeSet.journal.pending())) {
+      return;
     }
-    await changeSet.journal.adopt(head, parent);
+    const commit = await this.gitHistory.headCommit();
+    const { parent, date } = await this.gitHistory.parentAndDate(commit);
+    await changeSet.journal.adopt({ commit, parent, date });
   }
 
   // Records a tree mutation into the write running it, and into the op

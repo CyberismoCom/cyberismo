@@ -67,6 +67,27 @@ export async function readJsonFile(file: string) {
 }
 
 /**
+ * Reads a JSON file that may be missing.
+ * @param file file name (and path) to read.
+ * @returns Parsed JSON content; undefined when there is no file.
+ * @throws if the file cannot be read, or is not a JSON file.
+ */
+export async function readJsonFileIfExists<T>(
+  file: string,
+): Promise<T | undefined> {
+  let raw: string;
+  try {
+    raw = await readFile(file, { encoding: 'utf-8' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
+    throw error;
+  }
+  return JSON.parse(raw) as T;
+}
+
+/**
  * Reads ADOC file.
  * @param file file name (and path) to read.
  * @returns ADOC file content.

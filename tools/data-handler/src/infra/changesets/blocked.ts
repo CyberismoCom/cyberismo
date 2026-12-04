@@ -10,14 +10,18 @@ export const BLOCKED = Symbol('blocked');
 // Whether the instance works on a changeset's checkout.
 function onChangeSet(instance: object): boolean {
   const { checkout } = instance as { checkout?: { changeSet?: unknown } };
-  return checkout?.changeSet !== undefined;
+  if (!checkout) {
+    throw new Error('@notInChangeSet: the instance has no checkout');
+  }
+  return checkout.changeSet !== undefined;
 }
 
 /**
  * Refuses the method on a changeset: it throws ChangeSetBlockedError when
  * the instance's checkout is a changeset's, before anything else runs. Put
  * it above `@write`, so the refusal comes before the lock and the write's
- * record. The class must have a `checkout` property.
+ * record. The class must have a `checkout` property; without one, the
+ * method throws.
  * @param operation Name of the operation, for the error.
  */
 export function notInChangeSet<

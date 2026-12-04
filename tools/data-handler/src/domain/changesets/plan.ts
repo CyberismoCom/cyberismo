@@ -12,12 +12,16 @@ import type {
   SlotId,
 } from '@cyberismo/model';
 import { GitRepository } from '../../infra/git/git-repository.js';
-import { isExternalItemKey } from '../../shared/utils/card-utils.js';
 import { parseCsv } from '../../shared/utils/csv.js';
 import { resourceNameToString } from '../../shared/utils/resource-utils.js';
 import { ROOT } from '../../shared/utils/constants.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import { rankAtNeighbour } from '../cards/move.js';
+import {
+  externalLinkMatcher,
+  linkEnds,
+  type LinkEnds,
+} from '../cards/update.js';
 import { normalizedMutation } from '../resources/changes/resource-mutations.js';
 import {
   cardSlot,
@@ -80,27 +84,17 @@ export function toJson(value: unknown): JsonValue {
   return value === undefined ? null : JSON.parse(JSON.stringify(value));
 }
 
-// The tree that holds a card, if any does.
-function treeOf(checkout: Checkout, cardKey: string) {
-  return checkout.keyRegistry.ownerOf(cardKey);
-}
-
 // Metadata of a card, if the card exists.
 function metadataOf(checkout: Checkout, cardKey: string) {
-  return treeOf(checkout, cardKey)?.card(cardKey).metadata;
+  return checkout.keyRegistry.ownerOf(cardKey)?.card(cardKey).metadata;
 }
 
-// A card and every card under it, parents first.
-function subtreeOf(checkout: Checkout, cardKey: string): string[] {
-  const tree = treeOf(checkout, cardKey);
-  if (!tree) {
-    return [];
-  }
-  const keys = [cardKey];
-  for (let index = 0; index < keys.length; index++) {
-    keys.push(...tree.childrenOf(keys[index]));
-  }
-  return keys;
+// The slot of a template's cards, by the template's full name, whatever
+// name the call gave.
+function templateSlot(checkout: Checkout, templateName: string): SlotId {
+  return templateCardsSlot(
+    checkout.templateResource(templateName)?.fullName ?? templateName,
+  );
 }
 
 // The slots a move to `destination` is based on, besides the card's parent.
@@ -111,14 +105,14 @@ function destinationSlots(
 ): SlotId[] {
   if (destination === ROOT) {
     // The root of the card's own container.
-    const tree = treeOf(checkout, source);
+    const tree = checkout.keyRegistry.ownerOf(source);
     return tree?.kind === 'template' ? [templateCardsSlot(tree.name)] : [];
   }
   if (destination === 'root:project') {
     return [];
   }
   if (destination.startsWith('root:')) {
-    return [templateCardsSlot(destination.slice('root:'.length))];
+    return [templateSlot(checkout, destination.slice('root:'.length))];
   }
   return [cardSlot(destination, 'exists')];
 }
@@ -157,82 +151,24 @@ function cardPlan(
   return { kind, args, cards: [cardKey], reads: slots, writes: slots };
 }
 
-// A link between a card and a card or an external item: the card that
-// stores it, and its slot.
-function linkOf(
-  source: string,
-  destination: string,
+// The slot of a link, as the card that stores it holds it.
+function linkSlotOf(
+  ends: LinkEnds,
   linkType: string,
   description: string,
-  direction: 'outbound' | 'inbound' | undefined,
-): { card: string; slot: SlotId; other?: string } {
-  if (isExternalItemKey(destination)) {
-    return (direction ?? 'outbound') === 'outbound'
-      ? {
-          card: source,
-          slot: linkSlot(source, linkType, destination, description),
-        }
-      : {
-          card: source,
-          slot: linkSlot(destination, linkType, source, description),
-        };
-  }
-  if (isExternalItemKey(source)) {
-    return (direction ?? 'inbound') === 'outbound'
-      ? {
-          card: destination,
-          slot: linkSlot(destination, linkType, source, description),
-        }
-      : {
-          card: destination,
-          slot: linkSlot(source, linkType, destination, description),
-        };
-  }
-  return {
-    card: source,
-    slot: linkSlot(source, linkType, destination, description),
-    other: destination,
-  };
+): SlotId {
+  return ends.direction === 'inbound'
+    ? linkSlot(ends.other, linkType, ends.cardKey, description)
+    : linkSlot(ends.cardKey, linkType, ends.other, description);
 }
 
-// The direction of an external link, as the link functions settle it.
-function externalDirection(
-  source: string,
-  destination: string,
-  direction: 'outbound' | 'inbound' | undefined,
-): 'outbound' | 'inbound' | null {
-  if (isExternalItemKey(destination) === isExternalItemKey(source)) {
-    return null;
-  }
-  return direction ?? (isExternalItemKey(destination) ? 'outbound' : 'inbound');
-}
-
-// The external links a removal takes away: it matches any link type and
-// description that it is not given.
-function removedExternalLinks(
-  checkout: Checkout,
-  cardKey: string,
-  externalItem: string,
-  direction: 'outbound' | 'inbound',
-  linkType: string | undefined,
-  description: string | undefined,
-): SlotId[] {
-  const [connector, ...rest] = externalItem.split(':');
-  const externalItemKey = rest.join(':');
-  return (metadataOf(checkout, cardKey)?.externalLinks ?? [])
-    .filter(
-      (link) =>
-        link.connector === connector &&
-        link.externalItemKey === externalItemKey &&
-        link.direction === direction &&
-        (!linkType || link.linkType === linkType) &&
-        (!description || link.linkDescription === description),
-    )
-    .map((link) =>
-      direction === 'outbound'
-        ? linkSlot(cardKey, link.linkType, externalItem, link.linkDescription)
-        : linkSlot(externalItem, link.linkType, cardKey, link.linkDescription),
-    );
+// The slots of the links an op on a link based itself on: the link, and
+// the card at its other end, if that is a card.
+function linkReads(ends: LinkEnds, links: SlotId[]): SlotId[] {
+  return [
+    ...links,
+    ...(ends.direction ? [] : [cardSlot(ends.other, 'exists')]),
+  ];
 }
 
 // The templates that the rows of a CSV text name, each once. A text that
@@ -361,9 +297,9 @@ export const OPS = {
       args: [cardKey],
       cards: [cardKey],
       reads: [cardSlot(cardKey, 'subtree')],
-      writes: subtreeOf(checkout, cardKey).map((key) =>
-        cardSlot(key, 'exists'),
-      ),
+      writes: (
+        checkout.keyRegistry.ownerOf(cardKey)?.subtreeKeysOf(cardKey) ?? []
+      ).map((key) => cardSlot(key, 'exists')),
     })),
     addLabel: spec<[cardKey: string, label: string]>(
       (_checkout, [cardKey, label]) =>
@@ -390,13 +326,8 @@ export const OPS = {
         direction?: 'outbound' | 'inbound',
       ]
     >((_checkout, [source, destination, linkType, description, direction]) => {
-      const link = linkOf(
-        source,
-        destination,
-        linkType,
-        description ?? '',
-        direction,
-      );
+      const ends = linkEnds(source, destination, direction);
+      const slot = linkSlotOf(ends, linkType, description ?? '');
       return {
         kind: 'cards.addLink',
         args: [
@@ -406,16 +337,14 @@ export const OPS = {
           description ?? null,
           direction ?? null,
         ],
-        cards: [link.card],
-        reads: [
-          link.slot,
-          ...(link.other ? [cardSlot(link.other, 'exists')] : []),
-        ],
-        writes: [link.slot],
+        cards: [ends.cardKey],
+        reads: linkReads(ends, [slot]),
+        writes: [slot],
       };
     }),
     // The direction of an external link is settled now, from the order of
-    // the arguments, as the removal does.
+    // the arguments, as the removal does. A removal of an external link
+    // takes away every link that matches it.
     removeLink: spec<
       [
         source: string,
@@ -425,27 +354,25 @@ export const OPS = {
         direction?: 'outbound' | 'inbound',
       ]
     >((checkout, [source, destination, linkType, description, direction]) => {
-      const resolved = externalDirection(source, destination, direction);
-      const link = linkOf(
-        source,
-        destination,
-        linkType ?? '',
-        description ?? '',
-        resolved ?? undefined,
-      );
-      const external = isExternalItemKey(destination) ? destination : source;
-      const removed =
-        resolved === null
-          ? []
-          : removedExternalLinks(
-              checkout,
-              link.card,
-              external,
-              resolved,
-              linkType,
-              description,
-            );
-      const slots = removed.length > 0 ? removed : [link.slot];
+      const ends = linkEnds(source, destination, direction);
+      const removed = ends.direction
+        ? (metadataOf(checkout, ends.cardKey)?.externalLinks ?? [])
+            .filter(
+              externalLinkMatcher(
+                ends.other,
+                ends.direction,
+                linkType,
+                description,
+              ),
+            )
+            .map((link) =>
+              linkSlotOf(ends, link.linkType, link.linkDescription ?? ''),
+            )
+        : [];
+      const slots =
+        removed.length > 0
+          ? removed
+          : [linkSlotOf(ends, linkType ?? '', description ?? '')];
       return {
         kind: 'cards.removeLink',
         args: [
@@ -453,13 +380,10 @@ export const OPS = {
           destination,
           linkType ?? null,
           description ?? null,
-          resolved,
+          ends.direction ?? null,
         ],
-        cards: [link.card],
-        reads: [
-          ...slots,
-          ...(link.other ? [cardSlot(link.other, 'exists')] : []),
-        ],
+        cards: [ends.cardKey],
+        reads: linkReads(ends, slots),
         writes: slots,
       };
     }),
@@ -503,25 +427,27 @@ export const OPS = {
     // The cards it creates are known only once it ran; the recorder adds
     // their `exists` slots.
     create: spec<[templateName: string, parentCardKey?: string]>(
-      (_checkout, [templateName, parentCardKey]) => ({
+      (checkout, [templateName, parentCardKey]) => ({
         kind: 'cards.create',
         args: [templateName, parentCardKey ?? null],
         cards: [],
         reads: [
           ...(parentCardKey ? [cardSlot(parentCardKey, 'exists')] : []),
-          templateCardsSlot(templateName),
+          templateSlot(checkout, templateName),
         ],
         writes: [],
       }),
     ),
     importCsv: spec<[csv: string, parentCardKey?: string]>(
-      (_checkout, [csv, parentCardKey]) => ({
+      (checkout, [csv, parentCardKey]) => ({
         kind: 'cards.importCsv',
         args: [csv, parentCardKey ?? null],
         cards: [],
         reads: [
           ...(parentCardKey ? [cardSlot(parentCardKey, 'exists')] : []),
-          ...csvTemplates(csv).map(templateCardsSlot),
+          ...csvTemplates(csv).map((template) =>
+            templateSlot(checkout, template),
+          ),
         ],
         writes: [],
       }),

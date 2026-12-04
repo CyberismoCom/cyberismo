@@ -1,22 +1,23 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { readdir } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { writeJsonFile } from 'write-json-file';
 
 import type { Step } from '@cyberismo/model';
-import { readJson, removeFile, writeJsonAtomic } from './json-files.js';
+import { readJsonFileIfExists } from '../../shared/utils/json.js';
+import { isObjectId } from '../git/git-history.js';
 
 /** A step whose commit has not been made yet. */
 export type PendingStep = Omit<Step, 'commit'>;
 
-// A full commit SHA (SHA-1 or SHA-256), the only thing a step file is named by.
-const COMMIT_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 const PENDING = 'pending.json';
 const STEPS = 'steps';
 
+// A step file is named by a full commit SHA and nothing else.
 function assertCommit(sha: string) {
-  if (!COMMIT_SHA.test(sha)) {
+  if (!isObjectId(sha)) {
     throw new Error(`Not a full commit SHA: '${sha}'`);
   }
 }
@@ -51,12 +52,12 @@ export class StepJournal {
    * @param step The step, without its commit.
    */
   public async prepare(step: PendingStep): Promise<void> {
-    await writeJsonAtomic(this.pendingPath, step);
+    await writeJsonFile(this.pendingPath, step, { indent: 2 });
   }
 
   /** The step of the write in flight, if one is saved. */
   public async pending(): Promise<PendingStep | undefined> {
-    return readJson<PendingStep>(this.pendingPath);
+    return readJsonFileIfExists<PendingStep>(this.pendingPath);
   }
 
   /**
@@ -70,13 +71,17 @@ export class StepJournal {
     if (!pending) {
       throw new Error('No pending step to file');
     }
-    await writeJsonAtomic(this.stepPath(sha), { ...pending, commit: sha });
+    await writeJsonFile(
+      this.stepPath(sha),
+      { ...pending, commit: sha },
+      { indent: 2 },
+    );
     await this.abort();
   }
 
   /** Drops the pending step, if there is one. */
   public async abort(): Promise<void> {
-    await removeFile(this.pendingPath);
+    await rm(this.pendingPath, { force: true });
   }
 
   /**
@@ -85,7 +90,7 @@ export class StepJournal {
    * @returns the step; undefined when the commit has none.
    */
   public async step(sha: string): Promise<Step | undefined> {
-    return readJson<Step>(this.stepPath(sha));
+    return readJsonFileIfExists<Step>(this.stepPath(sha));
   }
 
   /** The SHAs of the commits that have a step file, sorted. */
@@ -102,31 +107,45 @@ export class StepJournal {
     return names
       .filter((name) => name.endsWith('.json'))
       .map((name) => name.slice(0, -'.json'.length))
-      .filter((sha) => COMMIT_SHA.test(sha))
+      .filter(isObjectId)
       .sort();
   }
 
   /**
-   * Settles a pending step that a stopped process left. When the commit of
-   * the step landed, that is HEAD is a child of the step's parent and has no
-   * step file, the step is filed under HEAD. The pending step is dropped in
-   * every case.
-   * @param head Full SHA of the checkout's HEAD.
-   * @param headParent Full SHA of HEAD's first parent, if it has one.
+   * Settles a pending step that a stopped write left. When the commit of
+   * the step landed, the step is filed under it, unless that commit has a
+   * step file already. The pending step is dropped in every case.
+   *
+   * The landed commit is HEAD, and only a HEAD that the write made: its
+   * first parent is the step's parent and its author date is the step's
+   * time, which git keeps in whole seconds. A commit made by hand over the
+   * files the write left is not the write's.
+   * @param head HEAD of the checkout: its full SHA, its first parent, if it
+   *   has one, and its author date.
    * @returns whether a step was filed.
    */
-  public async adopt(head: string, headParent?: string): Promise<boolean> {
+  public async adopt(head: {
+    commit: string;
+    parent?: string;
+    date: string;
+  }): Promise<boolean> {
     const pending = await this.pending();
     if (!pending) {
       return false;
     }
+    const seconds = (date: string) => Math.floor(Date.parse(date) / 1000);
     let adopted = false;
     if (
-      headParent !== undefined &&
-      pending.parent === headParent &&
-      !(await this.step(head))
+      head.parent !== undefined &&
+      pending.parent === head.parent &&
+      seconds(pending.at) === seconds(head.date) &&
+      !(await this.step(head.commit))
     ) {
-      await writeJsonAtomic(this.stepPath(head), { ...pending, commit: head });
+      await writeJsonFile(
+        this.stepPath(head.commit),
+        { ...pending, commit: head.commit },
+        { indent: 2 },
+      );
       adopted = true;
     }
     await this.abort();
