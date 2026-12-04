@@ -5,12 +5,12 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import {
   ProjectNotFoundError,
-  PERMIT_ALL,
   type CommitIdentity,
+  type Permits,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
-import type { ActorRef } from '@cyberismo/model';
+import type { ActorRef, ProjectSummary } from '@cyberismo/model';
 
 /** The authenticated user an MCP host puts in `AuthInfo.extra.user`. */
 export interface McpUser {
@@ -18,6 +18,11 @@ export interface McpUser {
   name: string;
   email: string;
   kind: 'user' | 'connector';
+  /**
+   * What the user may do in the project `prefix`, by the host's policy; the
+   * user's handles are opened with it, and data-handler checks it.
+   */
+  permits: (prefix: string) => Permits;
 }
 
 /** The part of a request's context that names who is calling. */
@@ -60,6 +65,38 @@ export function actorOf(
 }
 
 /**
+ * The projects of the directory listed to the caller: those the host lets
+ * them read.
+ * @throws if the request carries no authenticated user.
+ */
+export async function listedProjects(
+  directory: ProjectDirectory,
+  auth: RequestAuth,
+): Promise<ProjectSummary[]> {
+  return directory.list(callerOf(auth).permits);
+}
+
+/**
+ * The caller's handle over the project `prefix`, with the permits the host
+ * gives the caller there.
+ * @throws ProjectNotFoundError if the directory has no such project.
+ */
+export async function openFor(
+  directory: ProjectDirectory,
+  prefix: string,
+  auth: RequestAuth,
+  server: McpServer,
+): Promise<Workspace> {
+  const [actor, identity] = actorOf(auth, server);
+  return directory.open(
+    prefix,
+    actor,
+    callerOf(auth).permits(prefix),
+    identity,
+  );
+}
+
+/**
  * Resolve the caller's handle over the project named by projectPrefix.
  * @throws if the request carries no authenticated user, or the prefix is
  *   unknown or no projects are available.
@@ -71,14 +108,12 @@ export async function resolveWorkspace(
   server: McpServer,
 ): Promise<Workspace> {
   try {
-    // Whoever the host lets connect may do anything in the project.
-    const [actor, identity] = actorOf(auth, server);
-    return await directory.open(projectPrefix, actor, PERMIT_ALL, identity);
+    return await openFor(directory, projectPrefix, auth, server);
   } catch (error) {
     if (!(error instanceof ProjectNotFoundError)) {
       throw error;
     }
-    const available = (await directory.list(() => PERMIT_ALL)).map(
+    const available = (await listedProjects(directory, auth)).map(
       (p) => p.prefix,
     );
     throw new Error(

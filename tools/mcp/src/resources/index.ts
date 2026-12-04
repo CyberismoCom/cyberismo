@@ -4,8 +4,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ResourceTypeConfig } from '../lib/mcp-helpers.js';
-import { PERMIT_ALL, type ProjectDirectory } from '@cyberismo/data-handler';
-import { callerOf, resolveWorkspace } from '../lib/resolve-project.js';
+import type { ProjectDirectory } from '@cyberismo/data-handler';
+import { listedProjects, resolveWorkspace } from '../lib/resolve-project.js';
 
 // Resource types that all follow the same showResources + showResource pattern
 const resourceTypeConfigs: ResourceTypeConfig[] = [
@@ -99,8 +99,7 @@ export function registerResources(
       mimeType: 'application/json',
     },
     async (_uri, extra) => {
-      callerOf(extra);
-      const projects = await directory.list(() => PERMIT_ALL);
+      const projects = await listedProjects(directory, extra);
       return {
         contents: [
           {

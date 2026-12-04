@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { PERMIT_ALL } from '@cyberismo/data-handler';
 import type { McpUser } from '../src/lib/resolve-project.js';
 import { withUser } from '../src/stdio.js';
 
@@ -15,12 +16,13 @@ export const testDataPath = path.resolve(
   '../../data-handler/test/test-data/valid/decision-records',
 );
 
-/** The user the MCP tests act as. */
+/** The user the MCP tests act as; they may do anything. */
 export const TEST_USER: McpUser = {
   id: 'mcp-tester',
   name: 'MCP Tester',
   email: 'mcp-tester@example.com',
   kind: 'user',
+  permits: () => PERMIT_ALL,
 };
 
 /**

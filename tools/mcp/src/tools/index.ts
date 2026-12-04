@@ -4,7 +4,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
-  PERMIT_ALL,
   queryOptions,
   resourceName,
   type ProjectDirectory,
@@ -13,7 +12,7 @@ import {
 import { z } from 'zod';
 import { toolResult, toolError } from '../lib/mcp-helpers.js';
 import { renderCard } from '../lib/render.js';
-import { callerOf, resolveWorkspace } from '../lib/resolve-project.js';
+import { listedProjects, resolveWorkspace } from '../lib/resolve-project.js';
 
 import {
   resourceNameRegex,
@@ -91,8 +90,7 @@ export function registerTools(
     },
     async (extra) => {
       try {
-        callerOf(extra);
-        const projects = await directory.list(() => PERMIT_ALL);
+        const projects = await listedProjects(directory, extra);
         return toolResult({ projects });
       } catch (error) {
         return toolError('listing projects', error);
