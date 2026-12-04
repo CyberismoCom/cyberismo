@@ -15,7 +15,6 @@ import {
   type LinkEnd,
   type Workspace,
 } from '@cyberismo/data-handler';
-import { preprocessMermaidBlocksForHtml } from './mermaid.js';
 import { allCards } from './lib.js';
 import {
   addExportWarning,
@@ -23,42 +22,6 @@ import {
   getCardQueryResult,
 } from '../../export.js';
 import type { TreeOptions } from '../../types.js';
-
-type RenderMode = 'inject' | 'staticSite';
-
-async function renderAdoc(
-  ws: Workspace,
-  key: string,
-  content: string,
-  mode: RenderMode,
-  fallback?: string,
-  tree?: TreeOptions,
-): Promise<RenderedCardContent> {
-  const rendered = await ws.render.macros(content, {
-    context: mode === 'staticSite' ? 'exportedSite' : 'localApp',
-    mode,
-    cardKey: key,
-    fallback,
-  });
-
-  const { parts } = rendered;
-  // Convert [mermaid] AsciiDoc blocks to passthrough HTML before asciidoctor processes them
-  const asciidocContent = preprocessMermaidBlocksForHtml(rendered.content);
-
-  // Rewrite native AsciiDoc xrefs that target other cards into
-  // /projects/<prefix>/cards/<key> links. On the static site, an xref to a
-  // card the site does not hold becomes text, and the warning is kept for the
-  // export's result.
-  if (mode === 'staticSite') {
-    const prefix = ws.settings.prefix;
-    const adocContent = await ws.render.xrefs(asciidocContent, mode, {
-      exported: await exportedKeys(ws, tree),
-      onWarning: (message) => addExportWarning(prefix, message),
-    });
-    return { adocContent, parts };
-  }
-  return { adocContent: await ws.render.xrefs(asciidocContent, mode), parts };
-}
 
 export async function getCardData(
   ws: Workspace,
@@ -105,17 +68,23 @@ export async function getCardContent(
   staticMode: boolean,
   tree?: TreeOptions,
 ): Promise<RenderedCardContent> {
-  return ws.consistent(async () => {
-    const card = await ws.cards.details(key);
-    return renderAdoc(
-      ws,
-      key,
-      card.content || '',
-      staticMode ? 'staticSite' : 'inject',
-      '',
-      tree,
-    );
+  // An xref to a card the site does not hold becomes text, and the warning
+  // is kept for the export's result.
+  const site = staticMode
+    ? {
+        context: 'exportedSite' as const,
+        mode: 'staticSite' as const,
+        exported: await exportedKeys(ws, tree),
+        onWarning: (message: string) =>
+          addExportWarning(ws.settings.prefix, message),
+      }
+    : {};
+  const { content, parts } = await ws.render.card(key, {
+    ...site,
+    fallback: '',
+    mermaid: 'html',
   });
+  return { adocContent: content, parts };
 }
 
 // The static site publishes no more of the stored card than its card view reads.
@@ -257,7 +226,8 @@ export async function parseContent(
   key: string,
   content: string,
 ): Promise<RenderedCardContent> {
-  return ws.consistent(() => renderAdoc(ws, key, content, 'inject'));
+  const rendered = await ws.render.card(key, { content, mermaid: 'html' });
+  return { adocContent: rendered.content, parts: rendered.parts };
 }
 
 export async function createLink(

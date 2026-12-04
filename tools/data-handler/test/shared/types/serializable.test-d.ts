@@ -180,6 +180,7 @@ export const versions: ApiSerializable<Versions> &
 };
 
 export const render: ApiSerializable<Render> = {
+  card: false,
   macros: true,
   xrefs: true,
 };
