@@ -4,11 +4,13 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import {
+  ChangeSetsUnavailableError,
   ProjectNotFoundError,
+  type ChangeSets,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
-import type { ActorRef, CommitIdentity } from '@cyberismo/model';
+import type { ActorRef, ChangeSetInfo, CommitIdentity } from '@cyberismo/model';
 
 /** The authenticated user an MCP host puts in `AuthInfo.extra.user`. */
 export interface McpUser {
@@ -58,7 +60,9 @@ export function actorOf(
 }
 
 /**
- * Resolve the caller's handle over the project named by projectPrefix.
+ * Resolve the caller's handle over the project named by projectPrefix. The
+ * handle is over the user's active changeset in the project when they have
+ * one: an agent works where its user works.
  * @throws if the request carries no authenticated user, or the prefix is
  *   unknown or no projects are available.
  */
@@ -68,8 +72,68 @@ export async function resolveWorkspace(
   auth: RequestAuth,
   server: McpServer,
 ): Promise<Workspace> {
+  const [actor, identity] = actorOf(auth, server);
+  return withProjectNamed(directory, projectPrefix, () =>
+    directory.open(projectPrefix, actor, identity, { target: 'active' }),
+  );
+}
+
+/**
+ * Resolve the caller's handle over the changesets of the project named by
+ * projectPrefix.
+ * @throws if the request carries no authenticated user, or the prefix is
+ *   unknown or no projects are available.
+ * @throws ChangeSetsUnavailableError if the project cannot have changesets.
+ */
+export async function resolveChangeSets(
+  directory: ProjectDirectory,
+  projectPrefix: string,
+  auth: RequestAuth,
+  server: McpServer,
+): Promise<ChangeSets> {
+  const [actor, identity] = actorOf(auth, server);
+  const changeSets = await withProjectNamed(
+    directory,
+    projectPrefix,
+    async () => directory.changeSets?.(projectPrefix, actor, identity),
+  );
+  if (!changeSets) {
+    throw new ChangeSetsUnavailableError(projectPrefix);
+  }
+  return changeSets;
+}
+
+/**
+ * The active changeset of the caller in the project with `prefix`.
+ * @returns undefined when the caller works in the project itself, the
+ *   project cannot have changesets, or the project has gone since it was
+ *   listed.
+ */
+export async function activeChangeSetOf(
+  directory: ProjectDirectory,
+  prefix: string,
+  [actor, identity]: [ActorRef, CommitIdentity],
+): Promise<ChangeSetInfo | undefined> {
   try {
-    return await directory.open(projectPrefix, ...actorOf(auth, server));
+    return await (
+      await directory.changeSets?.(prefix, actor, identity)
+    )?.active();
+  } catch (error) {
+    if (error instanceof ProjectNotFoundError) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+// Runs `open`, saying which projects there are if it names none.
+async function withProjectNamed<T>(
+  directory: ProjectDirectory,
+  projectPrefix: string,
+  open: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await open();
   } catch (error) {
     if (!(error instanceof ProjectNotFoundError)) {
       throw error;

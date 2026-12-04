@@ -7,13 +7,13 @@ those live in data-handler.
 
 ## Structure
 
-| Folder / file            | What it is                                                                                         |
-| ------------------------ | -------------------------------------------------------------------------------------------------- |
-| `server.ts`              | `createMcpServer`: builds the server and registers tools, resources and prompts.                   |
-| `index.ts`               | Public surface: `createMcpServer`, `McpServerOptions`, `McpUser`.                                  |
-| `tools/`                 | Tool definitions (`index.ts`) and shared zod input schemas (`sharedSchemas.ts`).                   |
-| `resources/`, `prompts/` | MCP resources and prompts (`index.ts` each).                                                       |
-| `lib/`                   | `resolve-project.ts` (project, workspace, `McpUser`), `render.ts` (result text), `mcp-helpers.ts`. |
+| Folder / file            | What it is                                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `server.ts`              | `createMcpServer`: builds the server and registers tools, resources and prompts.                                         |
+| `index.ts`               | Public surface: `createMcpServer`, `McpServerOptions`, `McpUser`.                                                        |
+| `tools/`                 | Tool definitions (`index.ts`, the changeset tools in `changesets.ts`) and shared zod input schemas (`sharedSchemas.ts`). |
+| `resources/`, `prompts/` | MCP resources and prompts (`index.ts` each).                                                                             |
+| `lib/`                   | `resolve-project.ts` (project, workspace, `McpUser`), `render.ts` (result text), `mcp-helpers.ts`.                       |
 
 ## Dependencies
 
@@ -26,6 +26,7 @@ those live in data-handler.
 
 - Adapter only: tool input -> Workspace call -> rendered text for an agent. No business rules or defaults.
 - The acting user comes from `McpUser` via `resolve-project.ts`; a tool never picks a project on its own.
+- A tool, resource or prompt opens a project with the target `'active'`: it works in the user's active changeset when there is one, as the user does. Only `start_changeset` and `get_changeset` act on changesets; merging and discarding are the user's.
 - Write tools go through the same Workspace operations as every other adapter, so they obey the same guards.
 - Adapter tests check mapping (input, Workspace call, rendered result), not domain behaviour.
 

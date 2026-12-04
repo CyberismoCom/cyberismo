@@ -5,6 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ProjectDirectory } from '@cyberismo/data-handler';
 import { registerResources } from './resources/index.js';
 import { registerTools } from './tools/index.js';
+import { registerChangeSetTools } from './tools/changesets.js';
 import { registerPrompts } from './prompts/index.js';
 import { StrictMcpServer } from './lib/strict-server.js';
 import packageJson from '../package.json' with { type: 'json' };
@@ -25,8 +26,14 @@ export function createMcpServer(
   directory: ProjectDirectory,
   options?: McpServerOptions,
 ): McpServer {
-  const instructions =
-    'Call list_projects to discover available projects. Pass projectPrefix to every tool call.';
+  const instructions = [
+    'Call list_projects to discover available projects. Pass projectPrefix to every tool call.',
+    ...(directory.changeSets
+      ? [
+          'When the user has an active changeset in a project, list_projects names it, and your reads and writes in that project go to it. Start one with start_changeset only when the user asks.',
+        ]
+      : []),
+  ].join(' ');
 
   const server = new StrictMcpServer(
     {
@@ -38,6 +45,7 @@ export function createMcpServer(
 
   registerResources(server, directory);
   registerTools(server, directory);
+  registerChangeSetTools(server, directory);
   registerPrompts(server, directory);
 
   return server;

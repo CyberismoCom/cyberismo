@@ -70,7 +70,7 @@ After configuration, reload VS Code. Copilot Chat will have access to Cyberismo 
 }
 ```
 
-The server opens the projects in the current folder, like `cyberismo app`. Options: `-p <path>` for another folder, `-w` to reload resources that change on disk, and `--autocommit` (before `mcp`) for git-backed writes. The tools act as the local user, with the name and email from the git configuration. Standard output carries only protocol messages. Errors and other output go to standard error.
+The server opens the projects in the current folder, like `cyberismo app`. Options: `-p <path>` for another folder, `-w` to reload resources that change on disk, and `--autocommit` (before `mcp`) for git-backed writes. The tools act as the local user, with the name and email from the git configuration. This is the user that `cyberismo app` acts as, so an agent over stdio works in the changeset that the user made active in the app. The variables `CYBERISMO_CHANGESETS_DIR`, `CYBERISMO_CHANGESETS_MAX_OPEN` and `CYBERISMO_CHANGESETS_AUTOPUSH` set where changeset worktrees go, how many changesets stay open, and whether changeset writes are pushed, as for the backend. Standard output carries only protocol messages. Errors and other output go to standard error.
 
 Use stdio when an agent works without a person at the keyboard, or when several agents work in parallel, each in its own folder or git worktree. Use the app when you also want to look at the projects in a browser.
 
@@ -159,6 +159,15 @@ The MCP server exposes the following tools:
 | ------------------- | ------------------------------------------- |
 | `create_attachment` | Add an attachment to a card (max 10MB)      |
 | `list_templates`    | List available templates for creating cards |
+
+### Changesets
+
+A changeset holds changes apart from the project until the user merges it. When the user has an active changeset in a project, every tool, resource and prompt of that project reads and writes the changeset, not the project, and `list_projects` names it. The user and their agents share the active changeset. Merging, discarding and reviewing a changeset are left to the user.
+
+| Tool              | Description                                                                    |
+| ----------------- | ------------------------------------------------------------------------------ |
+| `start_changeset` | Start a changeset in a project and make it the user's active one               |
+| `get_changeset`   | Show the active changeset, or one by its id, and what it changes, card by card |
 
 ---
 

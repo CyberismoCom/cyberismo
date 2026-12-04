@@ -29,7 +29,8 @@ function textResult(text: string, description?: string): GetPromptResult {
   };
 }
 
-// The caller's handle over a listed project; none if it has gone since.
+// The caller's handle over a listed project, or over their active changeset
+// in it, as the tools have; none if the project has gone since.
 async function listedWorkspace(
   directory: ProjectDirectory,
   prefix: string,
@@ -37,7 +38,9 @@ async function listedWorkspace(
   server: McpServer,
 ): Promise<Workspace | undefined> {
   try {
-    return await directory.open(prefix, ...actorOf(auth, server));
+    return await directory.open(prefix, ...actorOf(auth, server), {
+      target: 'active',
+    });
   } catch (error) {
     if (error instanceof ProjectNotFoundError) {
       return undefined;

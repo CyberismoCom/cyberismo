@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   ProjectNotFoundError,
+  type OpenOptions,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
@@ -21,11 +22,17 @@ function makeDirectory(projects: { prefix: string; name: string }[]) {
       prefix: string,
       actor: ActorRef,
       identity?: CommitIdentity,
+      options?: OpenOptions,
     ) => {
       if (!projects.some((p) => p.prefix === prefix)) {
         throw new ProjectNotFoundError(prefix);
       }
-      return { path: pathOf(prefix), actor, identity } as unknown as Workspace;
+      return {
+        path: pathOf(prefix),
+        actor,
+        identity,
+        options,
+      } as unknown as Workspace;
     },
     list: async () => projects,
   } as unknown as ProjectDirectory;
@@ -68,6 +75,14 @@ describe('resolveWorkspace', () => {
     expect(result.identity).toEqual({
       name: TEST_USER.name,
       email: TEST_USER.email,
+    });
+  });
+
+  test("opens the user's active changeset, which is the project when there is none", async () => {
+    const directory = makeDirectory([{ prefix: 'abc', name: 'Project ABC' }]);
+    const result = await resolveWorkspace(directory, 'abc', auth, server());
+    expect((result as unknown as { options: OpenOptions }).options).toEqual({
+      target: 'active',
     });
   });
 

@@ -12,7 +12,11 @@ import {
 import { z } from 'zod';
 import { toolResult, toolError } from '../lib/mcp-helpers.js';
 import { renderCard, getCardTree } from '../lib/render.js';
-import { callerOf, resolveWorkspace } from '../lib/resolve-project.js';
+import {
+  activeChangeSetOf,
+  actorOf,
+  resolveWorkspace,
+} from '../lib/resolve-project.js';
 
 import {
   resourceNameRegex,
@@ -25,6 +29,10 @@ import {
 
 // The predefined queries run_query offers.
 const QUERY_NAMES = ['card', 'tree'] as const;
+
+// Said when the user has an active changeset in a listed project.
+const ACTIVE_CHANGESET_NOTE =
+  'In a project with an activeChangeSet, your reads and writes go to that changeset, not to the project itself. The user reviews the changeset and merges it into the project. Use get_changeset to see what it changes.';
 
 const projectPrefixParam = z
   .string()
@@ -86,13 +94,32 @@ export function registerTools(
     'list_projects',
     {
       description:
-        'List all available projects. Use the returned prefix values as the projectPrefix parameter in other tools.',
+        'List all available projects. Use the returned prefix values as the projectPrefix parameter in other tools. A project in which the user has an active changeset names it: the tools read and write that changeset, not the project.',
     },
     async (extra) => {
       try {
-        callerOf(extra);
-        const projects = await directory.list();
-        return toolResult({ projects });
+        const caller = actorOf(extra, server);
+        const projects = await Promise.all(
+          (await directory.list()).map(async (project) => {
+            const active = await activeChangeSetOf(
+              directory,
+              project.prefix,
+              caller,
+            );
+            return active
+              ? {
+                  ...project,
+                  activeChangeSet: { id: active.id, title: active.title },
+                }
+              : project;
+          }),
+        );
+        return toolResult({
+          projects,
+          ...(projects.some((project) => 'activeChangeSet' in project) && {
+            note: ACTIVE_CHANGESET_NOTE,
+          }),
+        });
       } catch (error) {
         return toolError('listing projects', error);
       }
