@@ -215,7 +215,7 @@ export class Checkout {
             tx.message ?? 'Autocommit',
             tx.identity,
             commitTrailers(tx.actor),
-            { authorDate: tx.at },
+            { authorDate: tx.at, timeZone: tx.timeZone },
           )) ?? tx.commit;
         if (this.options.autopush && !changeSet?.rebuilding) {
           void this.gitSync.push();

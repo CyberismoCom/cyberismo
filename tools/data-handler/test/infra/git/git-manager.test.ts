@@ -286,6 +286,32 @@ describe('GitManager', () => {
       const minutes = String(Math.abs(offset) % 60).padStart(2, '0');
       expect(zone).toBe(`${sign}${hours}${minutes}`);
     });
+
+    // Kiritimati is UTC+14 all year and Kathmandu UTC+5:45; neither is the
+    // zone of a test runner.
+    it.each([
+      ['Pacific/Kiritimati', '+1400'],
+      ['Asia/Kathmandu', '+0545'],
+      ['UTC', '+0000'],
+      ['-03:30', '-0330'],
+    ])('shows the author date in the time zone %s', async (timeZone, zone) => {
+      const at = new Date('2026-01-02T03:04:05Z');
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'content');
+      await gm.commit(
+        'Made elsewhere',
+        undefined,
+        {},
+        { authorDate: at, timeZone },
+      );
+
+      const date = await testGit(dir).raw([
+        'log',
+        '-1',
+        '--format=%ad',
+        '--date=raw',
+      ]);
+      expect(date.trim()).toBe(`${at.getTime() / 1000} ${zone}`);
+    });
   });
 
   describe('resetKeep()', () => {

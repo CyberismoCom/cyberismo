@@ -71,3 +71,35 @@ export function runAt<T>(
 ): Promise<T> {
   return frozen.run({ at: at.getTime(), timeZone }, fn);
 }
+
+// An offset from UTC as Intl or localTimeZone() write it: "GMT+14:00",
+// "+02:00", "GMT" for UTC itself. Seconds, which old zones have, are left
+// out.
+const OFFSET = /^(?:GMT|(?:GMT)?([+-])(\d{2}):(\d{2})(?::\d{2})?)$/;
+
+/**
+ * The offset from UTC, in minutes east, that a time zone has at a time.
+ * @param at The time.
+ * @param timeZone An IANA time zone, or an offset as localTimeZone() gives
+ *   one when Intl does not know the zone.
+ * @throws if the time zone is neither.
+ */
+export function utcOffset(at: Date, timeZone: string): number {
+  const name = OFFSET.test(timeZone)
+    ? timeZone
+    : new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        timeZoneName: 'longOffset',
+      })
+        .formatToParts(at)
+        .find((part) => part.type === 'timeZoneName')?.value;
+  const match = OFFSET.exec(name ?? '');
+  if (!match) {
+    throw new Error(`Unknown time zone '${timeZone}'`);
+  }
+  const [, sign, hours, minutes] = match;
+  if (sign === undefined) {
+    return 0;
+  }
+  return (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes));
+}
