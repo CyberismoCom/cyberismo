@@ -18,13 +18,10 @@ import { stripTagPrefix, versionToTag } from '../../shared/utils/version.js';
 const LINE_BREAKING = /[\s\p{Cc}]+/gu;
 
 // A time as git's internal date: epoch seconds and the offset at that time
-// in the given time zone, or else in the local one, so that git shows it as
-// it shows a date it takes from the clock there.
-function gitDate(date: Date, timeZone?: string): string {
-  const offset =
-    timeZone === undefined
-      ? -date.getTimezoneOffset()
-      : utcOffset(date, timeZone);
+// in the given time zone, so that git shows it as it shows a date it takes
+// from the clock there.
+function gitDate(date: Date, timeZone: string): string {
+  const offset = utcOffset(date, timeZone);
   const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0');
   const minutes = String(Math.abs(offset) % 60).padStart(2, '0');
   const seconds = Math.floor(date.getTime() / 1000);
@@ -70,8 +67,8 @@ export class GitManager {
    * @param identity Author; unset lets git resolve it.
    * @param trailers Git trailers, each value put on one line.
    * @param options authorDate: when the change was made, if not now, e.g.
-   *   for a change that is made again on a newer commit. timeZone: the IANA
-   *   time zone the author date is shown in; the local one when unset.
+   *   for a change that is made again on a newer commit, and the IANA time
+   *   zone (or offset) it is shown in.
    * @returns the commit's full SHA; undefined when there was nothing to commit.
    *   Throws, with nothing staged, while a merge or cherry-pick is in progress.
    */
@@ -79,7 +76,7 @@ export class GitManager {
     message: string = 'Autocommit',
     identity?: CommitIdentity,
     trailers: Record<string, string> = {},
-    options: { authorDate?: Date; timeZone?: string } = {},
+    options: { authorDate?: { at: Date; timeZone: string } } = {},
   ): Promise<string | undefined> {
     // Git refuses to commit only some paths while either is in progress.
     // Checked before staging, so that rollback() restores the files from an
@@ -138,7 +135,8 @@ export class GitManager {
       args.push(`--author=${identity.name} <${identity.email}>`);
     }
     if (options.authorDate) {
-      args.push(`--date=${gitDate(options.authorDate, options.timeZone)}`);
+      const { at, timeZone } = options.authorDate;
+      args.push(`--date=${gitDate(at, timeZone)}`);
     }
     // With paths, git commits those paths alone and leaves the rest of the
     // index as it is. Each path must name something git knows, so only those

@@ -291,7 +291,9 @@ describe('GitHistory', { timeout: 30_000 }, () => {
         'Second edit',
         { name: 'Bob', email: 'bob@example.com' },
         {},
-        { authorDate: new Date('2026-01-02T03:04:05Z') },
+        {
+          authorDate: { at: new Date('2026-01-02T03:04:05Z'), timeZone: 'UTC' },
+        },
       );
 
       const log = await history.log(base, 'HEAD');

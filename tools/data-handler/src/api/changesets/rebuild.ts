@@ -9,7 +9,6 @@ import type {
   Notice,
   QuestionId,
   RecordedOp,
-  SkipReason,
   Step,
   StopChoice,
   StopQuestion,
@@ -28,7 +27,6 @@ import { runWithCommitContext } from '../../infra/tx/commit-context.js';
 import {
   ChangeSetBusyError,
   ChangeSetUnrecordedError,
-  DHValidationError,
 } from '../../shared/exceptions/index.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import type { ChangeSetBinding } from '../../state/checkout/change-set-binding.js';
@@ -58,13 +56,17 @@ export interface RebuildOptions {
 // What the rounds of one rebuild have found so far.
 interface Round {
   replayed: number;
-  skipped: { op: string; why: SkipReason; on?: string }[];
+  skipped: Extract<UpdateResult, { status: 'updated' }>['skipped'];
   notices: Notice[];
   questions: StopQuestion[];
 }
 
 // A failure that no question covers: the rebuild stops with it.
 class RebuildFailure extends Error {}
+
+// A stop path that did not end: the worktree may be off its branch, and the
+// checkout may hold what the rebuild made, so writes stay refused.
+class RebuildStopError extends Error {}
 
 // What runs one rebuild needs.
 interface Rebuild {
@@ -96,6 +98,8 @@ interface Rebuild {
  * @throws ChangeSetBusyError if something else holds the changeset.
  * @throws ChangeSetUnrecordedError if the changeset has edits or commits
  *   that no step records, or does not start from `base`.
+ * @throws Error if the worktree could not be put back on the branch; writes
+ *   to the changeset are then refused as busy until it is recovered.
  */
 export async function rebuild(
   checkout: Checkout,
@@ -113,6 +117,7 @@ export async function rebuild(
     }
     binding.gate = { token, doing: options.mode };
   });
+  let lift = true;
   try {
     return await rebuildHeld({
       checkout,
@@ -122,9 +127,14 @@ export async function rebuild(
       token,
       options,
     });
+  } catch (error) {
+    lift = !(error instanceof RebuildStopError);
+    throw error;
   } finally {
-    binding.rebuilding = false;
-    binding.gate = undefined;
+    if (lift) {
+      binding.rebuilding = false;
+      binding.gate = undefined;
+    }
   }
 }
 
@@ -198,7 +208,10 @@ async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
     try {
       await stopRound(run);
     } catch (stopError) {
-      logger().error({ error: stopError }, 'Could not stop a rebuild');
+      logger().error({ error, stopError }, 'Could not stop a rebuild');
+      throw new RebuildStopError('Could not stop a rebuild of the changeset', {
+        cause: stopError,
+      });
     }
     if (error instanceof RebuildFailure) {
       return { status: 'failed', message: error.message };
@@ -229,12 +242,40 @@ async function replayStep(run: Rebuild, step: Step, round: Round) {
   const { checkout, history, token, options } = run;
   const drop = new Set(options.drop ?? []);
   const decisions = options.decisions ?? {};
+  // A question that is answered skip leaves its ops out; one that is not
+  // is asked.
+  const ask = (question: StopQuestion, left: RecordedOp[]) => {
+    if (decisions[question.id] === 'skip') {
+      round.skipped.push(
+        ...left.map((op) => ({ op: op.id, why: 'chosen' as const })),
+      );
+    } else {
+      round.questions.push(question);
+    }
+  };
   let ops = step.ops.filter((op) => {
     if (drop.has(op.id)) {
       round.skipped.push({ op: op.id, why: 'reverted' });
+      return false;
     }
-    return !drop.has(op.id);
+    // A change a newer version made cannot be made again here.
+    if (op.v !== 1 || step.schemaVersion > SCHEMA_VERSION) {
+      ask(
+        opFailureQuestion(
+          step,
+          op,
+          'not-allowed',
+          new Error('The change was made by a newer version of Cyberismo'),
+        ),
+        [op],
+      );
+      return false;
+    }
+    return true;
   });
+  if (ops.length === 0) {
+    return;
+  }
   const ws = Workspace.replaying(
     checkout,
     step.actor,
@@ -251,23 +292,11 @@ async function replayStep(run: Rebuild, step: Step, round: Round) {
     let failed: ReplayedOp | undefined;
     try {
       await runWithCommitContext(
-        {
-          message: step.message,
-          at: new Date(step.at),
-          timeZone: step.timeZone,
-        },
+        { at: new Date(step.at), timeZone: step.timeZone },
         () =>
           ws.atomic(async () => {
             for (const replay of replays) {
               failed = replay;
-              if (
-                replay.original.v !== 1 ||
-                step.schemaVersion > SCHEMA_VERSION
-              ) {
-                throw new DHValidationError(
-                  'The change was made by a newer version of Cyberismo',
-                );
-              }
               await ReplayContext.run(step.id, replay, () =>
                 dispatch(ws, replay.original, history),
               );
@@ -284,16 +313,12 @@ async function replayStep(run: Rebuild, step: Step, round: Round) {
       // A failure after the ops ran, such as a logic refusal of the
       // commit, is no one op's: the whole step is the question.
       const left: RecordedOp[] = failed ? [failed.original] : ops;
-      const question = failed
-        ? opFailureQuestion(step, failed.original, reason, error)
-        : stepFailureQuestion(step, ops, error);
-      if (decisions[question.id] === 'skip') {
-        round.skipped.push(
-          ...left.map((op) => ({ op: op.id, why: 'chosen' as const })),
-        );
-      } else {
-        round.questions.push(question);
-      }
+      ask(
+        failed
+          ? opFailureQuestion(step, failed.original, reason, error)
+          : stepFailureQuestion(step, ops, error),
+        left,
+      );
       ops = ops.filter((op) => !left.includes(op));
       continue;
     }

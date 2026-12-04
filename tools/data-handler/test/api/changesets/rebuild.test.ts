@@ -120,6 +120,8 @@ describe('rebuild', { timeout: 60_000 }, () => {
     const opened = await open();
     const [create, edit] = await opened.steps();
     const before = await opened.state();
+    const events: unknown[] = [];
+    opened.checkout.changeFeed.subscribe((event) => events.push(event));
 
     const result = await rebuildOf(opened, { drop: [create.ops[0].id] });
 
@@ -139,8 +141,9 @@ describe('rebuild', { timeout: 60_000 }, () => {
     expect(await opened.state()).toEqual(before);
     expect(opened.binding).toMatchObject({ rebuilding: false });
     expect(opened.binding.gate).toBeUndefined();
-    // The checkout reads the branch again.
+    // The checkout reads the branch again, and its listeners are told so.
     expect(opened.checkout.keyRegistry.has(opened.created)).toBe(true);
+    expect(events).toEqual([expect.objectContaining({ cause: 'update' })]);
   });
 
   it('skips an op the question was answered for, and leaves out a step with no ops left', async () => {
@@ -174,13 +177,91 @@ describe('rebuild', { timeout: 60_000 }, () => {
     expect(opened.checkout.keyRegistry.has(opened.created)).toBe(false);
   });
 
+  it('makes a step again without its op that failed, and keeps its other ops', async () => {
+    const opened = await open();
+    await opened.ws.cards.transition(opened.A, 'Start');
+    await opened.ws.atomic(async () => {
+      await opened.ws.cards.edit(opened.A, 'Kept\n');
+      // Allowed only from the state that the transition above leads to.
+      await opened.ws.cards.transition(opened.A, 'Finish');
+    }, 'Edit and finish A');
+    const [create, change, start, both] = await opened.steps();
+    const [edit, finish] = both.ops;
+    const question = `not-allowed:op:${finish.id}`;
+
+    expect(await rebuildOf(opened, { drop: [start.ops[0].id] })).toMatchObject({
+      status: 'stopped',
+      questions: [{ id: question, ops: [{ op: finish.id, step: both.id }] }],
+    });
+
+    const result = await rebuildOf(opened, {
+      drop: [start.ops[0].id],
+      decisions: { [question]: 'skip' },
+    });
+
+    expect(result).toMatchObject({
+      status: 'updated',
+      replayed: 3,
+      skipped: [
+        { op: start.ops[0].id, why: 'reverted' },
+        { op: finish.id, why: 'chosen' },
+      ],
+    });
+    const rebuilt = await opened.steps();
+    expect(rebuilt.map((step) => step.id)).toEqual([
+      create.id,
+      change.id,
+      both.id,
+    ]);
+    expect(rebuilt[2].ops.map((op) => op.id)).toEqual([edit.id]);
+    const card = await opened.ws.cards.details(opened.A);
+    expect(card.content).toBe('Kept\n');
+    expect(card.metadata?.workflowState).toBe('Open');
+  });
+
+  it('fails for an error that no question covers, with a message without paths', async () => {
+    const opened = await open();
+    await opened.ws.cards.addAttachment(opened.A, 'a.bin', Buffer.from('a'));
+    const before = await opened.state();
+    const path = opened.checkout.basePath;
+    vi.spyOn(GitHistory.prototype, 'readBlob').mockRejectedValue(
+      new Error(`${path}/x broke`),
+    );
+
+    const result = await rebuildOf(opened);
+
+    expect(result).toEqual({ status: 'failed', message: './x broke' });
+    expect(await opened.state()).toEqual(before);
+    expect(opened.binding.gate).toBeUndefined();
+  });
+
+  it('keeps refusing writes when it cannot put the changeset back on its branch', async () => {
+    const opened = await open();
+    const [create] = await opened.steps();
+    const broken = new Error('Checkout refused');
+    vi.spyOn(GitManager.prototype, 'forceCheckout').mockRejectedValue(broken);
+
+    const refused = rebuildOf(opened, {
+      mode: 'update',
+      drop: [create.ops[0].id],
+    });
+
+    await expect(refused).rejects.toMatchObject({ cause: broken });
+    expect(opened.binding).toMatchObject({
+      rebuilding: true,
+      gate: { doing: 'update' },
+    });
+    await expect(
+      opened.ws.cards.edit(opened.A, 'Written meanwhile'),
+    ).rejects.toBeInstanceOf(ChangeSetBusyError);
+  });
+
   it('tells listeners once to read the changeset again', async () => {
     const opened = await open();
     const events: unknown[] = [];
     opened.checkout.changeFeed.subscribe((event) => events.push(event));
 
-    await rebuildOf(opened);
-
+    expect((await rebuildOf(opened)).status).toBe('updated');
     expect(events).toEqual([
       expect.objectContaining({
         workspace: { changeSet: 'cs000001' },

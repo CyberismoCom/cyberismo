@@ -50,9 +50,9 @@ const tsxLoader = (() => {
   }
 })();
 
-// The replay runs where the clock and the collation differ from those of
-// the original writes: Kiritimati is UTC+14, so its date differs from that
-// of any test runner for most of the day, and Danish orders 'aa' after 'z'.
+// The original writes are made at UTC-12 and the replay runs at UTC+14, so
+// their dates differ at any time of day; Danish orders 'aa' after 'z'.
+const RECORD_TZ = 'Etc/GMT+12';
 const REPLAY_ENV = {
   TZ: 'Pacific/Kiritimati',
   LANG: 'da_DK.UTF-8',
@@ -285,6 +285,7 @@ const cases: Record<string, Case> = {
   },
   'cards, labels, links and ranks by two actors': {
     kinds: [
+      'cards.addLink',
       'cards.move',
       'cards.rankAfter',
       'cards.rankFirst',
@@ -304,6 +305,10 @@ const cases: Record<string, Case> = {
       await other.cards.addLabel(k.D, 'moved');
       await ws.cards.removeLabel(k.A, '');
       await other.cards.removeLink(k.A, k.B, LINK);
+      // Links kept on the card they point to, one of them removed again.
+      await ws.cards.addLink(k.B, k.C, LINK, 'kept', 'inbound');
+      await other.cards.addLink(k.B, k.D, LINK, 'gone', 'inbound');
+      await ws.cards.removeLink(k.B, k.D, LINK, 'gone', 'inbound');
       await ws.cards.addToTemplate(PAGE, SINGLE, undefined, 2);
     },
   },
@@ -348,6 +353,33 @@ async function treeOf(path: string, commit: string): Promise<string> {
   return (await simpleGit(path).revparse([`${commit}^{tree}`])).trim();
 }
 
+// The tree of every commit from base to head, oldest first, so that what a
+// later commit undoes is compared too.
+async function treesOf(path: string, base: string, head: string) {
+  const output = await simpleGit(path).raw([
+    'log',
+    '--reverse',
+    '--format=%T',
+    `${base}..${head}`,
+  ]);
+  return output.split('\n').filter((line) => line !== '');
+}
+
+// Runs fn with the process in the time zone tz.
+async function inTimeZone<T>(tz: string, fn: () => Promise<T>): Promise<T> {
+  const previous = process.env.TZ;
+  process.env.TZ = tz;
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = previous;
+    }
+  }
+}
+
 // The step and op ids of the steps of a branch, in order.
 async function stepIdsOf(
   opened: ChangeSetCheckout,
@@ -377,9 +409,13 @@ interface Recorded {
   kinds: Set<string>;
 }
 
-// Builds the project, makes the case's writes on a changeset, and closes the
-// changeset's checkout.
-async function record(name: string): Promise<Recorded> {
+// Builds the project, makes the case's writes on a changeset at RECORD_TZ,
+// and closes the changeset's checkout.
+function record(name: string): Promise<Recorded> {
+  return inTimeZone(RECORD_TZ, () => recordHere(name));
+}
+
+async function recordHere(name: string): Promise<Recorded> {
   const project = await buildProject(spec);
   cleanups.push(project.cleanup);
   const base = (await simpleGit(project.path).revparse(['HEAD'])).trim();
@@ -451,26 +487,21 @@ async function rebuildHere(path: string, base: string, onto: string) {
   ) {
     return collator.compare(this, that);
   });
-  const tz = process.env.TZ;
-  process.env.TZ = REPLAY_ENV.TZ;
   try {
-    const opened = await openChangeSetCheckout(path, { actor: writer });
-    try {
-      return await rebuild(opened.checkout, {
-        base,
-        onto,
-        mode: 'update',
-        actor: writer,
-      });
-    } finally {
-      await opened.checkout.dispose();
-    }
+    return await inTimeZone(REPLAY_ENV.TZ, async () => {
+      const opened = await openChangeSetCheckout(path, { actor: writer });
+      try {
+        return await rebuild(opened.checkout, {
+          base,
+          onto,
+          mode: 'update',
+          actor: writer,
+        });
+      } finally {
+        await opened.checkout.dispose();
+      }
+    });
   } finally {
-    if (tz === undefined) {
-      delete process.env.TZ;
-    } else {
-      process.env.TZ = tz;
-    }
     vi.restoreAllMocks();
   }
 }
@@ -571,6 +602,9 @@ describe('replay equivalence', { timeout: 120_000 }, () => {
         'cyberismo/changesets/cs000001',
       );
       expect(await treeOf(original.path, rebuilt)).toBe(original.tree);
+      expect(await treesOf(original.path, original.base, rebuilt)).toEqual(
+        await treesOf(original.path, original.base, original.head),
+      );
       expect(await commitsOf(original.path, original.base, rebuilt)).toEqual(
         original.commits,
       );

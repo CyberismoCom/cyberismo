@@ -7,7 +7,6 @@ export { OPS, type OpSpec } from './plan.js';
 export {
   failureReason,
   opFailureQuestion,
-  opSummary,
   replayNotices,
   stepFailureQuestion,
 } from './replay.js';

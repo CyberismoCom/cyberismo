@@ -268,23 +268,13 @@ describe('GitManager', () => {
         'Made earlier',
         { name: 'Test User', email: 'test@example.com' },
         {},
-        { authorDate: at },
+        { authorDate: { at, timeZone: 'UTC' } },
       );
 
-      const dates = await testGit(dir).raw([
-        'log',
-        '-1',
-        '--format=%at %ct %ai',
-      ]);
-      const [authored, committed, , , zone] = dates.trim().split(' ');
+      const dates = await testGit(dir).raw(['log', '-1', '--format=%at %ct']);
+      const [authored, committed] = dates.trim().split(' ');
       expect(Number(authored)).toBe(at.getTime() / 1000);
       expect(Number(committed)).toBeGreaterThan(Number(authored));
-      // In the local offset at that time, as git gives a date from the clock.
-      const offset = -at.getTimezoneOffset();
-      const sign = offset < 0 ? '-' : '+';
-      const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0');
-      const minutes = String(Math.abs(offset) % 60).padStart(2, '0');
-      expect(zone).toBe(`${sign}${hours}${minutes}`);
     });
 
     // Kiritimati is UTC+14 all year and Kathmandu UTC+5:45; neither is the
@@ -301,7 +291,7 @@ describe('GitManager', () => {
         'Made elsewhere',
         undefined,
         {},
-        { authorDate: at, timeZone },
+        { authorDate: { at, timeZone } },
       );
 
       const date = await testGit(dir).raw([

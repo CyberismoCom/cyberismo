@@ -8,7 +8,10 @@ import type {
   StopQuestion,
   StopReason,
 } from '@cyberismo/model';
-import { LogicError } from '../../infra/logic/logic-backend.js';
+import {
+  LogicInvalidError,
+  LogicNonTotalError,
+} from '../../infra/logic/logic-backend.js';
 import {
   ActionFailedError,
   AttachmentNotFoundError,
@@ -23,14 +26,17 @@ import {
 } from '../../shared/exceptions/index.js';
 
 // Errors a replayed op may fail with that a user can answer by skipping
-// the op: the rules, the cards or the keys are not what they were.
+// the op: the rules, the cards or the keys are not what they were. A logic
+// backend that cannot answer, or fails inside, refuses nothing: the rebuild
+// fails, so that no op is skipped for it.
 const REASONS: [abstract new (...args: never[]) => Error, StopReason][] = [
   [PermissionDeniedError, 'not-allowed'],
   [DHValidationError, 'not-allowed'],
   [ContainerMismatchError, 'not-allowed'],
   [CycleError, 'not-allowed'],
   [ReadOnlyContainerError, 'not-allowed'],
-  [LogicError, 'not-allowed'],
+  [LogicInvalidError, 'not-allowed'],
+  [LogicNonTotalError, 'not-allowed'],
   [CardNotFoundError, 'missing'],
   [ResourceNotFoundError, 'missing'],
   [AttachmentNotFoundError, 'missing'],
@@ -51,8 +57,8 @@ export function failureReason(error: unknown): StopReason | undefined {
   return REASONS.find(([type]) => error instanceof type)?.[1];
 }
 
-/** A short text of what an op does, for the user. Holds no paths. */
-export function opSummary(op: RecordedOp): string {
+// A short text of what an op does, for the user. Holds no paths.
+function opSummary(op: RecordedOp): string {
   const on = op.cards.length > 0 ? ` on ${op.cards.join(', ')}` : '';
   return `${op.kind}${on}`;
 }
