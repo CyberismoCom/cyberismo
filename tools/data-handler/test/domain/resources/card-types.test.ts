@@ -139,6 +139,43 @@ describe('card types', () => {
         );
       });
     });
+
+    // Loading adds the defaults a file leaves out, so a write must too:
+    // a replay on a reopened checkout writes what the first run wrote.
+    it('writes the same bytes after a reload as without one', async () => {
+      const add = { name: 'add', target: { name: note } } as const;
+      const description = {
+        name: 'change',
+        target: '',
+        to: 'Bare cards',
+      } as const;
+      const [same, other] = [await open(spec), await open(spec)];
+      await edit(same.ws, bare, 'customFields', add);
+      await edit(other.ws, bare, 'customFields', add);
+      const written = await readFile(
+        local(same.path, 'cardTypes', 'bare.json'),
+        'utf-8',
+      );
+
+      await edit(same.ws, bare, 'description', description);
+      await edit(
+        await openTestWorkspace(other.path),
+        bare,
+        'description',
+        description,
+      );
+
+      const [inProcess, reloaded] = await Promise.all(
+        [same, other].map(({ path }) =>
+          readFile(local(path, 'cardTypes', 'bare.json'), 'utf-8'),
+        ),
+      );
+      expect(reloaded).toBe(inProcess);
+      expect(JSON.parse(written).customFields).toEqual([
+        { name: size, isCalculated: false },
+        { name: note, isCalculated: false },
+      ]);
+    });
   });
 
   describe('changing the workflow', () => {

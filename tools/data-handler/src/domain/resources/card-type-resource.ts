@@ -104,6 +104,8 @@ export class CardTypeResource extends FileResource<CardType> {
   }
 
   // Sets content container values to be either '[]' or with proper values.
+  // Runs on load and before every write, so that a write after a reload
+  // writes the same bytes as one in the process that made the content.
   private setContainerValues() {
     const content = this.content;
     if (content.customFields) {
@@ -154,6 +156,14 @@ export class CardTypeResource extends FileResource<CardType> {
         );
       }
     }
+  }
+
+  /**
+   * Writes the content with the defaults that loading would give it.
+   */
+  protected async write() {
+    this.setContainerValues();
+    await super.write();
   }
 
   /**
