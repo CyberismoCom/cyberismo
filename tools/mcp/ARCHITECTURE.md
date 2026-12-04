@@ -2,7 +2,7 @@
 
 The Model Context Protocol adapter over `@cyberismo/data-handler`. It exposes
 Workspace operations as MCP tools, resources and prompts for agents, and is
-hosted by the backend (`backend/src/domain/mcp/`). It holds no project rules;
+hosted by the backend (`backend/src/routes/mcp/`). It holds no project rules;
 those live in data-handler.
 
 ## Structure
@@ -39,4 +39,4 @@ those live in data-handler.
 ## Known debt
 
 - `tools/index.ts` holds every tool in one file; `lib/render.ts` and `resources/index.ts` mix formatting with selection.
-- Identity mapping (`McpUser`) is split with `backend/src/domain/mcp/`.
+- Identity mapping (`McpUser`) is split with `backend/src/routes/mcp/`.

@@ -31,7 +31,7 @@ export function findResourceNodeById(
 // Walks ancestors until we find the nearest 'module' node, returning whether
 // that node is readOnly. Cards inside imported modules and templates inside
 // imported modules both surface readOnly via the resource-tree shape produced
-// by tools/data-handler/src/domain/resources/tree.ts.
+// by the data-handler's resources.tree().
 function isUnderReadOnlyModule(
   nodes: readonly AnyNode[],
   targetId: string,

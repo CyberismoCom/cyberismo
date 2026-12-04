@@ -23,10 +23,10 @@ import type { ChangeEvent } from '@cyberismo/model';
 import { createApp } from '../src/app.js';
 import type { AuthProvider } from '../src/auth/types.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
-import { computeLifetimeMs } from '../src/domain/events/lifetime.js';
-import { ProjectEvents } from '../src/domain/events/project-events.js';
-import type { Delivery } from '../src/domain/events/project-events.js';
-import { EventsByProject } from '../src/domain/events/events-by-project.js';
+import { computeLifetimeMs } from '../src/routes/events/lifetime.js';
+import { ProjectEvents } from '../src/routes/events/project-events.js';
+import type { Delivery } from '../src/routes/events/project-events.js';
+import { EventsByProject } from '../src/routes/events/events-by-project.js';
 import { UserRole } from '../src/types.js';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
 import {

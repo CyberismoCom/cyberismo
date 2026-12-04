@@ -6,7 +6,7 @@ import { type Workspace } from '@cyberismo/data-handler';
 import { createApp } from '../src/app.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
-import { listWorkflowGraphParams } from '../src/domain/resources/service.js';
+import { listWorkflowGraphParams } from '../src/routes/resources/service.js';
 import {
   openTestWorkspace,
   directoryOf,
