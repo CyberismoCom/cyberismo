@@ -176,6 +176,30 @@ export class GitHistory {
   }
 
   /**
+   * The commits reachable from one commit but not from another that change
+   * a file outside the project folder, oldest first. None does when the
+   * project is the repository root.
+   * @param from Commit whose history is left out.
+   * @param to Commit whose history is searched.
+   * @returns full SHAs.
+   */
+  async commitsOutsideProject(from: string, to: string): Promise<string[]> {
+    const output = await this.git.raw([
+      'rev-list',
+      '--reverse',
+      '--topo-order',
+      '--end-of-options',
+      to,
+      `^${from}`,
+      '--',
+      // The whole repository, but for the project folder
+      ':/',
+      ':(exclude).',
+    ]);
+    return output.split('\n').filter((line) => line !== '');
+  }
+
+  /**
    * Project content files that differ between two commits, with renames
    * detected.
    */

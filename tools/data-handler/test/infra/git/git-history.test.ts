@@ -124,6 +124,50 @@ describe('GitHistory', { timeout: 30_000 }, () => {
     });
   });
 
+  describe('commitsOutsideProject()', () => {
+    it('lists the commits that change files outside a project in a subfolder', async () => {
+      const outer = await mkdtemp(join(tmpdir(), 'git-history-outer-'));
+      try {
+        const project = join(outer, 'projects', 'one');
+        await put(outer, 'README.md', 'repository');
+        await put(project, 'cardRoot/base.txt', 'base');
+        await put(project, '.cards/local/cardsConfig.json', '{}');
+        await new GitManager(outer).initialize();
+        const nested = new GitHistory(project);
+        const start = await nested.headCommit();
+        const git = testGit(outer);
+
+        await put(project, 'cardRoot/inside.txt', 'inside');
+        await new GitManager(project).commit('Inside');
+        await put(outer, 'README.md', 'changed');
+        await put(project, 'cardRoot/both.txt', 'both');
+        await git.add('.');
+        await git.commit('Both');
+        const both = await nested.headCommit();
+        await put(outer, 'projects/two/cardRoot/other.txt', 'other');
+        await git.add('.');
+        await git.commit('Sibling');
+        const sibling = await nested.headCommit();
+
+        expect(await nested.commitsOutsideProject(start, sibling)).toEqual([
+          both,
+          sibling,
+        ]);
+        // Nothing is outside a project at the repository root
+        expect(
+          await new GitHistory(outer).commitsOutsideProject(start, sibling),
+        ).toEqual([]);
+      } finally {
+        await rm(outer, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 100,
+        });
+      }
+    });
+  });
+
   describe('changedFiles()', () => {
     it('lists added, modified and deleted project files', async () => {
       await put(dir, 'cardRoot/new.txt', 'new');

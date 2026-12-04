@@ -152,9 +152,14 @@ async function recordedSteps(run: Rebuild, head: string): Promise<Step[]> {
   if (!(await history.isAncestor(options.base, head))) {
     unrecorded.push(head);
   } else {
+    // A write commits the project's files alone: a commit that changes a
+    // file outside the project was not made through Cyberismo.
+    const outside = new Set(
+      await history.commitsOutsideProject(options.base, head),
+    );
     for (const commit of await history.commits(options.base, head)) {
       const step = await binding.journal.step(commit);
-      if (step) {
+      if (step && !outside.has(commit)) {
         steps.push(step);
       } else {
         unrecorded.push(commit);

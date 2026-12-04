@@ -271,6 +271,129 @@ describe('GitRepository', { timeout: 30_000 }, () => {
     });
   });
 
+  describe('sparse worktrees', () => {
+    let outer: string;
+    let project: string;
+    let start: string;
+
+    beforeEach(async () => {
+      outer = await realpath(
+        await mkdtemp(join(tmpdir(), 'git-repository-outer-')),
+      );
+      project = join(outer, 'projects', 'one');
+      await put(outer, 'README.md', 'repository');
+      await put(outer, 'projects/two/cardRoot/other.txt', 'other');
+      await put(project, 'cardRoot/base.txt', 'base');
+      await put(project, '.cards/local/cardsConfig.json', '{}');
+      await new GitManager(outer).initialize();
+      start = await new GitHistory(project).headCommit();
+    });
+
+    afterEach(async () => {
+      await removeFolder(outer);
+    });
+
+    it('checks out only the project for a project in a subfolder', async () => {
+      const nested = new GitRepository(project);
+      const worktree = join(worktrees, 'sparse');
+
+      await nested.addWorktree(
+        worktree,
+        'changesets/sparse',
+        start,
+        'projects/one',
+      );
+
+      const inWorktree = join(worktree, 'projects', 'one');
+      expect(existsSync(join(inWorktree, 'cardRoot', 'base.txt'))).toBe(true);
+      expect(existsSync(join(worktree, 'projects', 'two'))).toBe(false);
+      // Files at the top of the repository come with a cone
+      expect(existsSync(join(worktree, 'README.md'))).toBe(true);
+      expect(await new GitManager(inWorktree).hasUncommittedChanges()).toBe(
+        false,
+      );
+      expect((await testGit(worktree).status()).isClean()).toBe(true);
+      // The sparse settings are the worktree's own: the repository only
+      // learns that worktrees have settings of their own
+      expect(
+        await testGit(outer).raw(['config', 'extensions.worktreeConfig']),
+      ).toBe('true\n');
+      expect(existsSync(join(outer, 'projects', 'two', 'cardRoot'))).toBe(true);
+      expect(
+        (
+          await testGit(outer)
+            .raw(['sparse-checkout', 'list'])
+            .catch(() => '')
+        ).trim(),
+      ).toBe('');
+
+      // The project commits like any other, its own files only
+      await put(inWorktree, 'cardRoot/card.txt', 'card');
+      const head = await new GitManager(inWorktree).commit('Edit');
+      expect(
+        (
+          await testGit(worktree).raw([
+            'show',
+            '--name-only',
+            '--format=',
+            head!,
+          ])
+        ).trim(),
+      ).toBe('projects/one/cardRoot/card.txt');
+      await nested.removeWorktree(worktree, true);
+    });
+
+    it('checks out an existing branch sparsely', async () => {
+      await testGit(outer).raw(['branch', 'existing', start]);
+      const worktree = join(worktrees, 'existing');
+
+      await new GitRepository(project).addWorktree(
+        worktree,
+        'existing',
+        undefined,
+        'projects/one',
+      );
+
+      expect(existsSync(join(worktree, 'projects', 'one', 'cardRoot'))).toBe(
+        true,
+      );
+      expect(existsSync(join(worktree, 'projects', 'two'))).toBe(false);
+    });
+
+    it('removes a sparse worktree that fails to check out, and its new branch', async () => {
+      const nested = new GitRepository(project);
+      const worktree = join(worktrees, 'failed');
+
+      await expect(
+        nested.addWorktree(worktree, 'changesets/failed', start, '../outside'),
+      ).rejects.toThrow();
+
+      expect(existsSync(worktree)).toBe(false);
+      expect(
+        (await nested.listWorktrees()).map((item) => item.branch),
+      ).not.toContain('changesets/failed');
+      await expect(
+        new GitHistory(project).resolveRef('changesets/failed'),
+      ).rejects.toThrow();
+    });
+
+    it('keeps a branch it did not create when a sparse checkout fails', async () => {
+      await testGit(outer).raw(['branch', 'kept', start]);
+      const nested = new GitRepository(project);
+
+      await expect(
+        nested.addWorktree(
+          join(worktrees, 'kept'),
+          'kept',
+          undefined,
+          '../outside',
+        ),
+      ).rejects.toThrow();
+
+      expect(await new GitHistory(project).resolveRef('kept')).toBe(start);
+    });
+  });
+
   describe('currentBranch()', () => {
     it('names the branch, and nothing when the head is detached', async () => {
       const branch = (await testGit(dir).branch()).current;

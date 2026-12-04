@@ -120,33 +120,63 @@ export class GitRepository {
   }
 
   /**
-   * Check out a branch into a new worktree. Every file of the repository is
-   * checked out; a project in a subfolder of the repository is at the same
-   * subfolder of the worktree.
+   * Check out a branch into a new worktree. A project in a subfolder of the
+   * repository is at the same subfolder of the worktree.
+   *
+   * With `only`, the worktree checks out that folder alone (a cone-mode
+   * sparse checkout), and the files around it are left out. Git then sets
+   * `extensions.worktreeConfig` in the repository's shared config, so that
+   * the sparse settings are the worktree's own; the main worktree keeps
+   * every file. A sparse worktree that fails to check out is removed again,
+   * with the branch if this call created it.
    * @param path Folder for the worktree; must not exist or must be empty.
    * @param branch Branch to check out.
    * @param startPoint Commit to create the branch at; omit to check out an
    *   existing branch. A branch that exists already is not replaced.
+   * @param only Folder of the repository, with '/' between folders, to check
+   *   out alone; omit, or give '', to check out every file.
    */
   async addWorktree(
     path: string,
     branch: string,
     startPoint?: string,
+    only?: string,
   ): Promise<void> {
-    this.logger.info({ path, branch, startPoint }, 'Adding worktree');
-    await this.git.raw(
-      startPoint
-        ? [
-            'worktree',
-            'add',
-            '-b',
-            branch,
-            '--end-of-options',
-            path,
-            startPoint,
-          ]
-        : ['worktree', 'add', '--end-of-options', path, branch],
-    );
+    this.logger.info({ path, branch, startPoint, only }, 'Adding worktree');
+    const target = startPoint
+      ? ['-b', branch, '--end-of-options', path, startPoint]
+      : ['--end-of-options', path, branch];
+    if (!only) {
+      await this.git.raw(['worktree', 'add', ...target]);
+      return;
+    }
+    await this.git.raw(['worktree', 'add', '--no-checkout', ...target]);
+    try {
+      const worktree = createGit({ baseDir: path, timeout: gitTimeout() });
+      await worktree.raw(['sparse-checkout', 'set', '--cone', '--', only]);
+      // The worktree was added without its files; this checks out the
+      // folder alone.
+      await worktree.raw(['checkout']);
+    } catch (error) {
+      await this.removeFailedWorktree(path, startPoint ? branch : undefined);
+      throw error;
+    }
+  }
+
+  // Removes a worktree whose checkout failed, and the branch made for it.
+  // A failure here is logged: the checkout's error is the one to report.
+  private async removeFailedWorktree(path: string, branch?: string) {
+    try {
+      await this.removeWorktree(path, true);
+      if (branch) {
+        await this.deleteBranch(branch, true);
+      }
+    } catch (error) {
+      this.logger.error(
+        { error, path, branch },
+        'Could not remove a worktree that failed to check out',
+      );
+    }
   }
 
   /**
