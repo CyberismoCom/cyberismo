@@ -106,7 +106,6 @@ export interface RenderedCard {
   // Attachments
   attachments: Array<{
     card: string;
-    path: string;
     fileName: string;
     mimeType: string | null;
   }>;

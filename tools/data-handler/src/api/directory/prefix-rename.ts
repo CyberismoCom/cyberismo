@@ -120,15 +120,18 @@ async function renameCards(
 ): Promise<void> {
   // Children must be renamed before their parents, so deepest paths first
   // and strictly sequentially.
-  const sortedCards = [...cards].sort((a, b) => b.path.length - a.path.length);
+  const pathOf = (card: Card) => checkout.treeOf(card.key).pathOf(card.key);
+  const sortedCards = cards
+    .map((card) => ({ card, path: pathOf(card) }))
+    .sort((a, b) => b.path.length - a.path.length);
 
   // Negative lookahead so only the last occurrence in the path is replaced;
   // the path may contain project prefixes that must not be touched.
   const re = new RegExp(`${from}(?!.*${from})`);
 
-  for (const card of sortedCards) {
+  for (const { card, path } of sortedCards) {
     card.content = await updateCardAttachments(checkout, re, card, to);
-    await renameOneCard(checkout, re, card, from, to);
+    await renameOneCard(checkout, re, card, path, from, to);
   }
 }
 
@@ -159,12 +162,12 @@ async function renameOneCard(
   checkout: Checkout,
   re: RegExp,
   card: Card,
+  path: string,
   from: string,
   to: string,
 ): Promise<void> {
   await updateCardMetadata(checkout, card, from, to);
-  const newCardPath = card.path.replace(re, to);
-  await renameFile(card.path, newCardPath);
+  await renameFile(path, path.replace(re, to));
 }
 
 async function updateCardMetadata(

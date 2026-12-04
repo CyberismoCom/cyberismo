@@ -16,7 +16,6 @@ import type {
 // Single card; either in project or in template.
 export interface Card {
   key: string;
-  path: string;
   content?: string;
   metadata?: CardMetadata;
   parent: string;
@@ -35,7 +34,6 @@ export interface CardWithChildrenCards extends Card {
 // Attachment details
 export interface CardAttachment {
   card: string;
-  path: string;
   fileName: string;
   mimeType: string | null;
 }

@@ -585,7 +585,6 @@ Some content here`;
 
         const baseCard: Card = {
           key: '',
-          path: '',
           content: '',
           parent: ROOT,
           metadata: {
@@ -836,7 +835,6 @@ Some content here`;
         // Create a card with raw blocks that should not be evaluated
         const testCardWithRaw: Card = {
           key: 'test-card-with-raw',
-          path: '',
           content:
             'Content before raw block.\n\n{{#raw}}{{#scoreCard}}"title": "Should not be evaluated", "value": 42{{/scoreCard}}{{/raw}}\n\nContent after raw block.',
           parent: ROOT,
@@ -931,7 +929,6 @@ Some content here`;
           // Create a card with JSON-like content that benefits from trimming
           const jsonCard: Card = {
             key: 'json-content-card',
-            path: '',
             content: '{"key": "value", "number": 42}',
             parent: ROOT,
             metadata: {
@@ -983,7 +980,6 @@ Some content here`;
           it(`includeMacro with escape="json" should escape JSON special characters [${mode}]`, async () => {
             const jsonCard: Card = {
               key: 'json-escape-card',
-              path: '',
               content: 'Content with "quotes" and \\ backslash\nand newline',
               parent: ROOT,
               metadata: {
@@ -1015,7 +1011,6 @@ Some content here`;
           it(`includeMacro with escape="csv" should escape CSV special characters [${mode}]`, async () => {
             const csvCard: Card = {
               key: 'csv-escape-card',
-              path: '',
               content: 'Content with "quotes" inside',
               parent: ROOT,
               metadata: {
@@ -1045,7 +1040,6 @@ Some content here`;
           it(`includeMacro with escape="csv" should handle multiple quotes [${mode}]`, async () => {
             const csvCard: Card = {
               key: 'csv-multi-quote-card',
-              path: '',
               content: '"""triple quotes"""',
               parent: ROOT,
               metadata: {
@@ -1078,7 +1072,6 @@ Some content here`;
         it('includeMacro without escape option should not escape content', async () => {
           const plainCard: Card = {
             key: 'plain-card',
-            path: '',
             content: 'Content with "quotes" and newline\nhere',
             parent: ROOT,
             metadata: {
@@ -1118,7 +1111,6 @@ Some content here`;
 
         const baseCard: Card = {
           key: '',
-          path: '',
           content: '',
           parent: ROOT,
           metadata: {

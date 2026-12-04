@@ -90,7 +90,7 @@ test.each([
       content: expect.stringContaining('{{#createCards}}'),
       attachments: [expect.objectContaining({ fileName: 'games.jpg' })],
     },
-    ['adocContent', 'fields'],
+    ['adocContent', 'fields', 'path'],
   ],
 ])(
   'GET /api/projects/decision/cards/decision_5%s returns its part of the card',

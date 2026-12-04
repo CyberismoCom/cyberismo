@@ -383,7 +383,6 @@ describe('createCardFacts templateCardKey', () => {
   const TEMPLATE_CARD = 'tmpl_card1';
   const card: CardNode = {
     key: 'proj_card1',
-    path: '',
     parent: 'root',
     children: [],
     metadata: {

@@ -52,14 +52,13 @@ export const flattenCardArray = (array: Card[], checkout: Checkout) => {
   const result: Card[] = [];
 
   array.forEach((item) => {
-    const { key, path, parent, children, attachments, metadata } = item;
+    const { key, parent, children, attachments, metadata } = item;
     const childCardIds = cardsByKeys(checkout, children).map(
       (item) => item.key,
     );
 
     result.push({
       key,
-      path,
       parent,
       children: [...childCardIds],
       attachments,
@@ -198,8 +197,10 @@ export async function attachment(
   if (!cardKey) {
     throw new Error(`Mandatory parameter 'cardKey' missing`);
   }
-  // Refuses names outside the attachment folder; the read uses the listing's path.
-  checkout.treeOf(cardKey).attachmentPathOf(cardKey, filename);
+  // Refuses names outside the attachment folder.
+  const attachmentPath = checkout
+    .treeOf(cardKey)
+    .attachmentPathOf(cardKey, filename);
 
   const found = cardAttachments(checkout, cardKey).find(
     (a) => a.fileName === filename,
@@ -209,7 +210,6 @@ export async function attachment(
     throw new AttachmentNotFoundError(cardKey, filename);
   }
 
-  const attachmentPath = `${found.path}/${found.fileName}`;
   const fileBuffer = readFileSync(attachmentPath);
   const mimeType = found.mimeType || 'application/octet-stream';
   const payload: AttachmentContent = { fileBuffer, mimeType };

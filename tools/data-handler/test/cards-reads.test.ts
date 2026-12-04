@@ -55,3 +55,20 @@ describe('Cards reads return plain data', () => {
     expect(result).toStrictEqual(structuredClone(result));
   });
 });
+
+// Where a card is stored stays on the server: no read names a file path.
+describe('Cards reads name no file paths', () => {
+  const reads: [string, (cards: Workspace['cards']) => Promise<unknown>][] = [
+    ['details', (cards) => cards.details('decision_5')],
+    ['details with attachments', (cards) => cards.details('decision_1')],
+    ['roots', (cards) => cards.roots()],
+    ['templateCards', (cards) => cards.templateCards()],
+    ['attachments', (cards) => cards.attachments()],
+  ];
+
+  it.each(reads)('%s', async (_name, read) => {
+    const result = JSON.stringify(await read(ws.cards));
+    expect(result).not.toContain('"path"');
+    expect(result).not.toContain(testDir);
+  });
+});
