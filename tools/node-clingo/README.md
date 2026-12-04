@@ -53,7 +53,9 @@ ctx.removeProgram('facts');
   time that `@today()` and `@daysSince(date)` use, so that a solve gives the
   same answers whenever it runs. A result that calls either is cached for that
   time only; any other result is shared with solves of other times and of the
-  system clock. Without it they use the system clock.
+  system clock. Without it they use the system clock, and the cached result
+  expires when an answer of either changes: at the next local midnight for
+  `@today()`, when the count of whole days changes for `@daysSince(date)`.
 - `setProgram(key, program, categories?)` -- store `program` under `key`,
   optionally tagging it with one or more categories so `solve` can pull
   it in by category instead of by key.

@@ -328,6 +328,24 @@ describe('Clingo solver', () => {
       expect(clockAgain.stats.cacheHit).toBe(true);
       expect(clockAgain.answers).toEqual(clock.answers);
     });
+
+    it('expires a result of the clock when a count of days since changes', async () => {
+      // A whole second about a second ahead; a day before it, the count of
+      // days since goes from 0 to 1 then.
+      const changesAt = Math.ceil(Date.now() / 1000) * 1000 + 1000;
+      const since = new Date(changesAt - 86_400_000).toISOString().slice(0, 19);
+      const program = `days(@daysSince("${since}")). expires.`;
+
+      const before = await ctx.solve(program);
+      await new Promise((resolve) =>
+        setTimeout(resolve, changesAt - Date.now() + 50),
+      );
+      const after = await ctx.solve(program);
+
+      expect(before.answers[0]).toContain('days(0)');
+      expect(after.stats.cacheHit).toBe(false);
+      expect(after.answers[0]).toContain('days(1)');
+    });
   });
 
   describe('Resource parsing functions', () => {

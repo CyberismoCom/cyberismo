@@ -3,6 +3,8 @@
 
 #include "clingo_solver.h"
 
+#include <algorithm>
+#include <limits>
 #include <mutex>
 
 namespace node_clingo
@@ -51,6 +53,8 @@ namespace node_clingo
         std::vector<std::string> localAnswers;
         bool todayCalled = false;
         bool usesTime = false;
+        // The last epoch millisecond at which every @daysSince answer holds.
+        int64_t daysSinceHoldsUntil = std::numeric_limits<int64_t>::max();
         std::string currentKey;
         const TimePoint now =
             query.now_ms ? TimePoint{std::chrono::milliseconds{*query.now_ms}} : std::chrono::system_clock::now();
@@ -95,7 +99,7 @@ namespace node_clingo
 
             auto timeAfterAdd = std::chrono::high_resolution_clock::now();
 
-            const auto handlers = node_clingo::get_function_handlers(now);
+            const auto handlers = node_clingo::get_function_handlers(now, daysSinceHoldsUntil);
 
             Clingo::GroundCallback ground_cb = [&todayCalled, &usesTime, &handlers](
                                                    Clingo::Location,
@@ -130,6 +134,22 @@ namespace node_clingo
 
             auto timeAfterSolve = std::chrono::high_resolution_clock::now();
 
+            // A result of the clock expires when an answer of @today or
+            // @daysSince changes. A solve given its time has the same answers
+            // at any time.
+            int64_t validUntil = 0;
+            if (!query.now_ms)
+            {
+                if (todayCalled)
+                {
+                    validUntil = next_local_midnight_epoch_ms();
+                }
+                if (daysSinceHoldsUntil != std::numeric_limits<int64_t>::max())
+                {
+                    validUntil = validUntil ? std::min(validUntil, daysSinceHoldsUntil) : daysSinceHoldsUntil;
+                }
+            }
+
             return {
                 .answers = std::move(localAnswers),
                 .logs = std::move(logMessages),
@@ -141,8 +161,7 @@ namespace node_clingo
                         .solve =
                             std::chrono::duration_cast<std::chrono::microseconds>(timeAfterSolve - timeAfterGround),
                     },
-                // A solve given its time has the same answers at any time.
-                .valid_until = todayCalled && !query.now_ms ? next_local_midnight_epoch_ms() : 0,
+                .valid_until = validUntil,
                 .usesTime = usesTime,
             };
         }
