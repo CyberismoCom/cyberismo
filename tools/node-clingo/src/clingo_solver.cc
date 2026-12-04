@@ -99,7 +99,7 @@ namespace node_clingo
 
             auto timeAfterAdd = std::chrono::high_resolution_clock::now();
 
-            const auto handlers = node_clingo::get_function_handlers(now, daysSinceHoldsUntil);
+            const auto handlers = node_clingo::get_function_handlers(now, query.today, daysSinceHoldsUntil);
 
             Clingo::GroundCallback ground_cb = [&todayCalled, &usesTime, &handlers](
                                                    Clingo::Location,

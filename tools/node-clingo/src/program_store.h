@@ -63,11 +63,14 @@ namespace node_clingo
         // Time of the solve in epoch milliseconds, if the caller gave one;
         // the solve uses the system clock otherwise.
         std::optional<int64_t> now_ms;
+        // Date that @today gives, as YYYY-MM-DD, if the caller gave one with
+        // the time; the date of the time in the local time zone otherwise.
+        std::optional<std::string> today;
 
         /**
          * Key to cache a result of this query under. A result that used the
-         * given time of the solve serves that time only; any other result
-         * serves every time, under the plain hash.
+         * given time of the solve serves that time, and that date, only; any
+         * other result serves every time, under the plain hash.
          * @param usesTime Whether the result used the time of the solve.
          */
         Hash cacheKey(bool usesTime) const
@@ -76,7 +79,8 @@ namespace node_clingo
             {
                 return hash;
             }
-            return XXH3_64bits_withSeed(&*now_ms, sizeof(*now_ms), hash);
+            const Hash timed = XXH3_64bits_withSeed(&*now_ms, sizeof(*now_ms), hash);
+            return today ? XXH3_64bits_withSeed(today->data(), today->size(), timed) : timed;
         }
     };
 

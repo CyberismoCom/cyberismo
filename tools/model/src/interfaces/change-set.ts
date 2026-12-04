@@ -107,6 +107,11 @@ export interface Step {
   identity?: CommitIdentity;
   /** ISO 8601 time of the original write; kept on every rebuild. */
   at: string;
+  /**
+   * IANA time zone of the original write, in which @today gave its date;
+   * kept on every rebuild.
+   */
+  timeZone: string;
   message: string;
   schemaVersion: number;
   ops: RecordedOp[];

@@ -17,11 +17,13 @@ import type { Workspace } from '../../../src/api/workspace.js';
 import { OPS } from '../../../src/domain/changesets/index.js';
 import { GitHistory } from '../../../src/infra/git/git-history.js';
 import { GitManager } from '../../../src/infra/git/git-manager.js';
+import { runWithCommitContext } from '../../../src/infra/tx/commit-context.js';
 import {
   ChangeSetBlockedError,
   ChangeSetBusyError,
   ChangeSetUnrecordedError,
 } from '../../../src/shared/exceptions/index.js';
+import { localTimeZone } from '../../../src/shared/utils/clock.js';
 import { resourceName } from '../../../src/shared/utils/resource-utils.js';
 import { Fetch } from '../../../src/state/checkout/hub-store.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
@@ -694,6 +696,39 @@ describe('recording writes on a changeset', { timeout: 30_000 }, () => {
     );
   });
 
+  // Pacific/Kiritimati is UTC+14 and Pacific/Pago_Pago UTC-11, so at this
+  // time one of them is on another date than any zone the test runs in.
+  it.each([
+    ['Pacific/Kiritimati', '2026-01-16'],
+    ['Pacific/Pago_Pago', '2026-01-14'],
+  ])(
+    'records the time zone %s of a write made again and gives @today its date',
+    async (timeZone, date) => {
+      const opened = await open();
+      const at = new Date('2026-01-15T10:30:00Z');
+
+      await runWithCommitContext({ at, timeZone }, () =>
+        opened.ws.cards.runAction(opened.k.A, [
+          'setField(C, "title", @today()) :- actionCard(C).',
+        ]),
+      );
+
+      const step = await opened.journal.step(await opened.head());
+      expect(step).toMatchObject({ at: at.toISOString(), timeZone });
+      expect((await opened.ws.cards.details(opened.k.A)).metadata?.title).toBe(
+        date,
+      );
+    },
+  );
+
+  it('records the time zone of the process for a write made the first time', async () => {
+    const opened = await open();
+    await opened.ws.cards.edit(opened.k.A, 'Edited');
+
+    const step = await opened.journal.step(await opened.head());
+    expect(step?.timeZone).toBe(localTimeZone());
+  });
+
   it('records nothing for what hooks and action effects do', async () => {
     const run = (
       from: string,
@@ -861,6 +896,7 @@ describe('recording writes on a changeset', { timeout: 30_000 }, () => {
       parent: await opened.head(),
       actor,
       at: new Date().toISOString(),
+      timeZone: 'UTC',
       message: 'Lost',
       schemaVersion: 8,
       ops: [],

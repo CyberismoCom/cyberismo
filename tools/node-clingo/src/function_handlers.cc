@@ -97,11 +97,22 @@ namespace node_clingo
         symbolCallback({&symbol, 1});
     }
 
-    void handle_today(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback, TimePoint now)
+    void handle_today(
+        Clingo::SymbolSpan arguments,
+        Clingo::SymbolSpanCallback symbolCallback,
+        TimePoint now,
+        const std::optional<std::string>& today)
     {
         if (arguments.size() != 0)
         {
             throw std::invalid_argument("today expects 0 arguments");
+        }
+
+        if (today)
+        {
+            auto symbol = Clingo::String(today->c_str());
+            symbolCallback({&symbol, 1});
+            return;
         }
 
 #if USE_FORMAT_FALLBACK
@@ -186,6 +197,7 @@ namespace node_clingo
 
     std::unordered_map<std::string, FunctionHandler> get_function_handlers(
         TimePoint now,
+        const std::optional<std::string>& today,
         int64_t& days_since_holds_until)
     {
         std::unordered_map<std::string, FunctionHandler> handlers = {
@@ -194,7 +206,7 @@ namespace node_clingo
              [now, &days_since_holds_until](auto args, auto symbolCallback) {
                  handle_days_since(args, symbolCallback, now, days_since_holds_until);
              }},
-            {"today", [now](auto args, auto symbolCallback) { handle_today(args, symbolCallback, now); }},
+            {"today", [now, today](auto args, auto symbolCallback) { handle_today(args, symbolCallback, now, today); }},
             {"wrap", handle_wrap},
             {"resourcePrefix",
              [](auto args, auto symbolCallback) { handle_resource_part(args, symbolCallback, ResourcePart::PREFIX); }},

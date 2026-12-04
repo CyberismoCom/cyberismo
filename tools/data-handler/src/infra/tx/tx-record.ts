@@ -8,6 +8,7 @@ import type {
   CommitIdentity,
   RecordedOp,
 } from '@cyberismo/model';
+import { localTimeZone } from '../../shared/utils/clock.js';
 
 /** Actor of writes that no user started. */
 export const SYSTEM_ACTOR: ActorRef = {
@@ -41,6 +42,8 @@ export interface TxRecord {
   message?: string;
   /** Time of the write; every time the write stamps into the project. */
   at: Date;
+  /** IANA time zone of the write, in which @today gives its date. */
+  timeZone: string;
   cause?: ChangeCause;
   touched: {
     cards: { updated: Set<string>; removed: Set<string> };
@@ -70,17 +73,20 @@ export interface TxRecord {
  * @param frame Who the write is done for.
  * @param message Commit message, if one is known yet.
  * @param at Time of the write, if not now, e.g. for a write made again.
+ * @param timeZone Time zone of the write, if not the process's.
  */
 export function createTxRecord(
   frame: WriteFrame,
   message?: string,
   at?: Date,
+  timeZone?: string,
 ): TxRecord {
   return {
     actor: frame.actor,
     identity: frame.identity,
     message,
     at: new Date(at ?? Date.now()),
+    timeZone: timeZone ?? localTimeZone(),
     ops: [],
     touched: {
       cards: { updated: new Set(), removed: new Set() },

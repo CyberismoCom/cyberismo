@@ -329,6 +329,49 @@ describe('Clingo solver', () => {
       expect(clockAgain.answers).toEqual(clock.answers);
     });
 
+    it('gives today as the date of the given time in the given time zone', async () => {
+      const program = 'day(@today()). zoned.';
+      const now = new Date('2026-01-15T23:30:00Z');
+
+      const days = [];
+      for (const timeZone of [
+        'Pacific/Kiritimati',
+        'UTC',
+        'Pacific/Pago_Pago',
+      ]) {
+        const result = await ctx.solve(program, [], { now, timeZone });
+        days.push(result.answers[0].split('\n')[0]);
+      }
+
+      expect(days).toEqual([
+        'day("2026-01-16")',
+        'day("2026-01-15")',
+        'day("2026-01-15")',
+      ]);
+    });
+
+    it('gives the date in a time zone across the date line', async () => {
+      const now = new Date('2026-01-15T10:30:00Z');
+      const east = await ctx.solve('day(@today()). line.', [], {
+        now,
+        timeZone: 'Pacific/Kiritimati',
+      });
+      const west = await ctx.solve('day(@today()). line.', [], {
+        now,
+        timeZone: 'Pacific/Pago_Pago',
+      });
+
+      expect(west.stats.cacheHit).toBe(false);
+      expect(east.answers[0]).toContain('day("2026-01-16")');
+      expect(west.answers[0]).toContain('day("2026-01-14")');
+    });
+
+    it('refuses a time zone it does not know', async () => {
+      await expect(
+        ctx.solve('day(@today()).', [], { timeZone: 'Nowhere/Atlantis' }),
+      ).rejects.toThrow(RangeError);
+    });
+
     it('expires a result of the clock when a count of days since changes', async () => {
       // A whole second about a second ahead; a day before it, the count of
       // days since goes from 0 to 1 then.

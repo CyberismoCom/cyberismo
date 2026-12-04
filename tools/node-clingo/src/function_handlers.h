@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -39,9 +40,13 @@ namespace node_clingo
 
     /**
      * Handler for the @today function.
-     * Returns the date of `now` in the local time zone.
+     * Returns `today` if given, else the date of `now` in the local time zone.
      */
-    void handle_today(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback, TimePoint now);
+    void handle_today(
+        Clingo::SymbolSpan arguments,
+        Clingo::SymbolSpanCallback symbolCallback,
+        TimePoint now,
+        const std::optional<std::string>& today);
 
     /**
      * Handler for the @wrap function.
@@ -52,12 +57,14 @@ namespace node_clingo
     /**
      * Get the map of function names to their handlers.
      * @param now The time of the solve, which the date functions use.
+     * @param today The date that @today gives, if the caller gave one.
      * @param days_since_holds_until Lowered by each @daysSince call to the last
      *        epoch millisecond at which its answer holds.
      * @returns The unordered map containing function handlers.
      */
     std::unordered_map<std::string, FunctionHandler> get_function_handlers(
         TimePoint now,
+        const std::optional<std::string>& today,
         int64_t& days_since_holds_until);
 
 } // namespace node_clingo

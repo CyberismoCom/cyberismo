@@ -170,10 +170,12 @@ class ClingoContext : public Napi::ObjectWrap<ClingoContext> {
     }
 
     /**
-     * solve(program, refs, now?) → Promise<SolveResult>
+     * solve(program, refs, now?, today?) → Promise<SolveResult>
      * now: time of the solve in epoch milliseconds, for @today and @daysSince;
      * the system clock when absent. A result that used the given time is
      * cached for that time only; any other result serves every time.
+     * today: date that @today gives, as YYYY-MM-DD, when the caller works out
+     * the date of `now` in a time zone of its own; it needs `now`.
      */
     Napi::Value Solve(const Napi::CallbackInfo& info)
     {
@@ -195,6 +197,14 @@ class ClingoContext : public Napi::ObjectWrap<ClingoContext> {
                 throw Napi::TypeError::New(env, "Third argument must be a number (epoch milliseconds)");
             }
             query.now_ms = info[2].As<Napi::Number>().Int64Value();
+        }
+        if (info.Length() >= 4 && !info[3].IsUndefined())
+        {
+            if (!info[3].IsString() || !query.now_ms)
+            {
+                throw Napi::TypeError::New(env, "Fourth argument must be a date string, given with a time");
+            }
+            query.today = info[3].As<Napi::String>().Utf8Value();
         }
 
         // Cache hit — resolve immediately on the main thread. A result that

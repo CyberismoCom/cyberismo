@@ -367,6 +367,7 @@ export class Checkout {
       actor: tx.actor,
       identity: tx.identity,
       at: tx.at.toISOString(),
+      timeZone: tx.timeZone,
       message: tx.message ?? 'Autocommit',
       // Open refuses a project on any other schema version.
       schemaVersion: SCHEMA_VERSION,

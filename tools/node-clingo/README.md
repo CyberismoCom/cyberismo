@@ -56,6 +56,8 @@ ctx.removeProgram('facts');
   system clock. Without it they use the system clock, and the cached result
   expires when an answer of either changes: at the next local midnight for
   `@today()`, when the count of whole days changes for `@daysSince(date)`.
+  `options.timeZone` names the IANA time zone in which `@today()` gives the
+  date of the solve; without it, the date is in the time zone of the process.
 - `setProgram(key, program, categories?)` -- store `program` under `key`,
   optionally tagging it with one or more categories so `solve` can pull
   it in by category instead of by key.

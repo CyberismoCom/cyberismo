@@ -35,4 +35,21 @@ describe('clingo date functions', () => {
       await backend.close();
     }
   });
+
+  // UTC+14 and UTC-11: at this time, one of them is on another date than
+  // any zone the test runs in.
+  it('give today in the time zone of the frozen time', async () => {
+    const backend = clingoLogicBackend({ id: randomUUID(), label: 'zone' });
+    const at = new Date('2026-01-15T10:30:00Z');
+    const today = (timeZone: string) =>
+      runAt(at, timeZone, () => backend.query('day(@today()).'));
+    try {
+      const east = await today('Pacific/Kiritimati');
+      const west = await today('Pacific/Pago_Pago');
+      expect(east.answers[0]).toBe('day("2026-01-16")');
+      expect(west.answers[0]).toBe('day("2026-01-14")');
+    } finally {
+      await backend.close();
+    }
+  });
 });

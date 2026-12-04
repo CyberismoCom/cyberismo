@@ -3,7 +3,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { frozenTime, now, runAt } from '../../../src/shared/utils/clock.js';
+import {
+  frozenTime,
+  frozenTimeZone,
+  localTimeZone,
+  now,
+  runAt,
+} from '../../../src/shared/utils/clock.js';
 
 describe('clock', () => {
   const at = new Date('2026-01-02T03:04:05.678Z');
@@ -41,5 +47,14 @@ describe('clock', () => {
       now(),
     ]);
     expect(seen).toEqual([inner, at]);
+  });
+
+  it('gives the time zone of the frozen time, the process zone by default', async () => {
+    const seen = await runAt(at, async () => [
+      frozenTimeZone(),
+      await runAt(at, 'Pacific/Kiritimati', async () => frozenTimeZone()),
+    ]);
+    expect(seen).toEqual([localTimeZone(), 'Pacific/Kiritimati']);
+    expect(frozenTimeZone()).toBeUndefined();
   });
 });

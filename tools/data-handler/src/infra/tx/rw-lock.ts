@@ -167,11 +167,11 @@ export class RWLock {
       this.releaseWrite();
       throw error;
     }
-    const { message, at } = getCommitContext();
-    const tx = createTxRecord(frame, message, at);
+    const { message, at, timeZone } = getCommitContext();
+    const tx = createTxRecord(frame, message, at, timeZone);
     const ctx: LockContext = { mode: 'write', active: true, tx };
     try {
-      return await runAt(tx.at, async () => {
+      return await runAt(tx.at, tx.timeZone, async () => {
         try {
           const result = await this.context.run(ctx, fn);
           // Fire after-write hooks while still holding the lock

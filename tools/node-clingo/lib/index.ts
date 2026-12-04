@@ -24,6 +24,7 @@ interface NativeClingoContext {
     program: string,
     categories: string[],
     now?: number,
+    today?: string,
   ): Promise<RawClingoResult>;
   buildProgram(program: string, categories: string[]): string;
 }
@@ -122,6 +123,30 @@ export interface SolveOptions {
    * unset. A solve given its time gives the same answers whenever it runs.
    */
   now?: Date;
+  /**
+   * IANA time zone in which @today gives the date of the solve; the time zone
+   * of the process when unset. Given without `now`, the time is now.
+   */
+  timeZone?: string;
+}
+
+/**
+ * The date of a time in a time zone, as @today gives it.
+ * @param time The time
+ * @param timeZone IANA time zone
+ * @returns the date as YYYY-MM-DD
+ * @throws RangeError when the time zone is not known
+ */
+function dateIn(time: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(time);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? '';
+  return `${part('year').padStart(4, '0')}-${part('month')}-${part('day')}`;
 }
 
 /**
@@ -180,11 +205,21 @@ export class ClingoContext {
       throw new Error('No program provided');
     }
 
+    // The native code knows only the time zone of the process, so the date
+    // in another one is worked out here.
+    let { now } = options;
+    let today: string | undefined;
+    if (options.timeZone !== undefined) {
+      now ??= new Date();
+      today = dateIn(now, options.timeZone);
+    }
+
     try {
       return await this._ctx.solve(
         program,
         categories ?? [],
-        options.now?.getTime(),
+        now?.getTime(),
+        today,
       );
     } catch (error) {
       if (

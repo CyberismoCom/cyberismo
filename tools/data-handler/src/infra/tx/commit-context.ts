@@ -7,6 +7,11 @@ export interface CommitContext {
   message?: string;
   /** Time of the outermost write run in this context; now when unset. */
   at?: Date;
+  /**
+   * IANA time zone of the outermost write run in this context, in which
+   * @today gives its date; the process's when unset.
+   */
+  timeZone?: string;
 }
 
 const context = new AsyncLocalStorage<CommitContext>();

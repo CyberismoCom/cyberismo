@@ -22,6 +22,7 @@ const pending: PendingStep = {
   parent: PARENT,
   actor: { kind: 'user', id: 'writer', name: 'Writer' },
   at: '2026-01-02T03:04:05.000Z',
+  timeZone: 'Europe/Helsinki',
   message: 'Edit',
   schemaVersion: 8,
   ops: [],
