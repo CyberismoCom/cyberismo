@@ -12,6 +12,7 @@ import {
   resourceNameToString,
 } from '../../shared/utils/resource-utils.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
+import { now } from '../../shared/utils/clock.js';
 import { compare, EMPTY_RANK, sortItems } from '../../shared/utils/lexorank.js';
 import {
   isEmptyFieldValue,
@@ -350,7 +351,7 @@ function instantiatedMetadata(
     // among the siblings that came with it.
     rank: computed.rank ?? templateMetadata.rank ?? EMPTY_RANK,
     workflowState: initialWorkflowState.toState,
-    createdAt: new Date().toISOString(),
+    createdAt: now().toISOString(),
     // links name template card keys, so they are not carried.
     links: [],
 

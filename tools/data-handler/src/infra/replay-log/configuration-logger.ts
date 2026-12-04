@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import semver from 'semver';
 
 import { getChildLogger } from '../../shared/utils/log-utils.js';
+import { now } from '../../shared/utils/clock.js';
 import { formatSealFileName, lastSealedVersion } from './seal-files.js';
 import { ProjectPaths } from '../paths/project-paths.js';
 import { writeFileSafe, pathExists } from '../../shared/utils/file-utils.js';
@@ -174,7 +175,7 @@ export class ConfigurationLogger {
 
     try {
       const full: ConfigurationLogEntry = {
-        timestamp: new Date().toISOString(),
+        timestamp: now().toISOString(),
         ...entry,
       };
 

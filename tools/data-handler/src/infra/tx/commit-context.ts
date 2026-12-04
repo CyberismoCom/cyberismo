@@ -5,6 +5,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 export interface CommitContext {
   message?: string;
+  /** Time of the outermost write run in this context; now when unset. */
+  at?: Date;
 }
 
 const context = new AsyncLocalStorage<CommitContext>();

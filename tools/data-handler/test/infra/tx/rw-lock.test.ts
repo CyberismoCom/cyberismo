@@ -5,6 +5,7 @@ import { expect, describe, it } from 'vitest';
 
 import { RWLock, read, write } from '../../../src/infra/tx/rw-lock.js';
 import { runWithCommitContext } from '../../../src/infra/tx/commit-context.js';
+import { frozenTime, now } from '../../../src/shared/utils/clock.js';
 import { MissingActorError } from '../../../src/shared/exceptions/index.js';
 import type { TxRecord } from '../../../src/infra/tx/tx-record.js';
 import { deferred } from '../../test-utils.js';
@@ -93,6 +94,72 @@ describe('RWLock', () => {
       await expect(
         other.write(SYSTEM_FRAME, () => other.exclusive(async () => 0)),
       ).rejects.toThrow(/holding the lock/);
+    });
+  });
+
+  describe('admission', () => {
+    it('awaits an admission check, which gets the mode and the frame', async () => {
+      const pass = Symbol('pass');
+      const seen: [string, symbol | undefined][] = [];
+      const lock = new RWLock('test', async (mode, frame) => {
+        await Promise.resolve();
+        seen.push([mode, frame?.pass]);
+        if (mode === 'write' && frame?.pass !== pass) {
+          throw new Error('busy');
+        }
+      });
+
+      expect(await lock.read(async () => 'read')).toBe('read');
+      await expect(lock.write(SYSTEM_FRAME, async () => 'no')).rejects.toThrow(
+        'busy',
+      );
+      expect(
+        await lock.write({ ...SYSTEM_FRAME, pass }, async () => 'passed'),
+      ).toBe('passed');
+      expect(seen).toEqual([
+        ['read', undefined],
+        ['write', undefined],
+        ['write', pass],
+      ]);
+    });
+
+    it('refuses a write at admission without running the rollback', async () => {
+      const hooks: string[] = [];
+      const lock = new RWLock('test', async () => {
+        throw new Error('refused');
+      });
+      lock.onAfterWrite(async () => {
+        hooks.push('after');
+      });
+      lock.onWriteError(async () => {
+        hooks.push('rollback');
+      });
+      lock.onReleased(() => hooks.push('released'));
+      let ran = false;
+
+      await expect(
+        lock.write(SYSTEM_FRAME, async () => {
+          ran = true;
+        }),
+      ).rejects.toThrow('refused');
+      expect(ran).toBe(false);
+      expect(hooks).toEqual([]);
+      expect(lock.isIdle()).toBe(true);
+    });
+
+    it('is idle only while no read or write runs or waits', async () => {
+      const lock = new RWLock();
+      expect(lock.isIdle()).toBe(true);
+
+      const held = deferred();
+      const running = lock.read(() => held.promise);
+      expect(lock.isIdle()).toBe(false);
+      const waiting = lock.write(SYSTEM_FRAME, async () => {});
+      held.resolve();
+      await running;
+      expect(lock.isIdle()).toBe(false);
+      await waiting;
+      expect(lock.isIdle()).toBe(true);
     });
   });
 
@@ -857,6 +924,58 @@ describe('RWLock', () => {
 
       expect(failed).toBeDefined();
       expect(failed).toBe(inside);
+    });
+
+    it('takes its time from the commit context, and the time now otherwise', async () => {
+      const lock = new RWLock();
+      const at = new Date('2026-01-02T03:04:05.678Z');
+
+      const forced = await runWithCommitContext({ at }, () =>
+        lock.write(SYSTEM_FRAME, async () => lock.currentTx()!),
+      );
+      const before = Date.now();
+      const current = await lock.write(SYSTEM_FRAME, async () =>
+        lock.currentTx(),
+      );
+
+      expect(forced.at).toEqual(at);
+      expect(forced.at).not.toBe(at);
+      expect(forced.ops).toEqual([]);
+      expect(current!.at.getTime()).toBeGreaterThanOrEqual(before);
+    });
+
+    it('freezes the clock at its time for the write and its hooks', async () => {
+      const lock = new RWLock();
+      const seen: (Date | undefined)[] = [];
+      lock.onAfterWrite(async () => {
+        seen.push(now());
+      });
+      lock.onWriteError(async () => {
+        seen.push(now());
+      });
+      lock.onReleased(() => seen.push(frozenTime()));
+      const at = new Date('2026-01-02T03:04:05.678Z');
+
+      await runWithCommitContext({ at }, () =>
+        lock.write(SYSTEM_FRAME, async () => {
+          seen.push(now());
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          await lock.write(async () => {
+            seen.push(now());
+          });
+        }),
+      );
+      await expect(
+        runWithCommitContext({ at }, () =>
+          lock.write(SYSTEM_FRAME, async () => {
+            throw new Error('fail');
+          }),
+        ),
+      ).rejects.toThrow('fail');
+
+      // Released outside the write's time.
+      expect(seen).toEqual([at, at, at, undefined, at, undefined]);
+      expect(frozenTime()).toBeUndefined();
     });
 
     it('is gone after release, also for leaked continuations', async () => {

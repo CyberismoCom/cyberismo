@@ -8,6 +8,7 @@ import {
   runWithDefaultCommitMessage,
 } from './commit-context.js';
 import { MissingActorError } from '../../shared/exceptions/index.js';
+import { runAt } from '../../shared/utils/clock.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { createTxRecord, type TxRecord, type WriteFrame } from './tx-record.js';
 
@@ -31,6 +32,8 @@ interface LockContext {
  *   nested writes join that record. The hooks receive it.
  * - Release hooks get the record after the outermost write has released the
  *   lock, whatever its outcome.
+ * - The outermost write, its after-write and its error hooks run with the
+ *   clock frozen at the record's time.
  */
 export class RWLock {
   private readers = 0;
@@ -46,12 +49,16 @@ export class RWLock {
 
   /**
    * @param name Name in the logs.
-   * @param admit Called when an outermost read or write has the lock,
-   *   before it runs; throwing refuses it.
+   * @param admit Called, and awaited, when an outermost read or write has
+   *   the lock, before it runs and before a write has its record; throwing
+   *   refuses it, and no hook runs. A write passes its frame.
    */
   constructor(
     private readonly name: string = 'RWLock',
-    private readonly admit: () => void = () => {},
+    private readonly admit: (
+      mode: 'read' | 'write',
+      frame?: WriteFrame,
+    ) => void | Promise<void> = () => {},
   ) {
     this.logger = getChildLogger({ module: 'RWLock', name });
   }
@@ -81,6 +88,16 @@ export class RWLock {
     this.releaseHooks.push(hook);
   }
 
+  /** True when no read or write runs or waits. */
+  isIdle(): boolean {
+    return (
+      this.readers === 0 &&
+      !this.writer &&
+      this.readerQueue.length === 0 &&
+      this.writerQueue.length === 0
+    );
+  }
+
   /** Record of the write being run in this async context, if any. */
   currentTx(): TxRecord | undefined {
     const current = this.context.getStore();
@@ -99,7 +116,7 @@ export class RWLock {
 
     await this.acquireRead();
     try {
-      this.admit();
+      await this.admit('read');
     } catch (error) {
       this.releaseRead();
       throw error;
@@ -144,26 +161,31 @@ export class RWLock {
 
     await this.acquireWrite();
     try {
-      this.admit();
+      await this.admit('write', frame);
     } catch (error) {
       this.releaseWrite();
       throw error;
     }
-    const tx = createTxRecord(frame, getCommitContext().message);
+    const { message, at } = getCommitContext();
+    const tx = createTxRecord(frame, message, at);
     const ctx: LockContext = { mode: 'write', active: true, tx };
     try {
-      const result = await this.context.run(ctx, fn);
-      // Fire after-write hooks while still holding the lock
-      for (const hook of this.afterWriteHooks) {
-        await this.context.run(ctx, () => hook(tx));
-      }
-      return result;
-    } catch (error) {
-      // Run rollback hooks on error (outermost write only)
-      for (const hook of this.writeErrorHooks) {
-        await this.context.run(ctx, () => hook(error, tx));
-      }
-      throw error;
+      return await runAt(tx.at, async () => {
+        try {
+          const result = await this.context.run(ctx, fn);
+          // Fire after-write hooks while still holding the lock
+          for (const hook of this.afterWriteHooks) {
+            await this.context.run(ctx, () => hook(tx));
+          }
+          return result;
+        } catch (error) {
+          // Run rollback hooks on error (outermost write only)
+          for (const hook of this.writeErrorHooks) {
+            await this.context.run(ctx, () => hook(error, tx));
+          }
+          throw error;
+        }
+      });
     } finally {
       ctx.active = false;
       this.releaseWrite();

@@ -157,7 +157,13 @@ export class Checkout {
 
     this.gitManager = new GitManager(path);
 
-    // Registered first, so the logic transaction has ended before the hooks
+    // Registered first: a write that moved the checked-out branch, such as a
+    // merge, has it moved back before anything restores or re-reads files.
+    this.lock.onWriteError(async (_error, tx) => {
+      if (tx.restoreTo) await this.restoreHead(tx.restoreTo);
+    });
+
+    // Registered next, so the logic transaction has ended before the hooks
     // below rebuild the programs from the files.
     this.lock.onWriteError(() => this.calculationEngine.abortWrite());
 
@@ -170,13 +176,17 @@ export class Checkout {
     this.gitSync = new GitSync(this.gitManager);
 
     if (this.options.autocommit) {
-      // Commit after successful writes
+      // Commit after successful writes. A write that brought in commits
+      // made elsewhere, such as a merge, has nothing left to commit and
+      // keeps the commit it set.
       this.lock.onAfterWrite(async (tx) => {
-        tx.commit = await this.gitManager.commit(
-          tx.message ?? 'Autocommit',
-          tx.identity,
-          commitTrailers(tx.actor),
-        );
+        tx.commit =
+          (await this.gitManager.commit(
+            tx.message ?? 'Autocommit',
+            tx.identity,
+            commitTrailers(tx.actor),
+            { authorDate: tx.at },
+          )) ?? tx.commit;
         if (this.options.autopush) void this.gitSync.push();
       });
 
@@ -270,6 +280,57 @@ export class Checkout {
       cards.updated.delete(key);
       cards.removed.add(key);
     }
+  }
+
+  // Moves the checked-out branch back to `ref`. Git refuses while a file
+  // that the move changes has a local change; with autocommit, that change
+  // is the failed write's own, so it is dropped and the move tried again.
+  // A failure is logged, not thrown, so that the hooks after this one run.
+  private async restoreHead(ref: string) {
+    try {
+      try {
+        await this.gitManager.resetKeep(ref);
+      } catch (error) {
+        if (!this.options.autocommit) throw error;
+        await this.gitManager.rollback();
+        await this.gitManager.resetKeep(ref);
+      }
+    } catch (error) {
+      this.logger.error(
+        { error, ref },
+        'Could not move the branch back after a failed write',
+      );
+    }
+  }
+
+  /**
+   * Re-reads the checkout in place after git moved its files, so handles
+   * over it stay valid. Inside a write, records `changed` into the running
+   * write; outside one, only re-reads. The caller keeps other reads and
+   * writes out while it runs.
+   * @internal
+   * @param changed What git changed: card keys, resource names, and
+   *   whether the settings changed.
+   */
+  public async reload(changed?: {
+    updated?: string[];
+    removed?: string[];
+    resources?: string[];
+    settings?: boolean;
+  }): Promise<void> {
+    await this.repopulate();
+    const tx = this.lock.currentTx();
+    if (!tx || !changed) {
+      return;
+    }
+    this.recordCardChange({
+      updated: changed.updated,
+      removed: changed.removed,
+    });
+    for (const name of changed.resources ?? []) {
+      tx.touched.resources.add(name);
+    }
+    tx.touched.settings ||= changed.settings ?? false;
   }
 
   // Re-reads settings, modules, resources, cards and facts from disk, in

@@ -6,6 +6,7 @@ import { assertAllowed } from './guard.js';
 import { updateCardMetadata } from './update.js';
 import { findCard } from './read.js';
 import { DHValidationError } from '../../shared/exceptions/index.js';
+import { now } from '../../shared/utils/clock.js';
 
 /**
  * Performs a single workflow transition: writes the card's new state. The
@@ -65,6 +66,6 @@ export async function performTransition(
   card.metadata.workflowState = found.toState;
   // lastUpdated is stamped by saveCardMetadata on every save; only
   // lastTransitioned needs to be set here.
-  card.metadata.lastTransitioned = new Date().toISOString();
+  card.metadata.lastTransitioned = now().toISOString();
   await updateCardMetadata(checkout, card, card.metadata);
 }

@@ -6,6 +6,7 @@ import type {
   ChangeCause,
   ChangeEvent,
   CommitIdentity,
+  RecordedOp,
 } from '@cyberismo/model';
 
 /** Actor of writes that no user started. */
@@ -20,6 +21,8 @@ export interface WriteFrame {
   actor: ActorRef;
   /** Git author; unset lets git resolve it (env, config, then the Bot). */
   identity?: CommitIdentity;
+  /** Token that admits the write past a gate that refuses other writes. */
+  pass?: symbol;
 }
 
 /** Frame of writes that no user started. */
@@ -36,6 +39,8 @@ export interface TxRecord {
   /** Git author; unset lets git resolve it (env, config, then the Bot). */
   identity?: CommitIdentity;
   message?: string;
+  /** Time of the write; every time the write stamps into the project. */
+  at: Date;
   cause?: ChangeCause;
   touched: {
     cards: { updated: Set<string>; removed: Set<string> };
@@ -43,8 +48,12 @@ export interface TxRecord {
     modules: Set<string>;
     settings: boolean;
   };
+  /** Ops that the public write calls of this write recorded, in call order. */
+  ops: RecordedOp[];
   /** Full SHA of the write's commit, if it made one. */
   commit?: string;
+  /** Commit to move the checked-out branch back to if the write fails. */
+  restoreTo?: string;
   /** Id of the changeset that a merge brought in. */
   changeSet?: string;
   /** Event to publish once the lock is released. */
@@ -55,12 +64,19 @@ export interface TxRecord {
  * Creates the record of a new outermost write.
  * @param frame Who the write is done for.
  * @param message Commit message, if one is known yet.
+ * @param at Time of the write, if not now, e.g. for a write made again.
  */
-export function createTxRecord(frame: WriteFrame, message?: string): TxRecord {
+export function createTxRecord(
+  frame: WriteFrame,
+  message?: string,
+  at?: Date,
+): TxRecord {
   return {
     actor: frame.actor,
     identity: frame.identity,
     message,
+    at: new Date(at ?? Date.now()),
+    ops: [],
     touched: {
       cards: { updated: new Set(), removed: new Set() },
       resources: new Set(),

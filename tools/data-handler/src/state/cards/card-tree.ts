@@ -43,6 +43,7 @@ import {
   pathExists,
 } from '../../shared/utils/file-utils.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
+import { now } from '../../shared/utils/clock.js';
 import { writeJsonFile } from '../../shared/utils/json.js';
 import { isPredefinedField, ROOT } from '../../shared/utils/constants.js';
 import {
@@ -1018,7 +1019,7 @@ export class CardTree {
     if (card.metadata == null) {
       return undefined;
     }
-    card.metadata.lastUpdated = new Date().toISOString();
+    card.metadata.lastUpdated = now().toISOString();
 
     const sanitizedMetadata = CardTree.sanitizeMetadata(card);
     await writeJsonFile(join(cardPath, CARD_METADATA_FILE), sanitizedMetadata);
