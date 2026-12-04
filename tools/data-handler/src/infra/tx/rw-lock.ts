@@ -392,7 +392,9 @@ export interface WriteOptions<This> {
   /**
    * Refuses the call by throwing. Runs as the write's admission check
    * (see WriteFrame.check), so that a refusal runs no hook; inside another
-   * write, it runs first thing in that write.
+   * write, it runs first thing in that write. Only for a class with an
+   * actor (an API class, or a command made for a handle): the check goes
+   * with the write's frame.
    */
   check?: (instance: This) => Promise<void>;
 }
@@ -429,15 +431,14 @@ export function write(
       const run = () => {
         const fn = () => target.call(this, ...args);
         const frame = handleFrame(this);
-        const check = options?.check && (() => options.check!(this));
-        if (frame) {
-          return getLock(this).write({ ...frame, check }, fn);
+        if (!frame) {
+          if (options?.check) {
+            throw new Error('@write: a check needs a class with an actor');
+          }
+          return getLock(this).write(fn);
         }
-        // Only a nested write has no frame; it checks first thing
-        return getLock(this).write(async () => {
-          await check?.();
-          return fn();
-        });
+        const check = options?.check && (() => options.check!(this));
+        return getLock(this).write({ ...frame, check }, fn);
       };
       if (!message) {
         return run();

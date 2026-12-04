@@ -291,10 +291,11 @@ export class GitManager {
    * files that differ from HEAD, or that git does not track, as they are:
    * each is written back as it was, or removed again, on top of the
    * branch. A change made by hand while the worktree was elsewhere is not
-   * lost, and shows as a change not committed on the branch.
-   * @returns the files kept, relative to the project, sorted.
+   * lost, and shows as a change not committed on the branch. Each file is
+   * kept whole, as the worktree has it: for a file that the commits checked
+   * out there also changed, the change on the branch holds theirs too.
    */
-  async forceCheckoutKeepingEdits(branch: string): Promise<string[]> {
+  async forceCheckoutKeepingEdits(branch: string): Promise<void> {
     const listed = async (args: string[]) =>
       (await this.git.raw([...args, '--', ...CONTENT_PATHS]))
         .split('\0')
@@ -316,7 +317,12 @@ export class GitManager {
     for (const file of files) {
       kept.set(
         file,
-        await readFile(join(this.projectPath, file)).catch(() => null),
+        await readFile(join(this.projectPath, file)).catch((error) => {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+            return null;
+          }
+          throw error;
+        }),
       );
     }
     await this.forceCheckout(branch);
@@ -332,7 +338,6 @@ export class GitManager {
     if (files.length > 0) {
       this.logger.warn({ branch, files }, 'Kept changes made by hand');
     }
-    return files;
   }
 
   /** List all version tags (v*) sorted by version descending. */

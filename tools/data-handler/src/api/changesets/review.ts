@@ -294,7 +294,7 @@ export class ChangeSetReview {
         return history.readBlob(oid);
       }
     }
-    throw new AttachmentNotFoundError(key, oid);
+    throw AttachmentNotFoundError.byObjectId(key, oid);
   }
 
   // The rebuilds of a changeset that are known: its last update, and its

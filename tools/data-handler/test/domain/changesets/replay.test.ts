@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { RecordedOp } from '@cyberismo/model';
 import {
   failureReason,
+  missingOf,
   replayNotices,
 } from '../../../src/domain/changesets/index.js';
 import {
@@ -16,8 +17,10 @@ import {
 } from '../../../src/infra/logic/logic-backend.js';
 import {
   ActionFailedError,
+  AttachmentNotFoundError,
   CardNotFoundError,
   DHValidationError,
+  ResourceNotFoundError,
 } from '../../../src/shared/exceptions/index.js';
 
 // An op that changed A and B, and removed C.
@@ -99,5 +102,34 @@ describe('failureReason', () => {
     ['any other error', new Error('broke'), undefined],
   ])('classes %s', (_, error, reason) => {
     expect(failureReason(error)).toBe(reason);
+  });
+});
+
+describe('missingOf', () => {
+  it.each([
+    ['a card', new CardNotFoundError('A'), { card: 'A' }],
+    [
+      'an attachment',
+      new AttachmentNotFoundError('A', 'image.png'),
+      { card: 'A', attachment: 'image.png' },
+    ],
+    [
+      'a resource',
+      new ResourceNotFoundError('demo/cardTypes/page'),
+      { resource: 'demo/cardTypes/page' },
+    ],
+    [
+      'what the cause of an action did not find',
+      new ActionFailedError('failed', 1, undefined, new CardNotFoundError('A')),
+      { card: 'A' },
+    ],
+    [
+      'no card for a card error that names none',
+      new CardNotFoundError(undefined as unknown as string),
+      undefined,
+    ],
+    ['nothing for another error', new DHValidationError('invalid'), undefined],
+  ])('tells %s', (_, error, missing) => {
+    expect(missingOf(error)).toEqual(missing);
   });
 });

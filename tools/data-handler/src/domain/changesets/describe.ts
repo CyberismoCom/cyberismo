@@ -33,8 +33,8 @@ function isUnset(arg: OpArg | undefined): boolean {
   );
 }
 
-// The last part of a resource name, which the user knows it by.
-function shortName(name: string): string {
+/** The last part of a resource name, which the user knows it by. */
+export function shortName(name: string): string {
   return name.split('/').pop() ?? name;
 }
 

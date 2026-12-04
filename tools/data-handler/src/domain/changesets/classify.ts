@@ -4,7 +4,6 @@
 import { SCHEMA_VERSION } from '@cyberismo/migrations';
 import type {
   ActorRef,
-  JsonValue,
   OpKind,
   ProjectCommit,
   QuestionId,
@@ -33,6 +32,7 @@ import {
   parseCardSlot,
   parseLinkSlot,
   parseResourceSlot,
+  parseSettingsSlot,
   parseTemplateSlot,
   resourceSlot,
 } from './slot-ids.js';
@@ -43,7 +43,7 @@ import {
   slotMessage,
   type SlotSides,
 } from './slot-questions.js';
-import { slotCards, type SlotReader } from './slots.js';
+import { slotCards, stateValue, type SlotReader } from './slots.js';
 
 /** What a rebuild does with one op. */
 export type OpStatus =
@@ -70,11 +70,10 @@ export interface Failure {
 }
 
 /** What a replayed op did not find. */
-export interface Missing {
-  card?: string;
-  attachment?: string;
-  resource?: string;
-}
+export type Missing = Pick<
+  NonNullable<StopDetails['missing']>,
+  'card' | 'attachment' | 'resource'
+>;
 
 /** What a classification works from. */
 export interface ClassifyInput {
@@ -145,15 +144,6 @@ function choicesOf(reason: StopReason): StopChoice[] {
 // The state of a slot value 'state@lastTransitioned'.
 function stateName(value: SlotValue): string | null {
   return value === null ? null : value.slice(0, value.lastIndexOf('@'));
-}
-
-// The slot value of a card's state, from its metadata as JSON text.
-function stateOf(text: string | null): SlotValue {
-  if (text === null) {
-    return null;
-  }
-  const metadata = JSON.parse(text) as Record<string, JsonValue>;
-  return `${metadata.workflowState}@${metadata.lastTransitioned ?? ''}`;
 }
 
 /**
@@ -727,8 +717,10 @@ export class Classifier {
     );
     const texts = await history.readFiles(reads);
     // The state at a commit, from the first of the files it has
-    const stateAt = (at: number) =>
-      stateOf(texts.slice(at, at + files.length).find((text) => text) ?? null);
+    const stateAt = (at: number) => {
+      const text = texts.slice(at, at + files.length).find((each) => each);
+      return stateValue(text ? JSON.parse(text) : undefined);
+    };
     return commits.filter((_commit, index) => {
       const at = index * 2 * files.length;
       return stateAt(at) !== stateAt(at + files.length);
@@ -768,7 +760,7 @@ export class Classifier {
         .filter((folder): folder is string => folder !== undefined)
         .flatMap((folder) => [folder, `${folder}.json`]);
     }
-    return slot.startsWith('settings:') ? [CONFIGURATION_FILE] : [];
+    return parseSettingsSlot(slot) !== undefined ? [CONFIGURATION_FILE] : [];
   }
 
   private messageOf(

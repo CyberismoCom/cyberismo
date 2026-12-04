@@ -763,12 +763,23 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
       await cs.cards.editField(keys.B, OWNER, 'Ann');
     }, 'Edit B');
     const [step] = await steps();
-    await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+    await inProject(async (ws) => {
+      await ws.cards.edit(keys.D, 'Theirs\n');
+      await ws.cards.editField(keys.B, NOTE, 'Theirs');
+    });
     refuse.next = 1;
 
     const questions = stopped(await changeSets.update(id));
 
+    // The step did not commit: 'apply' is not offered for the field either,
+    // although no rule refused the change itself
     expect(questions).toMatchObject([
+      {
+        id: `changed-in-project:card:${keys.B}:field:${NOTE}`,
+        reason: 'changed-in-project',
+        choices: ['skip'],
+        canApply: false,
+      },
       {
         id: `not-allowed:step:${step.id}`,
         reason: 'not-allowed',
@@ -778,11 +789,13 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
         refusedBy: 'The rules have no answer',
       },
     ]);
-    expect(questions[0].message).toContain('Edit B');
+    expect(questions[1].message).toContain('Edit B');
     refuse.next = 1;
     expect(
       await changeSets.update(id, {
-        decisions: { [questions[0].id]: 'skip' },
+        decisions: Object.fromEntries(
+          questions.map((question) => [question.id, 'skip']),
+        ),
       }),
     ).toMatchObject({ status: 'updated', counts: { skipped: 2 } });
   });

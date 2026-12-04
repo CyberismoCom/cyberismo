@@ -303,6 +303,12 @@ describe('card diff', { timeout: 120_000 }, () => {
       changeSets.attachment(id, keys.A, content),
     ).rejects.toBeInstanceOf(AttachmentNotFoundError);
     await expect(
+      changeSets.attachment(id, keys.A, content),
+    ).rejects.toMatchObject({
+      message: `No attachment with object id ${content} in the changes of card ${keys.A}`,
+      details: { cardKey: keys.A, oid: content },
+    });
+    await expect(
       changeSets.attachment(id, keys.A, 'not an id'),
     ).rejects.toBeInstanceOf(AttachmentNotFoundError);
     await expect(

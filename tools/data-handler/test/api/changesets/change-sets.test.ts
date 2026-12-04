@@ -898,33 +898,6 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     ).toBe(renamed.status === 'fulfilled' ? 'renamed' : 'demo');
   });
 
-  it('refuses to rename a project that commits its writes, keeping its hand edits', async () => {
-    const { root, keys } = await folder({
-      prefix: 'demo',
-      git: true,
-      ...PROJECT,
-    });
-    const project = join(root, 'demo');
-    const [key] = keys.demo;
-    const { directory } = await localFolder(root, {
-      autocommit: true,
-      changeSets: { dir: await worktreeFolder() },
-    });
-    await (await directory.changeSets!('demo', ann))!.start('Open');
-    const file = join(project, 'cardRoot', key, 'index.adoc');
-    await writeFile(file, 'Edited outside the app');
-    await writeFile(join(project, 'cardRoot', 'notes.txt'), 'New');
-
-    await expect(directory.rename('demo', 'renamed', ann)).rejects.toThrow(
-      ChangeSetsOpenError,
-    );
-
-    expect(await readFile(file, 'utf-8')).toBe('Edited outside the app');
-    expect(await git(project, 'status', '--porcelain')).toBe(
-      ` M cardRoot/${key}/index.adoc\n?? cardRoot/notes.txt\n`,
-    );
-  });
-
   // A project that commits its writes, with a changeset of Ann's started
   // when `open` is set, and changes made by hand to card A's content and a
   // new file.
@@ -962,6 +935,16 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
       },
     };
   }
+
+  it('refuses to rename a project that commits its writes, keeping its hand edits', async () => {
+    const { directory, kept } = await editedByHand(true);
+
+    await expect(directory.rename('demo', 'renamed', ann)).rejects.toThrow(
+      ChangeSetsOpenError,
+    );
+
+    await kept();
+  });
 
   it('refuses a rename that a start got ahead of, keeping the hand edits', async () => {
     const { directory, changeSets, main, kept } = await editedByHand(false);
@@ -1110,27 +1093,13 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     expect(await git(ws.path, 'status', '--porcelain')).toBe('');
   });
 
-  it('finds the changeset of a worktree off its branch by its rebuild', async () => {
+  it('binds no other worktree to a changeset while it rebuilds', async () => {
     const { project, key, directory, changeSets } = await demo();
     const { id, base } = await changeSets.start('Rebuilding');
     const ws = await directory.open('demo', ann, identity, { target: id });
+    // As a rebuild leaves it, with its record of the rebuild
     await git(ws.path, 'checkout', '--quiet', '--detach');
-    // Another worktree of the changeset's commit, in a folder of its own
-    const elsewhere = join(await tempDir('cyberismo-elsewhere-'), 'copy');
-    await git(
-      project,
-      'worktree',
-      'add',
-      '--quiet',
-      '--detach',
-      elsewhere,
-      `cyberismo/changesets/${id}`,
-    );
     const store = (await ChangeSetStore.forProject(project))!;
-
-    const unbound = await openProjectAt(elsewhere, ann, identity);
-    expect(checkoutOf(unbound).changeSet).toBeUndefined();
-    await checkoutOf(unbound).dispose();
     await store.saveRebuild(id, {
       v: 1,
       oldHead: base,
@@ -1139,14 +1108,48 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
       mode: 'update',
       startedAt: new Date().toISOString(),
     });
-    const cli = await openProjectAt(elsewhere, ann, identity);
+    // Worktrees of the user's own, detached and on a branch of theirs
+    const others = await tempDir('cyberismo-elsewhere-');
+    await git(
+      project,
+      'worktree',
+      'add',
+      '--quiet',
+      '--detach',
+      join(others, 'copy'),
+      `cyberismo/changesets/${id}`,
+    );
+    await git(
+      project,
+      'worktree',
+      'add',
+      '--quiet',
+      '-b',
+      'feature',
+      join(others, 'feature'),
+    );
     try {
-      expect(checkoutOf(cli).changeSet?.id).toBe(id);
-      await expect(cli.cards.edit(key, 'From the CLI')).rejects.toBeInstanceOf(
-        ChangeSetBusyError,
-      );
+      for (const path of [
+        project,
+        join(others, 'copy'),
+        join(others, 'feature'),
+      ]) {
+        const cli = await openProjectAt(path, ann, identity);
+        try {
+          expect(checkoutOf(cli).changeSet).toBeUndefined();
+          await cli.cards.edit(key, `Edited in ${path}`);
+        } finally {
+          await checkoutOf(cli).dispose();
+        }
+      }
+      // The changeset's own worktree is bound, by its folder's name
+      const cli = await openProjectAt(ws.path, ann, identity);
+      try {
+        expect(checkoutOf(cli).changeSet?.id).toBe(id);
+      } finally {
+        await checkoutOf(cli).dispose();
+      }
     } finally {
-      await checkoutOf(cli).dispose();
       await store.removeRebuild(id);
     }
   });

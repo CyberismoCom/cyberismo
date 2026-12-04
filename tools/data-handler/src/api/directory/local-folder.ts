@@ -117,37 +117,27 @@ async function changeSetAt(
 }
 
 // The changeset whose worktree `repository` is in: the one whose branch is
-// checked out there. Off every changeset branch, in a worktree other than
-// the main one: the one the worktree's folder is named after, as every
-// changeset worktree is; else the one with a rebuild under way, or cut
-// short, whose branch no worktree has checked out.
+// checked out there. On a detached HEAD, as a rebuild leaves it until it
+// ends or is recovered, in a worktree other than the main one: the one the
+// worktree's folder is named after, as every changeset worktree is. A
+// worktree on any other branch is no changeset's.
 async function changeSetIdAt(
   repository: GitRepository,
   store: ChangeSetStore,
 ): Promise<string | undefined> {
   const branch = await repository.currentBranch();
-  const byBranch = branch && changeSetIdOf(branch);
-  if (byBranch) {
-    return byBranch;
+  if (branch) {
+    return changeSetIdOf(branch);
   }
   const top = await repository.showToplevel();
-  const worktrees = await repository.listWorktrees();
-  const [main] = worktrees;
+  const [main] = await repository.listWorktrees();
   if (!main || (await realpath(main.path).catch(() => main.path)) === top) {
     return undefined;
   }
   const named = basename(top);
-  if (isChangeSetId(named) && (await store.record(named))) {
-    return named;
-  }
-  const checkedOut = new Set(worktrees.map((worktree) => worktree.branch));
-  const rebuilding = (await store.records()).filter(
-    (record) =>
-      record.status === 'active' &&
-      store.hasRebuild(record.id) &&
-      !checkedOut.has(record.branch),
-  );
-  return rebuilding.length === 1 ? rebuilding[0].id : undefined;
+  return isChangeSetId(named) && (await store.record(named))
+    ? named
+    : undefined;
 }
 
 /**

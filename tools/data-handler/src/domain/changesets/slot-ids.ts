@@ -55,6 +55,13 @@ export function settingsSlot(key: string): SlotId {
   return `settings:${key}`;
 }
 
+/** The key of a settings slot; undefined for another slot. */
+export function parseSettingsSlot(slot: SlotId): string | undefined {
+  return slot.startsWith('settings:')
+    ? slot.slice('settings:'.length)
+    : undefined;
+}
+
 /** The parts of a card slot: its card, and which part of the card. */
 export function parseCardSlot(
   slot: SlotId,

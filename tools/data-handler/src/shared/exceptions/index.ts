@@ -252,6 +252,17 @@ export class AttachmentNotFoundError extends DomainError {
     this.name = 'AttachmentNotFoundError';
     this.details = { cardKey, fileName };
   }
+
+  /**
+   * For an attachment asked for by its git object id: the card has no
+   * attachment with that object id in a changeset's changes.
+   */
+  static byObjectId(cardKey: string, oid: string): AttachmentNotFoundError {
+    const error = new AttachmentNotFoundError(cardKey, '');
+    error.message = `No attachment with object id ${oid} in the changes of card ${cardKey}`;
+    error.details = { cardKey, oid };
+    return error;
+  }
 }
 
 /**

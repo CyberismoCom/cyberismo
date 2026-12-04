@@ -566,6 +566,37 @@ describe('GitManager', () => {
           'edited',
         );
       });
+
+      it('force-checks-out a branch, keeping the changes made by hand', async () => {
+        const git = testGit(worktree);
+        const oldHead = (await git.revparse(['changes'])).trim();
+        await wt.checkoutDetached(base);
+        await writeFile(join(worktree, 'cardRoot', 'rebuilt.txt'), 'rebuilt');
+        await wt.commit('Rebuilt');
+        // By hand: a file changed, one new and one deleted
+        await writeFile(join(worktree, 'cardRoot', 'rebuilt.txt'), 'by hand');
+        await writeFile(join(worktree, 'cardRoot', 'hand.txt'), 'new');
+        await rm(join(worktree, 'cardRoot', 'base.txt'));
+
+        await wt.forceCheckoutKeepingEdits('changes');
+
+        expect(await new GitRepository(worktree).currentBranch()).toBe(
+          'changes',
+        );
+        expect((await git.revparse(['HEAD'])).trim()).toBe(oldHead);
+        expect(
+          await readFile(join(worktree, 'cardRoot', 'rebuilt.txt'), 'utf-8'),
+        ).toBe('by hand');
+        expect(
+          await readFile(join(worktree, 'cardRoot', 'hand.txt'), 'utf-8'),
+        ).toBe('new');
+        await expect(
+          readFile(join(worktree, 'cardRoot', 'base.txt'), 'utf-8'),
+        ).rejects.toThrow('ENOENT');
+        expect(await git.raw(['status', '--porcelain'])).toBe(
+          ' D cardRoot/base.txt\n?? cardRoot/hand.txt\n?? cardRoot/rebuilt.txt\n',
+        );
+      });
     },
   );
 

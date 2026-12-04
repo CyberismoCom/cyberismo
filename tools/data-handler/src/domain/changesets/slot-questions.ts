@@ -11,11 +11,14 @@ import type {
 import type { GitHistory } from '../../infra/git/git-history.js';
 import { isExternalItemKey } from '../../shared/utils/card-utils.js';
 import { compareText } from '../../shared/utils/common-utils.js';
+import { RESOURCE_TYPE_LABELS } from '../resources/changes/resource-mutations.js';
 import { overlappingChanges } from './content-overlap.js';
+import { shortName } from './describe.js';
 import {
   parseCardSlot,
   parseLinkSlot,
   parseResourceSlot,
+  parseSettingsSlot,
   parseTemplateSlot,
 } from './slot-ids.js';
 import { PRESENT, type SlotReader } from './slots.js';
@@ -43,14 +46,33 @@ interface Family<Parts> {
     slot: SlotId,
     sides: SlotSides,
   ): StopDetails | Promise<StopDetails>;
-  message(parts: Parts, change: Change, sides: SlotSides): string;
+  message(parts: Parts, slot: SlotId, change: Change, sides: SlotSides): string;
   /** Cards, other than those the slot names, whose titles it shows. */
   cards?(parts: Parts, slot: SlotId, sides: SlotSides): string[];
 }
 
-// A family whose parts the table does not need to know.
-function family<Parts>(spec: Family<Parts>): Family<unknown> {
-  return spec as Family<unknown>;
+// A slot of a family, with its parts read from its id.
+interface FamilySlot {
+  details(sides: SlotSides): StopDetails | Promise<StopDetails>;
+  message(change: Change, sides: SlotSides): string;
+  cards(sides: SlotSides): string[];
+}
+
+// What reads a slot of a family; undefined for a slot of another family.
+type Matcher = (slot: SlotId) => FamilySlot | undefined;
+
+// A family as the table holds it: its parts stay inside.
+function family<Parts>(spec: Family<Parts>): Matcher {
+  return (slot) => {
+    const parts = spec.parse(slot);
+    return parts === undefined
+      ? undefined
+      : {
+          details: (sides) => spec.details(parts, slot, sides),
+          message: (change, sides) => spec.message(parts, slot, change, sides),
+          cards: (sides) => spec.cards?.(parts, slot, sides) ?? [],
+        };
+  };
 }
 
 // The parts of a card slot whose part starts with `part`, with the rest.
@@ -81,28 +103,10 @@ const json = (value: SlotValue): JsonValue =>
   value === null ? null : (JSON.parse(value) as JsonValue);
 const raw = (value: SlotValue) => value;
 
-// The last part of a name such as `prefix/fieldTypes/owner`.
-function shortName(name: string): string {
-  return name.split('/').pop() ?? name;
-}
-
-// What the user calls each type of resource.
-const RESOURCE_TYPES: Record<string, string> = {
-  calculations: 'calculation',
-  cardTypes: 'card type',
-  fieldTypes: 'field type',
-  graphModels: 'graph model',
-  graphViews: 'graph view',
-  linkTypes: 'link type',
-  reports: 'report',
-  templates: 'template',
-  workflows: 'workflow',
-};
-
 /** A resource for the user, such as `card type "page"`. */
 export function resourceText(name: string): string {
   const [, type = '', identifier = name] = name.split('/');
-  return `${RESOURCE_TYPES[type] ?? 'resource'} "${identifier}"`;
+  return `${RESOURCE_TYPE_LABELS[type] ?? 'resource'} "${identifier}"`;
 }
 
 // Where a parent slot value `container:parent` puts a card.
@@ -176,13 +180,13 @@ function subtreeChanges(key: string, sides: SlotSides) {
 // attachments, parent and subtree; links; resource keys, whole resources
 // and template cards; settings. The existence and the state of a card
 // are asked about as missing and transitioned, not here.
-const FAMILIES: Family<unknown>[] = [
+const FAMILIES: Matcher[] = [
   family({
     parse: cardPart('field:'),
     details: ({ name }, slot, sides) => ({
       field: { name, ...values(slot, sides, json) },
     }),
-    message: ({ key, name }, change, sides) =>
+    message: ({ key, name }, _slot, change, sides) =>
       `The project also ${change === 'changed' ? 'changed' : change === 'added' ? 'set' : 'cleared'} ${shortName(name)} of ${sides.cardText(key)}`,
   }),
   family({
@@ -194,7 +198,7 @@ const FAMILIES: Family<unknown>[] = [
       );
       return content ? { content } : {};
     },
-    message: ({ key }, _change, sides) =>
+    message: ({ key }, _slot, _change, sides) =>
       `The project also changed the content of ${sides.cardText(key)}`,
   }),
   family({
@@ -202,7 +206,7 @@ const FAMILIES: Family<unknown>[] = [
     details: ({ name }, slot, sides) => ({
       label: { name, ...values(slot, sides, present) },
     }),
-    message: ({ key, name }, change, sides) =>
+    message: ({ key, name }, _slot, change, sides) =>
       change === 'removed'
         ? `The project removed label "${name}" from ${sides.cardText(key)}`
         : `The project also added label "${name}" to ${sides.cardText(key)}`,
@@ -212,7 +216,7 @@ const FAMILIES: Family<unknown>[] = [
     details: ({ name }, slot, sides) => ({
       attachment: { name, ...values(slot, sides, raw) },
     }),
-    message: ({ key, name }, change, sides) =>
+    message: ({ key, name }, _slot, change, sides) =>
       change === 'added'
         ? `The project also added attachment "${name}" to ${sides.cardText(key)}`
         : change === 'removed'
@@ -228,11 +232,8 @@ const FAMILIES: Family<unknown>[] = [
       Object.values(values(slot, sides, placeOf)).flatMap((place) =>
         place?.card ? [place.card] : [],
       ),
-    message: ({ key }, _change, sides) => {
-      const where = placeText(
-        placeOf(sides.project.value(`card:${key}:parent`)),
-        sides,
-      );
+    message: ({ key }, slot, _change, sides) => {
+      const where = placeText(placeOf(sides.project.value(slot)), sides);
       return `The project also moved ${sides.cardText(key)}${where ? ` ${where}` : ''}`;
     },
   }),
@@ -241,7 +242,7 @@ const FAMILIES: Family<unknown>[] = [
     details: ({ key }, _slot, sides) => ({
       subtree: subtreeChanges(key, sides),
     }),
-    message: ({ key }, _change, sides) =>
+    message: ({ key }, _slot, _change, sides) =>
       `The project changed ${sides.cardText(key)} or a card under it`,
   }),
   family({
@@ -255,7 +256,7 @@ const FAMILIES: Family<unknown>[] = [
         ...values(slot, sides, present),
       },
     }),
-    message: (link, change, sides) => {
+    message: (link, _slot, change, sides) => {
       const end = (key: string) =>
         isExternalItemKey(key) ? key : sides.cardText(key);
       const what = `the link "${shortName(link.linkType)}" from ${end(link.source)} to ${end(link.destination)}`;
@@ -284,7 +285,7 @@ const FAMILIES: Family<unknown>[] = [
         },
       };
     },
-    message: ({ name, key }, change) => {
+    message: ({ name, key }, _slot, change) => {
       const resource = resourceText(name);
       if (!key) {
         return change === 'changed'
@@ -297,8 +298,7 @@ const FAMILIES: Family<unknown>[] = [
     },
   }),
   family({
-    parse: (slot) =>
-      slot.startsWith('settings:') ? slot.slice('settings:'.length) : undefined,
+    parse: parseSettingsSlot,
     details: (name, slot, sides) => ({
       setting: { name, ...values(slot, sides, json) },
     }),
@@ -306,14 +306,12 @@ const FAMILIES: Family<unknown>[] = [
   }),
 ];
 
-// The family of a slot, with its parts.
-function familyOf(
-  slot: SlotId,
-): { family: Family<unknown>; parts: unknown } | undefined {
-  for (const each of FAMILIES) {
-    const parts = each.parse(slot);
-    if (parts !== undefined) {
-      return { family: each, parts };
+// A slot read by its family.
+function familyOf(slot: SlotId): FamilySlot | undefined {
+  for (const match of FAMILIES) {
+    const found = match(slot);
+    if (found) {
+      return found;
     }
   }
   return undefined;
@@ -338,7 +336,7 @@ export async function slotDetails(
   sides: SlotSides,
 ): Promise<StopDetails> {
   const found = familyOf(slot);
-  return found ? found.family.details(found.parts, slot, sides) : {};
+  return found ? found.details(sides) : {};
 }
 
 /**
@@ -352,7 +350,7 @@ export async function loadSlotTitles(
   sides: SlotSides,
 ): Promise<void> {
   const found = familyOf(slot);
-  const cards = found?.family.cards?.(found.parts, slot, sides) ?? [];
+  const cards = found?.cards(sides) ?? [];
   if (cards.length > 0) {
     for (const reader of [sides.base, sides.mine, sides.project]) {
       await reader.load([], cards);
@@ -369,6 +367,6 @@ export async function loadSlotTitles(
 export function slotMessage(slot: SlotId, sides: SlotSides): string {
   const found = familyOf(slot);
   return found
-    ? found.family.message(found.parts, changeOf(slot, sides), sides)
+    ? found.message(changeOf(slot, sides), sides)
     : 'The project also changed something this change builds on';
 }

@@ -23,6 +23,7 @@ import {
   parseCardSlot,
   parseLinkSlot,
   parseResourceSlot,
+  parseSettingsSlot,
   parseTemplateSlot,
   sha1,
   type CardPart,
@@ -30,6 +31,20 @@ import {
 
 /** Value of a slot that only exists or does not, while it exists. */
 export const PRESENT = 'present';
+
+/**
+ * Value of a card's state slot, `state@lastTransitioned`, from its metadata;
+ * null without metadata.
+ */
+export function stateValue(
+  metadata:
+    | Partial<Pick<CardMetadata, 'workflowState' | 'lastTransitioned'>>
+    | undefined,
+): SlotValue {
+  return metadata
+    ? `${metadata.workflowState}@${metadata.lastTransitioned ?? ''}`
+    : null;
+}
 
 /** A card as the tree of a commit has it. */
 export interface TreeCard {
@@ -326,8 +341,9 @@ export class SlotReader {
     if (resource) {
       return this.resourceValue(resource.name, resource.key);
     }
-    if (slot.startsWith('settings:')) {
-      const value = this.config[slot.slice('settings:'.length)];
+    const setting = parseSettingsSlot(slot);
+    if (setting !== undefined) {
+      const value = this.config[setting];
       return value === undefined ? null : canonicalJson(value);
     }
     return null;
@@ -343,9 +359,7 @@ export class SlotReader {
       return PRESENT;
     }
     if (part === 'state') {
-      return metadata
-        ? `${metadata.workflowState}@${metadata.lastTransitioned ?? ''}`
-        : null;
+      return stateValue(metadata);
     }
     if (part === 'parent') {
       return `${this.containerName(card.container)}:${card.parent ?? 'root'}`;

@@ -33,7 +33,8 @@ export function normalizedMutation(input: MutationInput): MutationInput {
   return input;
 }
 
-const createLabels: Record<string, string> = {
+/** What the user calls each type of resource, by its folder name. */
+export const RESOURCE_TYPE_LABELS: Record<string, string> = {
   calculations: 'calculation',
   cardTypes: 'card type',
   fieldTypes: 'field type',
@@ -48,7 +49,7 @@ const createLabels: Record<string, string> = {
 
 /** Commit subject of creating `name`, a resource of `type`. */
 export function createSubject(type: string, name: string): string {
-  return `Create ${createLabels[type]} ${name}`;
+  return `Create ${RESOURCE_TYPE_LABELS[type]} ${name}`;
 }
 
 function defaultCommitMessage(input: MutationInput): string {
