@@ -559,6 +559,69 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     expect(attachment!.base).not.toBe(attachment!.project);
   });
 
+  it('asks about an attachment the project added under the same name, skip only', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.addAttachment(keys.A, 'a.txt', Buffer.from('Mine'));
+    await cs.cards.edit(keys.B, 'Mine\n');
+    await inProject((ws) =>
+      ws.cards.addAttachment(keys.A, 'a.txt', Buffer.from('Theirs')),
+    );
+
+    const [question, ...others] = stopped(await changeSets.update(id));
+
+    expect(others).toEqual([]);
+    expect(question).toMatchObject({
+      id: `changed-in-project:card:${keys.A}:attachment:a.txt`,
+      reason: 'changed-in-project',
+      details: {
+        attachment: {
+          name: 'a.txt',
+          base: null,
+          mine: expect.any(String),
+          project: expect.any(String),
+        },
+      },
+      choices: ['skip'],
+      canApply: false,
+      refusedBy: 'Attachment already exists: a.txt',
+    });
+    expect(
+      await changeSets.update(id, { decisions: { [question.id]: 'skip' } }),
+    ).toMatchObject({ status: 'updated', counts: { skipped: 1 } });
+    expect(
+      (await cs.cards.attachment(keys.A, 'a.txt')).fileBuffer.toString(),
+    ).toBe('Theirs');
+    expect((await cardOf(cs, keys.B)).content).toBe('Mine\n');
+  });
+
+  it('applies an attachment the changeset replaced over the one the project changed, when told', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await inProject((ws) =>
+      ws.cards.addAttachment(keys.A, 'a.txt', Buffer.from('Base')),
+    );
+    await changeSets.update(id);
+    await cs.cards.removeAttachment(keys.A, 'a.txt');
+    await cs.cards.addAttachment(keys.A, 'a.txt', Buffer.from('Mine'));
+    await inProject(async (ws) => {
+      await ws.cards.removeAttachment(keys.A, 'a.txt');
+      await ws.cards.addAttachment(keys.A, 'a.txt', Buffer.from('Theirs'));
+    });
+
+    const [question] = stopped(await changeSets.update(id));
+
+    expect(question).toMatchObject({
+      id: `changed-in-project:card:${keys.A}:attachment:a.txt`,
+      choices: ['apply', 'skip'],
+      canApply: true,
+    });
+    expect(
+      await changeSets.update(id, { decisions: { [question.id]: 'apply' } }),
+    ).toMatchObject({ status: 'updated', counts: { applied: 2 } });
+    expect(
+      (await cs.cards.attachment(keys.A, 'a.txt')).fileBuffer.toString(),
+    ).toBe('Mine');
+  });
+
   it('shows and tells where the project moved a card the changeset moved', async () => {
     const { cs, id, keys, changeSets, inProject } = await demo();
     await cs.cards.move(keys.B, keys.C);
@@ -922,6 +985,70 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     });
   });
 
+  it('keeps the notices of the last update and its reverts for the review, until the next update replaces them', async () => {
+    const { cs, id, keys, changeSets, inProject, steps } = await demo();
+    await cs.cards.transition(keys.B, 'Start');
+    await cs.cards.edit(keys.D, 'Mine\n');
+    const [start] = await steps();
+    await inProject((ws) => ws.cards.transition(keys.C, 'Start'));
+    const notice = {
+      kind: 'hooks-diverged',
+      opId: start.ops[0].id,
+      cards: [keys.C],
+    };
+    expect(await changeSets.update(id)).toMatchObject({ notices: [notice] });
+
+    const noticesOf = async () => {
+      const list = await changeSets.changes(id);
+      return {
+        list: list.notices,
+        cards: Object.fromEntries(
+          list.cards.map((card) => [card.key, card.notices]),
+        ),
+      };
+    };
+    // On the card whose change it was; C no longer changes
+    expect(await noticesOf()).toEqual({
+      list: [notice],
+      cards: { [keys.B]: [notice], [keys.D]: [] },
+    });
+    expect((await changeSets.cardDiff(id, keys.B)).change.notices).toEqual([
+      notice,
+    ]);
+
+    // A revert of another card keeps them
+    const { planId } = await changeSets.revertPlan(id, keys.D);
+    await changeSets.revert(id, keys.D, { planId });
+    expect(await noticesOf()).toEqual({
+      list: [notice],
+      cards: { [keys.B]: [notice] },
+    });
+
+    // The next update replaces them
+    await inProject((ws) => ws.cards.edit(keys.A, 'Theirs\n'));
+    expect(await changeSets.update(id)).toMatchObject({ notices: [] });
+    expect(await noticesOf()).toEqual({
+      list: [],
+      cards: { [keys.B]: [] },
+    });
+  });
+
+  it('shows no notice of a change that a revert took away', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.transition(keys.B, 'Start');
+    await inProject((ws) => ws.cards.transition(keys.C, 'Start'));
+    await changeSets.update(id);
+    expect((await changeSets.changes(id)).notices).toHaveLength(1);
+
+    const { planId } = await changeSets.revertPlan(id, keys.B);
+    await changeSets.revert(id, keys.B, { planId });
+
+    expect(await changeSets.changes(id)).toMatchObject({
+      cards: [],
+      notices: [],
+    });
+  });
+
   it('reports the policy checks that fail after the update and passed before', async () => {
     const { cs, id, keys, changeSets, inProject } = await demo();
     await cs.cards.edit(keys.D, 'Mine\n');
@@ -1158,6 +1285,31 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     expect(await new GitHistory(cs.path).headCommit()).toBe(step.commit);
     expect((await cardOf(cs, keys.A)).content).toBe('Mine\n');
     expect((await changeSets.update(id)).status).toBe('updated');
+  });
+
+  it('refuses changes made outside Cyberismo before it reads the project, also when the project has not moved', async () => {
+    const { project, main, cs, id, base, keys, changeSets } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await main.cards.edit(keys.B, 'Not committed\n');
+    const file = `cardRoot/${keys.A}/index.adoc`;
+    await writeFile(join(cs.path, file), 'By hand');
+
+    await expect(changeSets.update(id)).rejects.toMatchObject({
+      code: 'changeset-unrecorded',
+      details: { dirty: true, files: [file], commits: [] },
+    });
+    // What the project has not committed is left as it is
+    expect(await new GitHistory(project).headCommit()).toBe(base);
+    expect(await git(project, 'status', '--porcelain')).not.toBe('');
+
+    // Undone by hand: the project has nothing to bring in now
+    await git(project, 'checkout', '--', '.');
+    expect(await git(project, 'status', '--porcelain')).toBe('');
+    await expect(changeSets.update(id)).rejects.toBeInstanceOf(
+      ChangeSetUnrecordedError,
+    );
+    await changeSets.dropUnrecorded(id);
+    expect(await changeSets.update(id)).toEqual({ status: 'up-to-date' });
   });
 
   it('opens the changeset to no write while it drops changes made outside Cyberismo', async () => {

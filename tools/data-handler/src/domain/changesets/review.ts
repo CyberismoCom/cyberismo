@@ -4,6 +4,7 @@
 import type {
   CardChange,
   CardHistoryEntry,
+  Notice,
   ReviewState,
 } from '@cyberismo/model';
 import type { ReviewEvent, ReviewMark } from '../../infra/changesets/store.js';
@@ -38,20 +39,28 @@ export function reviewStateOf(
 }
 
 /**
- * A card change with its review state, and whether the project changed the
- * card's workflow state after the changeset's base.
+ * A card change with its review state, whether the project changed the
+ * card's workflow state after the changeset's base, and the notices of the
+ * changeset's rebuilds that are about it.
+ * @param notices What the changeset's rebuilds did differently: those of a
+ *   change made to the card, or that name it, are the card's.
  */
 export function reviewed(
   change: CardChangeCore,
   mark: ReviewMark | undefined,
   stateChangedInProject: boolean,
+  notices: Notice[] = [],
 ): CardChange {
   const review = reviewStateOf(change, mark);
+  const ops = new Set(change.ops.map((op) => op.op));
   return {
     ...change,
     reviewed: review === 'reviewed',
     review,
     stateChangedInProject,
+    notices: notices.filter(
+      (notice) => ops.has(notice.opId) || notice.cards.includes(change.key),
+    ),
   };
 }
 

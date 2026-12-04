@@ -224,18 +224,36 @@ export async function checkedSteps(
   base: string,
 ): Promise<CheckedSteps> {
   const scan = await scanSteps(path, journal, id, base);
+  const unrecorded = unrecordedIn(id, scan);
+  if (unrecorded) {
+    throw unrecorded;
+  }
+  return { head: scan.head, steps: scan.steps };
+}
+
+/**
+ * What a scanned changeset has that no step records, as the error that
+ * refuses to rebuild or merge it.
+ * @param id The changeset.
+ * @param scan What its worktree and branch hold.
+ * @returns undefined when every change was made through Cyberismo.
+ * @throws Error if the worktree is off its branch.
+ */
+export function unrecordedIn(
+  id: string,
+  scan: StepScan,
+): ChangeSetUnrecordedError | undefined {
   const branch = changeSetBranch(id);
   if (scan.branch !== branch) {
     throw new Error(`The changeset is not on its branch '${branch}'`);
   }
-  if (scan.dirty || scan.unrecorded.length > 0) {
-    throw new ChangeSetUnrecordedError(id, {
-      dirty: scan.dirty,
-      files: scan.files,
-      commits: scan.unrecorded,
-    });
-  }
-  return { head: scan.head, steps: scan.steps };
+  return scan.dirty || scan.unrecorded.length > 0
+    ? new ChangeSetUnrecordedError(id, {
+        dirty: scan.dirty,
+        files: scan.files,
+        commits: scan.unrecorded,
+      })
+    : undefined;
 }
 
 /**
@@ -415,6 +433,7 @@ async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
     journal.done = {
       skipped: tally.skipped,
       used: Object.keys(classifier.used),
+      notices: tally.notices,
     };
     await store?.saveRebuild(binding.id, journal);
     try {
@@ -749,7 +768,9 @@ async function stopRound(
  * Finishes a rebuild whose branch has moved: the changeset now starts from
  * the commit it was rebuilt onto, the ops left out are logged, the answers
  * are dropped (after a revert, only those it used: the answers to an
- * update that stopped hold for its next round), the old head is kept
+ * update that stopped hold for its next round), what the rebuild did
+ * differently from the original writes is kept for the review (an update
+ * replaces what was kept, a revert adds to it), the old head is kept
  * under the 'previous' ref, with a
  * reflog, and the step files of the replaced history are removed. Its
  * journal goes last, so a recovery can do this again. Call holding the
@@ -795,6 +816,13 @@ export async function finishRebuild(
     }
     await store.saveDecisions(id, decisions);
   }
+  if (journal.done) {
+    const kept = journal.mode === 'update' ? [] : await store.notices(id);
+    await store.saveNotices(
+      id,
+      withoutRepeats([...kept, ...(journal.done.notices ?? [])]),
+    );
+  }
   await new GitRepository(path).updateRef(
     previousRef(id),
     journal.oldHead,
@@ -804,6 +832,20 @@ export async function finishRebuild(
   const head = await history.resolveRef(changeSetBranch(id));
   await store.journal(id).prune(await history.commits(journal.onto, head));
   await store.removeRebuild(id);
+}
+
+// The notices, each once, in the order they come, so that a recovery that
+// finishes a revert a second time does not add its notices twice.
+function withoutRepeats(notices: Notice[]): Notice[] {
+  const seen = new Set<string>();
+  return notices.filter((notice) => {
+    const key = JSON.stringify([notice.kind, notice.opId, notice.cards]);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }
 
 /**

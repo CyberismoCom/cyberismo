@@ -8,6 +8,7 @@ import type {
   ChangeSetInfo,
   ChangeSetLifecycleEvent,
   CommitIdentity,
+  MergeCheck,
   MergeResult,
   QuestionId,
   RevertPlan,
@@ -100,6 +101,9 @@ export class ChangeSets {
    * time, its review state, and whether the project transitioned it after
    * the base, so that an update would ask about it. The counts of each kind
    * and state come with the list: show those, so that every view agrees.
+   * The notices of the last update, and of the reverts after it, say what
+   * the changes did differently when they were made again; each card has
+   * those about it. The next update replaces them.
    * @throws ChangeSetNotFoundError
    */
   public changes(id: string): Promise<ChangeList> {
@@ -258,6 +262,7 @@ export class ChangeSets {
    * after; its work stays under `refs/cyberismo/changesets/merged/<id>`.
    * Cards not reviewed do not stop a merge, nor do policy checks that fail:
    * those that fail only with the changeset are returned as warnings.
+   * mergeCheck tells beforehand which of the refusals below would apply.
    * @throws ChangeSetNotFoundError, ChangeSetClosedError
    * @throws ChangeSetBusyError if something else holds the changeset.
    * @throws ChangeSetUnrecordedError if the changeset has changes not made
@@ -277,6 +282,23 @@ export class ChangeSets {
    */
   public merge(id: string): Promise<MergeResult> {
     return this.manager.merge(this.actor, this.identity, id);
+  }
+
+  /**
+   * Tells, without merging, what a merge would meet now: every cause that
+   * would refuse it, in the order a merge meets them, each with the code
+   * of the error it would throw, and the policy checks it would warn of.
+   * A merge checks the same way, and throws the first cause. The
+   * changeset's content is validated and its logic run only when nothing
+   * holds it and it has no changes not made through Cyberismo; the result
+   * is kept while neither the changeset nor the project moves. Nothing is
+   * committed: when the project does not commit its writes, its changes
+   * that are not committed count as the project moving on, since a merge
+   * commits them first.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   */
+  public mergeCheck(id: string): Promise<MergeCheck> {
+    return this.manager.mergeCheck(id);
   }
 
   /**
@@ -313,5 +335,6 @@ export const CHANGESET_READ_METHODS = [
   'cardDiff',
   'attachment',
   'revertPlan',
+  'mergeCheck',
   'subscribe',
 ] as const satisfies readonly (keyof ChangeSets)[];

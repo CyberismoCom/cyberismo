@@ -13,6 +13,7 @@ import type {
   ChangeSetLifecycleAction,
   ChangeSetLifecycleEvent,
   CommitIdentity,
+  MergeCheck,
   MergeResult,
   QuestionId,
   RevertPlan,
@@ -26,10 +27,6 @@ import { schemaVersionOf } from '../directory/migrate-project.js';
 import type { WorkspaceOptions } from '../workspace.js';
 import {
   changeSummary,
-  newLogicErrors,
-  newPolicyFailures,
-  newValidationErrors,
-  policyFailures,
   type ChangeSummary,
 } from '../../domain/changesets/index.js';
 import {
@@ -50,11 +47,8 @@ import {
   ChangeSetBehindError,
   ChangeSetBusyError,
   ChangeSetClosedError,
-  ChangeSetInvalidError,
-  ChangeSetLogicError,
   ChangeSetMergeUndoError,
   ChangeSetNotFoundError,
-  ChangeSetProjectEditedError,
   DHValidationError,
   RevertPlanStaleError,
   WorkspaceDisposedError,
@@ -65,12 +59,21 @@ import { generateRandomString } from '../../shared/utils/random.js';
 import type { ChangeSetBinding } from '../../state/checkout/change-set-binding.js';
 import { Checkout } from '../../state/checkout/checkout.js';
 import {
+  asMergeCheck,
+  checkMerge,
+  projectRefusals,
+  scanBetweenWrites,
+  type ContentCache,
+} from './merge-check.js';
+import {
   announceReload,
   checkedSteps,
   rebuild,
   scanSteps,
+  unrecordedIn,
   type CheckedSteps,
   type RebuildOptions,
+  type StepScan,
 } from './rebuild.js';
 import {
   ensureWorktree,
@@ -140,6 +143,8 @@ export class ChangeSetManager {
   private readonly told = new Map<string, number>();
   private readonly logger = getChildLogger({ module: 'ChangeSetManager' });
   private readonly review: ChangeSetReview;
+  // What merge checks found of each changeset's content, by the heads
+  private readonly contents: ContentCache = new Map();
 
   private constructor(
     private readonly main: Checkout,
@@ -413,6 +418,7 @@ export class ChangeSetManager {
         },
       );
     });
+    this.contents.delete(id);
     this.emit('discarded', id, actor);
   }
 
@@ -467,6 +473,7 @@ export class ChangeSetManager {
         release();
       }
     });
+    this.contents.delete(id);
     this.emit('merged', id, actor);
     return result;
   }
@@ -479,28 +486,17 @@ export class ChangeSetManager {
     checkout: Checkout,
   ): Promise<MergeResult> {
     const { id } = record;
-    const binding = checkout.changeSet!;
-    // A step whose commit landed before its file did is filed first
-    await binding.journal.adoptPending(new GitHistory(checkout.basePath));
-    const { head } = await checkedSteps(
-      checkout.basePath,
-      binding.journal,
-      id,
-      record.base,
-    );
-    await this.checkProjectTakes(record, await this.committedProjectHead());
-    const validation = await newValidationErrors(checkout, this.main);
-    if (validation.length > 0) {
-      throw new ChangeSetInvalidError(id, validation);
+    // What mergeCheck tells, found the same way; the first cause refuses
+    const { head, refusals, warnings } = await checkMerge({
+      record,
+      checkout,
+      main: this.main,
+      projectHead: () => this.committedProjectHead(),
+      all: false,
+    });
+    if (refusals.length > 0) {
+      throw refusals[0];
     }
-    const logic = await newLogicErrors(checkout, this.main);
-    if (logic.length > 0) {
-      throw new ChangeSetLogicError(id, logic);
-    }
-    const warnings = newPolicyFailures(
-      await policyFailures(this.main),
-      await policyFailures(checkout),
-    );
     // Nothing opens the changeset while the project takes it in and it is
     // closed
     return this.settings.pool.whileClosing(
@@ -600,20 +596,60 @@ export class ChangeSetManager {
   // from the changeset's base, or, when it commits its writes, it has
   // changes made by hand, which the merge's write would commit in its name.
   // Takes no lock, so that the merge's write can call it at its admission.
-  private async checkProjectTakes(
-    record: ChangeSetRecord,
-    projectHead?: string,
-  ) {
-    const at = projectHead ?? (await this.history.headCommit());
-    if (at !== record.base) {
-      throw new ChangeSetBehindError(record.id, record.base, at);
+  private async checkProjectTakes(record: ChangeSetRecord) {
+    const [refusal] = projectRefusals(
+      this.main,
+      record,
+      await this.history.headCommit(),
+      await this.main.git.worktreeStatus(),
+      false,
+    );
+    if (refusal) {
+      throw refusal;
     }
-    if (this.main.autocommits) {
-      const { dirty, files } = await this.main.git.worktreeStatus();
-      if (dirty) {
-        throw new ChangeSetProjectEditedError(record.id, files);
+  }
+
+  /**
+   * What a merge of an open changeset would meet now, found the way the
+   * merge finds it, without merging and without holding the changeset:
+   * every cause that would refuse it, in the order the merge meets them,
+   * and the policy checks it would warn of. The changeset's content is
+   * checked only when nothing holds it and it has nothing unrecorded; what
+   * that finds is kept while neither the changeset nor the project moves.
+   * Nothing is committed: when the project does not commit its writes, its
+   * changes that are not committed count as the project moving on, since
+   * the merge would commit them first.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   */
+  public async mergeCheck(id: string): Promise<MergeCheck> {
+    const record = await this.openRecordOf(id);
+    let checkout: Checkout | undefined;
+    let busy: ChangeSetActivity | undefined;
+    try {
+      checkout = await this.checkout(id);
+    } catch (error) {
+      if (!(error instanceof ChangeSetBusyError)) {
+        throw error;
       }
+      // Closing: a merge or a discard holds it
+      busy = (error.details?.doing as ChangeSetActivity) ?? 'merge';
     }
+    busy ??=
+      checkout?.changeSet?.gate?.doing ??
+      (this.running.has(id) || this.store.hasRebuild(id)
+        ? 'update'
+        : undefined);
+    return asMergeCheck(
+      await checkMerge({
+        record,
+        checkout,
+        ...(busy && { busy }),
+        main: this.main,
+        projectHead: () => this.history.headCommit(),
+        all: true,
+        cache: this.contents,
+      }),
+    );
   }
 
   // Closes a merged changeset. Its record says so first; should the rest
@@ -801,6 +837,8 @@ export class ChangeSetManager {
     decisions: Record<QuestionId, StopChoice> = {},
   ): Promise<UpdateResult> {
     return this.rebuildAs(actor, id, 'updated', async (record, rebuildWith) => {
+      // Before the project is read, and also when it has not moved
+      await this.refuseUnrecorded(record);
       const onto = await this.committedProjectHead();
       if (onto === record.base) {
         await this.store.saveDecisions(id, {});
@@ -966,6 +1004,32 @@ export class ChangeSetManager {
     await journal.prune(
       await new GitHistory(path).commits(record.base, lastRecorded),
     );
+  }
+
+  // Refuses an open changeset that has changes not made through Cyberismo,
+  // read between its writes. Its checkout is not opened for it: one left on
+  // an older schema cannot be. A worktree off its branch is left to the
+  // checkout, which puts it back when it opens.
+  private async refuseUnrecorded(record: ChangeSetRecord) {
+    const open = this.settings.pool.peek(this.poolKey(record.id));
+    let scan: StepScan;
+    if (open && !open.disposed) {
+      scan = await scanBetweenWrites(open, record);
+    } else {
+      const path = join(
+        await ensureWorktree(await this.recoveryContext(record.id), record),
+        this.pathInRepo,
+      );
+      const journal = this.store.journal(record.id);
+      await journal.adoptPending(new GitHistory(path));
+      scan = await scanSteps(path, journal, record.id, record.base);
+    }
+    if (scan.branch === record.branch) {
+      const unrecorded = unrecordedIn(record.id, scan);
+      if (unrecorded) {
+        throw unrecorded;
+      }
+    }
   }
 
   // A changeset whose worktree is on an older schema than this version

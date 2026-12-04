@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ActorRef, CommitIdentity } from './actor.js';
+import type { ErrorCode } from './errors.js';
 import type { CardMetadata } from './project-interfaces.js';
 
 /** A value that JSON can hold. */
@@ -236,6 +237,11 @@ export interface CardChange {
    * an update asks about each change made to it.
    */
   stateChangedInProject: boolean;
+  /**
+   * The notices of the change list that are about the card: of a change
+   * made to it, or that name it.
+   */
+  notices: Notice[];
 }
 
 /**
@@ -293,6 +299,12 @@ export interface ChangeList {
   /** Cards marked reviewed as they are now; the same as `counts.reviewed`. */
   reviewed: number;
   counts: ChangeCounts;
+  /**
+   * What the last update, and the reverts after it, did differently from
+   * the original writes, for the changes the changeset still has. They are
+   * kept until the next update replaces them.
+   */
+  notices: Notice[];
 }
 
 /** One side of a card diff. */
@@ -586,6 +598,57 @@ export interface MergeResult {
    * Policy checks that fail in the changeset and do not in the project;
    * they do not stop a merge.
    */
+  warnings: PolicyCheckFailure[];
+}
+
+/** The code of the error that a merge throws for a cause that refuses it. */
+export type MergeRefusalCode = Extract<
+  ErrorCode,
+  | 'changeset-busy'
+  | 'changeset-unrecorded'
+  | 'changeset-behind'
+  | 'project-uncommitted'
+  | 'changeset-invalid'
+  | 'changeset-logic-failed'
+>;
+
+/**
+ * A cause that refuses a merge now, as the error a merge throws for it.
+ * Each code has one action: `changeset-busy` wait for the update, revert,
+ * merge or discard to end; `changeset-unrecorded` drop the changes not made
+ * through Cyberismo; `changeset-behind` update the changeset;
+ * `project-uncommitted` commit or undo the changes made by hand in the
+ * project; `changeset-invalid` and `changeset-logic-failed` fix the
+ * changeset.
+ */
+export interface MergeRefusal {
+  code: MergeRefusalCode;
+  /** For the user; holds no paths. */
+  message: string;
+  /** What the error's details hold, such as the files or the errors. */
+  details: { [key: string]: unknown };
+}
+
+/** What a merge of a changeset would meet now, found without merging it. */
+export interface MergeCheck {
+  /** The changeset's head that was checked. */
+  head: string;
+  /** The project's last commit that it was checked against. */
+  projectHead: string;
+  /** Whether a merge now would go ahead: nothing refuses it. */
+  canMerge: boolean;
+  /**
+   * Every cause that refuses a merge now, in the order a merge meets them:
+   * a merge throws the first.
+   */
+  refusals: MergeRefusal[];
+  /**
+   * Whether the changeset was validated and its logic programs and policy
+   * checks were run. They are not while it is busy or has changes not made
+   * through Cyberismo: what a merge would take is not known then.
+   */
+  contentChecked: boolean;
+  /** The policy checks that a merge would warn of; they do not refuse it. */
   warnings: PolicyCheckFailure[];
 }
 

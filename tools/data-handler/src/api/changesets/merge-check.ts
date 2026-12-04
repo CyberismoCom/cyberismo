@@ -1,0 +1,266 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import type {
+  ChangeSetActivity,
+  MergeCheck,
+  MergeRefusalCode,
+  PolicyCheckFailure,
+} from '@cyberismo/model';
+import {
+  newLogicErrors,
+  newPolicyFailures,
+  newValidationErrors,
+  policyFailures,
+} from '../../domain/changesets/index.js';
+import type { ChangeSetRecord } from '../../infra/changesets/store.js';
+import { GitHistory } from '../../infra/git/git-history.js';
+import {
+  ChangeSetBehindError,
+  ChangeSetBusyError,
+  ChangeSetInvalidError,
+  ChangeSetLogicError,
+  ChangeSetProjectEditedError,
+  type DomainError,
+} from '../../shared/exceptions/index.js';
+import type { Checkout } from '../../state/checkout/checkout.js';
+import { scanSteps, unrecordedIn, type StepScan } from './rebuild.js';
+
+/** A cause that refuses a merge: the error the merge throws for it. */
+export type MergeRefusalError = DomainError & { code: MergeRefusalCode };
+
+/** What a merge of a changeset meets: what refuses it, and its warnings. */
+export interface MergeChecked {
+  /** The changeset's head. */
+  head: string;
+  /** The project's last commit. */
+  projectHead: string;
+  /** In the order a merge meets them. */
+  refusals: MergeRefusalError[];
+  /** Whether validation, logic and policy checks ran. */
+  contentChecked: boolean;
+  warnings: PolicyCheckFailure[];
+}
+
+/** What a changeset's content adds to its project. */
+export interface ContentChecked {
+  validation: string[];
+  logic: string[];
+  warnings: PolicyCheckFailure[];
+}
+
+/**
+ * What the content checks of a project's changesets found, by changeset,
+ * with the heads they were made on: kept while neither head moves.
+ */
+export type ContentCache = Map<
+  string,
+  { key: string; content: ContentChecked }
+>;
+
+/** What a merge check works on. */
+export interface MergeCheckInput {
+  record: ChangeSetRecord;
+  /** Checkout of the changeset; needed unless something holds it. */
+  checkout?: Checkout;
+  /** What holds the changeset, so that a merge would be refused as busy. */
+  busy?: ChangeSetActivity;
+  /** Checkout of the project. */
+  main: Checkout;
+  /**
+   * The project's last commit. A merge commits first what a project that
+   * does not commit its writes has not committed.
+   */
+  projectHead: () => Promise<string>;
+  /**
+   * Whether to find every cause; else the check ends at the first one, as a
+   * merge does.
+   */
+  all: boolean;
+  /** Where content checks are kept by the heads they were made on. */
+  cache?: ContentCache;
+}
+
+/**
+ * The causes on the project's side that refuse a merge: the project moved
+ * on from the changeset's base, and, when it commits its writes, it has
+ * changes made by hand, which the merge's write would commit in its name.
+ * @param main Checkout of the project.
+ * @param record The changeset.
+ * @param projectHead The project's last commit.
+ * @param status What git status says of the project.
+ * @param uncommittedIsBehind Whether changes that a project that does not
+ *   commit its writes has not committed count as moving on: a merge commits
+ *   them first, before it compares the heads.
+ */
+export function projectRefusals(
+  main: Checkout,
+  record: ChangeSetRecord,
+  projectHead: string,
+  status: { dirty: boolean; files: string[] },
+  uncommittedIsBehind: boolean,
+): MergeRefusalError[] {
+  const refusals: MergeRefusalError[] = [];
+  if (
+    projectHead !== record.base ||
+    (uncommittedIsBehind && !main.autocommits && status.dirty)
+  ) {
+    refusals.push(
+      new ChangeSetBehindError(record.id, record.base, projectHead),
+    );
+  }
+  if (main.autocommits && status.dirty) {
+    refusals.push(new ChangeSetProjectEditedError(record.id, status.files));
+  }
+  return refusals;
+}
+
+/**
+ * Reads the steps of an open changeset's checkout, and what no step
+ * records, between its writes: a step whose commit landed before its file
+ * did is filed first, as a write that failed after its commit leaves it.
+ * @param checkout Checkout of the changeset.
+ * @param record The changeset.
+ */
+export async function scanBetweenWrites(
+  checkout: Checkout,
+  record: ChangeSetRecord,
+): Promise<StepScan> {
+  const binding = checkout.changeSet!;
+  return checkout.lock.exclusive(async () => {
+    await binding.journal.adoptPending(new GitHistory(checkout.basePath));
+    return scanSteps(
+      checkout.basePath,
+      binding.journal,
+      record.id,
+      record.base,
+    );
+  });
+}
+
+/**
+ * Checks what a merge of an open changeset checks, in the same order,
+ * without merging it: whether something holds the changeset, whether it
+ * has changes not made through Cyberismo, whether the project can take it,
+ * and what its content adds to the project: validation errors and logic
+ * failures, which refuse it, and policy checks that fail, which it warns
+ * of. A merge runs this holding the changeset, and throws the first
+ * refusal. The content is checked on the changeset's checkout, which is
+ * its head, only when nothing holds it and it has nothing unrecorded.
+ * @throws Error if the changeset's worktree is off its branch.
+ */
+export async function checkMerge(
+  input: MergeCheckInput,
+): Promise<MergeChecked> {
+  const { record, checkout, busy, main, all } = input;
+  const history = new GitHistory(main.basePath);
+  const refusals: MergeRefusalError[] = [];
+  const done = (
+    head: string,
+    projectHead: string,
+    content?: ContentChecked,
+  ): MergeChecked => ({
+    head,
+    projectHead,
+    refusals,
+    contentChecked: content !== undefined,
+    warnings: content?.warnings ?? [],
+  });
+  let head: string;
+  let clean = true;
+  if (busy) {
+    refusals.push(new ChangeSetBusyError(record.id, busy));
+    head = await history.resolveRef(`refs/heads/${record.branch}`);
+    clean = false;
+  } else {
+    const scan = await scanBetweenWrites(checkout!, record);
+    head = scan.head;
+    const unrecorded = unrecordedIn(record.id, scan);
+    if (unrecorded) {
+      refusals.push(unrecorded);
+      clean = false;
+    }
+  }
+  if (!all && refusals.length > 0) {
+    return done(head, record.base);
+  }
+  const projectHead = await input.projectHead();
+  const status = await main.git.worktreeStatus();
+  refusals.push(...projectRefusals(main, record, projectHead, status, true));
+  if (!clean || (!all && refusals.length > 0)) {
+    return done(head, projectHead);
+  }
+  const content = await contentOf(
+    { ...input, checkout: checkout! },
+    head,
+    projectHead,
+    !status.dirty,
+  );
+  if (content.validation.length > 0) {
+    refusals.push(new ChangeSetInvalidError(record.id, content.validation));
+  }
+  if (content.logic.length > 0) {
+    refusals.push(new ChangeSetLogicError(record.id, content.logic));
+  }
+  return done(head, projectHead, content);
+}
+
+// What the changeset's checkout adds to the project: from the cache while
+// both heads are those it was found on, and the project has nothing that
+// is not committed. A merge does not keep it.
+async function contentOf(
+  input: MergeCheckInput & { checkout: Checkout },
+  head: string,
+  projectHead: string,
+  cacheable: boolean,
+): Promise<ContentChecked> {
+  const { record, checkout, main, cache, all } = input;
+  // A rebuild that starts meanwhile changes the checkout, not its branch
+  const idle = () =>
+    !checkout.changeSet?.gate && !checkout.changeSet?.rebuilding;
+  const keep = all && cacheable && cache !== undefined && idle();
+  const key = `${head}#${projectHead}`;
+  const cached = keep ? cache.get(record.id) : undefined;
+  if (cached?.key === key) {
+    return cached.content;
+  }
+  const validation = await newValidationErrors(checkout, main);
+  // A merge refused for its validation errors runs no logic
+  const runLogic = all || validation.length === 0;
+  const logic = runLogic ? await newLogicErrors(checkout, main) : [];
+  const warnings =
+    runLogic && logic.length === 0
+      ? newPolicyFailures(
+          await policyFailures(main),
+          await policyFailures(checkout),
+        )
+      : [];
+  const content = { validation, logic, warnings };
+  // Kept only when neither head moved while it was found
+  const history = new GitHistory(main.basePath);
+  if (
+    keep &&
+    idle() &&
+    (await history.resolveRef(`refs/heads/${record.branch}`)) === head &&
+    (await history.headCommit()) === projectHead
+  ) {
+    cache.set(record.id, { key, content });
+  }
+  return content;
+}
+
+/** A merge check as the model has it. */
+export function asMergeCheck(checked: MergeChecked): MergeCheck {
+  return {
+    head: checked.head,
+    projectHead: checked.projectHead,
+    canMerge: checked.refusals.length === 0,
+    refusals: checked.refusals.map((error) => ({
+      code: error.code,
+      message: error.message,
+      details: error.details ?? {},
+    })),
+    contentChecked: checked.contentChecked,
+    warnings: checked.warnings,
+  };
+}

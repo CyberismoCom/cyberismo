@@ -65,6 +65,7 @@ const change = (over: Partial<CardChange> = {}): CardChange => ({
   reviewed: false,
   review: 'not-reviewed',
   stateChangedInProject: false,
+  notices: [],
   ...over,
 });
 
@@ -290,6 +291,7 @@ describe('changeListLines', () => {
         stateChangedInProject: 1,
         configuration: 2,
       },
+      notices: [],
     };
 
     expect(changeListLines('abcd1234', list)).toEqual([

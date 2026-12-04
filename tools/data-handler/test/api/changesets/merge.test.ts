@@ -6,8 +6,14 @@ import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ChangeEvent, ChangeSetLifecycleEvent } from '@cyberismo/model';
+import type {
+  ChangeEvent,
+  ChangeSetLifecycleEvent,
+  MergeCheck,
+} from '@cyberismo/model';
+import type { ChangeSets } from '../../../src/api/changesets/change-sets.js';
 import type { LocalFolderOptions } from '../../../src/api/directory/local-folder.js';
+import { Validate } from '../../../src/domain/validation/validate.js';
 import { GitHistory } from '../../../src/infra/git/git-history.js';
 import { GitManager } from '../../../src/infra/git/git-manager.js';
 import { clingoLogicBackend } from '../../../src/infra/logic/clingo-backend.js';
@@ -731,4 +737,258 @@ describe('merging a changeset of a repository of several projects', () => {
       expect(events).toEqual([]);
     },
   );
+});
+
+// Merges as a check said it would: refused for its first cause, with its
+// details unless the merge commits first, or merged with its warnings.
+async function mergeAsChecked(
+  changeSets: ChangeSets,
+  id: string,
+  check: MergeCheck,
+  { commitsFirst = false } = {},
+) {
+  if (check.canMerge) {
+    expect((await changeSets.merge(id)).warnings).toEqual(check.warnings);
+  } else {
+    const [first] = check.refusals;
+    await expect(changeSets.merge(id)).rejects.toMatchObject({
+      code: first.code,
+      ...(!commitsFirst && { details: first.details }),
+    });
+  }
+}
+
+const codesOf = (check: MergeCheck) => check.refusals.map(({ code }) => code);
+
+describe('checking a merge without merging', { timeout: 120_000 }, () => {
+  it('tells that a changeset can be merged, with the warnings of the merge', async () => {
+    const { project, cs, id, base, keys, changeSets } = await demo();
+    await cs.cards.transition(keys.A, 'Start');
+    const before = await snapshot(project);
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(check).toEqual({
+      head: await new GitHistory(cs.path).headCommit(),
+      projectHead: base,
+      canMerge: true,
+      refusals: [],
+      contentChecked: true,
+      warnings: [{ card: keys.D, category: 'Readiness', title: 'A is open' }],
+    });
+    expect(await snapshot(project)).toEqual(before);
+    await mergeAsChecked(changeSets, id, check);
+  });
+
+  it('tells that the project moved on', async () => {
+    const { cs, id, base, keys, changeSets, inProject } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    const onto = await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(check).toMatchObject({
+      projectHead: onto,
+      canMerge: false,
+      refusals: [
+        {
+          code: 'changeset-behind',
+          message: expect.stringContaining('update it'),
+          details: { id, base, projectHead: onto },
+        },
+      ],
+      contentChecked: true,
+    });
+    await mergeAsChecked(changeSets, id, check);
+  });
+
+  it('counts the changes the project has not committed as moving on, and commits nothing', async () => {
+    const { project, main, cs, id, base, keys, changeSets } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await main.cards.edit(keys.B, 'Not committed\n');
+    const before = await snapshot(project);
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(codesOf(check)).toEqual(['changeset-behind']);
+    expect(check.projectHead).toBe(base);
+    expect(await snapshot(project)).toEqual(before);
+    await mergeAsChecked(changeSets, id, check, { commitsFirst: true });
+  });
+
+  it('tells of changes made by hand in a project that commits its writes', async () => {
+    const { project, cs, id, keys, changeSets } = await demo({
+      autocommit: true,
+    });
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await writeFile(join(project, 'cardRoot', keys.B, 'index.adoc'), 'Hand\n');
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(check.refusals).toEqual([
+      {
+        code: 'project-uncommitted',
+        message: expect.any(String),
+        details: { id, files: [`cardRoot/${keys.B}/index.adoc`] },
+      },
+    ]);
+    await mergeAsChecked(changeSets, id, check);
+  });
+
+  it('tells of changes made outside Cyberismo, and leaves the content unchecked', async () => {
+    const { cs, id, keys, changeSets } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    const file = `cardRoot/${keys.B}/index.adoc`;
+    await writeFile(join(cs.path, file), 'By hand\n');
+    const validate = vi.spyOn(Validate.prototype, 'validate');
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(check).toMatchObject({
+      canMerge: false,
+      refusals: [
+        {
+          code: 'changeset-unrecorded',
+          details: { id, dirty: true, files: [file], commits: [] },
+        },
+      ],
+      contentChecked: false,
+      warnings: [],
+    });
+    expect(validate).not.toHaveBeenCalled();
+    await mergeAsChecked(changeSets, id, check);
+  });
+
+  it('tells of the validation errors the changeset adds', async () => {
+    const { cs, id, changeSets } = await demo();
+    await cs.changes.apply({
+      kind: 'edit',
+      target: resourceName(PAGE),
+      updateKey: { key: 'workflow' },
+      operation: {
+        name: 'change',
+        target: 'demo/workflows/flow',
+        to: 'demo/workflows/missing',
+      },
+    });
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(check.refusals).toEqual([
+      {
+        code: 'changeset-invalid',
+        message: expect.any(String),
+        details: {
+          id,
+          errors: [expect.stringContaining('demo/workflows/missing')],
+        },
+      },
+    ]);
+    await mergeAsChecked(changeSets, id, check);
+  });
+
+  it('tells of logic programs that fail together', async () => {
+    const { cs, id, changeSets } = await demo();
+    const calculation = (name: string, to: string) =>
+      cs.changes.apply({
+        kind: 'edit',
+        target: resourceName(`demo/calculations/${name}`),
+        updateKey: { key: 'content', subKey: 'calculation' },
+        operation: { name: 'change', target: '', to },
+      });
+    await calculation('one', '#const limit = 1.\n');
+    await cs.changes.apply({
+      kind: 'create',
+      target: resourceName('demo/calculations/other'),
+      params: {},
+    } as never);
+    await calculation('other', '#const limit = 2.\n');
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(check.refusals).toEqual([
+      {
+        code: 'changeset-logic-failed',
+        message: expect.any(String),
+        details: { id, errors: [expect.any(String)] },
+      },
+    ]);
+    await mergeAsChecked(changeSets, id, check);
+  });
+
+  it('tells every cause, in the order the merge meets them', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.changes.apply({
+      kind: 'edit',
+      target: resourceName(PAGE),
+      updateKey: { key: 'workflow' },
+      operation: {
+        name: 'change',
+        target: 'demo/workflows/flow',
+        to: 'demo/workflows/missing',
+      },
+    });
+    await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(codesOf(check)).toEqual(['changeset-behind', 'changeset-invalid']);
+    await mergeAsChecked(changeSets, id, check);
+  });
+
+  it('tells that an update holds the changeset', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+    let checking: Promise<MergeCheck> | undefined;
+    changeSets.subscribe((event) => {
+      if (event.action === 'updating') {
+        checking ??= changeSets.mergeCheck(id);
+      }
+    });
+
+    await changeSets.update(id);
+    const check = await checking!;
+
+    expect(check).toMatchObject({
+      canMerge: false,
+      refusals: [
+        { code: 'changeset-busy', details: { id, doing: 'update' } },
+        { code: 'changeset-behind' },
+      ],
+      contentChecked: false,
+    });
+    // Once it ended
+    const after = await changeSets.mergeCheck(id);
+    expect(after.canMerge).toBe(true);
+    await mergeAsChecked(changeSets, id, after);
+  });
+
+  it('checks the content again only when the changeset or the project moves', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    const validate = vi.spyOn(Validate.prototype, 'validate');
+
+    await changeSets.mergeCheck(id);
+    // The changeset and the project
+    expect(validate).toHaveBeenCalledTimes(2);
+    const kept = await changeSets.mergeCheck(id);
+    expect(validate).toHaveBeenCalledTimes(2);
+    await cs.cards.edit(keys.B, 'Mine\n');
+    const moved = await changeSets.mergeCheck(id);
+    expect(validate).toHaveBeenCalledTimes(4);
+    expect(moved.head).not.toBe(kept.head);
+    await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+    await changeSets.mergeCheck(id);
+    expect(validate).toHaveBeenCalledTimes(6);
+  });
+
+  it('refuses a changeset that is closed', async () => {
+    const { id, changeSets } = await demo();
+    await changeSets.discard(id);
+
+    await expect(changeSets.mergeCheck(id)).rejects.toBeInstanceOf(
+      ChangeSetClosedError,
+    );
+  });
 });

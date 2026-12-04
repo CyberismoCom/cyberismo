@@ -1049,7 +1049,7 @@ export class CardTree {
    * @param attachmentData Bytes to write.
    * @throws CardNotFoundError if the tree does not hold the card;
    *   DHValidationError if the name's base name resolves outside the card's
-   *   attachment folder; if the card already has the file.
+   *   attachment folder, or the card already has a file of that name.
    */
   public async addAttachment(
     cardKey: string,
@@ -1061,7 +1061,14 @@ export class CardTree {
     const attachmentPath = this.attachmentPathOf(cardKey, fileName);
     await mkdir(this.attachmentFolderOf(cardKey), { recursive: true });
 
-    await writeFile(attachmentPath, attachmentData, { flag: 'wx' });
+    try {
+      await writeFile(attachmentPath, attachmentData, { flag: 'wx' });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        throw new DHValidationError(`Attachment already exists: ${fileName}`);
+      }
+      throw error;
+    }
 
     this.recordAttachment(cardKey, fileName);
     this.options.onChange?.({ updated: [cardKey] });

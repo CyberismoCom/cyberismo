@@ -22,7 +22,7 @@ import { SlotReader, type TreeCard } from './slots.js';
 /** A card change before its review marks and the project's state are known. */
 export type CardChangeCore = Omit<
   CardChange,
-  'reviewed' | 'review' | 'stateChangedInProject'
+  'reviewed' | 'review' | 'stateChangedInProject' | 'notices'
 >;
 
 /** What a changeset changes, before its review marks are applied. */

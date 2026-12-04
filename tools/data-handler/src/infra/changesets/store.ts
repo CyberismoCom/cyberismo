@@ -8,6 +8,7 @@ import { writeJsonFile } from 'write-json-file';
 import type {
   ActorRef,
   ChangeSetStatus,
+  Notice,
   QuestionId,
   SkipReason,
   SlotValue,
@@ -33,6 +34,7 @@ const DECISIONS = 'decisions.json';
 const DROPPED = 'dropped.jsonl';
 const REVIEWED = 'reviewed.json';
 const REVIEWS = 'reviews.jsonl';
+const NOTICES = 'notices.json';
 
 /**
  * The branch of a changeset.
@@ -143,13 +145,14 @@ export interface RebuildJournal {
   startedAt: string;
   /**
    * Set just before the branch moves: what the rebuild left out, whether
-   * that has been added to the log of dropped ops, and the questions whose
-   * answers it used.
+   * that has been added to the log of dropped ops, the questions whose
+   * answers it used, and what it did differently from the original writes.
    */
   done?: {
     skipped: Omit<DroppedOp, 'onto' | 'at'>[];
     logged?: boolean;
     used?: string[];
+    notices?: Notice[];
   };
 }
 
@@ -415,6 +418,31 @@ export class ChangeSetStore {
         events.map((event) => `${JSON.stringify(event)}\n`).join(''),
       );
     }
+  }
+
+  /**
+   * What the changeset's last update, and the reverts after it, did
+   * differently from the original writes, in the order they were found.
+   */
+  public async notices(id: string): Promise<Notice[]> {
+    return (
+      (await readJsonFileIfExists<Notice[]>(
+        join(this.changeSetDir(id), NOTICES),
+      )) ?? []
+    );
+  }
+
+  /**
+   * Saves what the changeset's rebuilds did differently, replacing what was
+   * saved; none drops the file. Call inside `serially`.
+   */
+  public async saveNotices(id: string, notices: Notice[]): Promise<void> {
+    const path = join(this.changeSetDir(id), NOTICES);
+    if (notices.length === 0) {
+      await rm(path, { force: true });
+      return;
+    }
+    await writeJsonFile(path, notices, { indent: 2 });
   }
 
   /** The review marks given and taken back on the changeset, oldest first. */

@@ -23,6 +23,7 @@
  * | `POST /:id/update/cancel`                          | editor | Cancels an update that stopped, forgetting its answers (204) |
  * | `POST /:id/drop-unrecorded`                        | editor | Drops the changes not made through Cyberismo (204) |
  * | `POST /:id/merge`                                  | editor | Merges it into the project as the user: a MergeResult |
+ * | `GET /:id/merge-check`                             | reader | What a merge would meet now, without merging: a MergeCheck |
  * | `GET /:id/changes`                                 | reader | What it changes: a ChangeList |
  * | `GET /:id/changes/:cardKey`                        | reader | One changed card before and after: a CardDiff |
  * | `GET /:id/changes/:cardKey/attachments/:oid`       | reader | The bytes of an attachment its card diff names |
@@ -184,6 +185,18 @@ router.post(
   zValidator('param', changeSetParamSchema),
   async (c) => {
     return c.json(await (await changeSets(c)).merge(c.req.valid('param').id));
+  },
+);
+
+// The app disables Merge with the first refusal, which names one cause
+router.get(
+  '/:id/merge-check',
+  requireRole(UserRole.Reader),
+  zValidator('param', changeSetParamSchema),
+  async (c) => {
+    return c.json(
+      await (await changeSets(c)).mergeCheck(c.req.valid('param').id),
+    );
   },
 );
 

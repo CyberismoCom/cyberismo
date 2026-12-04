@@ -115,7 +115,7 @@ describe('card attachments', () => {
     [
       'adding a name the card has',
       (c, k) => c.addAttachment(k, 'a.txt', text('x')),
-      /a\.txt/,
+      /Attachment already exists: a\.txt/,
     ],
     [
       'adding to an imported template card',

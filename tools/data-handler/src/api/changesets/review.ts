@@ -8,6 +8,7 @@ import type {
   CardChange,
   CardDiff,
   ChangeList,
+  Notice,
   Step,
   UnrecordedEdits,
 } from '@cyberismo/model';
@@ -197,10 +198,12 @@ export class ChangeSetReview {
     projectHead: string,
   ): Promise<ChangeList> {
     const list = await this.list(record);
+    const notices = await this.noticesOf(record, list);
     const cards = await this.reviewedCards(
       record,
       list,
       await this.stateChanged(record, list.cards, projectHead),
+      notices,
     );
     const counts = changeCounts(cards, list.resources, list.settingsChanged);
     return {
@@ -215,7 +218,22 @@ export class ChangeSetReview {
       steps: list.steps.length,
       reviewed: counts.reviewed,
       counts,
+      notices,
     };
+  }
+
+  // What the changeset's rebuilds did differently, of the ops it still has:
+  // a revert takes some away.
+  private async noticesOf(
+    record: ChangeSetRecord,
+    list: ChangeListCore,
+  ): Promise<Notice[]> {
+    const ops = new Set(
+      list.steps.flatMap((step) => step.ops.map((op) => op.id)),
+    );
+    return (await this.context.store.notices(record.id)).filter((notice) =>
+      ops.has(notice.opId),
+    );
   }
 
   /**
@@ -234,15 +252,16 @@ export class ChangeSetReview {
     return { reviewed: counts.reviewed, cards: counts.cards };
   }
 
-  // The cards of a change list with their review states.
+  // The cards of a change list with their review states and notices.
   private async reviewedCards(
     record: ChangeSetRecord,
     list: ChangeListCore,
     flagged: ReadonlySet<string> = new Set(),
+    notices: Notice[] = [],
   ): Promise<CardChange[]> {
     const marks = await this.context.store.reviewMarks(record.id);
     return list.cards.map((card) =>
-      reviewed(card, marks[card.key], flagged.has(card.key)),
+      reviewed(card, marks[card.key], flagged.has(card.key), notices),
     );
   }
 
@@ -268,6 +287,7 @@ export class ChangeSetReview {
       core,
       mark,
       (await this.stateChanged(record, [core], projectHead)).has(key),
+      await this.noticesOf(record, list),
     );
     const events = (await store.reviewEvents(record.id)).filter(
       (event) => event.card === key,

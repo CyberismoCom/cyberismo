@@ -24,6 +24,7 @@ import type {
   CardDiff,
   ChangeList,
   ChangeSetInfo,
+  MergeCheck,
   RevertPlan,
   UpdateResult,
 } from '@cyberismo/model';
@@ -431,6 +432,17 @@ describe('changeset routes', () => {
     await edit(request, 'decision_6', 'The changeset says', id);
     await edit(request, 'decision_6', 'The project says');
 
+    const check = async () => {
+      const response = await request(`/changesets/${id}/merge-check`, {
+        user: 'carol',
+      });
+      expect(response.status).toBe(200);
+      return (await response.json()) as MergeCheck;
+    };
+    expect(await check()).toMatchObject({
+      canMerge: false,
+      refusals: [{ code: 'changeset-behind' }],
+    });
     const behind = await request(`/changesets/${id}/merge`, { method: 'POST' });
     expect(behind.status).toBe(409);
     expect(await behind.json()).toMatchObject({ code: 'changeset-behind' });
@@ -455,6 +467,7 @@ describe('changeset routes', () => {
       Object.fromEntries(questions.map(({ id }) => [id, 'skip'])),
     );
     expect(((await updated.json()) as UpdateResult).status).toBe('updated');
+    expect(await check()).toMatchObject({ canMerge: true, refusals: [] });
 
     const merged = await request(`/changesets/${id}/merge`, {
       method: 'POST',
@@ -470,6 +483,7 @@ describe('changeset routes', () => {
     expect(
       (await request(`/changesets/${id}/merge`, { method: 'POST' })).status,
     ).toBe(410);
+    expect((await request(`/changesets/${id}/merge-check`)).status).toBe(410);
   }, 60_000);
 
   it('refuses an update over edits made by hand until they are dropped', async () => {
