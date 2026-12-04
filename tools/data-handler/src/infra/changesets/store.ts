@@ -118,8 +118,11 @@ export interface RebuildJournal {
   mode: 'update' | 'revert';
   /** ISO 8601 time of the start. */
   startedAt: string;
-  /** Set just before the branch moves: what the rebuild left out. */
-  done?: { skipped: Omit<DroppedOp, 'onto' | 'at'>[] };
+  /**
+   * Set just before the branch moves: what the rebuild left out, and
+   * whether that has been added to the log of dropped ops.
+   */
+  done?: { skipped: Omit<DroppedOp, 'onto' | 'at'>[]; logged?: boolean };
 }
 
 // The runs of each store, by its folder: management writes of one project

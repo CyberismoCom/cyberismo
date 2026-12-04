@@ -6,6 +6,12 @@ import { join } from 'node:path';
 import type { ResourceFolderType } from '@cyberismo/model';
 
 /**
+ * The project's configuration file, relative to the project, with '/'
+ * between folders, as the tree of a commit names it.
+ */
+export const CONFIGURATION_FILE = '.cards/local/cardsConfig.json';
+
+/**
  * Handles paths for a project.
  */
 export class ProjectPaths {

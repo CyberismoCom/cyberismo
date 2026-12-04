@@ -53,6 +53,16 @@ export function failureReason(error: unknown): StopReason | undefined {
 }
 
 /**
+ * A message without the checkout's folder, which differs between a
+ * changeset and its project, and must not be shown.
+ * @param message The message.
+ * @param basePath Folder of the checkout.
+ */
+export function withoutPath(message: string, basePath: string): string {
+  return message.split(basePath).join('.');
+}
+
+/**
  * What the user reads of a failure: the error's message, which domain
  * errors write for the user, without the checkout's folder.
  * @param error What an op threw.
@@ -61,7 +71,7 @@ export function failureReason(error: unknown): StopReason | undefined {
 export function failureText(error: unknown, basePath: string): string {
   const cause = error instanceof ActionFailedError ? error.cause : error;
   const message = cause instanceof Error ? cause.message : String(cause);
-  return message.split(basePath).join('.');
+  return withoutPath(message, basePath);
 }
 
 /**

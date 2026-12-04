@@ -11,19 +11,26 @@ import type {
   SlotValue,
 } from '@cyberismo/model';
 import type { GitHistory } from '../../infra/git/git-history.js';
+import { CONFIGURATION_FILE } from '../../infra/paths/project-paths.js';
 import { compareText } from '../../shared/utils/common-utils.js';
+import { isExternalItemKey } from '../../shared/utils/card-utils.js';
 import {
   CARD_CONTENT_FILE,
   CARD_METADATA_FILE,
   CHILDREN_FOLDER,
 } from '../../state/cards/card-tree-scan.js';
 import { cardFileOf } from './card-paths.js';
-import { canonicalJson } from './slot-ids.js';
+import {
+  canonicalJson,
+  parseCardSlot,
+  parseLinkSlot,
+  parseResourceSlot,
+  parseTemplateSlot,
+  type CardPart,
+} from './slot-ids.js';
 
 /** Value of a slot that only exists or does not, while it exists. */
 export const PRESENT = 'present';
-
-const CONFIG = '.cards/local/cardsConfig.json';
 
 // A card as the tree of a commit has it.
 interface CardEntry {
@@ -49,59 +56,6 @@ interface ResourceEntry {
   folder: string;
 }
 
-/** The parts of a card slot: its card, and which part of the card. */
-export function parseCardSlot(
-  slot: SlotId,
-): { key: string; part: string } | undefined {
-  if (!slot.startsWith('card:')) {
-    return undefined;
-  }
-  const at = slot.indexOf(':', 'card:'.length);
-  return at < 0
-    ? undefined
-    : { key: slot.slice('card:'.length, at), part: slot.slice(at + 1) };
-}
-
-/** The ends, type and description of a link slot. */
-export function parseLinkSlot(slot: SlotId):
-  | {
-      source: string;
-      linkType: string;
-      destination: string;
-      description: string;
-    }
-  | undefined {
-  if (!slot.startsWith('link:')) {
-    return undefined;
-  }
-  const [source, linkType, destination, ...rest] = slot
-    .slice('link:'.length)
-    .split('|');
-  return destination === undefined
-    ? undefined
-    : { source, linkType, destination, description: rest.join('|') };
-}
-
-/** The resource of a resource slot, and the key of it, if one is named. */
-export function parseResourceSlot(
-  slot: SlotId,
-): { name: string; key?: { key: string; subKey?: string } } | undefined {
-  if (!slot.startsWith('resource:')) {
-    return undefined;
-  }
-  const rest = slot.slice('resource:'.length);
-  const at = rest.indexOf(':');
-  if (at < 0) {
-    return { name: rest };
-  }
-  return { name: rest.slice(0, at), key: JSON.parse(rest.slice(at + 1)) };
-}
-
-// Whether a key names a card (and not an external item 'connector:item').
-function isCardKey(key: string): boolean {
-  return !key.includes(':');
-}
-
 /**
  * The card keys that a slot names: its card, or the card ends of a link.
  */
@@ -111,13 +65,15 @@ export function slotCards(slot: SlotId): string[] {
     return [card.key];
   }
   const link = parseLinkSlot(slot);
-  return link ? [link.source, link.destination].filter(isCardKey) : [];
+  return link
+    ? [link.source, link.destination].filter((key) => !isExternalItemKey(key))
+    : [];
 }
 
 // The card that stores a link: its source, unless the source is an
 // external item.
 function linkHolder(link: { source: string; destination: string }): string {
-  return isCardKey(link.source) ? link.source : link.destination;
+  return isExternalItemKey(link.source) ? link.destination : link.source;
 }
 
 function sha1(text: string): string {
@@ -157,7 +113,7 @@ export class SlotReader {
   // Lists the commit's cards and resources.
   private async index() {
     const [config] = await this.history.readFiles([
-      { ref: this.ref, path: CONFIG },
+      { ref: this.ref, path: CONFIGURATION_FILE },
     ]);
     this.config = config ? JSON.parse(config) : {};
     const prefix = String(this.config.cardKeyPrefix ?? '');
@@ -370,10 +326,9 @@ export class SlotReader {
     if (link) {
       return this.linkValue(link);
     }
-    if (slot.startsWith('template:') && slot.endsWith(':cards')) {
-      return this.templateValue(
-        slot.slice('template:'.length, -':cards'.length),
-      );
+    const template = parseTemplateSlot(slot);
+    if (template !== undefined) {
+      return this.templateValue(template);
     }
     const resource = parseResourceSlot(slot);
     if (resource) {
@@ -386,7 +341,7 @@ export class SlotReader {
     return null;
   }
 
-  private cardValue(key: string, part: string): SlotValue {
+  private cardValue(key: string, part: CardPart): SlotValue {
     const card = this.cards.get(key);
     if (!card) {
       return null;
@@ -444,9 +399,9 @@ export class SlotReader {
     }
     const matches = (description?: string) =>
       (description ?? '') === link.description;
-    const found = !isCardKey(link.source)
+    const found = isExternalItemKey(link.source)
       ? externalLinkOf(metadata, link.source, 'inbound', link)
-      : !isCardKey(link.destination)
+      : isExternalItemKey(link.destination)
         ? externalLinkOf(metadata, link.destination, 'outbound', link)
         : (metadata.links ?? []).some(
             (each) =>

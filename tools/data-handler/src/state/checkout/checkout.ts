@@ -199,9 +199,12 @@ export class Checkout {
       await this.calculationEngine.commitWrite();
     });
 
-    this.gitSync = new GitSync(this.gitManager);
-
     const changeSet = this.options.changeSet;
+    this.gitSync = new GitSync(
+      this.gitManager,
+      changeSet ? { branch: changeSetBranch(changeSet.id) } : {},
+    );
+
     if (this.options.autocommit) {
       // A changeset saves the step of a write before its commit, so a step
       // whose commit lands is never lost.
@@ -211,8 +214,8 @@ export class Checkout {
 
       // Commit after successful writes. A write that brought in commits
       // made elsewhere, such as a merge, has nothing left to commit and
-      // keeps the commit it set. A changeset being rebuilt is pushed once,
-      // when the rebuild ends.
+      // keeps the commit it set. A changeset being rebuilt is pushed by the
+      // write that ends the rebuild.
       this.lock.onAfterWrite(async (tx) => {
         tx.commit =
           (await this.gitManager.commit(
@@ -221,8 +224,8 @@ export class Checkout {
             commitTrailers(tx.actor),
             { authorDate: { at: tx.at, timeZone: tx.timeZone } },
           )) ?? tx.commit;
-        if (this.options.autopush && !changeSet?.rebuilding) {
-          void this.gitSync.push();
+        if (!changeSet?.rebuilding) {
+          this.pushInBackground();
         }
       });
 
@@ -327,7 +330,7 @@ export class Checkout {
     await this.populateCaches();
     await this.initializeGit();
     if (this.options.changeSet) {
-      await this.adoptStep(this.options.changeSet);
+      await this.options.changeSet.journal.adoptPending(this.gitHistory);
     }
     await this.calculationEngine.generate();
   }
@@ -362,7 +365,7 @@ export class Checkout {
     }
     // A step that an earlier write left pending, because its file failed
     // after its commit, is filed before this write saves its own.
-    await this.adoptStep(changeSet);
+    await changeSet.journal.adoptPending(this.gitHistory);
     if (status?.dirty) {
       throw new ChangeSetUnrecordedError(changeSet.id, {
         dirty: true,
@@ -398,16 +401,6 @@ export class Checkout {
       schemaVersion: SCHEMA_VERSION,
       ops: tx.ops,
     });
-  }
-
-  // Files a step whose commit landed before its file did.
-  private async adoptStep(changeSet: ChangeSetBinding) {
-    if (!(await changeSet.journal.pending())) {
-      return;
-    }
-    const commit = await this.gitHistory.headCommit();
-    const { parent, date } = await this.gitHistory.parentAndDate(commit);
-    await changeSet.journal.adopt({ commit, parent, date });
   }
 
   // Records a tree mutation into the write running it, and into the op
@@ -885,7 +878,16 @@ export class Checkout {
     if (this.options.autocommit) {
       await this.gitManager.initialize();
     }
-    if (this.options.autopush) void this.gitSync.push();
+    this.pushInBackground();
+  }
+
+  // Pushes the checked-out branch, or a changeset's branch, to the remote
+  // in the background, when the checkout pushes its writes. A push that
+  // fails is retried a few times, and then logged.
+  private pushInBackground(): void {
+    if (this.options.autopush) {
+      void this.gitSync.push();
+    }
   }
 
   /**

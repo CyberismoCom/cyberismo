@@ -17,6 +17,7 @@ import {
 import {
   ActionFailedError,
   CardNotFoundError,
+  DHValidationError,
 } from '../../../src/shared/exceptions/index.js';
 
 // An op that changed A and B, and removed C.
@@ -74,6 +75,11 @@ describe('failureReason', () => {
       'not-allowed',
     ],
     ['an invalid program', new LogicInvalidError('invalid'), 'not-allowed'],
+    [
+      'a workflow refusal',
+      new DHValidationError('no transition from Done'),
+      'not-allowed',
+    ],
     ['a missing card', new CardNotFoundError('A'), 'missing'],
     [
       'an action, by its cause',

@@ -812,5 +812,32 @@ describe('GitManager', () => {
       await gm.pushBranch('changes', { forceWithLease: pushed });
       expect((await remote.revparse(['changes'])).trim()).toBe(rewritten);
     });
+
+    it('leases on where the branch was when it was last pushed', async () => {
+      const git = testGit(dir);
+      await git.raw(['branch', 'changes']);
+      const base = (await git.revparse(['changes'])).trim();
+      await git.checkout('changes');
+      await writeFile(join(dir, 'cardRoot', 'one.txt'), 'one');
+      await gm.commit('One');
+      // Not on the remote yet
+      await gm.pushBranch('changes', { forceWithLease: true });
+
+      await gm.resetKeep(base);
+      await mkdir(join(dir, 'cardRoot'));
+      await writeFile(join(dir, 'cardRoot', 'two.txt'), 'two');
+      const rewritten = (await gm.commit('Two'))!;
+      await gm.pushBranch('changes', { forceWithLease: true });
+      expect((await remote.revparse(['changes'])).trim()).toBe(rewritten);
+
+      // Someone else moved the remote branch
+      await remote.raw(['update-ref', 'refs/heads/changes', base]);
+      await writeFile(join(dir, 'cardRoot', 'three.txt'), 'three');
+      await gm.commit('Three');
+      await expect(
+        gm.pushBranch('changes', { forceWithLease: true }),
+      ).rejects.toThrow();
+      expect((await remote.revparse(['changes'])).trim()).toBe(base);
+    });
   });
 });

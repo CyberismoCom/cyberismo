@@ -14,7 +14,7 @@ import { SYSTEM_FRAME } from '../../infra/tx/tx-record.js';
 import { pathExists } from '../../shared/utils/file-utils.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
-import { finishRebuild } from './rebuild.js';
+import { announceReload, finishRebuild } from './rebuild.js';
 
 const logger = () => getChildLogger({ module: 'recovery' });
 
@@ -60,8 +60,8 @@ export async function ensureWorktree(
  * commit rebuilt onto has its step), the rebuild is finished. Otherwise the
  * worktree is put back on the branch, which never moved, and the step files
  * of the commits the rebuild made are removed. An open checkout is read
- * again, and writes to it are let in. Call holding the store's turn, while
- * no rebuild of the changeset runs.
+ * again, its listeners are told so, and writes to it are let in. Call
+ * holding the store's turn, while no rebuild of the changeset runs.
  * @param record The changeset's record.
  * @returns 'updated' when the rebuild was finished, 'stopped' when it was
  *   undone; undefined when no rebuild was cut short.
@@ -116,10 +116,8 @@ export async function recoverRebuild(
       binding.rebuilding = false;
       binding.gate = undefined;
     }
-    // Its listeners read it again
-    await checkout.lock.write(SYSTEM_FRAME, async () => {
-      checkout.lock.currentTx()!.cause = 'update';
-    });
+    // This also pushes a finished rebuild; a checkout pushes as it opens
+    await announceReload(checkout, SYSTEM_FRAME);
   }
   return moved ? 'updated' : 'stopped';
 }

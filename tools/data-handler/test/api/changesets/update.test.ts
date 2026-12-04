@@ -1,12 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { execFile } from 'node:child_process';
-import { cp, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
-import { writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SCHEMA_VERSION } from '@cyberismo/migrations';
@@ -32,18 +28,24 @@ import {
 import { GitHistory } from '../../../src/infra/git/git-history.js';
 import { GitManager } from '../../../src/infra/git/git-manager.js';
 import { GitRepository } from '../../../src/infra/git/git-repository.js';
+import { GitSync } from '../../../src/infra/git/git-sync.js';
 import {
   ChangeSetBusyError,
   ChangeSetUnrecordedError,
 } from '../../../src/shared/exceptions/index.js';
 import type { ProjectSpec } from '../../helpers/project-builder.js';
 import { folders } from '../directory/folder.js';
+import {
+  ann,
+  annsAgent,
+  commitAll,
+  git,
+  identity,
+  removeTempDirs,
+  tempDir,
+} from './setup.js';
 
 const folder = folders();
-
-const ann = { kind: 'user', id: 'ann', name: 'Ann' } as const;
-const annsAgent = { ...ann, agent: { name: 'Helper' } } as const;
-const identity = { name: 'Ann', email: 'ann@example.com' };
 
 const OWNER = 'demo/fieldTypes/owner';
 const NOTE = 'demo/fieldTypes/note';
@@ -61,6 +63,8 @@ const RULES = [
   `onTransitionExecuteTransition(X, "Start", Y, "Close") :- field(X, "title", "B"), field(Y, "title", "C"), field(Y, "workflowState", "Open").`,
   // D fails a check while A is in review
   `policyCheckFailure(C, "Readiness", "A is open", "A moved on") :- field(C, "title", "D"), field(X, "title", "A"), field(X, "workflowState", "Review").`,
+  // B always fails a check, before an update and after it
+  `policyCheckFailure(C, "Naming", "B is a stub", "Always") :- field(C, "title", "B").`,
   // No owner may be 'Forbidden'
   `:- field(_, "${OWNER}", "Forbidden").`,
 ].join('\n');
@@ -99,39 +103,11 @@ const PROJECT: ProjectSpec = {
   calculations: { rules: RULES },
 };
 
-const git = (cwd: string, ...args: string[]) =>
-  promisify(execFile)('git', args, { cwd }).then(({ stdout }) => stdout);
-
-const commitAll = async (cwd: string, message: string) => {
-  await git(cwd, 'add', '-A');
-  await git(
-    cwd,
-    '-c',
-    'user.name=Test',
-    '-c',
-    'user.email=test@example.com',
-    '-c',
-    'commit.gpgsign=false',
-    'commit',
-    '--quiet',
-    '-m',
-    message,
-  );
-};
-
-const removals: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
-  for (const path of removals.splice(0)) {
-    await rm(path, { recursive: true, force: true, maxRetries: 5 });
-  }
+  vi.useRealTimers();
+  await removeTempDirs();
 });
-
-async function tempDir(name: string): Promise<string> {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), name)));
-  removals.push(dir);
-  return dir;
-}
 
 interface Demo {
   root: string;
@@ -444,6 +420,29 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     expect(again).toMatchObject([{ id: question.id, choices: ['skip'] }]);
   });
 
+  it('offers only to skip a transition that the workflow does not have from the state the project set', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.transition(keys.A, 'Start');
+    await inProject((ws) => ws.cards.transition(keys.A, 'Close'));
+
+    const [question, ...others] = stopped(await changeSets.update(id));
+
+    expect(others).toEqual([]);
+    expect(question).toMatchObject({
+      id: `transitioned:card:${keys.A}`,
+      choices: ['skip'],
+      canApply: false,
+      details: { state: { base: 'Open', mine: 'Review', project: 'Done' } },
+    });
+    expect(question.refusedBy).toContain("from state 'Done' for 'Start'");
+
+    const result = await changeSets.update(id, {
+      decisions: { [question.id]: 'skip' },
+    });
+    expect(result).toMatchObject({ status: 'updated', counts: { skipped: 1 } });
+    expect((await cardOf(cs, keys.A)).workflowState).toBe('Done');
+  });
+
   it('asks about a card deleted here while the project added under it', async () => {
     const { cs, id, keys, changeSets, inProject } = await demo();
     await cs.cards.remove(keys.C);
@@ -743,11 +742,12 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     });
   });
 
-  it('reports the policy checks that fail after the update', async () => {
+  it('reports the policy checks that fail after the update and passed before', async () => {
     const { cs, id, keys, changeSets, inProject } = await demo();
     await cs.cards.edit(keys.D, 'Mine\n');
     await inProject((ws) => ws.cards.transition(keys.A, 'Start'));
 
+    // Not B's check, which failed before as well
     expect(await changeSets.update(id)).toMatchObject({
       status: 'updated',
       policyChecks: [
@@ -810,6 +810,42 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     expect(await changeSets.get(id)).not.toHaveProperty('progress');
   });
 
+  it('tells how far it is a few times a second at most, and always the first and last steps', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    for (const key of [keys.A, keys.B, keys.C, keys.D]) {
+      await cs.cards.editField(key, NOTE, 'n');
+    }
+    await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+    const steps: number[] = [];
+    changeSets.subscribe((event) => {
+      if (event.action === 'updating') steps.push(event.progress!.step);
+    });
+    // The clock stands still, so no step is far enough from the first
+    vi.useFakeTimers({ toFake: ['Date'] });
+
+    expect((await changeSets.update(id)).status).toBe('updated');
+
+    expect(steps).toEqual([0, 3]);
+  });
+
+  it('tells that it ended when it fails after telling how far it is', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+    const actions: string[] = [];
+    changeSets.subscribe((event) => actions.push(event.action));
+    vi.spyOn(GitManager.prototype, 'moveBranchHere').mockRejectedValue(
+      new Error('Moved'),
+    );
+    vi.spyOn(GitManager.prototype, 'forceCheckout').mockRejectedValueOnce(
+      new Error('Crashed'),
+    );
+
+    await expect(changeSets.update(id)).rejects.toThrow();
+
+    expect(actions).toEqual(['updating', 'stopped']);
+  });
+
   it('includes writes made while questions are open', async () => {
     const { cs, id, keys, changeSets, inProject } = await demo();
     await cs.cards.editField(keys.A, OWNER, 'Ann');
@@ -850,6 +886,7 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
 
     expect((await changeSets.get(id)).unrecordedEdits).toEqual({
       dirty: true,
+      files: [file],
       commits: [],
     });
     await expect(changeSets.update(id)).rejects.toMatchObject({
@@ -860,6 +897,7 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     const unrecorded = (await git(cs.path, 'rev-parse', 'HEAD')).trim();
     expect((await changeSets.get(id)).unrecordedEdits).toEqual({
       dirty: false,
+      files: [],
       commits: [unrecorded],
     });
     await expect(changeSets.update(id)).rejects.toBeInstanceOf(
@@ -872,6 +910,40 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     expect(await new GitHistory(cs.path).headCommit()).toBe(step.commit);
     expect((await cardOf(cs, keys.A)).content).toBe('Mine\n');
     expect((await changeSets.update(id)).status).toBe('updated');
+  });
+
+  it('opens the changeset to no write while it drops changes made outside Cyberismo', async () => {
+    const opened = await demo();
+    const { cs, id, keys, steps } = opened;
+    await cs.cards.edit(keys.A, 'Mine\n');
+    const [step] = await steps();
+    await writeFile(join(cs.path, 'cardRoot', keys.A, 'index.adoc'), 'By hand');
+    await commitAll(cs.path, 'By hand');
+    // Another server over the same folders, which has not opened it
+    const { directory } = await localFolder(opened.root, {
+      changeSets: { dir: opened.dir },
+    });
+    const changeSets = (await directory.changeSets!('demo', ann, identity))!;
+    const forceCheckout = GitManager.prototype.forceCheckout;
+    let meanwhile: Promise<unknown> | undefined;
+    vi.spyOn(GitManager.prototype, 'forceCheckout').mockImplementation(
+      async function (this: GitManager, branch: string) {
+        await forceCheckout.call(this, branch);
+        meanwhile ??= directory
+          .open('demo', ann, identity, { target: id })
+          .then((ws) => ws.cards.edit(keys.B, 'Meanwhile\n'));
+        await meanwhile.catch(() => {});
+      },
+    );
+
+    await changeSets.dropUnrecorded(id);
+
+    await expect(meanwhile).rejects.toBeInstanceOf(ChangeSetBusyError);
+    expect(await new GitHistory(cs.path).headCommit()).toBe(step.commit);
+    vi.restoreAllMocks();
+    const again = await directory.open('demo', ann, identity, { target: id });
+    await again.cards.edit(keys.B, 'Written after\n');
+    expect(await steps()).toHaveLength(2);
   });
 
   it('updates a changeset left on an older schema', async () => {
@@ -1082,47 +1154,112 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
       expect((await cardOf(again, keys.D)).content).toBe('Theirs\n');
       expect((await cardOf(again, keys.A)).content).toBe('Mine\n');
     });
+
+    it('is recovered by the next call of the same server, while its checkout is open', async () => {
+      const { cs, id, keys, store, changeSets, inProject } = await demo();
+      await cs.cards.edit(keys.A, 'Mine\n');
+      await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+      const oldHead = await new GitHistory(cs.path).headCommit();
+      const checkoutDetached = GitManager.prototype.checkoutDetached;
+      vi.spyOn(GitManager.prototype, 'checkoutDetached').mockImplementation(
+        async function (this: GitManager, ref: string) {
+          await checkoutDetached.call(this, ref);
+          throw new Error('Crashed');
+        },
+      );
+      vi.spyOn(GitManager.prototype, 'forceCheckout').mockRejectedValue(
+        new Error('Crashed'),
+      );
+      await expect(changeSets.update(id)).rejects.toThrow();
+      vi.restoreAllMocks();
+      await expect(cs.cards.edit(keys.B, 'Meanwhile\n')).rejects.toBeInstanceOf(
+        ChangeSetBusyError,
+      );
+
+      await changeSets.cancelUpdate(id);
+
+      expect(store.hasRebuild(id)).toBe(false);
+      expect(await new GitRepository(cs.path).currentBranch()).toBe(
+        `cyberismo/changesets/${id}`,
+      );
+      expect(await new GitHistory(cs.path).headCommit()).toBe(oldHead);
+      // The open checkout reads the branch again
+      expect((await cardOf(cs, keys.D)).content).not.toBe('Theirs\n');
+      await cs.cards.edit(keys.B, 'Written after\n');
+      expect((await changeSets.update(id)).status).toBe('updated');
+    });
   });
 
-  it('pushes the rebuilt branch once with a lease', async () => {
-    const remote = await tempDir('cyberismo-remote-');
-    await git(remote, 'init', '--quiet', '--bare');
-    const opened = await demo({
-      autocommit: true,
-      autopush: true,
-      changeSets: { autopush: true },
+  describe('with autopush', () => {
+    // A changeset whose write was pushed to a new remote.
+    async function pushed() {
+      const remote = await tempDir('cyberismo-remote-');
+      await git(remote, 'init', '--quiet', '--bare');
+      const opened = await demo({
+        autocommit: true,
+        autopush: true,
+        changeSets: { autopush: true },
+      });
+      const { project, cs, id, keys } = opened;
+      await git(project, 'remote', 'add', 'origin', remote);
+      const branch = `cyberismo/changesets/${id}`;
+      await cs.cards.edit(keys.A, 'Mine\n');
+      const oldHead = await new GitHistory(cs.path).headCommit();
+      // The write pushed its commit, in the background
+      await remoteAt(remote, branch, oldHead);
+      await opened.main.cards.edit(keys.D, 'Theirs\n');
+      return { ...opened, remote, branch, oldHead };
+    }
+
+    async function remoteAt(remote: string, branch: string, head: string) {
+      await vi.waitFor(
+        async () =>
+          expect((await git(remote, 'rev-parse', branch)).trim()).toBe(head),
+        { timeout: 20_000, interval: 100 },
+      );
+    }
+
+    it('pushes the rebuilt branch with a lease', async () => {
+      const { project, cs, id, changeSets, remote, branch, oldHead } =
+        await pushed();
+      const push = vi.spyOn(GitManager.prototype, 'pushBranch');
+
+      const result = await changeSets.update(id);
+
+      expect(result.status).toBe('updated');
+      const head = await new GitHistory(cs.path).headCommit();
+      await remoteAt(remote, branch, head);
+      expect(push).toHaveBeenCalledWith(branch, {
+        remote: 'origin',
+        forceWithLease: true,
+      });
+      // The reflog of the previous head
+      expect(
+        await git(
+          project,
+          'reflog',
+          'show',
+          '--format=%H',
+          `refs/cyberismo/changesets/${id}/previous`,
+        ),
+      ).toContain(oldHead);
     });
-    const { project, cs, id, keys, changeSets } = opened;
-    await git(project, 'remote', 'add', 'origin', remote);
-    const branch = `cyberismo/changesets/${id}`;
-    await cs.cards.edit(keys.A, 'Mine\n');
-    const oldHead = await new GitHistory(cs.path).headCommit();
-    // The write pushed its commit, in the background
-    await vi.waitFor(
-      async () =>
-        expect((await git(remote, 'rev-parse', branch)).trim()).toBe(oldHead),
-      { timeout: 20_000, interval: 100 },
-    );
-    await opened.main.cards.edit(keys.D, 'Theirs\n');
-    const push = vi.spyOn(GitManager.prototype, 'pushBranch');
 
-    const result = await changeSets.update(id);
+    it('pushes a rebuilt branch whose push failed with the next write', async () => {
+      const { cs, id, keys, changeSets, remote, branch, oldHead } =
+        await pushed();
+      vi.spyOn(GitSync.prototype, 'push').mockResolvedValue();
+      expect((await changeSets.update(id)).status).toBe('updated');
+      vi.restoreAllMocks();
+      expect((await git(remote, 'rev-parse', branch)).trim()).toBe(oldHead);
 
-    expect(result.status).toBe('updated');
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(push).toHaveBeenCalledWith(branch, { forceWithLease: oldHead });
-    expect((await git(remote, 'rev-parse', branch)).trim()).toBe(
-      await new GitHistory(cs.path).headCommit(),
-    );
-    // The reflog of the previous head
-    expect(
-      await git(
-        project,
-        'reflog',
-        'show',
-        '--format=%H',
-        `refs/cyberismo/changesets/${id}/previous`,
-      ),
-    ).toContain(oldHead);
+      await cs.cards.edit(keys.B, 'Mine too\n');
+
+      await remoteAt(
+        remote,
+        branch,
+        await new GitHistory(cs.path).headCommit(),
+      );
+    });
   });
 });

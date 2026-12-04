@@ -53,6 +53,64 @@ export function settingsSlot(key: string): SlotId {
   return `settings:${key}`;
 }
 
+/** The parts of a card slot: its card, and which part of the card. */
+export function parseCardSlot(
+  slot: SlotId,
+): { key: string; part: CardPart } | undefined {
+  if (!slot.startsWith('card:')) {
+    return undefined;
+  }
+  const at = slot.indexOf(':', 'card:'.length);
+  return at < 0
+    ? undefined
+    : {
+        key: slot.slice('card:'.length, at),
+        part: slot.slice(at + 1) as CardPart,
+      };
+}
+
+/** The ends, type and description of a link slot. */
+export function parseLinkSlot(slot: SlotId):
+  | {
+      source: string;
+      linkType: string;
+      destination: string;
+      description: string;
+    }
+  | undefined {
+  if (!slot.startsWith('link:')) {
+    return undefined;
+  }
+  const [source, linkType, destination, ...rest] = slot
+    .slice('link:'.length)
+    .split('|');
+  return destination === undefined
+    ? undefined
+    : { source, linkType, destination, description: rest.join('|') };
+}
+
+/** The template of a slot of a template's set of cards. */
+export function parseTemplateSlot(slot: SlotId): string | undefined {
+  return slot.startsWith('template:') && slot.endsWith(':cards')
+    ? slot.slice('template:'.length, -':cards'.length)
+    : undefined;
+}
+
+/** The resource of a resource slot, and the key of it, if one is named. */
+export function parseResourceSlot(
+  slot: SlotId,
+): { name: string; key?: { key: string; subKey?: string } } | undefined {
+  if (!slot.startsWith('resource:')) {
+    return undefined;
+  }
+  const rest = slot.slice('resource:'.length);
+  const at = rest.indexOf(':');
+  if (at < 0) {
+    return { name: rest };
+  }
+  return { name: rest.slice(0, at), key: JSON.parse(rest.slice(at + 1)) };
+}
+
 /**
  * JSON with the keys of every object sorted, so equal values give equal
  * text.

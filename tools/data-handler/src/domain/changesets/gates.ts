@@ -5,12 +5,7 @@ import type { PolicyCheckFailure } from '@cyberismo/model';
 import { compareText } from '../../shared/utils/common-utils.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import { Validate } from '../validation/validate.js';
-
-// A message without the checkout's folder, which differs between a
-// changeset and its project.
-function withoutPath(checkout: Checkout, message: string): string {
-  return message.split(checkout.basePath).join('.');
-}
+import { withoutPath } from './replay.js';
 
 // The lines of `mine` that `theirs` does not have, each once.
 function added(mine: string[], theirs: string[]): string[] {
@@ -28,7 +23,7 @@ export async function validationErrors(checkout: Checkout): Promise<string[]> {
   );
   return text
     .split('\n')
-    .map((line) => withoutPath(checkout, line).trim())
+    .map((line) => withoutPath(line, checkout.basePath).trim())
     .filter((line) => line !== '');
 }
 
@@ -58,7 +53,7 @@ export async function logicErrors(checkout: Checkout): Promise<string[]> {
     return [];
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return [withoutPath(checkout, message)];
+    return [withoutPath(message, checkout.basePath)];
   }
 }
 

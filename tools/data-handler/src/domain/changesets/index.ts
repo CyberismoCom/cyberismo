@@ -3,22 +3,13 @@
 
 /** The door of this domain: api/ imports it only through here. */
 
-export { cardFileOf, type CardFile } from './card-paths.js';
+export { Classifier, type OpStatus } from './classify.js';
+export { opSummary } from './describe.js';
 export {
-  Classifier,
-  type ClassifyInput,
-  type Failure,
-  type OpStatus,
-} from './classify.js';
-export { closure, Dependencies } from './dependencies.js';
-export { describeOp, opSummary } from './describe.js';
-export {
-  logicErrors,
   newLogicErrors,
   newPolicyFailures,
   newValidationErrors,
   policyFailures,
-  validationErrors,
 } from './gates.js';
 export { OPS, type OpSpec } from './plan.js';
 export {

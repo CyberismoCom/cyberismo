@@ -342,7 +342,7 @@ export class ChangeSetBusyError extends DomainError {
  */
 export class ChangeSetUnrecordedError extends DomainError {
   readonly code = 'changeset-unrecorded';
-  constructor(id: string, unrecorded: UnrecordedEdits & { files?: string[] }) {
+  constructor(id: string, unrecorded: UnrecordedEdits) {
     super(
       `Changeset '${id}' has changes not made through Cyberismo; drop them first`,
     );
@@ -350,7 +350,7 @@ export class ChangeSetUnrecordedError extends DomainError {
     this.details = {
       id,
       dirty: unrecorded.dirty,
-      files: unrecorded.files ?? [],
+      files: unrecorded.files,
       commits: unrecorded.commits,
     };
   }

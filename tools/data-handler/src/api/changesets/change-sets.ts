@@ -94,7 +94,9 @@ export class ChangeSets {
    * the system. A change the project made too that conflicts with the
    * changeset's stops the update: every question of the round is returned
    * at once, in the order of the changeset's history, and the changeset is
-   * left as it was. Call again with the answers; not calling again cancels.
+   * left as it was. Call again with the answers. The answers are kept, and
+   * hold for later calls while the project has the same value, until
+   * cancelUpdate forgets them: call it when the user does not go on.
    * Writes to the changeset are refused as busy while it updates.
    * @param id The changeset.
    * @param options.decisions Answers to the questions, by question id.

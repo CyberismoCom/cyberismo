@@ -1,19 +1,9 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  writeFile,
-} from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChangeSetInfo, ChangeSetLifecycleEvent } from '@cyberismo/model';
@@ -45,14 +35,19 @@ import {
 import { Checkout } from '../../../src/state/checkout/checkout.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
 import { folders } from '../directory/folder.js';
+import {
+  ann,
+  annsAgent,
+  bob,
+  commit,
+  git,
+  identity,
+  removeTempDirs,
+  sync,
+  tempDir,
+} from './setup.js';
 
 const folder = folders();
-
-const ann = { kind: 'user', id: 'ann', name: 'Ann' } as const;
-const annsAgent = { ...ann, agent: { name: 'Helper' } } as const;
-const bob = { kind: 'user', id: 'bob', name: 'Bob' } as const;
-const sync = { kind: 'connector', id: 'sync', name: 'Sync' } as const;
-const identity = { name: 'Ann', email: 'ann@example.com' };
 
 const PROJECT = {
   workflows: [{ name: 'flow' }],
@@ -60,42 +55,19 @@ const PROJECT = {
   cards: [{ title: 'A' }],
 };
 
-const git = (cwd: string, ...args: string[]) =>
-  promisify(execFile)('git', args, { cwd }).then(({ stdout }) => stdout);
-
-const commit = (cwd: string, ...args: string[]) =>
-  git(
-    cwd,
-    '-c',
-    'user.name=Test',
-    '-c',
-    'user.email=test@example.com',
-    '-c',
-    'commit.gpgsign=false',
-    'commit',
-    ...args,
-  );
-
-const removals: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   vi.useRealTimers();
-  for (const path of removals.splice(0)) {
-    await rm(path, { recursive: true, force: true, maxRetries: 5 });
-  }
+  await removeTempDirs();
 });
 
 // A folder for changeset worktrees, outside the projects.
-async function worktreeFolder(): Promise<string> {
-  const dir = await realpath(
-    await mkdtemp(join(tmpdir(), 'cyberismo-changesets-')),
-  );
-  removals.push(dir);
-  return dir;
+function worktreeFolder(): Promise<string> {
+  return tempDir('cyberismo-changesets-');
 }
 
 // Makes `path` a repository with its files committed.
-async function commitAll(path: string) {
+async function makeRepository(path: string) {
   await git(path, 'init', '--initial-branch=main');
   await git(path, 'add', '.');
   await commit(path, '-m', 'Projects');
@@ -180,7 +152,7 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
   it('refuses a project that its repository ignores', async () => {
     const { root } = await folder({ prefix: 'ignored', ...PROJECT });
     await writeFile(join(root, '.gitignore'), 'ignored/\n');
-    await commitAll(root);
+    await makeRepository(root);
     const { directory } = await localFolder(root, {
       changeSets: { dir: await worktreeFolder() },
     });
@@ -968,7 +940,7 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
   it('turns changesets off for a project whose repository holds the folder', async () => {
     // The folder is outside the projects, but inside their repository
     const { root } = await folder({ prefix: 'demo', ...PROJECT });
-    await commitAll(root);
+    await makeRepository(root);
     const { directory } = await localFolder(join(root, 'demo'), {
       changeSets: { dir: join(root, 'changesets') },
     });

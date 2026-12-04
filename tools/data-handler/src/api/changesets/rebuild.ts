@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
 
 import { SCHEMA_VERSION } from '@cyberismo/migrations';
 import type {
@@ -43,16 +42,18 @@ import { GitHistory } from '../../infra/git/git-history.js';
 import { GitManager } from '../../infra/git/git-manager.js';
 import { GitRepository } from '../../infra/git/git-repository.js';
 import { runWithCommitContext } from '../../infra/tx/commit-context.js';
-import { SYSTEM_ACTOR } from '../../infra/tx/tx-record.js';
+import { SYSTEM_ACTOR, type WriteFrame } from '../../infra/tx/tx-record.js';
 import {
   ChangeSetBusyError,
   ChangeSetUnrecordedError,
 } from '../../shared/exceptions/index.js';
-import { readJsonFile } from '../../shared/utils/json.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import type { ChangeSetBinding } from '../../state/checkout/change-set-binding.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
-import { migrateProject } from '../directory/migrate-project.js';
+import {
+  migrateProject,
+  schemaVersionOf,
+} from '../directory/migrate-project.js';
 import { Workspace } from '../workspace.js';
 import { dispatch } from './dispatch.js';
 import { ReplayContext, type ReplayedOp } from './replay-context.js';
@@ -95,8 +96,6 @@ export interface RebuildOptions {
   main?: Checkout;
   /** Told how far the rebuild is, before each step. */
   onProgress?: (progress: UpdateProgress) => void;
-  /** Push the moved branch to 'origin', if it is still where it was. */
-  push?: boolean;
   /**
    * The steps, checked already, when the worktree was put on `onto` before
    * its checkout could open: one left on an older schema cannot.
@@ -130,6 +129,67 @@ interface Rebuild {
   options: RebuildOptions;
 }
 
+/** What a changeset's worktree and branch hold, from its base to its head. */
+export interface StepScan extends CheckedSteps {
+  /** The branch checked out; unset on a detached HEAD. */
+  branch?: string;
+  /** Whether the project has edits in the worktree that are not committed. */
+  dirty: boolean;
+  /** The files with those edits, relative to the project, sorted. */
+  files: string[];
+  /** The commits that no step records, oldest first. */
+  unrecorded: string[];
+  /**
+   * The last commit before the first one that no step records; the base,
+   * when that is the first.
+   */
+  lastRecorded: string;
+}
+
+/**
+ * Reads the steps of a changeset's commits, from its base to the head of
+ * its branch, and what was not made through Cyberismo: edits in the
+ * worktree, and commits that no step records. A write commits the
+ * project's files alone, so a commit that changes a file outside the
+ * project was not made through Cyberismo. When the branch does not start
+ * from `base`, its head is the one unrecorded commit. Needs no checkout, so
+ * it works on a worktree that cannot be opened.
+ * @param path The project's folder in the changeset's worktree.
+ * @param journal The changeset's step files.
+ * @param id The changeset.
+ * @param base Commit the changeset's history starts from.
+ */
+export async function scanSteps(
+  path: string,
+  journal: StepJournal,
+  id: string,
+  base: string,
+): Promise<StepScan> {
+  const history = new GitHistory(path);
+  const status = await new GitManager(path).worktreeStatus();
+  const head = await history.resolveRef(changeSetBranch(id));
+  const steps: Step[] = [];
+  const unrecorded: string[] = [];
+  let lastRecorded = base;
+  if (!(await history.isAncestor(base, head))) {
+    unrecorded.push(head);
+  } else {
+    const outside = new Set(await history.commitsOutsideProject(base, head));
+    for (const commit of await history.commits(base, head)) {
+      const step = outside.has(commit) ? undefined : await journal.step(commit);
+      if (!step) {
+        unrecorded.push(commit);
+        continue;
+      }
+      steps.push(step);
+      if (unrecorded.length === 0) {
+        lastRecorded = commit;
+      }
+    }
+  }
+  return { ...status, head, steps, unrecorded, lastRecorded };
+}
+
 /**
  * Checks that every commit of a changeset, from its base to the head of
  * its branch, was made through Cyberismo, and reads their steps. Needs no
@@ -148,38 +208,19 @@ export async function checkedSteps(
   id: string,
   base: string,
 ): Promise<CheckedSteps> {
+  const scan = await scanSteps(path, journal, id, base);
   const branch = changeSetBranch(id);
-  const history = new GitHistory(path);
-  const status = await new GitManager(path).worktreeStatus();
-  if (status.branch !== branch) {
+  if (scan.branch !== branch) {
     throw new Error(`The changeset is not on its branch '${branch}'`);
   }
-  const head = await history.resolveRef(branch);
-  const steps: Step[] = [];
-  const unrecorded: string[] = [];
-  if (!(await history.isAncestor(base, head))) {
-    unrecorded.push(head);
-  } else {
-    // A write commits the project's files alone: a commit that changes a
-    // file outside the project was not made through Cyberismo.
-    const outside = new Set(await history.commitsOutsideProject(base, head));
-    for (const commit of await history.commits(base, head)) {
-      const step = await journal.step(commit);
-      if (step && !outside.has(commit)) {
-        steps.push(step);
-      } else {
-        unrecorded.push(commit);
-      }
-    }
-  }
-  if (status.dirty || unrecorded.length > 0) {
+  if (scan.dirty || scan.unrecorded.length > 0) {
     throw new ChangeSetUnrecordedError(id, {
-      dirty: status.dirty,
-      files: status.files,
-      commits: unrecorded,
+      dirty: scan.dirty,
+      files: scan.files,
+      commits: scan.unrecorded,
     });
   }
-  return { head, steps };
+  return { head: scan.head, steps: scan.steps };
 }
 
 /**
@@ -250,24 +291,14 @@ export async function rebuild(
   }
 }
 
-// Files a step whose commit landed before its file did: the write that
-// made it failed after its commit. The gate drained every write, so no
-// write's pending step is in flight.
-async function adoptPending(run: Rebuild) {
-  const { binding, history } = run;
-  if (!(await binding.journal.pending())) {
-    return;
-  }
-  const commit = await history.headCommit();
-  const { parent, date } = await history.parentAndDate(commit);
-  await binding.journal.adopt({ commit, parent, date });
-}
-
 async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
   const { checkout, binding, history, options } = run;
   const { store } = options;
+  // Files a step whose commit landed before its file did: the write that
+  // made it failed after its commit. The gate drained every write, so no
+  // write's pending step is in flight.
   if (!options.prepared) {
-    await adoptPending(run);
+    await binding.journal.adoptPending(history);
   }
   const { head: oldHead, steps: allSteps } =
     options.prepared ??
@@ -401,10 +432,8 @@ async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
     });
   }
   binding.rebuilding = false;
-  await sealReload(run);
-  if (options.push) {
-    await pushRebuilt(run, oldHead);
-  }
+  // This pushes the moved branch, which the rebuild's writes did not
+  await announceReload(checkout, { actor: options.actor, pass: run.token });
   return {
     status: 'updated',
     base: options.onto,
@@ -576,11 +605,8 @@ async function authorOf(
 // again each time, and never makes it again.
 async function migrateOldSchema(run: Rebuild) {
   const { checkout, binding, history } = run;
-  const config = await readJsonFile(
-    join(checkout.basePath, '.cards', 'local', 'cardsConfig.json'),
-  );
-  const from = config?.schemaVersion;
-  if (typeof from !== 'number' || from >= SCHEMA_VERSION) {
+  const from = await schemaVersionOf(checkout.basePath);
+  if (from === undefined || from >= SCHEMA_VERSION) {
     return;
   }
   await migrateProject(checkout.basePath);
@@ -641,7 +667,7 @@ async function stopRound(
     await options.store.removeRebuild(binding.id);
   }
   binding.rebuilding = false;
-  await sealReload(run);
+  await announceReload(checkout, { actor: options.actor, pass: run.token });
 }
 
 /**
@@ -668,14 +694,21 @@ export async function finishRebuild(
   if (record && journal.mode === 'update') {
     await store.saveRecord({ ...record, base: journal.onto, updatedAt: now });
   }
-  await store.appendDropped(
-    id,
-    (journal.done?.skipped ?? []).map((skipped) => ({
-      ...skipped,
-      onto: journal.onto,
-      at: now,
-    })),
-  );
+  // The log is appended to once, also when a recovery does this again
+  if (journal.done && !journal.done.logged) {
+    await store.appendDropped(
+      id,
+      journal.done.skipped.map((skipped) => ({
+        ...skipped,
+        onto: journal.onto,
+        at: now,
+      })),
+    );
+    await store.saveRebuild(id, {
+      ...journal,
+      done: { ...journal.done, logged: true },
+    });
+  }
   await store.saveDecisions(id, {});
   await new GitRepository(path).updateRef(
     previousRef(id),
@@ -688,22 +721,24 @@ export async function finishRebuild(
   await store.removeRebuild(id);
 }
 
-// Pushes the moved branch to 'origin', in place of its old head there. The
-// writes the rebuild made pushed nothing. A failed push is logged: the
-// branch has moved all the same, and the next push of a write tries again.
-async function pushRebuilt(run: Rebuild, oldHead: string) {
-  try {
-    await run.checkout.git.pushBranch(run.branch, { forceWithLease: oldHead });
-  } catch (error) {
-    logger().warn({ error, branch: run.branch }, 'Could not push a rebuild');
-  }
-}
-
-// Tells the checkout's listeners to read it again: what they read while the
-// rebuild ran may be gone.
-async function sealReload(run: Rebuild) {
-  const { checkout, token, options } = run;
-  await checkout.lock.write({ actor: options.actor, pass: token }, async () => {
-    checkout.lock.currentTx()!.cause = 'update';
+/**
+ * Tells a changeset checkout's listeners to read it again, with an empty
+ * write whose event has the cause 'update': what they read before may be
+ * gone, after a rebuild or after its files were put back. Like every write
+ * that is not part of a rebuild, it pushes the branch in the background
+ * when the checkout pushes its writes.
+ * @param checkout Checkout of the changeset.
+ * @param frame Who writes; with the pass of what holds the changeset, if
+ *   something does.
+ */
+export async function announceReload(
+  checkout: Checkout,
+  frame: WriteFrame,
+): Promise<void> {
+  await checkout.lock.write(frame, async () => {
+    const tx = checkout.lock.currentTx();
+    if (tx) {
+      tx.cause = 'update';
+    }
   });
 }

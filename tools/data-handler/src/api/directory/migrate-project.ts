@@ -7,6 +7,23 @@ import { ProjectPaths } from '../../infra/paths/project-paths.js';
 import { readJsonFile } from '../../shared/utils/json.js';
 
 /**
+ * The schema version of the project at `projectRoot`, read from its files,
+ * whatever version that is.
+ * @param projectRoot Absolute path to the project root
+ * @returns the version; undefined when the project has none set
+ * @throws if the configuration file cannot be read
+ */
+export async function schemaVersionOf(
+  projectRoot: string,
+): Promise<number | undefined> {
+  const config = await readJsonFile(
+    new ProjectPaths(projectRoot).configurationFile,
+  );
+  const version: unknown = config?.schemaVersion;
+  return typeof version === 'number' ? version : undefined;
+}
+
+/**
  * Migrate a project's schema to the tool's current version.
  *
  * Deliberately independent of Checkout and Workspace: migrate must
@@ -19,10 +36,8 @@ import { readJsonFile } from '../../shared/utils/json.js';
  * @returns Human-readable result message; throws on failure
  */
 export async function migrateProject(projectRoot: string): Promise<string> {
-  const paths = new ProjectPaths(projectRoot);
-  const config = await readJsonFile(paths.configurationFile);
-  const currentVersion: unknown = config?.schemaVersion;
-  if (typeof currentVersion !== 'number') {
+  const currentVersion = await schemaVersionOf(projectRoot);
+  if (currentVersion === undefined) {
     throw new Error('Project has no schema version set');
   }
 

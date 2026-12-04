@@ -19,6 +19,11 @@ const RETRY_DELAY_MS = 5000;
  * Push only. Pulling is not the mirror image: a divergent remote is left for a
  * person to resolve rather than merged, since a merge could land under someone
  * mid-edit.
+ *
+ * A branch named in the options is pushed by name, in place of what it was
+ * on the remote when it was last pushed: a changeset's branch, which an
+ * update rewrites. A push that failed is then made by the next one, also
+ * after a rewrite; a branch that someone else pushed to is not replaced.
  */
 export class GitSync {
   private running = false;
@@ -27,7 +32,7 @@ export class GitSync {
 
   constructor(
     private readonly git: GitManager,
-    private readonly options: { retryDelayMs?: number } = {},
+    private readonly options: { retryDelayMs?: number; branch?: string } = {},
   ) {}
 
   async push(): Promise<void> {
@@ -54,7 +59,11 @@ export class GitSync {
 
     for (let attempt = 0; ; attempt += 1) {
       try {
-        await this.git.push({ remote: GitManager.DEFAULT_REMOTE });
+        const remote = GitManager.DEFAULT_REMOTE;
+        const { branch } = this.options;
+        await (branch
+          ? this.git.pushBranch(branch, { remote, forceWithLease: true })
+          : this.git.push({ remote }));
         return;
       } catch (error) {
         const err = error instanceof Error ? error.message : String(error);

@@ -405,11 +405,14 @@ export class GitManager {
    * @param options `remote` to push to, 'origin' by default.
    *   `forceWithLease`: replace the remote branch even when the push is not
    *   a fast-forward, as long as the remote branch is at this commit; ''
-   *   means it must not exist. Without it, only a fast-forward is pushed.
+   *   means it must not exist. `true` means where the remote-tracking
+   *   branch says it was when last pushed or fetched, and that it must not
+   *   exist when there is no remote-tracking branch. Without it, only a
+   *   fast-forward is pushed.
    */
   async pushBranch(
     branch: string,
-    options: { remote?: string; forceWithLease?: string } = {},
+    options: { remote?: string; forceWithLease?: string | true } = {},
   ): Promise<void> {
     const remote = options.remote ?? GitManager.DEFAULT_REMOTE;
     const ref = `refs/heads/${branch}`;
@@ -417,7 +420,9 @@ export class GitManager {
     const lease =
       options.forceWithLease === undefined
         ? []
-        : [`--force-with-lease=${ref}:${options.forceWithLease}`];
+        : options.forceWithLease === true
+          ? [`--force-with-lease=${ref}`]
+          : [`--force-with-lease=${ref}:${options.forceWithLease}`];
     // '--progress' as in push()
     await this.git.raw([
       'push',

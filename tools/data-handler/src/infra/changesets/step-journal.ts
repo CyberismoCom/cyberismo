@@ -7,7 +7,7 @@ import { writeJsonFile } from 'write-json-file';
 
 import type { Step } from '@cyberismo/model';
 import { readJsonFileIfExists } from '../../shared/utils/json.js';
-import { isObjectId } from '../git/git-history.js';
+import { type GitHistory, isObjectId } from '../git/git-history.js';
 
 /** A step whose commit has not been made yet. */
 export type PendingStep = Omit<Step, 'commit'>;
@@ -167,5 +167,20 @@ export class StepJournal {
     }
     await this.abort();
     return adopted;
+  }
+
+  /**
+   * Settles a pending step that a stopped write left, against the HEAD of
+   * the checkout that made it (see adopt).
+   * @param history History of the checkout.
+   * @returns whether a step was filed.
+   */
+  public async adoptPending(history: GitHistory): Promise<boolean> {
+    if (!(await this.pending())) {
+      return false;
+    }
+    const commit = await history.headCommit();
+    const { parent, date } = await history.parentAndDate(commit);
+    return this.adopt({ commit, parent, date });
   }
 }

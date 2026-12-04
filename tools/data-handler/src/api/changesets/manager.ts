@@ -17,6 +17,7 @@ import type {
   UpdateResult,
 } from '@cyberismo/model';
 import type { ChangeSetPool } from '../directory/change-set-pool.js';
+import { schemaVersionOf } from '../directory/migrate-project.js';
 import type { WorkspaceOptions } from '../workspace.js';
 import {
   changeSetBranch,
@@ -32,7 +33,6 @@ import {
 } from '../../infra/git/git-repository.js';
 import { changeSetWorktreeFolder } from '../../infra/paths/changeset-dir.js';
 import { SYSTEM_ACTOR } from '../../infra/tx/tx-record.js';
-import { readJsonFile } from '../../shared/utils/json.js';
 import {
   ChangeSetBusyError,
   ChangeSetClosedError,
@@ -45,7 +45,13 @@ import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { generateRandomString } from '../../shared/utils/random.js';
 import type { ChangeSetBinding } from '../../state/checkout/change-set-binding.js';
 import { Checkout } from '../../state/checkout/checkout.js';
-import { checkedSteps, rebuild, type CheckedSteps } from './rebuild.js';
+import {
+  announceReload,
+  checkedSteps,
+  rebuild,
+  scanSteps,
+  type CheckedSteps,
+} from './rebuild.js';
 import {
   ensureWorktree,
   recoverRebuild,
@@ -400,7 +406,8 @@ export class ChangeSetManager {
     id: string,
     decisions: Record<QuestionId, StopChoice> = {},
   ): Promise<UpdateResult> {
-    const result = await this.store.serially(async () => {
+    let reported = false;
+    const run = this.store.serially(async () => {
       await this.reconcile(id);
       const record = await this.openRecordOf(id);
       // Under the project's write lock, as a start reads its base
@@ -427,8 +434,10 @@ export class ChangeSetManager {
           decisions,
           store: this.store,
           main: this.main,
-          onProgress: (progress) => this.tell(id, actor, progress),
-          push: this.pushes,
+          onProgress: (progress) => {
+            reported = true;
+            this.tell(id, actor, progress);
+          },
           ...(prepared && { prepared }),
         });
       } finally {
@@ -436,6 +445,16 @@ export class ChangeSetManager {
         this.told.delete(id);
       }
     });
+    let result: UpdateResult;
+    try {
+      result = await run;
+    } catch (error) {
+      // Those told that it runs are told that it ended
+      if (reported) {
+        this.emit('stopped', id, actor);
+      }
+      throw error;
+    }
     if (result.status === 'updated') {
       this.emit('updated', id, actor);
     } else if (result.status !== 'up-to-date') {
@@ -475,58 +494,57 @@ export class ChangeSetManager {
         await ensureWorktree(await this.recoveryContext(id), record),
         this.pathInRepo,
       );
-      const open = this.settings.pool.peek(this.poolKey(id));
-      const checkout = open && !open.disposed ? open : undefined;
-      const release = await this.hold(checkout, id, 'update');
-      try {
-        const drop = () => this.dropUnrecordedIn(record, path);
-        if (checkout) {
-          await checkout.lock.exclusive(async () => {
-            await drop();
-            await checkout.reload();
-          });
-        } else {
-          await drop();
-        }
-      } finally {
-        release();
-      }
-      return checkout;
+      // Nothing opens the changeset meanwhile, and the writes on it end
+      // before its branch is reset: none that succeeded is dropped.
+      return this.settings.pool.whileClosing(
+        this.poolKey(id),
+        () => new ChangeSetBusyError(id, 'update'),
+        async (open) => {
+          const checkout = open && !open.disposed ? open : undefined;
+          const release = await this.hold(checkout, id, 'update');
+          try {
+            if (checkout) {
+              await checkout.lock.exclusive(async () => {
+                await this.dropUnrecordedIn(record, path);
+                await checkout.reload();
+              });
+            } else {
+              await this.dropUnrecordedIn(record, path);
+            }
+          } finally {
+            release();
+          }
+          return checkout;
+        },
+      );
     });
-    // Its listeners read it again
-    await checkout?.lock.write({ actor }, async () => {
-      checkout.lock.currentTx()!.cause = 'update';
-    });
+    if (checkout) {
+      await announceReload(checkout, { actor });
+    }
   }
 
   // Puts the worktree back on the branch without its edits, and the branch
   // back on its last commit that a step records.
   private async dropUnrecordedIn(record: ChangeSetRecord, path: string) {
     const git = new GitManager(path);
-    const history = new GitHistory(path);
     const journal = this.store.journal(record.id);
     await git.forceCheckout(record.branch);
-    const head = await history.resolveRef(record.branch);
-    let last = record.base;
-    if (await history.isAncestor(record.base, head)) {
-      const outside = new Set(
-        await history.commitsOutsideProject(record.base, head),
-      );
-      for (const commit of await history.commits(record.base, head)) {
-        if (outside.has(commit) || !(await journal.step(commit))) {
-          break;
-        }
-        last = commit;
-      }
-    }
-    if (last !== head) {
+    const { head, lastRecorded } = await scanSteps(
+      path,
+      journal,
+      record.id,
+      record.base,
+    );
+    if (lastRecorded !== head) {
       this.logger.warn(
-        { id: record.id, from: head, to: last },
+        { id: record.id, from: head, to: lastRecorded },
         'Dropping commits of a changeset that no step records',
       );
-      await git.resetKeep(last);
+      await git.resetKeep(lastRecorded);
     }
-    await journal.prune(await history.commits(record.base, last));
+    await journal.prune(
+      await new GitHistory(path).commits(record.base, lastRecorded),
+    );
   }
 
   // A changeset whose worktree is on an older schema than this version
@@ -542,11 +560,8 @@ export class ChangeSetManager {
     }
     const context = await this.recoveryContext(record.id);
     const path = join(await ensureWorktree(context, record), this.pathInRepo);
-    const config = await readJsonFile(
-      join(path, '.cards', 'local', 'cardsConfig.json'),
-    ).catch(() => undefined);
-    const version = config?.schemaVersion;
-    if (typeof version !== 'number' || version >= SCHEMA_VERSION) {
+    const version = await schemaVersionOf(path).catch(() => undefined);
+    if (version === undefined || version >= SCHEMA_VERSION) {
       return undefined;
     }
     const prepared = await checkedSteps(
@@ -788,28 +803,17 @@ export class ChangeSetManager {
     }
     const path = join(worktree, this.pathInRepo);
     const check = async (): Promise<UnrecordedEdits | undefined> => {
-      const status = await new GitManager(path).worktreeStatus();
-      if (status.branch !== record.branch) {
+      const scan = await scanSteps(
+        path,
+        this.store.journal(record.id),
+        record.id,
+        record.base,
+      );
+      if (scan.branch !== record.branch) {
         return undefined;
       }
-      const history = new GitHistory(path);
-      const journal = this.store.journal(record.id);
-      const head = await history.resolveRef(record.branch);
-      const commits: string[] = [];
-      if (!(await history.isAncestor(record.base, head))) {
-        commits.push(head);
-      } else {
-        const outside = new Set(
-          await history.commitsOutsideProject(record.base, head),
-        );
-        for (const commit of await history.commits(record.base, head)) {
-          if (outside.has(commit) || !(await journal.step(commit))) {
-            commits.push(commit);
-          }
-        }
-      }
-      return status.dirty || commits.length > 0
-        ? { dirty: status.dirty, commits }
+      return scan.dirty || scan.unrecorded.length > 0
+        ? { dirty: scan.dirty, files: scan.files, commits: scan.unrecorded }
         : undefined;
     };
     const checkout = this.settings.pool.peek(this.poolKey(record.id));

@@ -4,12 +4,11 @@
 import { describe, expect, it } from 'vitest';
 
 import type { RecordedOp } from '@cyberismo/model';
+import { cardFileOf } from '../../../src/domain/changesets/card-paths.js';
 import { overlappingChanges } from '../../../src/domain/changesets/content-overlap.js';
-import {
-  cardFileOf,
-  closure,
-  describeOp,
-} from '../../../src/domain/changesets/index.js';
+import { closure } from '../../../src/domain/changesets/dependencies.js';
+import { describeOp } from '../../../src/domain/changesets/describe.js';
+import { newPolicyFailures } from '../../../src/domain/changesets/gates.js';
 
 // An op with the given slots; nothing else of it matters here.
 function op(id: string, fields: Partial<RecordedOp> = {}): RecordedOp {
@@ -194,4 +193,23 @@ describe('describeOp', () => {
       text,
     );
   });
+});
+
+describe('newPolicyFailures', () => {
+  const failure = (card: string, title: string) => ({
+    card,
+    category: 'Readiness',
+    title,
+  });
+
+  it.each([
+    ['one that failed before', [failure('A', 'Open')], []],
+    ['one of another card', [failure('B', 'Open')], [failure('A', 'Open')]],
+    ['one with another title', [failure('A', 'Late')], [failure('A', 'Open')]],
+  ])(
+    'leaves out only the failures that failed before: %s',
+    (_, before, added) => {
+      expect(newPolicyFailures(before, [failure('A', 'Open')])).toEqual(added);
+    },
+  );
 });

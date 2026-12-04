@@ -19,17 +19,23 @@ import type {
 } from '@cyberismo/model';
 import type { Decision } from '../../infra/changesets/store.js';
 import type { CommitInfo, GitHistory } from '../../infra/git/git-history.js';
+import { CONFIGURATION_FILE } from '../../infra/paths/project-paths.js';
+import {
+  ATTACHMENT_FOLDER,
+  CARD_CONTENT_FILE,
+  CARD_METADATA_FILE,
+} from '../../state/cards/card-tree-scan.js';
 import { overlappingChanges } from './content-overlap.js';
 import { closure, Dependencies } from './dependencies.js';
 import { describeOp, opSummary } from './describe.js';
 import {
+  cardSlot,
   parseCardSlot,
   parseLinkSlot,
   parseResourceSlot,
-  slotCards,
-  type SlotReader,
-} from './slots.js';
-import { cardSlot } from './slot-ids.js';
+  parseTemplateSlot,
+} from './slot-ids.js';
+import { slotCards, type SlotReader } from './slots.js';
 
 /** What a rebuild does with one op. */
 export type OpStatus =
@@ -611,30 +617,25 @@ export class Classifier {
         card.part === 'parent'
           ? ''
           : card.part === 'content'
-            ? '/index.adoc'
+            ? `/${CARD_CONTENT_FILE}`
             : card.part.startsWith('attachment:')
-              ? `/a/${card.part.slice('attachment:'.length)}`
-              : '/index.json';
+              ? `/${ATTACHMENT_FOLDER}/${card.part.slice('attachment:'.length)}`
+              : `/${CARD_METADATA_FILE}`;
       return folders(card.key).map((folder) => `${folder}${file}`);
     }
     const link = parseLinkSlot(slot);
     if (link) {
       return slotCards(slot).flatMap((key) =>
-        folders(key).map((folder) => `${folder}/index.json`),
+        folders(key).map((folder) => `${folder}/${CARD_METADATA_FILE}`),
       );
     }
-    const resource = parseResourceSlot(slot);
-    const name =
-      resource?.name ??
-      (slot.startsWith('template:') ? slot.split(':')[1] : undefined);
+    const name = parseResourceSlot(slot)?.name ?? parseTemplateSlot(slot);
     if (name) {
       return [base.resourceFolderOf(name), onto.resourceFolderOf(name)]
         .filter((folder): folder is string => folder !== undefined)
         .flatMap((folder) => [folder, `${folder}.json`]);
     }
-    return slot.startsWith('settings:')
-      ? ['.cards/local/cardsConfig.json']
-      : [];
+    return slot.startsWith('settings:') ? [CONFIGURATION_FILE] : [];
   }
 
   private messageOf(question: Question, refusal?: Failure): string {

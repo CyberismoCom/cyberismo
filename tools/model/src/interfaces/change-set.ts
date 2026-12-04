@@ -173,6 +173,8 @@ export interface UpdateProgress {
  */
 export interface UnrecordedEdits {
   dirty: boolean;
+  /** The files with edits, relative to the project, sorted. */
+  files: string[];
   commits: string[];
 }
 
