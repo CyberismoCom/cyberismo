@@ -10,6 +10,7 @@ import { ChangeSetNotFoundError } from '../../shared/exceptions/index.js';
 import { compareText } from '../../shared/utils/common-utils.js';
 import { pathExists } from '../../shared/utils/file-utils.js';
 import { readJsonFileIfExists } from '../../shared/utils/json.js';
+import { GitManager } from '../git/git-manager.js';
 import { GitRepository } from '../git/git-repository.js';
 import { StepJournal } from './step-journal.js';
 
@@ -106,19 +107,19 @@ export class ChangeSetStore {
    * The store of the project at `path`, or of the same project in a
    * worktree.
    * @returns undefined when the project is not in a git repository.
+   * @throws if git fails on a repository.
    */
   public static async forProject(
     path: string,
   ): Promise<ChangeSetStore | undefined> {
-    const repository = new GitRepository(path);
-    try {
-      return ChangeSetStore.of(
-        await repository.commonDir(),
-        await repository.pathInRepo(),
-      );
-    } catch {
+    if (!(await new GitManager(path).isRepo())) {
       return undefined;
     }
+    const repository = new GitRepository(path);
+    return ChangeSetStore.of(
+      await repository.commonDir(),
+      await repository.pathInRepo(),
+    );
   }
 
   /** Whether the project has ever had a changeset. */

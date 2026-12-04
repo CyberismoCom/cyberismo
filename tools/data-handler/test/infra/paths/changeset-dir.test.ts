@@ -3,16 +3,23 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
   changeSetWorktreeFolder,
   defaultChangeSetsDir,
-  isInside,
   prepareChangeSetsDir,
 } from '../../../src/infra/paths/changeset-dir.js';
+import { isInside } from '../../../src/shared/utils/file-utils.js';
 
 describe('changeset folder', () => {
   let dir: string;
@@ -83,6 +90,15 @@ describe('changeset folder', () => {
   it('refuses a relative folder', async () => {
     expect(await prepareChangeSetsDir('changesets', root)).toEqual({
       reason: 'The changeset folder must be an absolute path',
+    });
+  });
+
+  it('refuses a folder under a file, without saying where', async () => {
+    const file = join(dir, 'file');
+    await writeFile(file, '');
+
+    expect(await prepareChangeSetsDir(join(file, 'changesets'), root)).toEqual({
+      reason: 'The changeset folder cannot be created or written',
     });
   });
 

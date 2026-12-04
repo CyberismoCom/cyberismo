@@ -89,11 +89,12 @@ describe('changeset store and step journal', () => {
     };
     expect(await journal.adopt(landed)).toBe(false);
 
+    // Its commit has not landed yet: the write may still be under way
     await journal.prepare(pending);
     expect(await journal.adopt({ commit: PARENT, date: pending.at })).toBe(
       false,
     );
-    expect(await journal.pending()).toBeUndefined();
+    expect(await journal.pending()).toEqual(pending);
     expect(await journal.commits()).toEqual([]);
 
     await journal.prepare(pending);

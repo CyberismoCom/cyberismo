@@ -19,18 +19,23 @@ const NOT_WITH_OPEN_CHANGESETS = Symbol('notWithOpenChangeSets');
  * Refuses the method while the project has open changesets, which were
  * started from the project under its current prefix. Throws
  * ChangeSetsOpenError before the lock and the write's record, as a refusal
- * must. Put it above `@write`.
+ * must. The check and the method take their turn with the project's
+ * changeset management, so that no changeset starts between them. Put it
+ * above `@write`.
  */
 function notWithOpenChangeSets<Args extends unknown[], Return>(
   target: (this: PrefixRename, ...args: Args) => Promise<Return>,
 ): (this: PrefixRename, ...args: Args) => Promise<Return> {
   const wrapper = async function (this: PrefixRename, ...args: Args) {
     const store = await ChangeSetStore.forProject(this.path);
-    const open = (await store?.openIds()) ?? [];
-    if (open.length > 0) {
-      throw new ChangeSetsOpenError(open);
-    }
-    return target.call(this, ...args);
+    const run = async () => {
+      const open = (await store?.openIds()) ?? [];
+      if (open.length > 0) {
+        throw new ChangeSetsOpenError(open);
+      }
+      return target.call(this, ...args);
+    };
+    return store ? store.serially(run) : run();
   };
   tagMethod(wrapper, target, NOT_WITH_OPEN_CHANGESETS);
   return wrapper;

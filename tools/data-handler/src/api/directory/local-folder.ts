@@ -39,6 +39,7 @@ import {
 import { SYSTEM_ACTOR } from '../../infra/tx/tx-record.js';
 import { ChangeSets } from '../changesets/change-sets.js';
 import {
+  changeSetBinding,
   ChangeSetManager,
   type ChangeSetAvailability,
 } from '../changesets/manager.js';
@@ -102,22 +103,16 @@ export async function openProjectAt(
 async function changeSetAt(
   path: string,
 ): Promise<ChangeSetBinding | undefined> {
-  let branch: string | undefined;
-  try {
-    branch = await new GitRepository(path).currentBranch();
-  } catch {
-    // Not in a git repository
-    return undefined;
-  }
-  const id = branch && changeSetIdOf(branch);
-  if (!id) {
-    return undefined;
-  }
   const store = await ChangeSetStore.forProject(path);
-  if ((await store?.record(id))?.status !== 'active') {
+  if (!store) {
     return undefined;
   }
-  return { id, journal: store!.journal(id), rebuilding: false };
+  const branch = await new GitRepository(path).currentBranch();
+  const id = branch && changeSetIdOf(branch);
+  if (!id || (await store.record(id))?.status !== 'active') {
+    return undefined;
+  }
+  return changeSetBinding(store, id);
 }
 
 /**
@@ -331,10 +326,8 @@ class LocalFolder implements ProjectDirectory {
       return Workspace.over(main, actor, identity);
     }
     if (target === 'active') {
-      // A connector or the system always works in the project
-      const found =
-        actor.kind === 'user' ? await this.changeSetsOf(prefix) : undefined;
-      const manager = found && 'manager' in found ? found.manager : undefined;
+      const found = await this.changeSetsOf(prefix);
+      const manager = 'manager' in found ? found.manager : undefined;
       const record = await manager?.activeOf(actor);
       return Workspace.over(
         manager && record ? await manager.checkout(record.id) : main,

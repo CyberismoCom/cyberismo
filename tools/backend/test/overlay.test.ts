@@ -161,7 +161,16 @@ describe('startPolicyPolling', () => {
 
 describe('writableProjects', () => {
   const directory = {
-    open: async (prefix: string) => ({ prefix }),
+    open: async (
+      prefix: string,
+      _actor: unknown,
+      _identity: unknown,
+      options?: unknown,
+    ) => ({
+      prefix,
+      options,
+    }),
+    changeSets: async (prefix: string) => ({ prefix }),
     list: async () => [
       { prefix: 'open', name: 'Open' },
       { prefix: 'frozen', name: 'Frozen' },
@@ -185,6 +194,23 @@ describe('writableProjects', () => {
     await expect(open(wrapped, 'frozen')).rejects.toThrow(ProjectNotFoundError);
     await expect(open(wrapped, 'open')).resolves.toBeDefined();
     expect(await prefixes(wrapped)).toEqual(['open']);
+    await expect(wrapped.changeSets!('frozen', SYSTEM_ACTOR)).rejects.toThrow(
+      ProjectNotFoundError,
+    );
+  });
+
+  it('forwards what to open, and the changesets', async () => {
+    setPolicy({ readOnly: false, projects: {} });
+    const wrapped = writableProjects(directory);
+    expect(
+      await wrapped.open('open', SYSTEM_ACTOR, undefined, { target: 'active' }),
+    ).toMatchObject({ options: { target: 'active' } });
+    expect(await wrapped.changeSets!('open', SYSTEM_ACTOR)).toEqual({
+      prefix: 'open',
+    });
+    expect(
+      writableProjects({ ...directory, changeSets: undefined }).changeSets,
+    ).toBeUndefined();
   });
 
   it('hides everything when the whole instance is read-only', async () => {

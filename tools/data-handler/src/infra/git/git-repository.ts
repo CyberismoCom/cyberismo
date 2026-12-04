@@ -127,8 +127,8 @@ export class GitRepository {
    * sparse checkout), and the files around it are left out. Git then sets
    * `extensions.worktreeConfig` in the repository's shared config, so that
    * the sparse settings are the worktree's own; the main worktree keeps
-   * every file. A sparse worktree that fails to check out is removed again,
-   * with the branch if this call created it.
+   * every file. A sparse worktree that fails to check out is removed again;
+   * the branch is kept, also when this call created it.
    * @param path Folder for the worktree; must not exist or must be empty.
    * @param branch Branch to check out.
    * @param startPoint Commit to create the branch at; omit to check out an
@@ -158,22 +158,19 @@ export class GitRepository {
       // folder alone.
       await worktree.raw(['checkout']);
     } catch (error) {
-      await this.removeFailedWorktree(path, startPoint ? branch : undefined);
+      await this.removeFailedWorktree(path);
       throw error;
     }
   }
 
-  // Removes a worktree whose checkout failed, and the branch made for it.
-  // A failure here is logged: the checkout's error is the one to report.
-  private async removeFailedWorktree(path: string, branch?: string) {
+  // Removes a worktree whose checkout failed. A failure here is logged:
+  // the checkout's error is the one to report.
+  private async removeFailedWorktree(path: string) {
     try {
       await this.removeWorktree(path, true);
-      if (branch) {
-        await this.deleteBranch(branch, true);
-      }
     } catch (error) {
       this.logger.error(
-        { error, path, branch },
+        { error, path },
         'Could not remove a worktree that failed to check out',
       );
     }

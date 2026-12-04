@@ -13,6 +13,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import nodePath, {
   basename,
   dirname,
+  isAbsolute,
   join,
   relative,
   sep,
@@ -192,6 +193,18 @@ export function isValidFolderName(path: string): boolean {
     return false;
   }
   return !invalidNames.test(basename(path));
+}
+
+/**
+ * Whether `path` is `folder` or inside it. Both must be absolute, and
+ * resolved alike (both real paths, or neither).
+ */
+export function isInside(path: string, folder: string): boolean {
+  const rel = relative(folder, path);
+  return (
+    rel === '' ||
+    (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+  );
 }
 
 /**

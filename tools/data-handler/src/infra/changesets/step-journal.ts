@@ -129,7 +129,9 @@ export class StepJournal {
   /**
    * Settles a pending step that a stopped write left. When the commit of
    * the step landed, the step is filed under it, unless that commit has a
-   * step file already. The pending step is dropped in every case.
+   * step file already. A step whose parent is still HEAD is kept: its
+   * write may be under way in another process, and the next write here
+   * replaces it anyway. Otherwise the pending step is dropped.
    *
    * The landed commit is HEAD, and only a HEAD that the write made: its
    * first parent is the step's parent and its author date is the step's
@@ -145,7 +147,7 @@ export class StepJournal {
     date: string;
   }): Promise<boolean> {
     const pending = await this.pending();
-    if (!pending) {
+    if (!pending || pending.parent === head.commit) {
       return false;
     }
     const seconds = (date: string) => Math.floor(Date.parse(date) / 1000);

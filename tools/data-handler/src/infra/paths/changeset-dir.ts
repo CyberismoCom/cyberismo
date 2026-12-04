@@ -5,7 +5,9 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, mkdir, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, sep } from 'node:path';
+
+import { isInside } from '../../shared/utils/file-utils.js';
 
 // Folders that tools skip or own: a worktree inside one would be missed by
 // the validator, or swept away with the folder.
@@ -29,18 +31,6 @@ export function defaultChangeSetsDir(
     state && isAbsolute(state) ? state : join(home, '.local', 'state'),
     'cyberismo',
     'changesets',
-  );
-}
-
-/**
- * Whether `path` is `folder` or inside it. Both must be absolute, and
- * resolved alike (both real paths, or neither).
- */
-export function isInside(path: string, folder: string): boolean {
-  const rel = relative(folder, path);
-  return (
-    rel === '' ||
-    (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
   );
 }
 
@@ -85,7 +75,17 @@ export async function prepareChangeSetsDir(
     }
     return undefined;
   };
-  const before = await refusal(await realpathOfNew(dir));
+  const unusable = {
+    reason: 'The changeset folder cannot be created or written',
+  };
+  let resolved: string;
+  try {
+    // Fails when a parent is a file or cannot be read
+    resolved = await realpathOfNew(dir);
+  } catch {
+    return unusable;
+  }
+  const before = await refusal(resolved);
   if (before) {
     return { reason: before };
   }
@@ -95,7 +95,7 @@ export async function prepareChangeSetsDir(
     await access(dir, constants.W_OK);
     real = await realpath(dir);
   } catch {
-    return { reason: 'The changeset folder cannot be created or written' };
+    return unusable;
   }
   const after = await refusal(real);
   return after ? { reason: after } : { dir: real };

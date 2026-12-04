@@ -360,36 +360,19 @@ describe('GitRepository', { timeout: 30_000 }, () => {
       expect(existsSync(join(worktree, 'projects', 'two'))).toBe(false);
     });
 
-    it('removes a sparse worktree that fails to check out, and its new branch', async () => {
+    it('removes a sparse worktree that fails to check out, keeping the branch', async () => {
+      await testGit(outer).raw(['branch', 'kept', start]);
       const nested = new GitRepository(project);
       const worktree = join(worktrees, 'failed');
 
       await expect(
-        nested.addWorktree(worktree, 'changesets/failed', start, '../outside'),
+        nested.addWorktree(worktree, 'kept', undefined, '../outside'),
       ).rejects.toThrow();
 
       expect(existsSync(worktree)).toBe(false);
       expect(
         (await nested.listWorktrees()).map((item) => item.branch),
-      ).not.toContain('changesets/failed');
-      await expect(
-        new GitHistory(project).resolveRef('changesets/failed'),
-      ).rejects.toThrow();
-    });
-
-    it('keeps a branch it did not create when a sparse checkout fails', async () => {
-      await testGit(outer).raw(['branch', 'kept', start]);
-      const nested = new GitRepository(project);
-
-      await expect(
-        nested.addWorktree(
-          join(worktrees, 'kept'),
-          'kept',
-          undefined,
-          '../outside',
-        ),
-      ).rejects.toThrow();
-
+      ).not.toContain('kept');
       expect(await new GitHistory(project).resolveRef('kept')).toBe(start);
     });
   });

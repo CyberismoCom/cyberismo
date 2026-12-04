@@ -4,17 +4,15 @@
 import type { Checkout } from '../../state/checkout/checkout.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 
-/** How many changeset checkouts a pool keeps open, and for how long. */
+/** How many changeset checkouts a pool keeps open. */
 export interface ChangeSetPoolOptions {
   /** How many to keep open; one in use stays open beyond it. */
   maxOpen: number;
-  /** How long a checkout counts as in use after it was handed out, in ms. */
-  graceMs?: number;
-  /** How long an unused checkout stays open, in ms. */
-  idleMs?: number;
 }
 
+// How long a checkout counts as in use after it was handed out
 const GRACE_MS = 10_000;
+// How long an unused checkout stays open
 const IDLE_MS = 15 * 60_000;
 const SWEEP_MS = 60_000;
 
@@ -123,24 +121,13 @@ export class ChangeSetPool {
     return () => this.closedListeners.delete(listener);
   }
 
-  /** Closes every checkout. */
-  public async dispose(): Promise<void> {
-    for (const key of [...this.entries.keys(), ...this.opening.keys()]) {
-      await this.evict(key);
-    }
-    this.stopSweepingIfEmpty();
-  }
-
-  /**
-   * Closes the checkouts left unused for longer than the idle time, and
-   * those beyond the limit that nothing uses. Runs every minute while a
-   * checkout is open.
-   */
-  public async closeIdle(): Promise<void> {
-    const idleMs = this.options.idleMs ?? IDLE_MS;
+  // Closes the checkouts left unused for longer than the idle time, and
+  // those beyond the limit that nothing uses. Runs every minute while a
+  // checkout is open.
+  private async closeIdle(): Promise<void> {
     for (const [key, entry] of [...this.entries]) {
       if (
-        Date.now() - entry.lastHandedOut > idleMs &&
+        Date.now() - entry.lastHandedOut > IDLE_MS &&
         this.unused(entry.checkout, entry.lastHandedOut, 0)
       ) {
         await this.evict(key);
@@ -170,12 +157,11 @@ export class ChangeSetPool {
   // Closes the least recently handed out checkouts beyond the limit, of
   // those that nothing uses.
   private async trim() {
-    const graceMs = this.options.graceMs ?? GRACE_MS;
     for (const [key, entry] of [...this.entries]) {
       if (this.entries.size <= this.options.maxOpen) {
         return;
       }
-      if (this.unused(entry.checkout, entry.lastHandedOut, graceMs)) {
+      if (this.unused(entry.checkout, entry.lastHandedOut, GRACE_MS)) {
         await this.evict(key);
       }
     }

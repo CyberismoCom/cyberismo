@@ -2,15 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // node
-import {
-  basename,
-  dirname,
-  isAbsolute,
-  join,
-  relative,
-  resolve,
-  sep,
-} from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import {
   copyFile,
   mkdir,
@@ -40,6 +32,7 @@ import {
 import {
   copyDir,
   deleteDir,
+  isInside,
   pathExists,
 } from '../../shared/utils/file-utils.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
@@ -559,13 +552,7 @@ export class CardTree {
   public attachmentPathOf(cardKey: string, fileName: string): string {
     const folder = resolve(this.attachmentFolderOf(cardKey));
     const path = resolve(folder, fileName);
-    const inside = relative(folder, path);
-    if (
-      inside === '' ||
-      inside === '..' ||
-      inside.startsWith(`..${sep}`) ||
-      isAbsolute(inside)
-    ) {
+    if (path === folder || !isInside(path, folder)) {
       throw new DHValidationError(`Invalid attachment filename: ${fileName}`);
     }
     return path;

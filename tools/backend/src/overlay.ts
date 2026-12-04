@@ -168,12 +168,20 @@ export function writableProjects(
   directory: ProjectDirectory,
 ): ProjectDirectory {
   return {
-    open: async (prefix, actor, identity) => {
+    open: async (prefix, actor, identity, options) => {
       if (isProjectReadOnly(prefix)) {
         throw new ProjectNotFoundError(prefix);
       }
-      return directory.open(prefix, actor, identity);
+      return directory.open(prefix, actor, identity, options);
     },
+    ...(directory.changeSets && {
+      changeSets: async (prefix, actor, identity) => {
+        if (isProjectReadOnly(prefix)) {
+          throw new ProjectNotFoundError(prefix);
+        }
+        return directory.changeSets!(prefix, actor, identity);
+      },
+    }),
     list: async () =>
       (await directory.list()).filter((p) => !isProjectReadOnly(p.prefix)),
     create: (params, actor, identity) =>

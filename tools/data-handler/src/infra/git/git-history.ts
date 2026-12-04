@@ -156,13 +156,18 @@ export class GitHistory {
   }
 
   /**
-   * Every commit reachable from one commit but not from another, whatever
-   * files it touches, oldest first.
+   * Every commit reachable from one commit but not from another, oldest
+   * first; with `paths`, only those that change a file they match.
    * @param from Commit whose history is left out.
    * @param to Commit whose history is listed.
+   * @param paths Git pathspecs; none for every commit.
    * @returns full SHAs; empty when `to` is in the history of `from`.
    */
-  async commits(from: string, to: string): Promise<string[]> {
+  async commits(
+    from: string,
+    to: string,
+    paths: string[] = [],
+  ): Promise<string[]> {
     const output = await this.git.raw([
       'rev-list',
       '--reverse',
@@ -171,6 +176,7 @@ export class GitHistory {
       to,
       `^${from}`,
       '--',
+      ...paths,
     ]);
     return output.split('\n').filter((line) => line !== '');
   }
@@ -184,19 +190,8 @@ export class GitHistory {
    * @returns full SHAs.
    */
   async commitsOutsideProject(from: string, to: string): Promise<string[]> {
-    const output = await this.git.raw([
-      'rev-list',
-      '--reverse',
-      '--topo-order',
-      '--end-of-options',
-      to,
-      `^${from}`,
-      '--',
-      // The whole repository, but for the project folder
-      ':/',
-      ':(exclude).',
-    ]);
-    return output.split('\n').filter((line) => line !== '');
+    // The whole repository, but for the project folder
+    return this.commits(from, to, [':/', ':(exclude).']);
   }
 
   /**

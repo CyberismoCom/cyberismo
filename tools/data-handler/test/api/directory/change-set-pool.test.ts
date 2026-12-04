@@ -67,20 +67,20 @@ describe('ChangeSetPool', () => {
 
   it('closes the least recently used beyond the limit, but none in use', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-    const pool = new ChangeSetPool({ maxOpen: 1, graceMs: 1_000 });
+    const pool = new ChangeSetPool({ maxOpen: 1 });
     const [a, b, c] = [fake(), fake(), fake()];
     const closed: string[] = [];
     pool.onClosed((key) => closed.push(key));
 
     await pool.acquire('repo#one#a', opener(a));
     a.busy = true;
-    vi.advanceTimersByTime(2_000);
+    vi.advanceTimersByTime(11_000);
     await pool.acquire('repo#one#b', opener(b));
     // A is in use, B was handed out a moment ago
     expect([a.disposed, b.disposed]).toEqual([false, false]);
 
     a.busy = false;
-    vi.advanceTimersByTime(2_000);
+    vi.advanceTimersByTime(11_000);
     await pool.acquire('repo#two#c', opener(c));
 
     expect([a.disposed, b.disposed, c.disposed]).toEqual([true, true, false]);
@@ -88,14 +88,31 @@ describe('ChangeSetPool', () => {
     expect(pool.peek('repo#one#a')).toBeUndefined();
   });
 
-  it('keeps a checkout open while something holds its changeset', async () => {
+  it('closes the one handed out least recently, not the one opened first', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-    const pool = new ChangeSetPool({ maxOpen: 1, graceMs: 0 });
-    const [a, b] = [fake(), fake()];
-    a.changeSet.gate = { token: Symbol('update'), doing: 'update' };
+    const pool = new ChangeSetPool({ maxOpen: 2 });
+    const [a, b, c] = [fake(), fake(), fake()];
 
     await pool.acquire('repo#one#a', opener(a));
-    vi.advanceTimersByTime(1);
+    await pool.acquire('repo#one#b', opener(b));
+    await pool.acquire('repo#one#a', opener(a));
+    vi.advanceTimersByTime(11_000);
+    await pool.acquire('repo#one#c', opener(c));
+
+    expect([a.disposed, b.disposed, c.disposed]).toEqual([false, true, false]);
+  });
+
+  it.each<[string, Partial<ChangeSetBinding>]>([
+    ['an update', { gate: { token: Symbol('update'), doing: 'update' } }],
+    ['a rebuild', { rebuilding: true }],
+  ])('keeps a checkout open while %s holds its changeset', async (_, held) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const pool = new ChangeSetPool({ maxOpen: 1 });
+    const [a, b] = [fake(), fake()];
+    Object.assign(a.changeSet, held);
+
+    await pool.acquire('repo#one#a', opener(a));
+    vi.advanceTimersByTime(11_000);
     await pool.acquire('repo#one#b', opener(b));
 
     expect(a.disposed).toBe(false);
@@ -103,7 +120,7 @@ describe('ChangeSetPool', () => {
 
   it('closes checkouts left unused for the idle time', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-    const pool = new ChangeSetPool({ maxOpen: 3, idleMs: 15 * 60_000 });
+    const pool = new ChangeSetPool({ maxOpen: 3 });
     const [a, b] = [fake(), fake()];
     await pool.acquire('repo#one#a', opener(a));
     await pool.acquire('repo#one#b', opener(b));
@@ -119,7 +136,7 @@ describe('ChangeSetPool', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("closes a project's checkouts, and every checkout", async () => {
+  it("closes a project's checkouts", async () => {
     const pool = new ChangeSetPool({ maxOpen: 3 });
     const [a, b, c] = [fake(), fake(), fake()];
     await pool.acquire('repo#one#a', opener(a));
@@ -129,7 +146,7 @@ describe('ChangeSetPool', () => {
     await pool.evictProject('repo#one');
     expect([a.disposed, b.disposed, c.disposed]).toEqual([true, true, false]);
 
-    await pool.dispose();
+    await pool.evictProject('repo#one-more');
     expect(c.disposed).toBe(true);
     // Closing one that is not open does nothing
     await pool.evict('repo#one#a');

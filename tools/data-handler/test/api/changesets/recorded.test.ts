@@ -888,8 +888,9 @@ describe('recording writes on a changeset', { timeout: 30_000 }, () => {
     expect(await opened.journal.pending()).toBeUndefined();
   });
 
-  it('drops a pending step whose commit never landed', async () => {
+  it('keeps a pending step whose commit has not landed until a write replaces it', async () => {
     const opened = await open();
+    const { k } = opened;
     await opened.journal.prepare({
       v: 1,
       id: 'step',
@@ -903,9 +904,16 @@ describe('recording writes on a changeset', { timeout: 30_000 }, () => {
     });
     await opened.checkout.dispose();
 
+    // Another process may be making its commit
     const reopened = await openChangeSetCheckout(opened.path, { actor });
     cleanups.push(() => reopened.checkout.dispose());
     expect(await reopened.journal.commits()).toEqual([]);
+    expect((await reopened.journal.pending())?.id).toBe('step');
+
+    await reopened.ws.cards.edit(k.A, 'Edited');
+    const head = await opened.head();
+    expect(await reopened.journal.commits()).toEqual([head]);
+    expect((await reopened.journal.step(head))?.id).not.toBe('step');
     expect(await reopened.journal.pending()).toBeUndefined();
   });
 

@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 
 import type {
@@ -24,10 +23,7 @@ import {
   GitRepository,
   MIN_GIT_VERSION,
 } from '../../infra/git/git-repository.js';
-import {
-  changeSetWorktreeFolder,
-  isInside,
-} from '../../infra/paths/changeset-dir.js';
+import { changeSetWorktreeFolder } from '../../infra/paths/changeset-dir.js';
 import { runWithCommitContext } from '../../infra/tx/commit-context.js';
 import { SYSTEM_ACTOR, SYSTEM_FRAME } from '../../infra/tx/tx-record.js';
 import {
@@ -36,13 +32,13 @@ import {
   ChangeSetNotFoundError,
   DHValidationError,
 } from '../../shared/exceptions/index.js';
-import { pathExists } from '../../shared/utils/file-utils.js';
+import { isInside, pathExists } from '../../shared/utils/file-utils.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
+import { generateRandomString } from '../../shared/utils/random.js';
 import type { ChangeSetBinding } from '../../state/checkout/change-set-binding.js';
 import { Checkout } from '../../state/checkout/checkout.js';
 import { finishClosing, retire, type RetireContext } from './retire.js';
 
-const ID_CHARACTERS = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const BRANCHES = `refs/heads/${changeSetBranch('')}`;
 
 /** What the changesets of a directory's projects share. */
@@ -66,13 +62,15 @@ export type ChangeSetLifecycleListener = (
   event: ChangeSetLifecycleEvent,
 ) => void;
 
-// A new changeset id: eight characters from [a-z0-9].
-function newId(): string {
-  let id = '';
-  for (let i = 0; i < 8; i++) {
-    id += ID_CHARACTERS[randomInt(ID_CHARACTERS.length)];
-  }
-  return id;
+/**
+ * What binds a checkout to an open changeset: its step files, and no
+ * rebuild running.
+ */
+export function changeSetBinding(
+  store: ChangeSetStore,
+  id: string,
+): ChangeSetBinding {
+  return { id, journal: store.journal(id), rebuilding: false };
 }
 
 /**
@@ -159,10 +157,13 @@ export class ChangeSetManager {
     };
   }
 
-  /** Stops following the pool, and closes the project's open changesets. */
+  /** Closes the project's open changesets, and stops following the pool. */
   public async dispose(): Promise<void> {
-    this.stopListening();
-    await this.settings.pool.evictProject(this.key);
+    try {
+      await this.settings.pool.evictProject(this.key);
+    } finally {
+      this.stopListening();
+    }
   }
 
   /**
@@ -418,20 +419,6 @@ export class ChangeSetManager {
   }
 
   /**
-   * Folder of a changeset's worktree: wherever git has its branch checked
-   * out, since the CLI and a server may use other folders, else where a
-   * new one goes. While a rebuild has the worktree off its branch, that is
-   * where it is looked for.
-   */
-  public async worktreeOf(id: string): Promise<string> {
-    const branch = changeSetBranch(id);
-    const listed = (await this.repository.listWorktrees()).find(
-      (worktree) => worktree.branch === branch && pathExists(worktree.path),
-    );
-    return listed?.path ?? this.configuredWorktree(id);
-  }
-
-  /**
    * Calls `listener` with each lifecycle event of the project's changesets.
    * @returns a function that removes the listener.
    */
@@ -446,16 +433,30 @@ export class ChangeSetManager {
       repository: this.repository,
       history: this.history,
       evict: (id) => this.settings.pool.evict(this.poolKey(id)),
-      registeredWorktree: async (id) => {
-        const branch = changeSetBranch(id);
-        const configured = this.configuredWorktree(id);
-        const worktrees = await this.repository.listWorktrees();
-        return (
-          worktrees.find((worktree) => worktree.branch === branch) ??
-          worktrees.find((worktree) => worktree.path === configured)
-        )?.path;
-      },
+      registeredWorktree: (id) => this.registeredWorktree(id),
     };
+  }
+
+  // The worktree git has of a changeset: the one with its branch checked
+  // out, since the CLI and a server may use other folders, else the one in
+  // the configured folder, which is where a rebuild has it off its branch.
+  private async registeredWorktree(id: string): Promise<string | undefined> {
+    const branch = changeSetBranch(id);
+    const configured = this.configuredWorktree(id);
+    const worktrees = await this.repository.listWorktrees();
+    return (
+      worktrees.find((worktree) => worktree.branch === branch) ??
+      worktrees.find((worktree) => worktree.path === configured)
+    )?.path;
+  }
+
+  // Folder of a changeset's worktree: the one git has, while its folder
+  // exists, else where a new one goes.
+  private async worktreeOf(id: string): Promise<string> {
+    const registered = await this.registeredWorktree(id);
+    return registered && pathExists(registered)
+      ? registered
+      : this.configuredWorktree(id);
   }
 
   private poolKey(id: string): string {
@@ -484,7 +485,7 @@ export class ChangeSetManager {
   }
 
   private async recordOf(id: string): Promise<ChangeSetRecord> {
-    const record = isChangeSetId(id) ? await this.store.record(id) : undefined;
+    const record = await this.store.record(id);
     if (!record) {
       throw new ChangeSetNotFoundError(id);
     }
@@ -537,7 +538,8 @@ export class ChangeSetManager {
       (await this.repository.listRefs(BRANCHES)).map((ref) => ref.ref),
     );
     for (;;) {
-      const id = newId();
+      // Eight characters from [a-z0-9]
+      const id = generateRandomString(36, 8);
       if (
         !taken.has(`refs/heads/${changeSetBranch(id)}`) &&
         !(await this.store.record(id))
@@ -616,18 +618,13 @@ export class ChangeSetManager {
       );
     }
     await this.pruneSteps(record);
-    const binding: ChangeSetBinding = {
-      id: record.id,
-      journal: this.store.journal(record.id),
-      rebuilding: false,
-    };
     const options = this.settings.checkoutOptions;
     return Checkout.open(join(worktree, this.pathInRepo), {
       logic: options?.logic,
       autocommit: true,
       autopush: Boolean(options?.autopush && this.settings.autopush),
       watchResourceChanges: false,
-      changeSet: binding,
+      changeSet: changeSetBinding(this.store, record.id),
     });
   }
 
