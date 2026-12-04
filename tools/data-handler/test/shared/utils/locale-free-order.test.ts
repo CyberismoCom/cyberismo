@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -21,6 +22,17 @@ const run = promisify(execFile);
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const moduleUrl = (path: string) =>
   pathToFileURL(join(packageDir, 'src', path)).href;
+
+// The loader that runs the TypeScript sources in a child process, if this
+// package can resolve it; tsx is a dependency of the workspace root.
+const tsxLoader = (() => {
+  try {
+    const require = createRequire(join(packageDir, 'package.json'));
+    return pathToFileURL(require.resolve('tsx')).href;
+  } catch {
+    return undefined;
+  }
+})();
 
 // Pairs that a Danish or a Czech collation orders the other way round from
 // their code units: 'aa' is 'å' after 'z' in Danish, 'ch' is a letter after
@@ -108,6 +120,7 @@ describe('locale-free order', () => {
     'orders by code units in a process with LANG and LC_ALL %s',
     { timeout: 30_000 },
     async ([lang, language], { skip }) => {
+      if (tsxLoader === undefined) skip();
       const script = `
         const { compare } = await import(${JSON.stringify(moduleUrl('shared/utils/lexorank.ts'))});
         const { compareAttachments } = await import(${JSON.stringify(moduleUrl('shared/utils/card-utils.ts'))});
@@ -121,7 +134,7 @@ describe('locale-free order', () => {
         }));`;
       const { stdout } = await run(
         process.execPath,
-        ['--import', 'tsx', '--input-type=module', '-e', script],
+        ['--import', tsxLoader!, '--input-type=module', '-e', script],
         {
           cwd: packageDir,
           env: { ...process.env, LANG: lang, LC_ALL: lang },
