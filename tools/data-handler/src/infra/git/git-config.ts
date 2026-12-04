@@ -47,6 +47,16 @@ export function createGit(options?: {
     : simpleGit(settings);
 }
 
+/**
+ * Config that names the Cyberismo Bot as the identity git falls back to: the
+ * committer of every commit and the author of those made for no one in
+ * particular. Reflog entries need an identity too.
+ */
+export const BOT_IDENTITY = [
+  'user.name=Cyberismo Bot',
+  'user.email=bot@cyberismo.com',
+];
+
 /** 30s base, doubled in CI, plus a 50% bump on Windows. */
 export function gitTimeout(): number {
   const baseTimeout = 30000;

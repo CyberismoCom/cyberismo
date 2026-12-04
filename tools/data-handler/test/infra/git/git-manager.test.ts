@@ -148,6 +148,98 @@ describe('GitManager', () => {
     });
   });
 
+  describe('commit() with an author date', () => {
+    it('records when the change was made', async () => {
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'content');
+      await gm.commit(
+        'Made earlier',
+        { name: 'Test User', email: 'test@example.com' },
+        {},
+        { authorDate: new Date('2026-01-02T03:04:05Z') },
+      );
+
+      const dates = await testGit(dir).raw(['log', '-1', '--format=%at %ct']);
+      const [authored, committed] = dates.trim().split(' ').map(Number);
+      expect(authored).toBe(Date.parse('2026-01-02T03:04:05Z') / 1000);
+      expect(committed).toBeGreaterThan(authored);
+    });
+  });
+
+  describe('resetKeep()', () => {
+    it('moves the branch back and keeps unrelated local changes', async () => {
+      const git = testGit(dir);
+      await gm.commit('Baseline');
+      const before = (await git.revparse(['HEAD'])).trim();
+      await writeFile(join(dir, 'cardRoot', 'added.txt'), 'added');
+      await gm.commit('Add');
+      await writeFile(join(dir, 'cardRoot', 'local.txt'), 'local');
+
+      await gm.resetKeep(before);
+
+      expect((await git.revparse(['HEAD'])).trim()).toBe(before);
+      await expect(
+        readFile(join(dir, 'cardRoot', 'added.txt'), 'utf-8'),
+      ).rejects.toThrow('ENOENT');
+      expect(await readFile(join(dir, 'cardRoot', 'local.txt'), 'utf-8')).toBe(
+        'local',
+      );
+    });
+
+    it('refuses to overwrite a local change', async () => {
+      const git = testGit(dir);
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'one');
+      await gm.commit('One');
+      const before = (await git.revparse(['HEAD'])).trim();
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'two');
+      await gm.commit('Two');
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'local');
+
+      await expect(gm.resetKeep(before)).rejects.toThrow();
+      expect(await readFile(join(dir, 'cardRoot', 'file.txt'), 'utf-8')).toBe(
+        'local',
+      );
+    });
+  });
+
+  describe('fastForward()', () => {
+    it('moves the branch forward and updates the files', async () => {
+      const git = testGit(dir);
+      // A tracked file keeps cardRoot when a checkout empties it
+      await writeFile(join(dir, 'cardRoot', 'base.txt'), 'base');
+      await gm.commit('Baseline');
+      const trunk = (await git.branch()).current;
+      await git.checkoutLocalBranch('ahead');
+      await writeFile(join(dir, 'cardRoot', 'ahead.txt'), 'ahead');
+      const ahead = (await gm.commit('Ahead'))!;
+      await git.checkout(trunk);
+
+      expect(await gm.fastForward('ahead')).toBe(ahead);
+      expect(await readFile(join(dir, 'cardRoot', 'ahead.txt'), 'utf-8')).toBe(
+        'ahead',
+      );
+      // Already there: nothing to do
+      expect(await gm.fastForward(ahead)).toBe(ahead);
+    });
+
+    it('refuses when the branch has commits the target does not', async () => {
+      const git = testGit(dir);
+      // A tracked file keeps cardRoot when a checkout empties it
+      await writeFile(join(dir, 'cardRoot', 'base.txt'), 'base');
+      await gm.commit('Baseline');
+      const trunk = (await git.branch()).current;
+      await git.checkoutLocalBranch('side');
+      await writeFile(join(dir, 'cardRoot', 'side.txt'), 'side');
+      await gm.commit('Side');
+      await git.checkout(trunk);
+      await writeFile(join(dir, 'cardRoot', 'main.txt'), 'main');
+      const main = (await gm.commit('Main'))!;
+
+      await expect(gm.fastForward('side')).rejects.toThrow();
+      expect((await git.revparse(['HEAD'])).trim()).toBe(main);
+      expect(await gm.hasUncommittedChanges()).toBe(false);
+    });
+  });
+
   describe('rollback()', () => {
     it('should restore modified files to last committed state', async () => {
       // Commit a file
@@ -223,8 +315,10 @@ describe('GitManager', () => {
 
     it('should return all version tags regardless of branch', async () => {
       const git = testGit(dir);
+      // 'master' or 'main', as init.defaultBranch says
+      const trunk = (await git.branch()).current;
 
-      // Create v1.0.0 and v1.1.0 on main
+      // Create v1.0.0 and v1.1.0 on the default branch
       await gm.tagVersion('1.0.0');
       await writeFile(join(dir, 'cardRoot', 'a.txt'), 'a');
       await gm.commit('change 1');
@@ -233,8 +327,8 @@ describe('GitManager', () => {
       // Branch off at v1.1.0
       await git.checkoutLocalBranch('maintenance');
 
-      // Go back to main and create v2.0.0
-      await git.checkout('master');
+      // Go back to the default branch and create v2.0.0
+      await git.checkout(trunk);
       await writeFile(join(dir, 'cardRoot', 'b.txt'), 'b');
       await gm.commit('change 2');
       await gm.tagVersion('2.0.0');

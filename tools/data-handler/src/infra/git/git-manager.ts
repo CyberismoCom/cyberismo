@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import semver from 'semver';
-import { createGit, gitTimeout } from './git-config.js';
+import { BOT_IDENTITY, createGit, gitTimeout } from './git-config.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { stripTagPrefix, versionToTag } from '../../shared/utils/version.js';
 import type { CommitIdentity } from '../tx/tx-record.js';
@@ -18,7 +18,7 @@ export class GitManager {
     this.git = createGit({
       baseDir: projectPath,
       timeout: gitTimeout(),
-      config: ['user.name=Cyberismo Bot', 'user.email=bot@cyberismo.com'],
+      config: BOT_IDENTITY,
     });
   }
 
@@ -47,12 +47,15 @@ export class GitManager {
    * @param message Commit message.
    * @param identity Author; unset lets git resolve it.
    * @param trailers Git trailers, each value put on one line.
+   * @param options authorDate: when the change was made, if not now, e.g.
+   *   for a change that is made again on a newer commit.
    * @returns the commit's full SHA; undefined when there was nothing to commit.
    */
   async commit(
     message: string = 'Autocommit',
     identity?: CommitIdentity,
     trailers: Record<string, string> = {},
+    options: { authorDate?: Date } = {},
   ): Promise<string | undefined> {
     // Stage only the directories we care about
     this.logger.debug('Staging changes');
@@ -75,6 +78,9 @@ export class GitManager {
     const commitOpts: Record<string, string> = {};
     if (identity) {
       commitOpts['--author'] = `${identity.name} <${identity.email}>`;
+    }
+    if (options.authorDate) {
+      commitOpts['--date'] = options.authorDate.toISOString();
     }
     const trailerBlock = Object.entries(trailers)
       .map(([key, value]) => [key, value.replace(LINE_BREAKING, ' ').trim()])
@@ -100,6 +106,31 @@ export class GitManager {
     // Remove new untracked files created during the failed write
     await this.git.clean('f', ['-d', 'cardRoot', '.cards']);
     this.logger.info('Rollback completed');
+  }
+
+  /**
+   * Move the checked-out branch to a commit and make the working tree match
+   * it. Local changes to files that the move does not touch are kept; the
+   * reset is refused if it would overwrite one.
+   * @param ref Commit to move to.
+   */
+  async resetKeep(ref: string): Promise<void> {
+    this.logger.info({ ref }, 'Resetting');
+    await this.git.raw(['reset', '--keep', ref]);
+  }
+
+  /**
+   * Move the checked-out branch forward to a commit that contains it, and
+   * update the working tree to match. Refused, with nothing changed, when the
+   * branch has commits that the target does not have, or when a local change
+   * would be overwritten.
+   * @param ref Commit to move to.
+   * @returns the commit the branch now points at.
+   */
+  async fastForward(ref: string): Promise<string> {
+    this.logger.info({ ref }, 'Fast-forwarding');
+    await this.git.raw(['merge', '--ff-only', '--no-stat', ref]);
+    return (await this.git.revparse(['HEAD'])).trim();
   }
 
   /** List all version tags (v*) sorted by version descending. */
