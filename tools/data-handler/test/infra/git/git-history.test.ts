@@ -7,8 +7,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { simpleGit } from 'simple-git';
 
+import { toGitPath } from '../../../src/infra/git/git-config.js';
 import { GitHistory } from '../../../src/infra/git/git-history.js';
 import { GitManager } from '../../../src/infra/git/git-manager.js';
+import { GitRepository } from '../../../src/infra/git/git-repository.js';
 
 /** A git client with a test identity, so tests need no global git config. */
 function testGit(dir: string) {
@@ -183,6 +185,32 @@ describe('GitHistory', { timeout: 30_000 }, () => {
         history.showFile('no-such-ref', 'cardRoot/base.txt'),
       ).rejects.toThrow();
     });
+
+    it('returns null for a folder', async () => {
+      await put(dir, 'cardRoot/a/attachments/image.png', 'image');
+      const head = (await gm.commit('Attach'))!;
+
+      expect(await history.readFileBytes(head, 'cardRoot/a')).toBeNull();
+      expect(await history.showFile(head, 'cardRoot')).toBeNull();
+    });
+
+    it('reads a path written with the platform separator', async () => {
+      await put(dir, 'cardRoot/a/index.adoc', 'a');
+      const head = (await gm.commit('Card'))!;
+
+      expect(
+        await history.showFile(head, join('cardRoot', 'a', 'index.adoc')),
+      ).toBe('a');
+    });
+  });
+
+  describe('toGitPath()', () => {
+    it('turns Windows separators into slashes, and only those', () => {
+      expect(toGitPath('cardRoot\\a\\index.adoc', '\\')).toBe(
+        'cardRoot/a/index.adoc',
+      );
+      expect(toGitPath('cardRoot/a/b\\c.txt', '/')).toBe('cardRoot/a/b\\c.txt');
+    });
   });
 
   describe('readFiles()', () => {
@@ -201,6 +229,24 @@ describe('GitHistory', { timeout: 30_000 }, () => {
           { ref: first, path: 'cardRoot/base.txt' },
         ]),
       ).toEqual(['first', 'second ✓\nwith two lines\n', null, null, 'base']);
+    });
+
+    it('gives null for a folder, and reads the files around it', async () => {
+      await put(dir, 'cardRoot/a/index.adoc', 'a');
+      await gm.commit('Card');
+
+      expect(
+        await history.readFiles([
+          { ref: 'HEAD', path: 'cardRoot/a' },
+          { ref: 'HEAD', path: 'cardRoot/a/index.adoc' },
+        ]),
+      ).toEqual([null, 'a']);
+    });
+
+    it('refuses a path with a line break', async () => {
+      await expect(
+        history.readFiles([{ ref: 'HEAD', path: 'cardRoot/a\nb' }]),
+      ).rejects.toThrow('line break');
     });
 
     it('reads nothing when asked for nothing', async () => {
@@ -253,6 +299,72 @@ describe('GitHistory', { timeout: 30_000 }, () => {
         '2026-01-02T03:04:05.000Z',
       );
       expect(await history.log('HEAD', base)).toEqual([]);
+    });
+  });
+
+  describe('file names that git would quote', () => {
+    const names = [
+      'cardRoot/a/attachments/kuva ä.png',
+      'cardRoot/a/attachments/ space "quoted" \\ back.txt',
+    ];
+
+    it('gives the names as they are', async () => {
+      for (const name of names) {
+        await put(dir, name, name);
+      }
+      const head = (await gm.commit('Attach'))!;
+
+      expect((await history.log(base, head))[0].files).toEqual(
+        [...names].sort(),
+      );
+      expect(
+        (await history.changedFiles(base, head)).map((file) => file.path),
+      ).toEqual([...names].sort());
+      expect(
+        (await history.listTree(head, ['cardRoot/a'])).map(
+          (entry) => entry.path,
+        ),
+      ).toEqual([...names].sort());
+      expect(
+        await history.readFiles(names.map((path) => ({ ref: head, path }))),
+      ).toEqual(names);
+      expect(await history.showFile(head, names[0])).toBe(names[0]);
+    });
+  });
+
+  describe('log() details', () => {
+    it('reads trailers written without a space, and both paths of a move', async () => {
+      await put(
+        dir,
+        'cardRoot/a/index.adoc',
+        'long enough content to be recognised as the same file',
+      );
+      await gm.commit('Add card');
+      const before = await history.headCommit();
+      await mkdir(join(dir, 'cardRoot', 'b'), { recursive: true });
+      await rename(
+        join(dir, 'cardRoot', 'a', 'index.adoc'),
+        join(dir, 'cardRoot', 'b', 'index.adoc'),
+      );
+      const git = testGit(dir);
+      await git.add(['cardRoot']);
+      await git.raw([
+        'commit',
+        '-m',
+        'Move card',
+        '-m',
+        'Cyberismo-Agent:claude-code\nReviewed-by: Alice <alice@example.com>',
+      ]);
+
+      const [move] = await history.log(before, 'HEAD');
+      expect(move.trailers).toEqual({
+        'Cyberismo-Agent': 'claude-code',
+        'Reviewed-by': 'Alice <alice@example.com>',
+      });
+      expect(move.files).toEqual([
+        'cardRoot/a/index.adoc',
+        'cardRoot/b/index.adoc',
+      ]);
     });
   });
 
@@ -320,6 +432,37 @@ describe('GitHistory', { timeout: 30_000 }, () => {
       expect(
         (await nested.listTree(head, ['cardRoot'])).map((entry) => entry.path),
       ).toEqual(['cardRoot/base.txt', 'cardRoot/new.txt']);
+    });
+
+    it('reads files from the project in a worktree', async () => {
+      const worktrees = await mkdtemp(join(tmpdir(), 'git-history-worktree-'));
+      try {
+        const start = await new GitHistory(project).headCommit();
+        const worktree = join(worktrees, 'one');
+        await new GitRepository(project).addWorktree(worktree, 'side', start);
+        const inWorktree = join(worktree, 'projects', 'one');
+        await put(inWorktree, 'cardRoot/base.txt', 'in worktree');
+        const head = (await new GitManager(inWorktree).commit('Side'))!;
+
+        const history = new GitHistory(inWorktree);
+        expect(
+          await history.readFiles([
+            { ref: start, path: 'cardRoot/base.txt' },
+            { ref: head, path: 'cardRoot/base.txt' },
+            { ref: 'HEAD', path: 'cardRoot' },
+          ]),
+        ).toEqual(['base', 'in worktree', null]);
+        expect(await history.showFile('HEAD', 'cardRoot/base.txt')).toBe(
+          'in worktree',
+        );
+      } finally {
+        await rm(worktrees, {
+          recursive: true,
+          force: true,
+          maxRetries: 5,
+          retryDelay: 100,
+        });
+      }
     });
   });
 });

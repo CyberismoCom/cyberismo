@@ -1,7 +1,16 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { spawn } from 'node:child_process';
+import { sep } from 'node:path';
 import { simpleGit, type SimpleGit } from 'simple-git';
+
+/**
+ * Project folders that hold content: what a project commits, rolls back and
+ * reads from its history. Everything else is outside a project's history as
+ * far as the app is concerned.
+ */
+export const CONTENT_PATHS = ['cardRoot', '.cards'];
 
 // Suppress the credential prompt and Git Credential Manager popups.
 let nonInteractiveApplied = false;
@@ -68,4 +77,63 @@ export function gitTimeout(): number {
   if (isWindows) timeout *= 1.5;
 
   return timeout;
+}
+
+/**
+ * Path of a project folder inside its repository: '' when the project is the
+ * repository root. A worktree holds the project at the same path.
+ * @param git Client whose base folder is the project folder.
+ */
+export async function pathInRepo(git: SimpleGit): Promise<string> {
+  const prefix = (await git.revparse(['--show-prefix'])).trim();
+  return prefix.replace(/\/$/, '');
+}
+
+/**
+ * A relative path in the form git names files in a commit, with '/' between
+ * folders. Only the platform's own separator is converted: on Windows a
+ * backslash always separates folders, elsewhere it can be part of a name.
+ * @param path Relative path, as built with `path.join` or given by git.
+ * @param separator Separator of the platform; for tests.
+ */
+export function toGitPath(path: string, separator: string = sep): string {
+  return separator === '/' ? path : path.split(separator).join('/');
+}
+
+/**
+ * Run a git command that reads its input from stdin, which simple-git cannot
+ * give, and return its output as bytes. Rejects when git exits with an error,
+ * with git's own message.
+ * @param cwd Folder to run git in.
+ * @param args Arguments after 'git'.
+ * @param input What to write to git's stdin.
+ */
+export function gitWithInput(
+  cwd: string,
+  args: string[],
+  input: string | Buffer,
+): Promise<Buffer> {
+  return new Promise<Buffer>((resolve, reject) => {
+    const child = spawn('git', ['-c', 'core.longpaths=true', ...args], {
+      cwd,
+      timeout: gitTimeout(),
+    });
+    const chunks: Buffer[] = [];
+    const errors: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+    child.stderr.on('data', (chunk: Buffer) => errors.push(chunk));
+    // Git may exit before it has read all input; its exit code says why
+    child.stdin.on('error', () => undefined);
+    child.on('error', reject);
+    child.on('close', (code, signal) =>
+      code === 0
+        ? resolve(Buffer.concat(chunks))
+        : reject(
+            new Error(
+              `git ${args.join(' ')} failed (${signal ?? code}): ${Buffer.concat(errors).toString('utf-8').trim()}`,
+            ),
+          ),
+    );
+    child.stdin.end(input);
+  });
 }

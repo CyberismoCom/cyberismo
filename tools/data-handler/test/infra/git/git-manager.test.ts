@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { simpleGit } from 'simple-git';
 
 import { GitManager } from '../../../src/infra/git/git-manager.js';
+import { GitRepository } from '../../../src/infra/git/git-repository.js';
 
 /** Create a simpleGit instance with a test identity so tests work without global git config. */
 function testGit(dir: string) {
@@ -23,7 +24,17 @@ function testGit(dir: string) {
   });
 }
 
-describe('GitManager', () => {
+/** Remove a temporary folder; git may still be tidying it in the background. */
+function removeFolder(path: string) {
+  return rm(path, {
+    recursive: true,
+    force: true,
+    maxRetries: 5,
+    retryDelay: 100,
+  });
+}
+
+describe('GitManager', { timeout: 30_000 }, () => {
   let dir: string;
   let gm: GitManager;
 
@@ -42,7 +53,7 @@ describe('GitManager', () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    await rm(dir, { recursive: true, force: true });
+    await removeFolder(dir);
   });
 
   describe('initialize()', () => {
@@ -148,6 +159,78 @@ describe('GitManager', () => {
     });
   });
 
+  describe('commit() of the project alone', () => {
+    it('leaves changes staged outside the project out of the commit', async () => {
+      const git = testGit(dir);
+      await writeFile(join(dir, 'notes.txt'), 'notes');
+      await git.add('notes.txt');
+      await writeFile(join(dir, 'cardRoot', 'card.txt'), 'card');
+
+      const head = await gm.commit('Card');
+
+      expect(
+        (await git.raw(['show', '--name-only', '--format=', head!])).trim(),
+      ).toBe('cardRoot/card.txt');
+      // Still staged, for whoever staged it
+      expect((await git.raw(['diff', '--cached', '--name-only'])).trim()).toBe(
+        'notes.txt',
+      );
+    });
+
+    it('does not commit when only changes outside the project are staged', async () => {
+      const git = testGit(dir);
+      const before = (await git.revparse(['HEAD'])).trim();
+      await writeFile(join(dir, 'notes.txt'), 'notes');
+      await git.add('notes.txt');
+
+      expect(await gm.commit('Nothing')).toBeUndefined();
+      expect((await git.revparse(['HEAD'])).trim()).toBe(before);
+    });
+
+    it('commits a change to .cards alone, and a deleted folder', async () => {
+      const git = testGit(dir);
+      await writeFile(join(dir, 'cardRoot', 'card.txt'), 'card');
+      await gm.commit('Card');
+      await writeFile(
+        join(dir, '.cards', 'local', 'cardsConfig.json'),
+        '{"name": "changed"}',
+      );
+      expect(await gm.commit('Config')).toBeDefined();
+      await rm(join(dir, 'cardRoot'), { recursive: true });
+      const head = await gm.commit('Delete');
+
+      expect(
+        (await git.raw(['show', '--name-status', '--format=', head!])).trim(),
+      ).toBe('D\tcardRoot/card.txt');
+      expect(await gm.hasUncommittedChanges()).toBe(false);
+    });
+
+    it('commits only its own project in a repository that holds more', async () => {
+      const git = testGit(dir);
+      const project = join(dir, 'projects', 'one');
+      await mkdir(join(project, 'cardRoot'), { recursive: true });
+      await mkdir(join(dir, 'projects', 'two', 'cardRoot'), {
+        recursive: true,
+      });
+      await writeFile(join(dir, 'projects', 'two', 'cardRoot', 'b.txt'), 'b');
+      await git.add('projects/two');
+      await writeFile(join(project, 'cardRoot', 'a.txt'), 'a');
+      await mkdir(join(project, '.cards'), { recursive: true });
+      await writeFile(join(project, '.cards', 'c.json'), '{}');
+
+      const head = await new GitManager(project).commit('One');
+
+      expect(
+        (await git.raw(['show', '--name-only', '--format=', head!]))
+          .trim()
+          .split('\n'),
+      ).toEqual(['projects/one/.cards/c.json', 'projects/one/cardRoot/a.txt']);
+      expect((await git.raw(['diff', '--cached', '--name-only'])).trim()).toBe(
+        'projects/two/cardRoot/b.txt',
+      );
+    });
+  });
+
   describe('commit() with an author date', () => {
     it('records when the change was made', async () => {
       await writeFile(join(dir, 'cardRoot', 'file.txt'), 'content');
@@ -237,6 +320,163 @@ describe('GitManager', () => {
       await expect(gm.fastForward('side')).rejects.toThrow();
       expect((await git.revparse(['HEAD'])).trim()).toBe(main);
       expect(await gm.hasUncommittedChanges()).toBe(false);
+    });
+  });
+
+  describe('fastForward() with local changes', () => {
+    it('refuses, changing nothing, when it would overwrite a local change', async () => {
+      const git = testGit(dir);
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'base');
+      await gm.commit('Baseline');
+      const trunk = (await git.branch()).current;
+      const base = (await git.revparse(['HEAD'])).trim();
+      await git.checkoutLocalBranch('ahead');
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'ahead');
+      await gm.commit('Ahead');
+      await git.checkout(trunk);
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'local');
+
+      await expect(gm.fastForward('ahead')).rejects.toThrow();
+      expect((await git.revparse(['HEAD'])).trim()).toBe(base);
+      expect(await readFile(join(dir, 'cardRoot', 'file.txt'), 'utf-8')).toBe(
+        'local',
+      );
+    });
+  });
+
+  describe('refs that are also file names', () => {
+    it('takes the name as a ref', async () => {
+      const git = testGit(dir);
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'one');
+      await gm.commit('One');
+      const before = (await git.revparse(['HEAD'])).trim();
+      await git.raw(['branch', 'cardRoot']);
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'two');
+      await gm.commit('Two');
+
+      await gm.resetKeep('cardRoot');
+      expect((await git.revparse(['HEAD'])).trim()).toBe(before);
+    });
+  });
+
+  describe('rebuilding a branch on a detached head', () => {
+    let worktrees: string;
+    let worktree: string;
+    let base: string;
+    let wt: GitManager;
+
+    beforeEach(async () => {
+      // A tracked file keeps cardRoot when a checkout empties it
+      await writeFile(join(dir, 'cardRoot', 'base.txt'), 'base');
+      await writeFile(join(dir, 'README.md'), 'readme');
+      await testGit(dir).add('README.md');
+      await gm.commit('Baseline');
+      base = (await testGit(dir).revparse(['HEAD'])).trim();
+      worktrees = await mkdtemp(join(tmpdir(), 'git-manager-worktrees-'));
+      worktree = join(worktrees, 'one');
+      await new GitRepository(dir).addWorktree(worktree, 'changes', base);
+      wt = new GitManager(worktree);
+      await writeFile(join(worktree, 'cardRoot', 'first.txt'), 'first');
+      await wt.commit('First');
+    });
+
+    afterEach(async () => {
+      await removeFolder(worktrees);
+    });
+
+    it('commits on a detached head and moves the branch there', async () => {
+      const git = testGit(worktree);
+      const oldHead = (await git.revparse(['changes'])).trim();
+      await wt.checkoutDetached(base);
+      expect(await new GitRepository(worktree).currentBranch()).toBeUndefined();
+      await writeFile(join(worktree, 'cardRoot', 'rebuilt.txt'), 'rebuilt');
+      const rebuilt = (await wt.commit('Rebuilt'))!;
+      // The branch did not move with the commit
+      expect((await git.revparse(['changes'])).trim()).toBe(oldHead);
+
+      await wt.moveBranchHere('changes', oldHead);
+
+      expect((await git.revparse(['changes'])).trim()).toBe(rebuilt);
+      expect(await new GitRepository(worktree).currentBranch()).toBe('changes');
+      expect(await wt.hasUncommittedChanges()).toBe(false);
+      await expect(
+        readFile(join(worktree, 'cardRoot', 'first.txt'), 'utf-8'),
+      ).rejects.toThrow('ENOENT');
+      // Done already: nothing to do
+      await wt.moveBranchHere('changes', rebuilt);
+      expect((await git.revparse(['changes'])).trim()).toBe(rebuilt);
+    });
+
+    it('moves the branch only from where the caller expects', async () => {
+      const git = testGit(worktree);
+      const oldHead = (await git.revparse(['changes'])).trim();
+      await wt.checkoutDetached(base);
+      await writeFile(join(worktree, 'cardRoot', 'rebuilt.txt'), 'rebuilt');
+      await wt.commit('Rebuilt');
+
+      await expect(wt.moveBranchHere('changes', base)).rejects.toThrow();
+      expect((await git.revparse(['changes'])).trim()).toBe(oldHead);
+      expect(await new GitRepository(worktree).currentBranch()).toBeUndefined();
+
+      // A branch deleted meanwhile is not created again
+      await git.raw(['branch', '-D', 'changes']);
+      await expect(wt.moveBranchHere('changes', oldHead)).rejects.toThrow();
+      await expect(git.revparse(['--verify', 'changes'])).rejects.toThrow();
+    });
+
+    it('does not move a branch that another worktree checked out', async () => {
+      const git = testGit(worktree);
+      const oldHead = (await git.revparse(['changes'])).trim();
+      await wt.checkoutDetached(base);
+      await writeFile(join(worktree, 'cardRoot', 'rebuilt.txt'), 'rebuilt');
+      await wt.commit('Rebuilt');
+      // Nothing stops this while the branch is not checked out
+      await new GitRepository(dir).addWorktree(
+        join(worktrees, 'two'),
+        'changes',
+      );
+
+      await expect(wt.moveBranchHere('changes', oldHead)).rejects.toThrow(
+        'another worktree',
+      );
+      expect((await git.revparse(['changes'])).trim()).toBe(oldHead);
+    });
+
+    it('force-checks-out a branch, dropping a half-built state', async () => {
+      const git = testGit(worktree);
+      const oldHead = (await git.revparse(['changes'])).trim();
+      await wt.checkoutDetached(base);
+      await writeFile(join(worktree, 'cardRoot', 'rebuilt.txt'), 'rebuilt');
+      await wt.commit('Rebuilt');
+      // Half-built: changed, staged and untracked project files
+      await writeFile(join(worktree, 'cardRoot', 'base.txt'), 'changed');
+      await writeFile(join(worktree, 'cardRoot', 'staged.txt'), 'staged');
+      await git.add('cardRoot/staged.txt');
+      await mkdir(join(worktree, '.cards', 'local'), { recursive: true });
+      await writeFile(join(worktree, '.cards', 'local', 'new.json'), '{}');
+      // A change outside the project
+      await writeFile(join(worktree, 'README.md'), 'edited');
+
+      await wt.forceCheckout('changes');
+
+      expect(await new GitRepository(worktree).currentBranch()).toBe('changes');
+      expect((await git.revparse(['HEAD'])).trim()).toBe(oldHead);
+      expect(await wt.hasUncommittedChanges()).toBe(false);
+      expect(
+        await readFile(join(worktree, 'cardRoot', 'base.txt'), 'utf-8'),
+      ).toBe('base');
+      for (const gone of [
+        'cardRoot/rebuilt.txt',
+        'cardRoot/staged.txt',
+        '.cards/local/new.json',
+      ]) {
+        await expect(readFile(join(worktree, gone), 'utf-8')).rejects.toThrow(
+          'ENOENT',
+        );
+      }
+      expect(await readFile(join(worktree, 'README.md'), 'utf-8')).toBe(
+        'edited',
+      );
     });
   });
 
@@ -433,8 +673,72 @@ describe('GitManager', () => {
           ).trim(),
         ).toBe(`origin/${branch}`);
       } finally {
-        await rm(origin, { recursive: true, force: true });
+        await removeFolder(origin);
       }
+    });
+  });
+
+  describe('pushBranch()', () => {
+    let origin: string;
+    let remote: ReturnType<typeof simpleGit>;
+
+    beforeEach(async () => {
+      origin = await mkdtemp(join(tmpdir(), 'git-manager-origin-'));
+      await simpleGit(origin).init(true);
+      remote = simpleGit(origin);
+      await gm.setRemoteUrl(origin);
+    });
+
+    afterEach(async () => {
+      await removeFolder(origin);
+    });
+
+    it('pushes a branch that is not checked out, setting no upstream', async () => {
+      const git = testGit(dir);
+      await git.raw(['branch', 'changes']);
+
+      await gm.pushBranch('changes', { forceWithLease: '' });
+
+      expect((await remote.revparse(['changes'])).trim()).toBe(
+        (await git.revparse(['changes'])).trim(),
+      );
+      expect(
+        await git.raw(['config', '--get-regexp', '^branch\\.']).catch(() => ''),
+      ).toBe('');
+      // '' means the remote branch must not exist yet
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'file');
+      await gm.commit('File');
+      await git.raw(['branch', '-f', 'changes']);
+      await expect(
+        gm.pushBranch('changes', { forceWithLease: '' }),
+      ).rejects.toThrow();
+    });
+
+    it('pushes a rewritten branch only when the lease holds', async () => {
+      const git = testGit(dir);
+      await git.raw(['branch', 'changes']);
+      const base = (await git.revparse(['changes'])).trim();
+      await git.checkout('changes');
+      await writeFile(join(dir, 'cardRoot', 'one.txt'), 'one');
+      const pushed = (await gm.commit('One'))!;
+      await gm.pushBranch('changes');
+      expect((await remote.revparse(['changes'])).trim()).toBe(pushed);
+
+      // Rewrite the branch: the same base, another commit
+      await gm.resetKeep(base);
+      // The reset took the folder away with its only file
+      await mkdir(join(dir, 'cardRoot'));
+      await writeFile(join(dir, 'cardRoot', 'two.txt'), 'two');
+      const rewritten = (await gm.commit('Two'))!;
+
+      await expect(gm.pushBranch('changes')).rejects.toThrow();
+      await expect(
+        gm.pushBranch('changes', { forceWithLease: base }),
+      ).rejects.toThrow();
+      expect((await remote.revparse(['changes'])).trim()).toBe(pushed);
+
+      await gm.pushBranch('changes', { forceWithLease: pushed });
+      expect((await remote.revparse(['changes'])).trim()).toBe(rewritten);
     });
   });
 });

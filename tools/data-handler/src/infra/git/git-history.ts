@@ -1,8 +1,15 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { spawn } from 'node:child_process';
-import { BOT_IDENTITY, createGit, gitTimeout } from './git-config.js';
+import {
+  BOT_IDENTITY,
+  CONTENT_PATHS,
+  createGit,
+  gitTimeout,
+  gitWithInput,
+  pathInRepo,
+  toGitPath,
+} from './git-config.js';
 
 /** A file that differs between two commits, relative to the project. */
 export interface ChangedFile {
@@ -23,7 +30,10 @@ export interface CommitInfo {
   subject: string;
   /** Trailers by key; when a key repeats, the last value. */
   trailers: Record<string, string>;
-  /** Project content files the commit changed, relative to the project. */
+  /**
+   * Project content files the commit changed, relative to the project. A
+   * moved file is listed at both its old and its new path.
+   */
   files: string[];
 }
 
@@ -35,17 +45,18 @@ export interface TreeEntry {
   oid: string;
 }
 
-// Project folders that hold content. Everything else is outside a project's
-// history as far as the app is concerned.
-const CONTENT_PATHS = ['cardRoot', '.cards'];
+// A full object id: SHA-1 or SHA-256.
+const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /**
  * Read-only queries of a project's git history: commits, the files they hold
  * and how they differ. Paths in and out are relative to the project folder,
- * which may be a subfolder of its repository, or of a worktree of it.
+ * which may be a subfolder of its repository, or of a worktree of it. Paths
+ * given may use the platform's separator; paths returned use '/'.
  */
 export class GitHistory {
   private git: ReturnType<typeof createGit>;
+  private prefix?: Promise<string>;
 
   constructor(private readonly projectPath: string) {
     this.git = createGit({
@@ -65,7 +76,13 @@ export class GitHistory {
    * Throws if the ref does not exist.
    */
   async resolveRef(ref: string): Promise<string> {
-    return (await this.git.revparse(['--verify', `${ref}^{commit}`])).trim();
+    return (
+      await this.git.revparse([
+        '--verify',
+        '--end-of-options',
+        `${ref}^{commit}`,
+      ])
+    ).trim();
   }
 
   /**
@@ -81,9 +98,9 @@ export class GitHistory {
     const count = await this.git.raw([
       'rev-list',
       '--count',
+      '--end-of-options',
       ancestor,
-      '--not',
-      descendant,
+      `^${descendant}`,
       '--',
     ]);
     return Number(count.trim()) === 0;
@@ -95,7 +112,9 @@ export class GitHistory {
    */
   async mergeBase(a: string, b: string): Promise<string | undefined> {
     // Exits without a message when there is no common ancestor
-    const base = (await this.git.raw(['merge-base', a, b])).trim();
+    const base = (
+      await this.git.raw(['merge-base', '--end-of-options', a, b])
+    ).trim();
     return base === '' ? undefined : base;
   }
 
@@ -110,6 +129,7 @@ export class GitHistory {
       '-M',
       '-z',
       '--relative',
+      '--end-of-options',
       from,
       to,
       '--',
@@ -148,26 +168,25 @@ export class GitHistory {
    * Content of a project file at a commit, as bytes: for attachments.
    * @param ref Commit to read from.
    * @param path Path relative to the project folder.
-   * @returns the content, or null if the file does not exist at that commit.
-   *   Throws if the commit does not exist.
+   * @returns the content as stored, without conversions; null if no file
+   *   exists at that path at that commit, such as for a folder. Throws if the
+   *   commit does not exist.
    */
   async readFileBytes(ref: string, path: string): Promise<Buffer | null> {
-    try {
-      // './' resolves the path against the project folder, not the repo root.
-      // 'git show' gives a blob as it is stored, without conversions.
-      return await this.git.showBuffer([`${ref}:./${path}`]);
-    } catch {
+    const [bytes] = await this.readBlobs([await this.specOf(ref, path)]);
+    if (bytes === null) {
       // A missing commit is the caller's mistake, not a missing file
       await this.resolveRef(ref);
-      return null;
     }
+    return bytes;
   }
 
   /**
    * Contents of many project files at commits, read by one git process.
    * @param files Commit and project-relative path of each file to read.
    * @returns each file's content in the same order; null for a file that
-   *   does not exist at that commit, or a commit that does not exist.
+   *   does not exist at that commit, a path that is not a file, or a commit
+   *   that does not exist.
    */
   async readFiles(
     files: { ref: string; path: string }[],
@@ -175,28 +194,29 @@ export class GitHistory {
     if (files.length === 0) {
       return [];
     }
-    // 'cat-file --batch' takes paths from the repository root
-    const prefix = await this.pathInRepo();
-    const specs = files.map(
-      ({ ref, path }) => `${ref}:${prefix ? `${prefix}/` : ''}${path}\n`,
+    const specs = await Promise.all(
+      files.map(({ ref, path }) => this.specOf(ref, path)),
     );
-    const output = await this.batch(['cat-file', '--batch'], specs.join(''));
-    // Each answer is '<oid> <type> <size>\n<content>\n' or '<spec> missing\n'
-    const contents: (string | null)[] = [];
-    let offset = 0;
-    for (let i = 0; i < files.length; i++) {
-      const lineEnd = output.indexOf(0x0a, offset);
-      const header = output.toString('utf-8', offset, lineEnd);
-      offset = lineEnd + 1;
-      if (header.endsWith(' missing') || header.endsWith(' ambiguous')) {
-        contents.push(null);
-        continue;
-      }
-      const size = Number(header.split(' ')[2]);
-      contents.push(output.toString('utf-8', offset, offset + size));
-      offset += size + 1;
+    return (await this.readBlobs(specs)).map((bytes) =>
+      bytes === null ? null : bytes.toString('utf-8'),
+    );
+  }
+
+  /**
+   * Bytes of a blob, by its object id: for attachment content kept outside
+   * any commit, or listed by listTree().
+   * @param oid Full object id of the blob.
+   * @returns the content as stored. Throws if there is no blob with that id.
+   */
+  async readBlob(oid: string): Promise<Buffer> {
+    if (!OBJECT_ID.test(oid)) {
+      throw new Error(`Not an object id: '${oid}'`);
     }
-    return contents;
+    const [bytes] = await this.readBlobs([oid]);
+    if (bytes === null) {
+      throw new Error(`No blob '${oid}' in the repository`);
+    }
+    return bytes;
   }
 
   /**
@@ -208,14 +228,24 @@ export class GitHistory {
   async log(from: string, to: string): Promise<CommitInfo[]> {
     const fieldSep = '\x1f';
     const recordSep = '\x1e';
+    const trailerSep = '\x1d';
+    const keySep = '\x1c';
     const output = await this.git.raw([
       'log',
-      `--format=%x1e%H%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%(trailers:only,unfold)%x1f`,
+      // Git separates the trailers itself, so a trailer written 'Key:value'
+      // is read like 'Key: value'
+      `--format=%x1e%H%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%(trailers:only,unfold,separator=%x1d,key_value_separator=%x1c)%x1f`,
+      // Names as they are, not quoted as core.quotePath says
+      '-z',
       '--name-only',
+      // Both paths of a move, whatever diff.renames says
+      '--no-renames',
+      // Signature checks, if log.showSignature is set, would go in the output
+      '--no-show-signature',
       '--relative',
+      '--end-of-options',
       to,
-      '--not',
-      from,
+      `^${from}`,
       '--',
       ...CONTENT_PATHS,
     ]);
@@ -226,16 +256,20 @@ export class GitHistory {
         const [hash, name, email, date, subject, trailerBlock, fileBlock] =
           record.split(fieldSep);
         const trailers: Record<string, string> = {};
-        for (const line of (trailerBlock ?? '').split('\n')) {
-          const separator = line.indexOf(': ');
+        for (const trailer of (trailerBlock ?? '').split(trailerSep)) {
+          const separator = trailer.indexOf(keySep);
           if (separator > 0) {
-            trailers[line.slice(0, separator)] = line.slice(separator + 2);
+            trailers[trailer.slice(0, separator)] = trailer.slice(
+              separator + 1,
+            );
           }
         }
+        // The names follow the header after a NUL and a line break, each
+        // name ending in a NUL
         const files = (fileBlock ?? '')
-          .split('\n')
-          .map((line) => line.trim())
-          .filter((line) => line !== '');
+          .replace(/^[\0\n]+/, '')
+          .split('\0')
+          .filter((file) => file !== '');
         return {
           hash,
           author: { name, email },
@@ -257,9 +291,10 @@ export class GitHistory {
       'ls-tree',
       '-r',
       '-z',
+      '--end-of-options',
       ref,
       '--',
-      ...paths,
+      ...paths.map((path) => toGitPath(path)),
     ]);
     return output
       .split('\0')
@@ -274,40 +309,42 @@ export class GitHistory {
       });
   }
 
-  /**
-   * Path of the project folder inside its repository: '' when the project is
-   * the repository root. A worktree holds the project at the same path.
-   */
-  private async pathInRepo(): Promise<string> {
-    const prefix = (await this.git.revparse(['--show-prefix'])).trim();
-    return prefix.replace(/\/$/, '');
+  // A 'cat-file --batch' name of a project file at a commit. The batch
+  // takes paths from the repository root.
+  private async specOf(ref: string, path: string): Promise<string> {
+    if (/[\n\r]/.test(ref + path)) {
+      // The batch reads one name per line
+      throw new Error('A ref or path must not contain a line break');
+    }
+    this.prefix ??= pathInRepo(this.git);
+    const prefix = await this.prefix;
+    return `${ref}:${prefix ? `${prefix}/` : ''}${toGitPath(path)}`;
   }
 
-  // Runs a git command that reads its input from stdin, which simple-git
-  // cannot give, and returns its output as bytes.
-  private batch(args: string[], input: string): Promise<Buffer> {
-    return new Promise<Buffer>((resolve, reject) => {
-      const child = spawn('git', ['-c', 'core.longpaths=true', ...args], {
-        cwd: this.projectPath,
-        timeout: gitTimeout(),
-      });
-      const chunks: Buffer[] = [];
-      const errors: Buffer[] = [];
-      child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
-      child.stderr.on('data', (chunk: Buffer) => errors.push(chunk));
-      // Git may exit before it has read all input; its exit code says why
-      child.stdin.on('error', () => undefined);
-      child.on('error', reject);
-      child.on('close', (code, signal) =>
-        code === 0
-          ? resolve(Buffer.concat(chunks))
-          : reject(
-              new Error(
-                `git ${args.join(' ')} failed (${signal ?? code}): ${Buffer.concat(errors).toString('utf-8').trim()}`,
-              ),
-            ),
-      );
-      child.stdin.end(input);
-    });
+  // Reads blobs by name with one git process: null for a name that does not
+  // resolve, or resolves to something other than a blob, such as a folder.
+  private async readBlobs(specs: string[]): Promise<(Buffer | null)[]> {
+    const output = await gitWithInput(
+      this.projectPath,
+      ['cat-file', '--batch'],
+      specs.map((spec) => `${spec}\n`).join(''),
+    );
+    // Each answer is '<oid> <type> <size>\n<content>\n' or '<spec> missing\n'
+    const contents: (Buffer | null)[] = [];
+    let offset = 0;
+    for (let i = 0; i < specs.length; i++) {
+      const lineEnd = output.indexOf(0x0a, offset);
+      const header = output.toString('utf-8', offset, lineEnd);
+      offset = lineEnd + 1;
+      if (header.endsWith(' missing') || header.endsWith(' ambiguous')) {
+        contents.push(null);
+        continue;
+      }
+      const [, type, size] = header.split(' ');
+      const end = offset + Number(size);
+      contents.push(type === 'blob' ? output.subarray(offset, end) : null);
+      offset = end + 1;
+    }
+    return contents;
   }
 }

@@ -3,8 +3,22 @@
 
 import { realpath } from 'node:fs/promises';
 import { resolve as resolvePath } from 'node:path';
-import { BOT_IDENTITY, createGit, gitTimeout } from './git-config.js';
+import semver from 'semver';
+import {
+  BOT_IDENTITY,
+  CONTENT_PATHS,
+  createGit,
+  gitTimeout,
+  gitWithInput,
+  pathInRepo,
+} from './git-config.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
+
+/**
+ * Oldest git that changesets work with: 'worktree list --porcelain -z' came
+ * in 2.36.
+ */
+export const MIN_GIT_VERSION = '2.36.0';
 
 /** A git worktree of the repository. */
 export interface WorktreeInfo {
@@ -33,6 +47,10 @@ export class GitRepository {
   private git: ReturnType<typeof createGit>;
   private logger = getChildLogger({ module: 'GitRepository' });
 
+  /**
+   * @param projectPath Project folder: the repository root, or a folder in
+   *   it, or the same folder in a worktree of it.
+   */
   constructor(private readonly projectPath: string) {
     this.git = createGit({
       baseDir: projectPath,
@@ -46,8 +64,7 @@ export class GitRepository {
    * the repository root. A worktree holds the project at the same path.
    */
   async pathInRepo(): Promise<string> {
-    const prefix = (await this.git.revparse(['--show-prefix'])).trim();
-    return prefix.replace(/\/$/, '');
+    return pathInRepo(this.git);
   }
 
   /**
@@ -60,47 +77,76 @@ export class GitRepository {
   }
 
   /**
-   * Whether the repository ignores the project's content, that is, the
-   * project only sits inside someone else's repository.
+   * Whether the repository ignores any of the project's content folders, that
+   * is, the project only sits inside someone else's repository. Throws if
+   * the project is not in a git repository at all.
    */
   async isIgnored(): Promise<boolean> {
-    // Prints the path when ignored; exits 1 without a message when not
-    const output = await this.git
-      .raw(['check-ignore', 'cardRoot'])
-      .catch(() => '');
+    // Prints the ignored paths. Exits 1 without a message when none is
+    // ignored, which simple-git does not treat as a failure; fails with a
+    // message outside a repository.
+    const output = await this.git.raw([
+      'check-ignore',
+      '--',
+      ...CONTENT_PATHS,
+      // Not printed for '.cards' when only this is ignored
+      '.cards/local',
+    ]);
     return output.trim() !== '';
   }
 
   /**
-   * Check out a branch into a new worktree.
+   * The folder of the repository, or of the worktree, that the project is
+   * in. Links are resolved, so the path can be compared.
+   */
+  async showToplevel(): Promise<string> {
+    const top = (await this.git.revparse(['--show-toplevel'])).trim();
+    return realpath(resolvePath(top));
+  }
+
+  /**
+   * Branch checked out where the project is.
+   * @returns the branch without 'refs/heads/'; undefined when HEAD is
+   *   detached.
+   */
+  async currentBranch(): Promise<string | undefined> {
+    // Exits 1 without a message when detached
+    const ref = (
+      await this.git.raw(['symbolic-ref', '--quiet', 'HEAD'])
+    ).trim();
+    return ref.startsWith('refs/heads/')
+      ? ref.slice('refs/heads/'.length)
+      : undefined;
+  }
+
+  /**
+   * Check out a branch into a new worktree. Every file of the repository is
+   * checked out; a project in a subfolder of the repository is at the same
+   * subfolder of the worktree.
    * @param path Folder for the worktree; must not exist or must be empty.
    * @param branch Branch to check out.
    * @param startPoint Commit to create the branch at; omit to check out an
    *   existing branch. A branch that exists already is not replaced.
-   * @param only Repository-relative folder to check out alone (a sparse
-   *   checkout), such as the project folder; '' or omitted checks out every
-   *   file.
    */
   async addWorktree(
     path: string,
     branch: string,
     startPoint?: string,
-    only?: string,
   ): Promise<void> {
-    this.logger.info({ path, branch, startPoint, only }, 'Adding worktree');
-    const target = startPoint
-      ? ['-b', branch, path, startPoint]
-      : [path, branch];
-    if (!only) {
-      await this.git.raw(['worktree', 'add', ...target]);
-      return;
-    }
-    await this.git.raw(['worktree', 'add', '--no-checkout', ...target]);
-    // The sparse settings are the worktree's own: the main checkout keeps
-    // every file
-    const worktree = createGit({ baseDir: path, timeout: gitTimeout() });
-    await worktree.raw(['sparse-checkout', 'set', '--cone', '--', only]);
-    await worktree.raw(['checkout']);
+    this.logger.info({ path, branch, startPoint }, 'Adding worktree');
+    await this.git.raw(
+      startPoint
+        ? [
+            'worktree',
+            'add',
+            '-b',
+            branch,
+            '--end-of-options',
+            path,
+            startPoint,
+          ]
+        : ['worktree', 'add', '--end-of-options', path, branch],
+    );
   }
 
   /**
@@ -114,6 +160,7 @@ export class GitRepository {
       'worktree',
       'remove',
       ...(force ? ['--force'] : []),
+      '--end-of-options',
       path,
     ]);
   }
@@ -180,6 +227,7 @@ export class GitRepository {
     this.logger.debug({ ref, target, expected }, 'Updating ref');
     await this.git.raw([
       'update-ref',
+      '--end-of-options',
       ref,
       target,
       ...(expected === undefined ? [] : [expected]),
@@ -197,6 +245,7 @@ export class GitRepository {
     await this.git.raw([
       'update-ref',
       '-d',
+      '--end-of-options',
       ref,
       ...(expected === undefined ? [] : [expected]),
     ]);
@@ -211,6 +260,7 @@ export class GitRepository {
     const output = await this.git.raw([
       'for-each-ref',
       '--format=%(objectname) %(refname)',
+      '--end-of-options',
       prefix,
     ]);
     return output
@@ -222,11 +272,54 @@ export class GitRepository {
       });
   }
 
+  /**
+   * Store bytes in the repository as a blob, as they are, without the
+   * conversions that git applies to files. Nothing refers to the blob, so
+   * git may prune it after 'gc.pruneExpire' (two weeks by default) unless a
+   * ref or a commit comes to hold it.
+   * @param bytes Content to store.
+   * @returns the blob's object id.
+   */
+  async writeBlob(bytes: Buffer): Promise<string> {
+    const output = await gitWithInput(
+      this.projectPath,
+      ['hash-object', '-w', '--no-filters', '--stdin'],
+      bytes,
+    );
+    return output.toString('utf-8').trim();
+  }
+
   /** The installed git's version, e.g. '2.54.0'. */
   static async gitVersion(): Promise<string> {
     const output = await createGit({ timeout: gitTimeout() }).raw([
       '--version',
     ]);
-    return output.match(/(\d+\.\d+\.\d+)/)?.[1] ?? '0.0.0';
+    return GitRepository.parseVersion(output);
+  }
+
+  /**
+   * The installed git's version, and whether it is at least MIN_GIT_VERSION.
+   */
+  static async checkGitVersion(): Promise<{
+    version: string;
+    supported: boolean;
+  }> {
+    const version = await GitRepository.gitVersion();
+    return { version, supported: GitRepository.isSupportedVersion(version) };
+  }
+
+  /**
+   * Whether a git version is at least MIN_GIT_VERSION.
+   * @param version Version such as '2.36.0'.
+   */
+  static isSupportedVersion(version: string): boolean {
+    return semver.gte(GitRepository.parseVersion(version), MIN_GIT_VERSION);
+  }
+
+  // The version number in 'git version 2.39.5 (Apple Git-154)',
+  // 'git version 2.45.1.windows.1' or '2.36'; '0.0.0' when there is none.
+  private static parseVersion(text: string): string {
+    const match = text.match(/(\d+)\.(\d+)(?:\.(\d+))?/);
+    return match ? `${match[1]}.${match[2]}.${match[3] ?? 0}` : '0.0.0';
   }
 }

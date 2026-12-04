@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import semver from 'semver';
-import { BOT_IDENTITY, createGit, gitTimeout } from './git-config.js';
+import {
+  BOT_IDENTITY,
+  CONTENT_PATHS,
+  createGit,
+  gitTimeout,
+} from './git-config.js';
+import { GitRepository } from './git-repository.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { stripTagPrefix, versionToTag } from '../../shared/utils/version.js';
 import type { CommitIdentity } from '../tx/tx-record.js';
@@ -14,7 +20,7 @@ export class GitManager {
   private git: ReturnType<typeof createGit>;
   private logger = getChildLogger({ module: 'GitManager' });
 
-  constructor(projectPath: string) {
+  constructor(private readonly projectPath: string) {
     this.git = createGit({
       baseDir: projectPath,
       timeout: gitTimeout(),
@@ -43,7 +49,8 @@ export class GitManager {
   }
 
   /**
-   * Commit current changes (cardRoot + .cards).
+   * Commit current changes (cardRoot + .cards). Only these are committed:
+   * changes that something else staged outside them stay staged.
    * @param message Commit message.
    * @param identity Author; unset lets git resolve it.
    * @param trailers Git trailers, each value put on one line.
@@ -59,12 +66,22 @@ export class GitManager {
   ): Promise<string | undefined> {
     // Stage only the directories we care about
     this.logger.debug('Staging changes');
-    await this.git.add(['cardRoot', '.cards']);
+    await this.git.add(CONTENT_PATHS);
 
     // Check if there's anything to commit. Not status().staged: it leaves
     // out renames, so a write that only moved files would go uncommitted.
-    const staged = (await this.git.diff(['--cached', '--name-only']))
-      .split('\n')
+    const staged = (
+      await this.git.raw([
+        'diff',
+        '--cached',
+        '--name-only',
+        '-z',
+        '--relative',
+        '--',
+        ...CONTENT_PATHS,
+      ])
+    )
+      .split('\0')
       .filter((line) => line !== '');
     if (staged.length === 0) {
       this.logger.debug('Nothing to commit, skipping');
@@ -75,22 +92,29 @@ export class GitManager {
       { message, stagedFiles: staged.length },
       'Committing changes',
     );
-    const commitOpts: Record<string, string> = {};
-    if (identity) {
-      commitOpts['--author'] = `${identity.name} <${identity.email}>`;
-    }
-    if (options.authorDate) {
-      commitOpts['--date'] = options.authorDate.toISOString();
-    }
+    const args = ['commit', '-m', message];
     const trailerBlock = Object.entries(trailers)
       .map(([key, value]) => [key, value.replace(LINE_BREAKING, ' ').trim()])
       .filter(([, value]) => value !== '')
       .map(([key, value]) => `${key}: ${value}`)
       .join('\n');
-    // simple-git passes each array item as its own -m (i.e. paragraph)
-    const fullMessage = trailerBlock ? [message, trailerBlock] : message;
-    await this.git.commit(fullMessage, undefined, commitOpts);
-    // simple-git reports an abbreviated SHA.
+    if (trailerBlock) {
+      // Each -m is a paragraph: trailers are the last one
+      args.push('-m', trailerBlock);
+    }
+    if (identity) {
+      args.push(`--author=${identity.name} <${identity.email}>`);
+    }
+    if (options.authorDate) {
+      args.push(`--date=${options.authorDate.toISOString()}`);
+    }
+    // With paths, git commits those paths alone and leaves the rest of the
+    // index as it is. Each path must name something git knows, so only those
+    // with changes are given.
+    const paths = CONTENT_PATHS.filter((path) =>
+      staged.some((file) => file.startsWith(`${path}/`)),
+    );
+    await this.git.raw([...args, '--', ...paths]);
     return (await this.git.revparse(['HEAD'])).trim();
   }
 
@@ -99,12 +123,12 @@ export class GitManager {
     this.logger.info('Rollback starting');
     // Restore modified tracked files (ignore errors if paths have no tracked content)
     try {
-      await this.git.checkout(['--', 'cardRoot', '.cards']);
+      await this.git.checkout(['--', ...CONTENT_PATHS]);
     } catch {
       this.logger.debug('No tracked files to restore');
     }
     // Remove new untracked files created during the failed write
-    await this.git.clean('f', ['-d', 'cardRoot', '.cards']);
+    await this.git.clean('f', ['-d', ...CONTENT_PATHS]);
     this.logger.info('Rollback completed');
   }
 
@@ -116,7 +140,7 @@ export class GitManager {
    */
   async resetKeep(ref: string): Promise<void> {
     this.logger.info({ ref }, 'Resetting');
-    await this.git.raw(['reset', '--keep', ref]);
+    await this.git.raw(['reset', '--keep', '--end-of-options', ref, '--']);
   }
 
   /**
@@ -129,8 +153,78 @@ export class GitManager {
    */
   async fastForward(ref: string): Promise<string> {
     this.logger.info({ ref }, 'Fast-forwarding');
-    await this.git.raw(['merge', '--ff-only', '--no-stat', ref]);
+    await this.git.raw([
+      'merge',
+      '--ff-only',
+      '--no-stat',
+      '--end-of-options',
+      ref,
+    ]);
     return (await this.git.revparse(['HEAD'])).trim();
+  }
+
+  /**
+   * Check out a commit without a branch (a detached HEAD), so that commits
+   * made next move no branch. Refused, with nothing changed, when a local
+   * change would be overwritten.
+   * @param ref Commit to check out.
+   */
+  async checkoutDetached(ref: string): Promise<void> {
+    this.logger.info({ ref }, 'Checking out detached');
+    await this.git.raw(['checkout', '--detach', '--end-of-options', ref, '--']);
+  }
+
+  /**
+   * Point a branch at the commit checked out here, and check the branch out.
+   * The files do not change. The branch is moved only from where the caller
+   * expects it, so a branch that moved, or was deleted, in the meantime is
+   * neither lost nor created again; nor is a branch that another worktree
+   * has checked out moved under it.
+   * @param branch Branch to move, without 'refs/heads/'.
+   * @param expected Commit the branch must point at now.
+   */
+  async moveBranchHere(branch: string, expected: string): Promise<void> {
+    const head = (await this.git.revparse(['HEAD'])).trim();
+    this.logger.info({ branch, head, expected }, 'Moving branch here');
+    const repository = new GitRepository(this.projectPath);
+    if ((await repository.currentBranch()) === branch && head === expected) {
+      // Already here
+      return;
+    }
+    const elsewhere = (await repository.listWorktrees()).some(
+      (worktree) => worktree.branch === branch,
+    );
+    if (elsewhere) {
+      throw new Error(
+        `Cannot move branch '${branch}': it is checked out in another worktree`,
+      );
+    }
+    await this.git.raw([
+      'update-ref',
+      '-m',
+      'Move branch to a rebuilt head',
+      '--end-of-options',
+      `refs/heads/${branch}`,
+      head,
+      expected,
+    ]);
+    // The branch now points at HEAD: this only attaches HEAD to it
+    await this.git.raw(['checkout', '--end-of-options', branch, '--']);
+  }
+
+  /**
+   * Check out a branch, dropping every change to cardRoot and .cards that is
+   * not committed, staged or not, and the commits made on a detached HEAD.
+   * Changes outside the project are kept; the checkout is refused if one of
+   * them would be overwritten, with the project's changes already dropped.
+   * @param branch Branch to check out.
+   */
+  async forceCheckout(branch: string): Promise<void> {
+    this.logger.info({ branch }, 'Checking out, dropping changes');
+    // Not 'checkout -f': it would also drop changes outside the project
+    await this.git.raw(['reset', '--quiet', '--', ...CONTENT_PATHS]);
+    await this.rollback();
+    await this.git.raw(['checkout', '--end-of-options', branch, '--']);
   }
 
   /** List all version tags (v*) sorted by version descending. */
@@ -235,6 +329,37 @@ export class GitManager {
       args.push('--follow-tags');
     }
     await this.git.push(args);
+  }
+
+  /**
+   * Push a branch to the branch of the same name on a remote. The local
+   * branch need not be checked out, and no upstream is set.
+   * @param branch Branch to push, without 'refs/heads/'.
+   * @param options `remote` to push to, 'origin' by default.
+   *   `forceWithLease`: replace the remote branch even when the push is not
+   *   a fast-forward, as long as the remote branch is at this commit; ''
+   *   means it must not exist. Without it, only a fast-forward is pushed.
+   */
+  async pushBranch(
+    branch: string,
+    options: { remote?: string; forceWithLease?: string } = {},
+  ): Promise<void> {
+    const remote = options.remote ?? GitManager.DEFAULT_REMOTE;
+    const ref = `refs/heads/${branch}`;
+    this.logger.debug({ remote, branch }, 'Pushing branch to remote');
+    const lease =
+      options.forceWithLease === undefined
+        ? []
+        : [`--force-with-lease=${ref}:${options.forceWithLease}`];
+    // '--progress' as in push()
+    await this.git.raw([
+      'push',
+      '--progress',
+      ...lease,
+      '--end-of-options',
+      remote,
+      `${ref}:${ref}`,
+    ]);
   }
 
   /**
