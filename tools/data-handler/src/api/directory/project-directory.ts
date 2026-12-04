@@ -29,9 +29,9 @@ export interface OpenOptions {
  * A set of projects, each opened by its prefix. Handles it gives are the
  * actor's; the directory holds what they work on and disposes it.
  *
- * A wrapper of a directory must forward `options` of `open`, and
- * `changeSets`: both are optional, so the compiler does not say when one is
- * dropped.
+ * A wrapper of a directory must forward `options` of `open`, `changeSets`
+ * and `dispose`: they are optional, so the compiler does not say when one
+ * is dropped.
  */
 export interface ProjectDirectory {
   /** The projects in the directory. */
@@ -112,4 +112,12 @@ export interface ProjectDirectory {
    * @throws the reopen's error if the project fails to reopen.
    */
   replace(prefix: string): Promise<void>;
+
+  /**
+   * Lets go of what the directory holds: the checkouts of its changesets,
+   * then those of its projects, once their reads and writes have ended.
+   * Handles over them are refused from then on. Absent: the directory holds
+   * nothing to let go of.
+   */
+  dispose?(): Promise<void>;
 }

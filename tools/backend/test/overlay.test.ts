@@ -253,6 +253,10 @@ describe('writableProjects', () => {
     expect(
       writableProjects({ ...directory, changeSets: undefined }).changeSets,
     ).toBeUndefined();
+    const dispose = vi.fn(async () => {});
+    await writableProjects({ ...directory, dispose }).dispose!();
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(writableProjects(directory).dispose).toBeUndefined();
   });
 
   it('hides everything when the whole instance is read-only', async () => {

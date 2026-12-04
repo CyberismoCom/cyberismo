@@ -39,6 +39,7 @@ import {
   ChangeSetsUnavailableError,
   ChangeSetUnrecordedError,
   DHValidationError,
+  WorkspaceDisposedError,
 } from '../../../src/shared/exceptions/index.js';
 import { Checkout } from '../../../src/state/checkout/checkout.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
@@ -763,6 +764,26 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     await localFolder(root, { changeSets: { dir } });
 
     expect(await branches(project)).toContain('cyberismo/changesets/orphan00');
+  });
+
+  it('closes the changesets and the projects when the folder is disposed', async () => {
+    const { directory, changeSets } = await demo();
+    const { id } = await changeSets.start('Disposed');
+    const ws = await directory.open('demo', ann, identity, { target: id });
+    const main = await directory.open('demo', ann, identity);
+    const closed: string[] = [];
+    changeSets.subscribe(
+      (event) => event.action === 'closed' && closed.push(event.id),
+    );
+
+    await directory.dispose!();
+
+    expect(checkoutOf(ws).disposed).toBe(true);
+    expect(checkoutOf(main).disposed).toBe(true);
+    expect(closed).toEqual([id]);
+    await expect(
+      directory.open('demo', ann, identity, { target: id }),
+    ).rejects.toThrow(WorkspaceDisposedError);
   });
 
   it('closes the changesets of a project before reloading it', async () => {

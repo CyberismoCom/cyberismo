@@ -2,18 +2,29 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Checkout } from '../../state/checkout/checkout.js';
+import { WorkspaceDisposedError } from '../../shared/exceptions/index.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 
-/** How many changeset checkouts a pool keeps open. */
+/** How many changeset checkouts a pool keeps open, and for how long. */
 export interface ChangeSetPoolOptions {
   /** How many to keep open; one in use stays open beyond it. */
   maxOpen: number;
+  /**
+   * How long a checkout counts as in use after it was handed out, in
+   * milliseconds; 10 seconds by default.
+   */
+  graceMs?: number;
+  /**
+   * How long a checkout that nothing uses stays open, in milliseconds; 15
+   * minutes by default.
+   */
+  idleMs?: number;
 }
 
-// How long a checkout counts as in use after it was handed out
 const GRACE_MS = 10_000;
-// How long an unused checkout stays open
 const IDLE_MS = 15 * 60_000;
+// Unused checkouts are looked for this often, or at the idle time if it is
+// shorter.
 const SWEEP_MS = 60_000;
 
 interface Entry {
@@ -36,19 +47,29 @@ export class ChangeSetPool {
   private readonly closing = new Map<string, () => Error>();
   private readonly closedListeners = new Set<(key: string) => void>();
   private timer?: ReturnType<typeof setInterval>;
+  private disposed = false;
+  private readonly graceMs: number;
+  private readonly idleMs: number;
   private readonly logger = getChildLogger({ module: 'ChangeSetPool' });
 
-  constructor(private readonly options: ChangeSetPoolOptions) {}
+  constructor(private readonly options: ChangeSetPoolOptions) {
+    this.graceMs = options.graceMs ?? GRACE_MS;
+    this.idleMs = options.idleMs ?? IDLE_MS;
+  }
 
   /**
    * The open checkout under `key`, opened with `open` if there is none.
    * @param key `<commonDir>#<pathInRepo>#<id>`.
    * @param open Opens the checkout.
+   * @throws WorkspaceDisposedError once the pool is disposed.
    */
   public async acquire(
     key: string,
     open: () => Promise<Checkout>,
   ): Promise<Checkout> {
+    if (this.disposed) {
+      throw new WorkspaceDisposedError('The changesets have been closed');
+    }
     const refusal = this.closing.get(key);
     if (refusal) {
       throw refusal();
@@ -145,6 +166,20 @@ export class ChangeSetPool {
   }
 
   /**
+   * Closes every checkout, once its reads and writes have ended, and those
+   * still opening once they have opened. Opens none from then on.
+   */
+  public async dispose(): Promise<void> {
+    this.disposed = true;
+    const keys = new Set([...this.entries.keys(), ...this.opening.keys()]);
+    for (const key of keys) {
+      await this.evict(key);
+    }
+    clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  /**
    * Calls `listener` with the key of each checkout the pool closes.
    * @returns a function that removes the listener.
    */
@@ -159,7 +194,7 @@ export class ChangeSetPool {
   private async closeIdle(): Promise<void> {
     for (const [key, entry] of [...this.entries]) {
       if (
-        Date.now() - entry.lastHandedOut > IDLE_MS &&
+        Date.now() - entry.lastHandedOut > this.idleMs &&
         this.unused(entry.checkout, entry.lastHandedOut, 0)
       ) {
         await this.evict(key);
@@ -193,21 +228,24 @@ export class ChangeSetPool {
       if (this.entries.size <= this.options.maxOpen) {
         return;
       }
-      if (this.unused(entry.checkout, entry.lastHandedOut, GRACE_MS)) {
+      if (this.unused(entry.checkout, entry.lastHandedOut, this.graceMs)) {
         await this.evict(key);
       }
     }
   }
 
   private startSweeping() {
-    if (this.timer) {
+    if (this.timer || this.disposed) {
       return;
     }
-    this.timer = setInterval(() => {
-      this.closeIdle().catch((error: unknown) =>
-        this.logger.error({ error }, 'Closing unused changesets failed'),
-      );
-    }, SWEEP_MS);
+    this.timer = setInterval(
+      () => {
+        this.closeIdle().catch((error: unknown) =>
+          this.logger.error({ error }, 'Closing unused changesets failed'),
+        );
+      },
+      Math.min(SWEEP_MS, this.idleMs),
+    );
     this.timer.unref();
   }
 

@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChangeSetPool } from '../../../src/api/directory/change-set-pool.js';
+import { WorkspaceDisposedError } from '../../../src/shared/exceptions/index.js';
 import type { ChangeSetBinding } from '../../../src/state/checkout/change-set-binding.js';
 import type { Checkout } from '../../../src/state/checkout/checkout.js';
 
@@ -169,6 +170,52 @@ describe('ChangeSetPool', () => {
     expect(await opening).toBe(a);
     expect(seen).toEqual([a]);
     expect(await pool.acquire('repo#one#a', opener(fake()))).toBe(a);
+  });
+
+  it('keeps checkouts for the times it is given', async () => {
+    const pool = new ChangeSetPool({ maxOpen: 1, graceMs: 20, idleMs: 100 });
+    const [a, b] = [fake(), fake()];
+    await pool.acquire('repo#one#a', opener(a));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    await pool.acquire('repo#one#b', opener(b));
+    // A was handed out longer ago than the grace time
+    expect([a.disposed, b.disposed]).toEqual([true, false]);
+
+    for (let i = 0; i < 50 && !b.disposed; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(b.disposed).toBe(true);
+  });
+
+  it('closes every checkout when disposed, and opens none after', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const pool = new ChangeSetPool({ maxOpen: 3 });
+    const [a, b, c] = [fake(), fake(), fake()];
+    const closed: string[] = [];
+    pool.onClosed((key) => closed.push(key));
+    await pool.acquire('repo#one#a', opener(a));
+    await pool.acquire('repo#two#b', opener(b));
+    let opened!: () => void;
+    const opening = pool.acquire('repo#one#c', async () => {
+      await new Promise<void>((resolve) => (opened = resolve));
+      return c as unknown as Checkout;
+    });
+
+    const disposing = pool.dispose();
+    opened();
+    await disposing;
+
+    expect(await opening).toBe(c);
+    expect([a.disposed, b.disposed, c.disposed]).toEqual([true, true, true]);
+    expect(closed.toSorted()).toEqual([
+      'repo#one#a',
+      'repo#one#c',
+      'repo#two#b',
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+    await expect(pool.acquire('repo#one#a', opener(fake()))).rejects.toThrow(
+      WorkspaceDisposedError,
+    );
   });
 
   it("closes a project's checkouts", async () => {

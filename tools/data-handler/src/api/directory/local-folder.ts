@@ -525,6 +525,22 @@ class LocalFolder implements ProjectDirectory {
     });
   }
 
+  async dispose(): Promise<void> {
+    await this.serially(async () => {
+      // The changesets close before the projects they were opened from.
+      for (const checkout of this.checkouts.values()) {
+        const changeSets = await this.managers.get(checkout);
+        if (changeSets && 'manager' in changeSets) {
+          await changeSets.manager.dispose();
+        }
+      }
+      await this.pool.dispose();
+      for (const checkout of this.checkouts.values()) {
+        await checkout.dispose();
+      }
+    });
+  }
+
   // Reopens a project that failed to reopen, too.
   async replace(prefix: string): Promise<void> {
     await this.serially(async () => {
