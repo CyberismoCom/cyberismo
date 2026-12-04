@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 
 import { Checkout } from '../../../../../src/state/checkout/checkout.js';
 import {
+  renameRefs,
   rewriteCardContentRefs,
   rewriteContentFileRefs,
 } from '../../../../../src/domain/resources/changes/cascades/rewrite-refs.js';
@@ -44,6 +45,54 @@ describe('rewrite-refs guards', () => {
   });
 });
 
+describe('renameRefs', () => {
+  const from = 'p/calculations/test';
+  const to = 'p/calculations/renamed';
+
+  it.each([
+    ['a quoted name', '"p/calculations/test"', '"p/calculations/renamed"'],
+    [
+      'a name ending a sentence',
+      'See p/calculations/test.',
+      'See p/calculations/renamed.',
+    ],
+    ['a name at the end', 'p/calculations/test', 'p/calculations/renamed'],
+    [
+      'a path under the name',
+      'p/calculations/test/calculation.lp',
+      'p/calculations/renamed/calculation.lp',
+    ],
+    [
+      'every name',
+      'p/calculations/test, p/calculations/test',
+      'p/calculations/renamed, p/calculations/renamed',
+    ],
+  ])('renames %s', (_, text, expected) => {
+    expect(renameRefs(text, from, to)).toBe(expected);
+  });
+
+  it.each([
+    ['a longer name', 'p/calculations/testing'],
+    ['a name with a suffix', 'p/calculations/test-v2'],
+    ['a dotted name', 'p/calculations/test.v2'],
+    ['a name with two dots', 'p/calculations/test..v2'],
+    ['a name ending in dots', "'p/calculations/test..'"],
+    ['a name with a longer prefix', 'xp/calculations/test'],
+  ])('leaves %s alone', (_, text) => {
+    expect(renameRefs(text, from, to)).toBe(text);
+  });
+
+  it('takes the name literally, not as a pattern', () => {
+    expect(
+      renameRefs(
+        'p/calculations/a.b p/calculations/aXb',
+        'p/calculations/a.b',
+        'n',
+      ),
+    ).toBe('n p/calculations/aXb');
+  });
+});
+
 describe('rewriteContentFileRefs happy path', () => {
   let checkout: Checkout;
   // Content files of different local folder resources, seeded with a marker.
@@ -74,7 +123,11 @@ describe('rewriteContentFileRefs happy path', () => {
     // content that is not a valid logic program.
     for (const file of [reportHbsFile, calculationLpFile]) {
       const original = (await readFile(file)).toString();
-      await writeFile(file, original + '\nmarker("MARKER_REWRITE_FROM").\n');
+      await writeFile(
+        file,
+        original +
+          '\nmarker("MARKER_REWRITE_FROM").\nmarker("MARKER_REWRITE_FROM_LONGER").\n',
+      );
     }
     checkout = new Checkout(fixturePath);
     await checkout.populateCaches();
@@ -92,8 +145,9 @@ describe('rewriteContentFileRefs happy path', () => {
     );
     for (const file of [reportHbsFile, calculationLpFile]) {
       const updated = (await readFile(file)).toString();
-      expect(updated).toContain('MARKER_REWRITE_TO');
-      expect(updated).not.toContain('MARKER_REWRITE_FROM');
+      expect(updated).toContain('"MARKER_REWRITE_TO"');
+      expect(updated).not.toContain('"MARKER_REWRITE_FROM"');
+      expect(updated).toContain('"MARKER_REWRITE_FROM_LONGER"');
     }
   });
 });
@@ -209,7 +263,10 @@ describe('rewriteCardContentRefs local-only scope', () => {
 
     for (const file of [localTemplateCardFile, projectCardFile]) {
       const original = (await readFile(file)).toString();
-      await writeFile(file, original + '\nMARKER_CARD_FROM\n');
+      await writeFile(
+        file,
+        original + '\nMARKER_CARD_FROM\nMARKER_CARD_FROM_LONGER\n',
+      );
     }
 
     checkout = new Checkout(cardsFixturePath);
@@ -229,8 +286,9 @@ describe('rewriteCardContentRefs local-only scope', () => {
 
     for (const file of [localTemplateCardFile, projectCardFile]) {
       const updated = (await readFile(file)).toString();
-      expect(updated).toContain('MARKER_CARD_TO');
-      expect(updated).not.toContain('MARKER_CARD_FROM');
+      expect(updated.split('\n')).toContain('MARKER_CARD_TO');
+      expect(updated.split('\n')).not.toContain('MARKER_CARD_FROM');
+      expect(updated.split('\n')).toContain('MARKER_CARD_FROM_LONGER');
     }
 
     const moduleContent = (await readFile(moduleTemplateCardFile)).toString();
