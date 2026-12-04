@@ -52,6 +52,10 @@ async function getModules(ws: Workspace) {
   }
 }
 
+// By code units, as the data handler orders ranks when it places and moves
+// cards, so the tree shows the same order in every locale.
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 function sortTemplateCardsByRank(
   cards: CardWithChildrenCards[],
 ): CardWithChildrenCards[] {
@@ -59,10 +63,7 @@ function sortTemplateCardsByRank(
     .sort((a, b) => {
       const rankA = a.metadata?.rank ?? '';
       const rankB = b.metadata?.rank ?? '';
-      if (rankA === rankB) {
-        return a.key.localeCompare(b.key);
-      }
-      return rankA.localeCompare(rankB);
+      return compareText(rankA, rankB) || compareText(a.key, b.key);
     })
     .map((card) => ({
       ...card,
