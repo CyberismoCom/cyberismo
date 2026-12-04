@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { SCHEMA_VERSION } from '@cyberismo/migrations';
 import type {
@@ -10,6 +11,8 @@ import type {
   ChangeSetInfo,
   ChangeSetLifecycleAction,
   ChangeSetLifecycleEvent,
+  CommitIdentity,
+  MergeResult,
   QuestionId,
   StopChoice,
   UnrecordedEdits,
@@ -19,6 +22,14 @@ import type {
 import type { ChangeSetPool } from '../directory/change-set-pool.js';
 import { schemaVersionOf } from '../directory/migrate-project.js';
 import type { WorkspaceOptions } from '../workspace.js';
+import {
+  changeSummary,
+  newLogicErrors,
+  newPolicyFailures,
+  newValidationErrors,
+  policyFailures,
+  type ChangeSummary,
+} from '../../domain/changesets/index.js';
 import {
   changeSetBranch,
   ChangeSetStore,
@@ -32,10 +43,15 @@ import {
   MIN_GIT_VERSION,
 } from '../../infra/git/git-repository.js';
 import { changeSetWorktreeFolder } from '../../infra/paths/changeset-dir.js';
-import { SYSTEM_ACTOR } from '../../infra/tx/tx-record.js';
+import { runWithCommitContext } from '../../infra/tx/commit-context.js';
+import { SYSTEM_ACTOR, type TxRecord } from '../../infra/tx/tx-record.js';
 import {
+  ChangeSetBehindError,
   ChangeSetBusyError,
   ChangeSetClosedError,
+  ChangeSetInvalidError,
+  ChangeSetLogicError,
+  ChangeSetMergeUndoError,
   ChangeSetNotFoundError,
   DHValidationError,
   WorkspaceDisposedError,
@@ -64,6 +80,12 @@ const BRANCHES = `refs/heads/${changeSetBranch('')}`;
 // The 'updating' events of one update are this far apart at least, in
 // milliseconds.
 const PROGRESS_MS = 250;
+
+// How often a merge tries to move the project while another git process
+// holds its index, and how long it waits before the first retry, in
+// milliseconds; each wait is longer than the one before.
+const FAST_FORWARD_TRIES = 5;
+const FAST_FORWARD_WAIT_MS = 100;
 
 /** What the changesets of a directory's projects share. */
 export interface ChangeSetSettings {
@@ -386,6 +408,202 @@ export class ChangeSetManager {
   }
 
   /**
+   * Merges a changeset into the project, as `actor`: the project's branch
+   * is moved forward to the changeset's head, so the project's history gets
+   * the changeset's commits, with their original authors and times, and no
+   * merge commit. Writes that run on the changeset end first, and are
+   * merged. When the project does not commit its writes, its changes that
+   * are not committed are committed first, as the system; the changeset
+   * must then be updated before it is merged. The changeset is closed
+   * after; its work stays under `refs/cyberismo/changesets/merged/<id>`.
+   * Cards not reviewed do not stop a merge.
+   * @param actor Who merges; any editor may.
+   * @param identity Git author of the actor's commits.
+   * @param id The changeset.
+   * @returns the commit the project is at, the cards it changed, and the
+   *   policy checks that fail with the changeset and did not without it.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   * @throws ChangeSetBusyError if something else holds the changeset.
+   * @throws ChangeSetUnrecordedError if the changeset has edits or commits
+   *   that no step records.
+   * @throws ChangeSetBehindError if the project changed after the
+   *   changeset's base, also in another project of its repository: update
+   *   the changeset first.
+   * @throws ChangeSetInvalidError if the changeset adds validation errors.
+   * @throws ChangeSetLogicError if the logic programs fail with the
+   *   changeset and do not without it.
+   * @throws ChangeSetMergeUndoError if the merge failed after the project
+   *   moved, and the project could not be moved back.
+   */
+  public async merge(
+    actor: ActorRef,
+    identity: CommitIdentity | undefined,
+    id: string,
+  ): Promise<MergeResult> {
+    const result = await this.store.serially(async () => {
+      await this.reconcile(id);
+      const record = await this.openRecordOf(id);
+      if (this.store.hasRebuild(id)) {
+        throw new ChangeSetBusyError(id, 'update');
+      }
+      const checkout = await this.acquire(id);
+      // The writes that run on the changeset end first, and are merged;
+      // later ones are refused until the merge ends
+      const release = await this.hold(checkout, id, 'merge');
+      try {
+        return await this.mergeHeld(actor, identity, record, checkout);
+      } finally {
+        release();
+      }
+    });
+    this.emit('merged', id, actor);
+    return result;
+  }
+
+  // Merges a changeset whose checkout the merge holds.
+  private async mergeHeld(
+    actor: ActorRef,
+    identity: CommitIdentity | undefined,
+    record: ChangeSetRecord,
+    checkout: Checkout,
+  ): Promise<MergeResult> {
+    const { id } = record;
+    const binding = checkout.changeSet!;
+    // A step whose commit landed before its file did is filed first
+    await binding.journal.adoptPending(new GitHistory(checkout.basePath));
+    const { head } = await checkedSteps(
+      checkout.basePath,
+      binding.journal,
+      id,
+      record.base,
+    );
+    const projectHead = await this.committedProjectHead();
+    if (projectHead !== record.base) {
+      throw new ChangeSetBehindError(id, record.base, projectHead);
+    }
+    const validation = await newValidationErrors(checkout, this.main);
+    if (validation.length > 0) {
+      throw new ChangeSetInvalidError(id, validation);
+    }
+    const logic = await newLogicErrors(checkout, this.main);
+    if (logic.length > 0) {
+      throw new ChangeSetLogicError(id, logic);
+    }
+    const warnings = newPolicyFailures(
+      await policyFailures(this.main),
+      await policyFailures(checkout),
+    );
+    // Nothing opens the changeset while the project takes it in and it is
+    // closed
+    return this.settings.pool.whileClosing(
+      this.poolKey(id),
+      () => new ChangeSetBusyError(id, 'merge'),
+      async () => {
+        const changes = await this.mergeIntoProject(
+          actor,
+          identity,
+          record,
+          head,
+        );
+        await this.retireMerged({
+          ...record,
+          status: 'merged',
+          merged: { at: new Date().toISOString(), by: actor, commit: head },
+        });
+        return {
+          commit: head,
+          cards: { updated: changes.updated, removed: changes.removed },
+          warnings,
+        };
+      },
+    );
+  }
+
+  // Moves the project's branch forward to `head`, in one write of the
+  // project as `actor`, which re-reads the project and tells what changed.
+  // Should the write fail after the branch moved, for example when the
+  // logic programs refuse the merged project, the branch is moved back
+  // before the write's other undo runs. A refusal found before anything
+  // moved ends the write without its undo, which would also drop edits
+  // made by hand, and is thrown after it.
+  private async mergeIntoProject(
+    actor: ActorRef,
+    identity: CommitIdentity | undefined,
+    record: ChangeSetRecord,
+    head: string,
+  ): Promise<ChangeSummary> {
+    let tx: TxRecord | undefined;
+    let refusal: unknown;
+    let old = record.base;
+    let changes: ChangeSummary | undefined;
+    try {
+      await runWithCommitContext(
+        { message: `Merge changeset "${record.title}"` },
+        () =>
+          this.main.lock.write({ actor, identity }, async () => {
+            const running = this.main.lock.currentTx()!;
+            tx = running;
+            // The project's write lock keeps out its other writers, but not
+            // those of another project of the same repository
+            old = await this.history.headCommit();
+            if (old !== record.base) {
+              refusal = new ChangeSetBehindError(record.id, record.base, old);
+              return;
+            }
+            const summary = changeSummary(
+              await this.history.changedFiles(old, head),
+              this.main.projectPrefix,
+            );
+            running.restoreTo = old;
+            try {
+              await fastForward(this.main.git, head);
+            } catch (error) {
+              // Git moved nothing
+              running.restoreTo = undefined;
+              refusal = error;
+              return;
+            }
+            await this.main.reload(summary);
+            running.commit = head;
+            running.cause = 'merge';
+            running.changeSet = record.id;
+            changes = summary;
+          }),
+      );
+    } catch (error) {
+      if (tx?.restoreFailed) {
+        this.logger.error(
+          { error, id: record.id, old, head },
+          'A merge failed, and the project could not be moved back',
+        );
+        throw new ChangeSetMergeUndoError(record.id, old, head, {
+          cause: error,
+        });
+      }
+      throw error;
+    }
+    if (refusal !== undefined) {
+      throw refusal;
+    }
+    return changes!;
+  }
+
+  // Closes a merged changeset. Its record says so first; should the rest
+  // fail, the project has the changeset all the same, and a clean-up
+  // finishes closing it.
+  private async retireMerged(record: ChangeSetRecord) {
+    await this.store.saveRecord(record);
+    try {
+      await finishClosing(this.retireContext, record);
+    } catch (error) {
+      this.logger.error(
+        { error, id: record.id },
+        'Could not finish closing a merged changeset',
+      );
+    }
+  }
+
+  /**
    * Updates a changeset with what the project has now: rebuilds it onto the
    * project's last commit, making its steps again there. When the project
    * does not commit its writes, its changes that are not committed are
@@ -410,14 +628,7 @@ export class ChangeSetManager {
     const run = this.store.serially(async () => {
       await this.reconcile(id);
       const record = await this.openRecordOf(id);
-      // Under the project's write lock, as a start reads its base
-      const onto = await this.main.lock.exclusive(async () => {
-        if (this.main.disposed) {
-          throw new WorkspaceDisposedError();
-        }
-        await this.commitProjectChanges();
-        return this.history.headCommit();
-      });
+      const onto = await this.committedProjectHead();
       if (onto === record.base) {
         await this.store.saveDecisions(id, {});
         return { status: 'up-to-date' } as const;
@@ -912,6 +1123,19 @@ export class ChangeSetManager {
     }
   }
 
+  // The project's last commit, once its changes that are not committed are
+  // committed, when it does not commit its writes. Under the project's
+  // write lock, as a start reads its base.
+  private committedProjectHead(): Promise<string> {
+    return this.main.lock.exclusive(async () => {
+      if (this.main.disposed) {
+        throw new WorkspaceDisposedError();
+      }
+      await this.commitProjectChanges();
+      return this.history.headCommit();
+    });
+  }
+
   // Commits what the project has that is not committed, as the system.
   // Call holding the project's write lock, so that no write of it runs
   // meanwhile. A project that commits its writes has nothing of its own
@@ -1045,6 +1269,24 @@ export class ChangeSetManager {
       } catch (error) {
         this.logger.error({ error }, 'Changeset listener failed');
       }
+    }
+  }
+}
+
+// Moves the checked-out branch forward to `head`. Git refuses while another
+// git process holds the index; the move is tried again a few times, a
+// little later each time.
+async function fastForward(git: GitManager, head: string) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await git.fastForward(head);
+    } catch (error) {
+      const locked =
+        error instanceof Error && error.message.includes('index.lock');
+      if (!locked || tries >= FAST_FORWARD_TRIES) {
+        throw error;
+      }
+      await sleep(FAST_FORWARD_WAIT_MS * tries);
     }
   }
 }

@@ -34,6 +34,9 @@ const TABLE = [
   ['changeset-unrecorded', 409, 1],
   ['changeset-blocked', 409, 1],
   ['changeset-closed', 410, 1],
+  ['changeset-invalid', 409, 1],
+  ['changeset-logic-failed', 409, 1],
+  ['merge-undo-failed', 500, 1],
   ['internal', 500, 1],
 ] as const;
 

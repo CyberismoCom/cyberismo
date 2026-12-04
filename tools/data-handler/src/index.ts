@@ -63,6 +63,8 @@ export {
   ChangeSetBusyError,
   ChangeSetClosedError,
   ChangeSetInvalidError,
+  ChangeSetLogicError,
+  ChangeSetMergeUndoError,
   ChangeSetNotFoundError,
   ChangeSetsOpenError,
   ChangeSetsUnavailableError,

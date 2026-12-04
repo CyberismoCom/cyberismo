@@ -64,6 +64,8 @@ export interface TxRecord {
   commit?: string;
   /** Commit to move the checked-out branch back to if the write fails. */
   restoreTo?: string;
+  /** Set when the write failed and its branch could not be moved back. */
+  restoreFailed?: boolean;
   /** Id of the changeset that a merge brought in. */
   changeSet?: string;
   /** Event to publish once the lock is released. */

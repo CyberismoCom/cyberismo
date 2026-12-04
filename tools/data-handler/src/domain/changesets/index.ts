@@ -3,6 +3,7 @@
 
 /** The door of this domain: api/ imports it only through here. */
 
+export { changeSummary, type ChangeSummary } from './change-summary.js';
 export { Classifier, type OpStatus } from './classify.js';
 export { opSummary } from './describe.js';
 export {

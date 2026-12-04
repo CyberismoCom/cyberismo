@@ -92,3 +92,60 @@ export function cardFileOf(path: string): CardFile | undefined {
   }
   return undefined;
 }
+
+/** A file of a resource, as a path in the project names it. */
+export interface ResourceFile {
+  /** Name of the resource: `<prefix>/<type>/<identifier>`. */
+  name: string;
+  /** Path of the resource relative to the project, without '.json'. */
+  folder: string;
+  /** Whether the file is the resource's JSON file. */
+  json: boolean;
+  /** The file relative to its type folder, such as 'page.json'. */
+  file: string;
+}
+
+/**
+ * The resource a project file belongs to: '.cards/local/<type>/<id>.json'
+ * and the files in '.cards/local/<type>/<id>/', and the same under
+ * '.cards/modules/<prefix>'.
+ * @param path Path relative to the project, with '/' between folders.
+ * @param prefix Prefix of the project, which owns the local resources.
+ * @returns undefined for a path that is not a resource's file.
+ */
+export function resourceFileOf(
+  path: string,
+  prefix: string,
+): ResourceFile | undefined {
+  const segments = path.split('/');
+  if (segments[0] !== '.cards') {
+    return undefined;
+  }
+  const local = segments[1] === 'local';
+  if (!local && segments[1] !== 'modules') {
+    return undefined;
+  }
+  const at = local ? 2 : 3;
+  const owner = local ? prefix : segments[2];
+  if (segments.length < at + 2) {
+    return undefined;
+  }
+  const json = segments.length === at + 2;
+  const file = segments[at + 1];
+  if (json && !file.endsWith('.json')) {
+    return undefined;
+  }
+  const identifier = json ? file.slice(0, -'.json'.length) : file;
+  if (identifier === '' || identifier.startsWith('.')) {
+    return undefined;
+  }
+  return {
+    name: `${owner}/${segments[at]}/${identifier}`,
+    folder: segments
+      .slice(0, at + 2)
+      .join('/')
+      .replace(/\.json$/, ''),
+    json,
+    file: segments.slice(at + 1).join('/'),
+  };
+}

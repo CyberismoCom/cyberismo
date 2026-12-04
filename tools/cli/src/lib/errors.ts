@@ -39,6 +39,9 @@ const EXIT_CODES: Record<ErrorCode, number> = {
   'changeset-unrecorded': 1,
   'changeset-blocked': 1,
   'changeset-closed': 1,
+  'changeset-invalid': 1,
+  'changeset-logic-failed': 1,
+  'merge-undo-failed': 1,
   internal: 1,
 };
 

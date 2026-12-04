@@ -24,6 +24,9 @@ export const ERROR_CODES = [
   'changeset-unrecorded',
   'changeset-blocked',
   'changeset-closed',
+  'changeset-invalid',
+  'changeset-logic-failed',
+  'merge-undo-failed',
   'internal',
 ] as const;
 
@@ -71,6 +74,12 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   'changeset-blocked': 409,
   // The changeset was merged or discarded.
   'changeset-closed': 410,
+  // A merge would add validation errors to the project.
+  'changeset-invalid': 409,
+  // A merge would leave logic programs that cannot be solved.
+  'changeset-logic-failed': 409,
+  // A merge failed, and the project could not be moved back from it.
+  'merge-undo-failed': 500,
   internal: 500,
 };
 

@@ -427,16 +427,56 @@ export class ChangeSetsUnavailableError extends DomainError {
 }
 
 /**
- * Thrown when a merge would add validation or logic errors to the project.
+ * Thrown when a merge would add validation errors to the project.
+ * @param id The changeset.
+ * @param errors The validation errors that the project does not have, one
+ *        per line, without paths.
  */
 export class ChangeSetInvalidError extends DomainError {
-  readonly code = 'validation';
-  constructor(id: string, problems: { validation: string[]; logic: string[] }) {
+  readonly code = 'changeset-invalid';
+  constructor(id: string, errors: string[]) {
     super(
-      `Changeset '${id}' cannot be merged: it adds validation or logic errors`,
+      `Changeset '${id}' cannot be merged: it adds validation errors to the project`,
     );
     this.name = 'ChangeSetInvalidError';
-    this.details = { id, problems };
+    this.details = { id, errors };
+  }
+}
+
+/**
+ * Thrown when a merge would leave the project with logic programs that
+ * cannot be solved together.
+ * @param id The changeset.
+ * @param errors The logic failures that the project does not have, without
+ *        paths.
+ */
+export class ChangeSetLogicError extends DomainError {
+  readonly code = 'changeset-logic-failed';
+  constructor(id: string, errors: string[]) {
+    super(
+      `Changeset '${id}' cannot be merged: the logic programs fail with its changes`,
+    );
+    this.name = 'ChangeSetLogicError';
+    this.details = { id, errors };
+  }
+}
+
+/**
+ * Thrown when a merge failed after it moved the project, and the project
+ * could not be moved back: it is left at the changeset's head.
+ * @param id The changeset.
+ * @param old Commit the project was at before the merge.
+ * @param head Commit the merge moved the project to.
+ */
+export class ChangeSetMergeUndoError extends DomainError {
+  readonly code = 'merge-undo-failed';
+  constructor(id: string, old: string, head: string, options?: ErrorOptions) {
+    super(
+      `Merging changeset '${id}' failed, and the project could not be moved back from '${head}' to '${old}'`,
+      options,
+    );
+    this.name = 'ChangeSetMergeUndoError';
+    this.details = { id, old, head };
   }
 }
 

@@ -6,6 +6,7 @@ import type {
   ChangeSetInfo,
   ChangeSetLifecycleEvent,
   CommitIdentity,
+  MergeResult,
   QuestionId,
   StopChoice,
   UpdateResult,
@@ -132,6 +133,32 @@ export class ChangeSets {
    */
   public dropUnrecorded(id: string): Promise<void> {
     return this.manager.dropUnrecorded(this.actor, id);
+  }
+
+  /**
+   * Merges a changeset into the project, as the actor: the project gets the
+   * changeset's commits, with their original authors and times, and no
+   * merge commit. Writes under way on the changeset are merged; later ones
+   * are refused as busy until the merge ends. The changeset is closed
+   * after; its work stays under `refs/cyberismo/changesets/merged/<id>`.
+   * Cards not reviewed do not stop a merge, nor do policy checks that fail:
+   * those that fail only with the changeset are returned as warnings.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   * @throws ChangeSetBusyError if something else holds the changeset.
+   * @throws ChangeSetUnrecordedError if the changeset has changes not made
+   *   through Cyberismo; see dropUnrecorded.
+   * @throws ChangeSetBehindError ('changeset-behind') if the project changed
+   *   after the last update: update the changeset first.
+   * @throws ChangeSetInvalidError ('changeset-invalid') if the changeset
+   *   adds validation errors to the project.
+   * @throws ChangeSetLogicError ('changeset-logic-failed') if the logic
+   *   programs fail with the changeset's changes.
+   * @throws ChangeSetMergeUndoError ('merge-undo-failed') if the merge
+   *   failed after the project moved, and the project could not be moved
+   *   back.
+   */
+  public merge(id: string): Promise<MergeResult> {
+    return this.manager.merge(this.actor, this.identity, id);
   }
 
   /**

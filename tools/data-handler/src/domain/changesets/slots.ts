@@ -19,7 +19,7 @@ import {
   CARD_METADATA_FILE,
   CHILDREN_FOLDER,
 } from '../../state/cards/card-tree-scan.js';
-import { cardFileOf } from './card-paths.js';
+import { cardFileOf, resourceFileOf } from './card-paths.js';
 import {
   canonicalJson,
   parseCardSlot,
@@ -171,47 +171,21 @@ export class SlotReader {
     return entry;
   }
 
-  // Files of resources: '.cards/local/<type>/<id>.json' and the files in
-  // '.cards/local/<type>/<id>/', and the same under '.cards/modules/<prefix>'.
+  // Files of resources, by the resource they belong to.
   private indexResource(path: string, oid: string, prefix: string) {
-    const segments = path.split('/');
-    if (segments[0] !== '.cards') {
+    const resource = resourceFileOf(path, prefix);
+    if (!resource) {
       return;
     }
-    const local = segments[1] === 'local';
-    if (!local && segments[1] !== 'modules') {
-      return;
-    }
-    const at = local ? 2 : 3;
-    const owner = local ? prefix : segments[2];
-    if (segments.length < at + 2) {
-      return;
-    }
-    const json = segments.length === at + 2;
-    const file = segments[at + 1];
-    if (json && !file.endsWith('.json')) {
-      return;
-    }
-    const identifier = json ? file.slice(0, -'.json'.length) : file;
-    if (identifier === '' || identifier.startsWith('.')) {
-      return;
-    }
-    const name = `${owner}/${segments[at]}/${identifier}`;
-    let entry = this.resources.get(name);
+    let entry = this.resources.get(resource.name);
     if (!entry) {
-      entry = {
-        files: new Map(),
-        folder: segments
-          .slice(0, at + 2)
-          .join('/')
-          .replace(/\.json$/, ''),
-      };
-      this.resources.set(name, entry);
+      entry = { files: new Map(), folder: resource.folder };
+      this.resources.set(resource.name, entry);
     }
-    if (json) {
+    if (resource.json) {
       entry.json = path;
     }
-    entry.files.set(segments.slice(at + 1).join('/'), oid);
+    entry.files.set(resource.file, oid);
   }
 
   /**

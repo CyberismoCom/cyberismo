@@ -409,8 +409,11 @@ export interface RevertPlan {
 export interface MergeResult {
   commit: string;
   cards: { updated: string[]; removed: string[] };
-  /** Policy-check failures; they do not stop a merge. */
-  warnings: string[];
+  /**
+   * Policy checks that fail in the changeset and do not in the project;
+   * they do not stop a merge.
+   */
+  warnings: PolicyCheckFailure[];
 }
 
 /** What happened to a changeset. */

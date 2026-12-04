@@ -186,7 +186,7 @@ export class Checkout {
     // Registered first: a write that moved the checked-out branch, such as a
     // merge, has it moved back before anything restores or re-reads files.
     this.lock.onWriteError(async (_error, tx) => {
-      if (tx.restoreTo) await this.restoreHead(tx.restoreTo);
+      if (tx.restoreTo) await this.restoreHead(tx);
     });
 
     // Registered next, so the logic transaction has ended before the hooks
@@ -426,11 +426,13 @@ export class Checkout {
     }
   }
 
-  // Moves the checked-out branch back to `ref`. Git refuses while a file
-  // that the move changes has a local change; with autocommit, that change
-  // is the failed write's own, so it is dropped and the move tried again.
-  // A failure is logged, not thrown, so that the hooks after this one run.
-  private async restoreHead(ref: string) {
+  // Moves the checked-out branch back to where the failed write found it.
+  // Git refuses while a file that the move changes has a local change; with
+  // autocommit, that change is the failed write's own, so it is dropped and
+  // the move tried again. A failure is logged and marked on the write, not
+  // thrown, so that the hooks after this one run.
+  private async restoreHead(tx: TxRecord) {
+    const ref = tx.restoreTo!;
     try {
       try {
         await this.gitManager.resetKeep(ref);
@@ -440,6 +442,7 @@ export class Checkout {
         await this.gitManager.resetKeep(ref);
       }
     } catch (error) {
+      tx.restoreFailed = true;
       this.logger.error(
         { error, ref },
         'Could not move the branch back after a failed write',
