@@ -31,6 +31,8 @@ const RECORD = 'record.json';
 const REBUILD = 'rebuild.json';
 const DECISIONS = 'decisions.json';
 const DROPPED = 'dropped.jsonl';
+const REVIEWED = 'reviewed.json';
+const REVIEWS = 'reviews.jsonl';
 
 /**
  * The branch of a changeset.
@@ -101,6 +103,27 @@ export interface DroppedOp {
   onto: string;
   /** ISO 8601 time of the rebuild. */
   at: string;
+}
+
+/**
+ * A card marked reviewed: the fingerprint of its change when it was
+ * marked, or 'deleted' for a deleted card. The mark holds while the card's
+ * change has that fingerprint.
+ */
+export interface ReviewMark {
+  fingerprint: string;
+  /** ISO 8601 time of the mark. */
+  at: string;
+  by: ActorRef;
+}
+
+/** A review mark given, taken back, or cleared by a revert. */
+export interface ReviewEvent {
+  card: string;
+  action: 'reviewed' | 'unreviewed' | 'cleared';
+  /** ISO 8601 time. */
+  at: string;
+  by: ActorRef;
 }
 
 /**
@@ -358,9 +381,47 @@ export class ChangeSetStore {
 
   /** The ops that rebuilds left out of the changeset, oldest first. */
   public async dropped(id: string): Promise<DroppedOp[]> {
+    return this.readLog<DroppedOp>(id, DROPPED);
+  }
+
+  /** The changeset's review marks, by card key. */
+  public async reviewMarks(id: string): Promise<Record<string, ReviewMark>> {
+    return (
+      (await readJsonFileIfExists<Record<string, ReviewMark>>(
+        join(this.changeSetDir(id), REVIEWED),
+      )) ?? {}
+    );
+  }
+
+  /**
+   * Saves the changeset's review marks, and adds `events` to its log of
+   * them, which only grows. Call inside `serially`.
+   */
+  public async saveReviewMarks(
+    id: string,
+    marks: Record<string, ReviewMark>,
+    events: ReviewEvent[],
+  ): Promise<void> {
+    const dir = this.changeSetDir(id);
+    await writeJsonFile(join(dir, REVIEWED), marks, { indent: 2 });
+    if (events.length > 0) {
+      await appendFile(
+        join(dir, REVIEWS),
+        events.map((event) => `${JSON.stringify(event)}\n`).join(''),
+      );
+    }
+  }
+
+  /** The review marks given and taken back on the changeset, oldest first. */
+  public async reviewEvents(id: string): Promise<ReviewEvent[]> {
+    return this.readLog<ReviewEvent>(id, REVIEWS);
+  }
+
+  // The entries of a log file of the changeset, one JSON value a line.
+  private async readLog<T>(id: string, name: string): Promise<T[]> {
     let text: string;
     try {
-      text = await readFile(join(this.changeSetDir(id), DROPPED), 'utf-8');
+      text = await readFile(join(this.changeSetDir(id), name), 'utf-8');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         return [];
@@ -370,6 +431,6 @@ export class ChangeSetStore {
     return text
       .split('\n')
       .filter((line) => line.trim() !== '')
-      .map((line) => JSON.parse(line) as DroppedOp);
+      .map((line) => JSON.parse(line) as T);
   }
 }

@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { SCHEMA_VERSION } from '@cyberismo/migrations';
 import type {
   ActorRef,
+  CardDiff,
+  ChangeList,
   ChangeSetActivity,
   ChangeSetInfo,
   ChangeSetLifecycleAction,
@@ -13,6 +15,7 @@ import type {
   CommitIdentity,
   MergeResult,
   QuestionId,
+  RevertPlan,
   StopChoice,
   UnrecordedEdits,
   UpdateProgress,
@@ -53,6 +56,7 @@ import {
   ChangeSetNotFoundError,
   ChangeSetProjectEditedError,
   DHValidationError,
+  RevertPlanStaleError,
   WorkspaceDisposedError,
 } from '../../shared/exceptions/index.js';
 import { isInside, pathExists } from '../../shared/utils/file-utils.js';
@@ -73,6 +77,7 @@ import {
   type RecoveryContext,
 } from './recovery.js';
 import { finishClosing, retire, type RetireContext } from './retire.js';
+import { ChangeSetReview, type LiveState } from './review.js';
 
 const BRANCHES = `refs/heads/${changeSetBranch('')}`;
 
@@ -129,6 +134,7 @@ export class ChangeSetManager {
   // When each running rebuild last told how far it is
   private readonly told = new Map<string, number>();
   private readonly logger = getChildLogger({ module: 'ChangeSetManager' });
+  private readonly review: ChangeSetReview;
 
   private constructor(
     private readonly main: Checkout,
@@ -140,6 +146,11 @@ export class ChangeSetManager {
     private readonly pathInRepo: string,
   ) {
     this.key = `${commonDir}#${pathInRepo}`;
+    this.review = new ChangeSetReview({
+      history,
+      store,
+      prefix: () => main.projectPrefix,
+    });
     const prefix = `${this.key}#`;
     this.stopListening = settings.pool.onClosed((key) => {
       if (key.startsWith(prefix)) {
@@ -616,6 +627,152 @@ export class ChangeSetManager {
   }
 
   /**
+   * What a changeset changes compared with its base, open or closed: its
+   * changed configuration, then its changed cards, each with the ops made
+   * on it, its review state, and whether the project transitioned it since
+   * the base; and the counts of each kind and state. Read from git, so a
+   * changeset under an update shows what it had before.
+   * @throws ChangeSetNotFoundError if the project has no such changeset.
+   */
+  public async changes(id: string): Promise<ChangeList> {
+    const record = await this.recordOf(id);
+    const projectHead = await this.history.headCommit();
+    return this.review.changeList(
+      record,
+      await this.liveStateOf(record, projectHead),
+      projectHead,
+    );
+  }
+
+  /**
+   * One changed card of a changeset at its base and at its head: its
+   * change, metadata, content line by line, attachments and history.
+   * @throws ChangeSetNotFoundError if the project has no such changeset.
+   * @throws CardUnchangedError if the changeset does not change the card.
+   */
+  public async cardDiff(id: string, cardKey: string): Promise<CardDiff> {
+    const record = await this.recordOf(id);
+    return this.review.cardDiff(
+      record,
+      cardKey,
+      await this.history.headCommit(),
+    );
+  }
+
+  /**
+   * Marks a changed card of an open changeset reviewed as it is now, or
+   * takes its mark back. The mark lapses when the card's change changes.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   * @throws CardUnchangedError if the changeset does not change the card.
+   */
+  public async markReviewed(
+    actor: ActorRef,
+    id: string,
+    cardKey: string,
+    isReviewed: boolean,
+  ): Promise<void> {
+    const marked = await this.store.serially(async () =>
+      this.review.mark(await this.openRecordOf(id), cardKey, isReviewed, actor),
+    );
+    if (marked) {
+      this.emit('reviewed', id, actor);
+    }
+  }
+
+  /**
+   * Plans the revert of one card of an open changeset: the ops it leaves
+   * out, the later ops that go with them, and the other cards it undoes.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   * @throws CardUnchangedError if the changeset does not change the card.
+   * @throws CardRevertError if the card changed only through another card.
+   */
+  public async revertPlan(id: string, cardKey: string): Promise<RevertPlan> {
+    const record = await this.openRecordOf(id);
+    return this.review.plan(record, await this.review.list(record), cardKey)
+      .plan;
+  }
+
+  /**
+   * Reverts one card of a changeset: rebuilds the changeset onto its own
+   * base without the ops of the plan. The project is not read, so no
+   * question about it is asked; an op that cannot be made without the
+   * reverted ones stops the revert with a question, as an update does.
+   * The card's review mark is taken away.
+   * @param actor Who reverts; any editor may.
+   * @param id The changeset.
+   * @param cardKey The card.
+   * @param planId The id of the plan the revert was asked for after.
+   * @param decisions Answers to the questions of an earlier round.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   * @throws ChangeSetBusyError if something else holds the changeset.
+   * @throws ChangeSetUnrecordedError if the changeset has edits or commits
+   *   that no step records.
+   * @throws RevertPlanStaleError if the changeset changed after the plan.
+   * @throws CardUnchangedError, CardRevertError as revertPlan does.
+   */
+  public async revert(
+    actor: ActorRef,
+    id: string,
+    cardKey: string,
+    planId: string,
+    decisions: Record<QuestionId, StopChoice> = {},
+  ): Promise<UpdateResult> {
+    let reported = false;
+    const run = this.store.serially(async () => {
+      await this.reconcile(id);
+      const record = await this.openRecordOf(id);
+      this.running.set(id, undefined);
+      try {
+        const checkout = await this.acquire(id);
+        const result = await rebuild(checkout, {
+          base: record.base,
+          onto: record.base,
+          mode: 'revert',
+          actor,
+          // Planned again once the writes on the changeset have ended, so
+          // that the ops left out are those of the plan asked for
+          drop: async (checked) => {
+            const { plan, drop } = this.review.plan(
+              record,
+              await this.review.list(record, checked),
+              cardKey,
+            );
+            if (plan.planId !== planId) {
+              throw new RevertPlanStaleError(id, cardKey);
+            }
+            return drop;
+          },
+          decisions,
+          store: this.store,
+          main: this.main,
+          onProgress: (progress) => {
+            reported = true;
+            this.tell(id, actor, progress);
+          },
+        });
+        if (result.status === 'updated') {
+          await this.review.clearMark(record, cardKey, actor);
+        }
+        return result;
+      } finally {
+        this.running.delete(id);
+        this.told.delete(id);
+      }
+    });
+    let result: UpdateResult;
+    try {
+      result = await run;
+    } catch (error) {
+      if (reported) {
+        this.emit('stopped', id, actor);
+      }
+      throw error;
+    }
+    this.emit(result.status === 'updated' ? 'reverted' : 'stopped', id, actor);
+    return result;
+  }
+
+  /**
    * Updates a changeset with what the project has now: rebuilds it onto the
    * project's last commit, making its steps again there. When the project
    * does not commit its writes, its changes that are not committed are
@@ -1081,11 +1238,11 @@ export class ChangeSetManager {
     return record;
   }
 
-  private async infoOf(
+  // What a changeset is doing now, and what git does not tell of it.
+  private async liveStateOf(
     record: ChangeSetRecord,
-    activeId: string | undefined,
     projectHead: string,
-  ): Promise<ChangeSetInfo> {
+  ): Promise<LiveState> {
     const doing = this.settings.pool.peek(this.poolKey(record.id))?.changeSet
       ?.gate?.doing;
     const open = record.status === 'active';
@@ -1094,8 +1251,38 @@ export class ChangeSetManager {
       (this.store.hasRebuild(record.id) ||
         doing === 'update' ||
         doing === 'revert');
-    const progress = this.running.get(record.id);
     const unrecorded = updating ? undefined : await this.unrecordedOf(record);
+    return {
+      behind: open && record.base !== projectHead,
+      updating,
+      ...(unrecorded && { unrecordedEdits: unrecorded }),
+    };
+  }
+
+  // How far the review of a changeset is. A changeset whose branch or
+  // archive ref is gone from git, which a clean-up tidies up, counts as
+  // having no cards, so that it is still listed.
+  private async reviewProgressOf(
+    record: ChangeSetRecord,
+  ): Promise<ChangeSetInfo['reviewProgress']> {
+    try {
+      return await this.review.progress(record);
+    } catch (error) {
+      this.logger.warn(
+        { error, id: record.id },
+        'Could not read the changes of a changeset',
+      );
+      return { reviewed: 0, cards: 0 };
+    }
+  }
+
+  private async infoOf(
+    record: ChangeSetRecord,
+    activeId: string | undefined,
+    projectHead: string,
+  ): Promise<ChangeSetInfo> {
+    const live = await this.liveStateOf(record, projectHead);
+    const progress = this.running.get(record.id);
     return {
       id: record.id,
       title: record.title,
@@ -1108,12 +1295,9 @@ export class ChangeSetManager {
       ...(record.merged && { merged: record.merged }),
       ...(record.discarded && { discarded: record.discarded }),
       active: record.id === activeId,
-      behind: open && record.base !== projectHead,
-      updating,
-      ...(updating && progress && { progress }),
-      ...(unrecorded && { unrecordedEdits: unrecorded }),
-      // The review counts come with the change list
-      reviewProgress: { reviewed: 0, cards: 0 },
+      ...live,
+      ...(live.updating && progress && { progress }),
+      reviewProgress: await this.reviewProgressOf(record),
     };
   }
 

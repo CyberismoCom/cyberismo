@@ -3,6 +3,13 @@
 
 /** The door of this domain: api/ imports it only through here. */
 
+export { cardSnapshots } from './card-diff.js';
+export {
+  changeCounts,
+  computeChangeList,
+  type CardChangeCore,
+  type ChangeListCore,
+} from './change-list.js';
 export { changeSummary, type ChangeSummary } from './change-summary.js';
 export { Classifier, type OpStatus } from './classify.js';
 export { opSummary } from './describe.js';
@@ -19,5 +26,7 @@ export {
   replayNotices,
   transitionOf,
 } from './replay.js';
+export { cardHistory, markFingerprint, reviewed } from './review.js';
+export { planRevert } from './revert-plan.js';
 export { cardSlot } from './slot-ids.js';
 export { SlotReader } from './slots.js';

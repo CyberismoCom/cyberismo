@@ -3,11 +3,14 @@
 
 import type {
   ActorRef,
+  CardDiff,
+  ChangeList,
   ChangeSetInfo,
   ChangeSetLifecycleEvent,
   CommitIdentity,
   MergeResult,
   QuestionId,
+  RevertPlan,
   StopChoice,
   UpdateResult,
 } from '@cyberismo/model';
@@ -86,6 +89,88 @@ export class ChangeSets {
   /** Has the actor work in the project again. */
   public deactivate(): Promise<void> {
     return this.manager.deactivate(this.actor);
+  }
+
+  /**
+   * What a changeset changes compared with its base, open or closed: its
+   * changed configuration first, then its changed cards by path. Each card
+   * has its kind (created, modified, moved or deleted), its changed fields,
+   * links and attachments, the changes made to it with their actor and
+   * time, its review state, and whether the project transitioned it after
+   * the base, so that an update would ask about it. The counts of each kind
+   * and state come with the list: show those, so that every view agrees.
+   * @throws ChangeSetNotFoundError
+   */
+  public changes(id: string): Promise<ChangeList> {
+    return this.manager.changes(id);
+  }
+
+  /**
+   * One changed card of a changeset at its base and at its head: its
+   * change, its metadata, its content line by line, its attachments as
+   * object ids, and its history of changes and review marks.
+   * @throws ChangeSetNotFoundError
+   * @throws CardUnchangedError if the changeset does not change the card.
+   */
+  public cardDiff(id: string, cardKey: string): Promise<CardDiff> {
+    return this.manager.cardDiff(id, cardKey);
+  }
+
+  /**
+   * Marks a changed card reviewed as it is now, or takes the mark back. When
+   * the card changes again, the mark lapses: the card shows as changed after
+   * review until it is marked again.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   * @throws CardUnchangedError if the changeset does not change the card.
+   */
+  public markReviewed(
+    id: string,
+    cardKey: string,
+    reviewed: boolean,
+  ): Promise<void> {
+    return this.manager.markReviewed(this.actor, id, cardKey, reviewed);
+  }
+
+  /**
+   * Plans the revert of one card: the changes made to it that the revert
+   * drops, the later changes that build on them and go too, and the other
+   * cards it undoes. Pass its planId to revert.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   * @throws CardUnchangedError if the changeset does not change the card.
+   * @throws CardRevertError if the card changed only through a change made
+   *   to another card: revert that card.
+   */
+  public revertPlan(id: string, cardKey: string): Promise<RevertPlan> {
+    return this.manager.revertPlan(id, cardKey);
+  }
+
+  /**
+   * Reverts one card as planned: makes the changeset again on its base
+   * without the changes the plan drops, so the card is as it was at the
+   * base, whatever was done to it. A change that cannot be made without
+   * them stops the revert with a question, skip only; call again with the
+   * answers. The card's review mark is taken away.
+   * @param options.planId The plan's id; a plan made before a later write
+   *   is refused.
+   * @param options.decisions Answers to the questions, by question id.
+   * @throws ChangeSetNotFoundError, ChangeSetClosedError
+   * @throws ChangeSetBusyError if something else holds the changeset.
+   * @throws ChangeSetUnrecordedError if the changeset has changes not made
+   *   through Cyberismo; see dropUnrecorded.
+   * @throws RevertPlanStaleError if the changeset changed after the plan.
+   */
+  public revert(
+    id: string,
+    cardKey: string,
+    options: { planId: string; decisions?: Record<QuestionId, StopChoice> },
+  ): Promise<UpdateResult> {
+    return this.manager.revert(
+      this.actor,
+      id,
+      cardKey,
+      options.planId,
+      options.decisions ?? {},
+    );
   }
 
   /**
@@ -194,5 +279,8 @@ export const CHANGESET_READ_METHODS = [
   'list',
   'get',
   'active',
+  'changes',
+  'cardDiff',
+  'revertPlan',
   'subscribe',
 ] as const satisfies readonly (keyof ChangeSets)[];

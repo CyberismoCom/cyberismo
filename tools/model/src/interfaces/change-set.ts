@@ -221,23 +221,77 @@ export interface CardChange {
   attachments: { added: string[]; removed: string[]; changed: string[] };
   /** Oldest first. */
   ops: OpSummary[];
-  /** Hash of the change without `ops`, `fingerprint` and `reviewed`. */
+  /**
+   * Hash of what the changeset does to the card: the change without `ops`,
+   * its paths and its review, with the content and attachments it ends
+   * with. A review mark holds while it stays the same.
+   */
   fingerprint: string;
+  /** Whether the card is marked reviewed, as it is now. */
   reviewed: boolean;
+  review: ReviewState;
+  /**
+   * Whether the project transitioned the card after the changeset's base:
+   * an update asks about each change made to it.
+   */
+  stateChangedInProject: boolean;
 }
 
-/** What a changeset changes compared with its base. */
+/**
+ * Whether a changed card was reviewed: as it is now, before it changed
+ * again (the mark lapsed), or not at all.
+ */
+export type ReviewState = 'reviewed' | 'changed-after-review' | 'not-reviewed';
+
+/**
+ * How many changes a change list has, of each kind and review state, so
+ * that every view of it shows the same numbers.
+ */
+export interface ChangeCounts {
+  /** Changed cards. */
+  cards: number;
+  created: number;
+  modified: number;
+  moved: number;
+  deleted: number;
+  reviewed: number;
+  changedAfterReview: number;
+  notReviewed: number;
+  stateChangedInProject: number;
+  /** Changed resource files, and the settings when they changed. */
+  configuration: number;
+}
+
+/** A changed file of a resource, or of the project's settings. */
+export interface ResourceChange {
+  /** Project-relative path of the file. */
+  path: string;
+  status: 'A' | 'M' | 'D' | 'R';
+  /** Path before a rename. */
+  previousPath?: string;
+  /** Name of the resource the file belongs to, if it belongs to one. */
+  name?: string;
+}
+
+/**
+ * What a changeset changes compared with its base: the configuration first,
+ * then the cards, each sorted by path.
+ */
 export interface ChangeList {
   base: string;
   head: string;
   behind: boolean;
   updating: boolean;
   unrecordedEdits?: UnrecordedEdits;
-  cards: CardChange[];
-  resources: { path: string; status: 'A' | 'M' | 'D' | 'R' }[];
+  /** Changed files of resources, template cards excepted. */
+  resources: ResourceChange[];
   settingsChanged: boolean;
+  /** Changed cards, template cards included, by path. */
+  cards: CardChange[];
   steps: number;
+  /** Cards marked reviewed as they are now; the same as `counts.reviewed`. */
   reviewed: number;
+  counts: ChangeCounts;
 }
 
 /** One side of a card diff. */
@@ -247,14 +301,49 @@ export interface CardSnapshot {
   content: string;
 }
 
+/** A line of a card's content, in a diff of its content. */
+export interface ContentLine {
+  kind: 'same' | 'added' | 'removed';
+  text: string;
+  /** Line number at the base, from 1; unset for an added line. */
+  before?: number;
+  /** Line number at the head, from 1; unset for a removed line. */
+  after?: number;
+}
+
+/** Something that happened to a changed card, for its history. */
+export type CardHistoryEntry =
+  /** A change made to the card, or through another card (`via`). */
+  | { kind: 'op'; op: OpSummary }
+  /** The card was marked reviewed, or the mark taken back. */
+  | { kind: 'reviewed' | 'unreviewed'; at: string; by: ActorRef }
+  /**
+   * The card changed after it was marked reviewed: by the change `op`, or
+   * by an update when the project changed what the changeset changes.
+   */
+  | {
+      kind: 'review-lapsed';
+      at: string;
+      cause: 'change' | 'update';
+      op?: string;
+    }
+  /** A revert of the card took its review mark away. */
+  | { kind: 'review-cleared'; at: string; by: ActorRef };
+
 /**
- * A card at the changeset's base and at its head; null where it does not
- * exist. Attachments are blob oids, never their bytes.
+ * A changed card at the changeset's base and at its head; null where it
+ * does not exist. Attachments are blob oids, never their bytes.
  */
 export interface CardDiff {
+  /** What the changeset does to the card: its fields, links and review. */
+  change: CardChange;
   before: CardSnapshot | null;
   after: CardSnapshot | null;
+  /** The card's content, line by line, with what was added and removed. */
+  content: ContentLine[];
   attachments: { name: string; before?: string; after?: string }[];
+  /** Oldest first: the changes made to the card and its review marks. */
+  history: CardHistoryEntry[];
 }
 
 /** Identifies a question; it stays the same across update calls. */

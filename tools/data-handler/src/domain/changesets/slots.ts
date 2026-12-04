@@ -32,19 +32,25 @@ import {
 /** Value of a slot that only exists or does not, while it exists. */
 export const PRESENT = 'present';
 
-// A card as the tree of a commit has it.
-interface CardEntry {
+/** A card as the tree of a commit has it. */
+export interface TreeCard {
   key: string;
+  /** Folder of the card, relative to the project. */
   folder: string;
+  /** 'project', or the folder of the template that holds the card. */
   container: string;
+  /** Key of the parent card; unset at the root of the container. */
   parent?: string;
   /** Object id of index.json. */
   metadata?: string;
   /** Object id of index.adoc. */
   content?: string;
+  /** Object ids of the attachments, by name. */
   attachments: Map<string, string>;
   children: string[];
 }
+
+type CardEntry = TreeCard;
 
 // A resource as the tree of a commit has it: its files, relative to its
 // type folder, with their object ids.
@@ -260,6 +266,25 @@ export class SlotReader {
   /** Whether the card exists at the commit. */
   public has(cardKey: string): boolean {
     return this.cards.has(cardKey);
+  }
+
+  /** The keys of the commit's cards, template cards included. */
+  public cardKeys(): IterableIterator<string> {
+    return this.cards.keys();
+  }
+
+  /** A card as the commit's tree has it; do not change what it returns. */
+  public card(cardKey: string): Readonly<TreeCard> | undefined {
+    return this.cards.get(cardKey);
+  }
+
+  /**
+   * Where a card is: 'project', or the full name of the template that
+   * holds it.
+   */
+  public containerOf(cardKey: string): string | undefined {
+    const card = this.cards.get(cardKey);
+    return card && this.containerName(card.container);
   }
 
   /** Folder of a card, relative to the project. */

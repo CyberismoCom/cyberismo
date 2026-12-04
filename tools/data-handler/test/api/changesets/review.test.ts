@@ -1,0 +1,497 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { ChangeSetLifecycleEvent, UpdateResult } from '@cyberismo/model';
+import { GitHistory } from '../../../src/infra/git/git-history.js';
+import {
+  CardRevertError,
+  CardUnchangedError,
+  ChangeSetClosedError,
+  RevertPlanStaleError,
+} from '../../../src/shared/exceptions/index.js';
+import type { ProjectSpec } from '../../helpers/project-builder.js';
+import {
+  ann,
+  annsAgent,
+  demo as demoOf,
+  git,
+  identity,
+  removeTempDirs,
+} from './setup.js';
+
+const OWNER = 'demo/fieldTypes/owner';
+const RELATES = 'demo/linkTypes/relates';
+const SINGLE = 'demo/templates/single';
+
+const PROJECT: ProjectSpec = {
+  workflows: [
+    {
+      name: 'flow',
+      states: [
+        { name: 'Open', category: 'initial' },
+        { name: 'Review', category: 'active' },
+        { name: 'Done', category: 'closed' },
+      ],
+      transitions: [
+        { name: 'Create', fromState: [], toState: 'Open' },
+        { name: 'Start', fromState: ['Open'], toState: 'Review' },
+        { name: 'Close', fromState: ['*'], toState: 'Done' },
+      ],
+    },
+  ],
+  fieldTypes: [{ name: 'owner', dataType: 'shortText' }],
+  cardTypes: [{ name: 'page', customFields: [{ name: 'owner' }] }],
+  linkTypes: [{ name: 'relates', enableLinkDescription: true }],
+  cards: [
+    { title: 'A', content: 'one\ntwo\nthree\n' },
+    { title: 'B' },
+    { title: 'C', children: [{ title: 'D' }] },
+  ],
+  templates: [{ name: 'single', cards: [{ title: 'one' }] }],
+  calculations: {
+    // Starting B closes C while C is open
+    rules: `onTransitionExecuteTransition(X, "Start", Y, "Close") :- field(X, "title", "B"), field(Y, "title", "C"), field(Y, "workflowState", "Open").`,
+  },
+};
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await removeTempDirs();
+});
+
+const demo = () => demoOf(PROJECT);
+
+// The tree of a card's folder at a commit: equal trees, equal cards.
+async function treeOf(cwd: string, commit: string, folder: string) {
+  return (await git(cwd, 'rev-parse', `${commit}:${folder}`)).trim();
+}
+
+function updated(result: UpdateResult) {
+  expect(result.status).toBe('updated');
+  return result as Extract<UpdateResult, { status: 'updated' }>;
+}
+
+describe('change list', { timeout: 120_000 }, () => {
+  it('lists the ops of each card, with their actor, and via for what they set off', async () => {
+    const { directory, cs, id, keys, changeSets, steps } = await demo();
+    // Ann herself, beside her agent
+    const asAnn = await directory.open('demo', ann, identity, { target: id });
+    await asAnn.cards.edit(keys.A, 'Mine\n');
+    await cs.cards.editField(keys.A, OWNER, 'Ann');
+    await cs.cards.transition(keys.B, 'Start');
+    await cs.cards.remove(keys.C);
+    const [edit, field, start, remove] = await steps();
+
+    const list = await changeSets.changes(id);
+
+    const a = list.cards.find((card) => card.key === keys.A)!;
+    expect(a).toMatchObject({
+      kind: 'modified',
+      title: 'A',
+      contentChanged: true,
+      fields: [{ name: OWNER, before: null, after: 'Ann' }],
+      review: 'not-reviewed',
+      reviewed: false,
+      stateChangedInProject: false,
+    });
+    expect(a.ops).toEqual([
+      expect.objectContaining({
+        op: edit.ops[0].id,
+        step: edit.id,
+        commit: edit.commit,
+        kind: 'cards.edit',
+        card: { key: keys.A, title: 'A' },
+        summary: 'Edit content',
+        actor: ann,
+        at: edit.at,
+      }),
+      expect.objectContaining({
+        op: field.ops[0].id,
+        kind: 'cards.editField',
+        summary: 'Set owner to Ann',
+        actor: annsAgent,
+      }),
+    ]);
+    expect(a.ops[0].via).toBeUndefined();
+    // Starting B closed C, through a hook, before C was deleted
+    const c = list.cards.find((card) => card.key === keys.C)!;
+    expect(c.ops).toEqual([
+      expect.objectContaining({
+        op: start.ops[0].id,
+        summary: 'Transition Start',
+        via: { op: start.ops[0].id, kind: 'cards.transition', card: keys.B },
+      }),
+      expect.objectContaining({ op: remove.ops[0].id, kind: 'cards.remove' }),
+    ]);
+    expect(c.ops[1].via).toBeUndefined();
+    // D went with C: through C's removal
+    const d = list.cards.find((card) => card.key === keys.D)!;
+    expect(d).toMatchObject({ kind: 'deleted', title: 'D' });
+    expect(d.ops).toEqual([
+      expect.objectContaining({
+        op: remove.ops[0].id,
+        kind: 'cards.remove',
+        via: { op: remove.ops[0].id, kind: 'cards.remove', card: keys.C },
+      }),
+    ]);
+    expect(list).toMatchObject({
+      base: (await changeSets.get(id)).base,
+      head: remove.commit,
+      behind: false,
+      updating: false,
+      steps: 4,
+      resources: [],
+      settingsChanged: false,
+      reviewed: 0,
+      counts: {
+        cards: 4,
+        modified: 2,
+        deleted: 2,
+        reviewed: 0,
+        notReviewed: 4,
+      },
+    });
+    expect(list.cards.map((card) => card.path)).toEqual(
+      [...list.cards.map((card) => card.path)].sort(),
+    );
+  });
+
+  it('flags a card the project transitioned after the base', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await cs.cards.edit(keys.B, 'Mine\n');
+    await inProject((ws) => ws.cards.transition(keys.A, 'Start'));
+
+    const list = await changeSets.changes(id);
+
+    expect(list.behind).toBe(true);
+    expect(
+      list.cards.map(({ key, stateChangedInProject }) => ({
+        key,
+        stateChangedInProject,
+      })),
+    ).toEqual([
+      { key: keys.A, stateChangedInProject: true },
+      { key: keys.B, stateChangedInProject: false },
+    ]);
+    expect(list.counts.stateChangedInProject).toBe(1);
+  });
+
+  it('reads the changes of a closed changeset from its archive', async () => {
+    const { cs, id, keys, changeSets } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await changeSets.discard(id);
+
+    const list = await changeSets.changes(id);
+
+    expect(list.cards.map((card) => card.key)).toEqual([keys.A]);
+    expect((await changeSets.get(id)).reviewProgress).toEqual({
+      reviewed: 0,
+      cards: 1,
+    });
+    await expect(changeSets.markReviewed(id, keys.A, true)).rejects.toThrow(
+      ChangeSetClosedError,
+    );
+  });
+});
+
+describe('card diff', { timeout: 120_000 }, () => {
+  it('shows a card before and after its changes', async () => {
+    const { cs, id, keys, changeSets, steps } = await demo();
+    await cs.cards.edit(keys.A, 'one\nTWO\nthree\nfour\n');
+    await cs.cards.editField(keys.A, OWNER, 'Ann');
+    await cs.cards.addLabel(keys.A, 'later');
+    await cs.cards.addLink(keys.A, keys.B, RELATES, 'see');
+    await cs.cards.addAttachment(keys.A, 'data.bin', Buffer.from([0, 255]));
+    const ops = (await steps()).map((step) => step.ops[0].id);
+
+    const diff = await changeSets.cardDiff(id, keys.A);
+
+    expect(diff.before).toMatchObject({
+      metadata: { title: 'A', workflowState: 'Open' },
+      content: 'one\ntwo\nthree\n',
+    });
+    expect(diff.before!.metadata[OWNER]).toBeUndefined();
+    expect(diff.after).toMatchObject({
+      metadata: { title: 'A', [OWNER]: 'Ann', labels: ['later'] },
+      content: 'one\nTWO\nthree\nfour\n',
+    });
+    expect(diff.content).toEqual([
+      { kind: 'same', text: 'one', before: 1, after: 1 },
+      { kind: 'removed', text: 'two', before: 2 },
+      { kind: 'added', text: 'TWO', after: 2 },
+      { kind: 'same', text: 'three', before: 3, after: 3 },
+      { kind: 'added', text: 'four', after: 4 },
+    ]);
+    expect(diff.attachments).toEqual([
+      { name: 'data.bin', after: expect.stringMatching(/^[0-9a-f]{40}$/) },
+    ]);
+    expect(
+      Buffer.compare(
+        await new GitHistory(cs.path).readBlob(diff.attachments[0].after!),
+        Buffer.from([0, 255]),
+      ),
+    ).toBe(0);
+    expect(diff.change).toMatchObject({
+      key: keys.A,
+      kind: 'modified',
+      contentChanged: true,
+      fields: [
+        { name: OWNER, before: null, after: 'Ann' },
+        { name: 'labels', before: [], after: ['later'] },
+      ],
+      links: {
+        added: [{ linkType: RELATES, cardKey: keys.B, linkDescription: 'see' }],
+        removed: [],
+      },
+      attachments: { added: ['data.bin'], removed: [], changed: [] },
+    });
+    expect(diff.history.map((entry) => entry.kind)).toEqual(
+      ops.map(() => 'op'),
+    );
+    expect(
+      diff.history.map((entry) => entry.kind === 'op' && entry.op.op),
+    ).toEqual(ops);
+    expect(diff.change.fields.map((field) => field.name)).not.toContain(
+      'lastUpdated',
+    );
+    // A card the changeset does not change has no diff
+    await expect(changeSets.cardDiff(id, keys.D)).rejects.toThrow(
+      CardUnchangedError,
+    );
+  });
+});
+
+describe('review marks', { timeout: 120_000 }, () => {
+  it('counts a card as reviewed only as it was when reviewed', async () => {
+    const { cs, id, keys, changeSets, bobs, steps } = await demo();
+    const events: ChangeSetLifecycleEvent[] = [];
+    changeSets.subscribe((event) => events.push(event));
+    await cs.cards.edit(keys.A, 'First\n');
+    await cs.cards.edit(keys.B, 'Other\n');
+
+    await changeSets.markReviewed(id, keys.A, true);
+
+    expect(events.map((event) => event.action)).toEqual(['reviewed']);
+    expect((await changeSets.changes(id)).cards).toMatchObject([
+      { key: keys.A, review: 'reviewed', reviewed: true },
+      { key: keys.B, review: 'not-reviewed', reviewed: false },
+    ]);
+    expect((await changeSets.get(id)).reviewProgress).toEqual({
+      reviewed: 1,
+      cards: 2,
+    });
+
+    // A changes again: the mark lapses, and its history tells by what
+    await cs.cards.edit(keys.A, 'Second\n');
+    const second = (await steps())[2].ops[0].id;
+    const list = await changeSets.changes(id);
+    expect(list.cards[0]).toMatchObject({
+      key: keys.A,
+      review: 'changed-after-review',
+      reviewed: false,
+    });
+    expect(list.counts).toMatchObject({
+      reviewed: 0,
+      changedAfterReview: 1,
+      notReviewed: 1,
+    });
+    expect((await changeSets.get(id)).reviewProgress.reviewed).toBe(0);
+    const { history } = await changeSets.cardDiff(id, keys.A);
+    expect(history).toMatchObject([
+      { kind: 'op', op: { summary: 'Edit content' } },
+      { kind: 'reviewed', by: ann },
+      { kind: 'op', op: { op: second } },
+      { kind: 'review-lapsed', cause: 'change', op: second },
+    ]);
+
+    // Marked again by Bob, then taken back
+    await bobs.markReviewed(id, keys.A, true);
+    expect((await changeSets.changes(id)).cards[0].review).toBe('reviewed');
+    await bobs.markReviewed(id, keys.A, false);
+    expect((await changeSets.changes(id)).cards[0].review).toBe('not-reviewed');
+    expect(
+      (await changeSets.cardDiff(id, keys.A)).history.map(
+        (entry) => entry.kind,
+      ),
+    ).toEqual(['op', 'reviewed', 'op', 'reviewed', 'unreviewed']);
+
+    // Only a changed card can be marked
+    await expect(changeSets.markReviewed(id, keys.D, true)).rejects.toThrow(
+      CardUnchangedError,
+    );
+  });
+
+  it('keeps a mark over an update that does not change the card', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await cs.cards.editField(keys.B, OWNER, 'Ann');
+    await changeSets.markReviewed(id, keys.A, true);
+    await changeSets.markReviewed(id, keys.B, true);
+    const before = await changeSets.changes(id);
+    await inProject(async (ws) => {
+      await ws.cards.edit(keys.D, 'Project\n');
+      // The project changes what the changeset changes on B
+      await ws.cards.editField(keys.B, OWNER, 'Bob');
+    });
+
+    updated(
+      await changeSets.update(id, {
+        decisions: {
+          [`changed-in-project:card:${keys.B}:field:${OWNER}`]: 'apply',
+        },
+      }),
+    );
+
+    const after = await changeSets.changes(id);
+    expect(after.head).not.toBe(before.head);
+    const a = after.cards.find((card) => card.key === keys.A)!;
+    expect(a.review).toBe('reviewed');
+    expect(a.fingerprint).toBe(
+      before.cards.find((card) => card.key === keys.A)!.fingerprint,
+    );
+    // B's change is another one now: from Bob to Ann
+    expect(after.cards.find((card) => card.key === keys.B)).toMatchObject({
+      review: 'changed-after-review',
+      fields: [{ name: OWNER, before: 'Bob', after: 'Ann' }],
+    });
+    expect(
+      (await changeSets.cardDiff(id, keys.B)).history.at(-1),
+    ).toMatchObject({ kind: 'review-lapsed', cause: 'update' });
+  });
+});
+
+describe('revert', { timeout: 120_000 }, () => {
+  it('reverts a card to how it was, whatever the change', async () => {
+    const { cs, id, keys, changeSets, base, steps, store } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await cs.cards.editField(keys.A, OWNER, 'Ann');
+    await cs.cards.transition(keys.A, 'Start');
+    await cs.cards.addLabel(keys.A, 'later');
+    await cs.cards.addLink(keys.A, keys.B, RELATES);
+    await cs.cards.addAttachment(keys.A, 'a.png', Buffer.from([1, 2]));
+    await cs.cards.edit(keys.B, 'Kept\n');
+    await changeSets.markReviewed(id, keys.A, true);
+    const all = (await steps()).map((step) => step.ops[0].id);
+    const events: ChangeSetLifecycleEvent[] = [];
+    changeSets.subscribe((event) => events.push(event));
+
+    const plan = await changeSets.revertPlan(id, keys.A);
+    expect(plan.drop.map((op) => op.op)).toEqual(all.slice(0, 6));
+    expect(plan).toMatchObject({ dependents: [], collateral: [] });
+
+    const result = updated(
+      await changeSets.revert(id, keys.A, { planId: plan.planId }),
+    );
+
+    expect(result).toMatchObject({
+      base,
+      replayed: 1,
+      skipped: all.slice(0, 6).map((op) => ({ op, why: 'reverted' })),
+    });
+    const head = await new GitHistory(cs.path).headCommit();
+    expect(await treeOf(cs.path, head, `cardRoot/${keys.A}`)).toBe(
+      await treeOf(cs.path, base, `cardRoot/${keys.A}`),
+    );
+    expect((await cs.cards.details(keys.A)).metadata).toMatchObject({
+      workflowState: 'Open',
+    });
+    const list = await changeSets.changes(id);
+    expect(list.cards.map((card) => card.key)).toEqual([keys.B]);
+    expect((await changeSets.get(id)).base).toBe(base);
+    expect(events.map((event) => event.action)).toContain('reverted');
+    expect(await store.reviewMarks(id)).toEqual({});
+    expect(await store.reviewEvents(id)).toMatchObject([
+      { card: keys.A, action: 'reviewed' },
+      { card: keys.A, action: 'cleared', by: ann },
+    ]);
+  });
+
+  it('moves a moved card back', async () => {
+    const { cs, id, keys, changeSets, base } = await demo();
+    await cs.cards.move(keys.B, keys.C);
+    expect((await changeSets.changes(id)).cards).toMatchObject([
+      {
+        key: keys.B,
+        kind: 'moved',
+        parent: { before: 'root', after: keys.C },
+        previousPath: `cardRoot/${keys.B}`,
+      },
+    ]);
+    const { planId } = await changeSets.revertPlan(id, keys.B);
+
+    updated(await changeSets.revert(id, keys.B, { planId }));
+
+    const head = await new GitHistory(cs.path).headCommit();
+    expect(await treeOf(cs.path, head, 'cardRoot')).toBe(
+      await treeOf(cs.path, base, 'cardRoot'),
+    );
+    expect((await changeSets.changes(id)).cards).toEqual([]);
+  });
+
+  it('shows the cards a revert also undoes', async () => {
+    const { cs, id, keys, changeSets, steps } = await demo();
+    const [parent] = await cs.cards.create(SINGLE, keys.A);
+    const [child] = await cs.cards.create(SINGLE, parent.key);
+    await cs.cards.edit(child.key, 'Under the new card\n');
+    await cs.cards.edit(keys.B, 'Kept\n');
+    const [create, createChild, editChild, editB] = await steps();
+
+    const plan = await changeSets.revertPlan(id, parent.key);
+
+    expect(plan.drop.map((op) => op.op)).toEqual([create.ops[0].id]);
+    expect(plan.dependents.map((op) => op.op)).toEqual([
+      createChild.ops[0].id,
+      editChild.ops[0].id,
+    ]);
+    expect(plan.collateral).toEqual([child.key]);
+    const result = updated(
+      await changeSets.revert(id, parent.key, { planId: plan.planId }),
+    );
+    expect(result.skipped).toEqual([
+      { op: create.ops[0].id, why: 'reverted' },
+      { op: createChild.ops[0].id, why: 'depends-on', on: create.ops[0].id },
+      { op: editChild.ops[0].id, why: 'depends-on', on: create.ops[0].id },
+    ]);
+    expect(
+      (await changeSets.changes(id)).cards.map((card) => card.key),
+    ).toEqual([keys.B]);
+    const [kept] = await steps();
+    expect(kept.ops[0].id).toBe(editB.ops[0].id);
+  });
+
+  it('refuses to revert a card changed only through another card', async () => {
+    const { cs, id, keys, changeSets } = await demo();
+    await cs.cards.remove(keys.C);
+
+    await expect(changeSets.revertPlan(id, keys.D)).rejects.toThrow(
+      CardRevertError,
+    );
+    await expect(changeSets.revertPlan(id, keys.D)).rejects.toMatchObject({
+      code: 'conflict',
+      details: { cardKey: keys.D, via: { card: keys.C } },
+    });
+    await expect(changeSets.revertPlan(id, keys.B)).rejects.toThrow(
+      CardUnchangedError,
+    );
+  });
+
+  it('refuses a plan made before a later write', async () => {
+    const { cs, id, keys, changeSets } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    const { planId } = await changeSets.revertPlan(id, keys.A);
+    await cs.cards.edit(keys.B, 'Later\n');
+    const head = await new GitHistory(cs.path).headCommit();
+
+    await expect(changeSets.revert(id, keys.A, { planId })).rejects.toThrow(
+      RevertPlanStaleError,
+    );
+    expect(await new GitHistory(cs.path).headCommit()).toBe(head);
+    expect((await changeSets.get(id)).updating).toBe(false);
+    // Planned again, it goes
+    const again = await changeSets.revertPlan(id, keys.A);
+    updated(await changeSets.revert(id, keys.A, { planId: again.planId }));
+  });
+});

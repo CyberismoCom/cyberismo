@@ -79,8 +79,14 @@ export interface RebuildOptions {
   mode: Extract<ChangeSetActivity, 'update' | 'revert'>;
   /** Who rebuilds; the event at the end of the rebuild is theirs. */
   actor: ActorRef;
-  /** Ids of the ops to leave out. */
-  drop?: Iterable<string>;
+  /**
+   * Ids of the ops to leave out; or a function that gives them from the
+   * checked steps, called once writes to the changeset have ended, so that
+   * what it reads cannot change before the rebuild. It may throw to refuse
+   * the rebuild before it starts.
+   */
+  drop?:
+    Iterable<string> | ((checked: CheckedSteps) => Promise<Iterable<string>>);
   /** Answers to the questions of earlier rounds, by question id. */
   decisions?: Record<QuestionId, StopChoice>;
   /**
@@ -308,6 +314,11 @@ async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
       binding.id,
       options.base,
     ));
+  const drop = new Set(
+    typeof options.drop === 'function'
+      ? await options.drop({ head: oldHead, steps: allSteps })
+      : (options.drop ?? []),
+  );
   // A migration made by a rebuild is made again by every rebuild
   const steps = allSteps.filter(
     (step) => !step.ops.every((op) => op.kind === 'system.migrate'),
@@ -347,7 +358,7 @@ async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
     classifier = new Classifier({
       steps,
       ...(await readers(history, options.base, options.onto, oldHead, steps)),
-      drop: new Set(options.drop ?? []),
+      drop,
       given: options.decisions ?? {},
       saved,
       actor: options.actor,
