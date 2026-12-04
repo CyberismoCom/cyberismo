@@ -345,6 +345,8 @@ export class Checkout {
     this.resources.changed();
     this.resources.changedModules();
     this.clearCards();
+    // Keys handed out to a write that failed are never claimed.
+    this.keyRegistry.forgetAllocated();
     await this.populateCardsCache();
     Validate.getInstance().clearCaches();
     await this.calculationEngine.generate();

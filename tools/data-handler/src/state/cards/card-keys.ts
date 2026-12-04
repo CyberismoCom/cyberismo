@@ -32,17 +32,9 @@ export class CardKeyRegistry {
    *   another one.
    */
   public claim(cardKeys: string[], owner: CardTree) {
-    const duplicates: string[] = [];
-    const seen = new Set<string>();
-    for (const cardKey of cardKeys) {
-      if (
-        (seen.has(cardKey) || this.owners.has(cardKey)) &&
-        !duplicates.includes(cardKey)
-      ) {
-        duplicates.push(cardKey);
-      }
-      seen.add(cardKey);
-    }
+    const duplicates = this.duplicatesOf(cardKeys, (cardKey) =>
+      this.owners.has(cardKey),
+    );
     if (duplicates.length > 0) {
       throw new DuplicateCardKeyError(duplicates);
     }
@@ -50,6 +42,14 @@ export class CardKeyRegistry {
       this.owners.set(cardKey, owner);
       this.allocated.delete(cardKey);
     }
+  }
+
+  /**
+   * Forgets the keys handed out but not claimed. After a failed write,
+   * nothing will claim them.
+   */
+  public forgetAllocated() {
+    this.allocated.clear();
   }
 
   /**
@@ -93,16 +93,15 @@ export class CardKeyRegistry {
    * (e.g. test_x649it4x). Inside a key tape scope, the allocation is
    * recorded, or takes the keys of a recorded one.
    * @param count How many keys to allocate.
-   * @param hints The template card keys the new keys are for, one per key.
-   *   A played tape gives each hint the key recorded for it.
+   * @param hints The template card keys the new keys are for, one per key,
+   *   so `count` is their number. A played tape gives each hint the key
+   *   recorded for it.
    * @returns the allocated keys, in the order of the hints.
-   * @throws DuplicateCardKeyError if a played key is already held.
+   * @throws DuplicateCardKeyError if a played key is already held or handed
+   *   out. Nothing is allocated then.
    * @throws if a unique key could not be created within the attempt budget
    */
   public allocate(count: number, hints?: string[]): string[] {
-    if (hints && hints.length !== count) {
-      throw new Error(`Expected ${count} card key hints, got ${hints.length}`);
-    }
     if (count < 1) {
       return [];
     }
@@ -110,26 +109,15 @@ export class CardKeyRegistry {
     const planned = tape?.take(count, hints) ?? [];
 
     // A planned key must be free, like a key read from disk.
-    const taken: string[] = [];
-    const seen = new Set<string>();
-    for (const cardKey of planned) {
-      if (cardKey === undefined) {
-        continue;
-      }
-      if (
-        (seen.has(cardKey) ||
-          this.owners.has(cardKey) ||
-          this.allocated.has(cardKey)) &&
-        !taken.includes(cardKey)
-      ) {
-        taken.push(cardKey);
-      }
-      seen.add(cardKey);
-    }
+    const plannedKeys = planned.filter((cardKey) => cardKey !== undefined);
+    const taken = this.duplicatesOf(
+      plannedKeys,
+      (cardKey) => this.owners.has(cardKey) || this.allocated.has(cardKey),
+    );
     if (taken.length > 0) {
       throw new DuplicateCardKeyError(taken);
     }
-    for (const cardKey of seen) {
+    for (const cardKey of plannedKeys) {
       this.allocated.add(cardKey);
     }
 
@@ -156,6 +144,25 @@ export class CardKeyRegistry {
     tape?.record(hints, keys, fresh);
     return keys;
   }
+
+  // The keys that are held, or that appear more than once, each listed once.
+  private duplicatesOf(
+    cardKeys: string[],
+    held: (cardKey: string) => boolean,
+  ): string[] {
+    const duplicates: string[] = [];
+    const seen = new Set<string>();
+    for (const cardKey of cardKeys) {
+      if (
+        (seen.has(cardKey) || held(cardKey)) &&
+        !duplicates.includes(cardKey)
+      ) {
+        duplicates.push(cardKey);
+      }
+      seen.add(cardKey);
+    }
+    return duplicates;
+  }
 }
 
 /** How a key tape scope treats the allocations inside it. */
@@ -169,7 +176,10 @@ export interface KeyTapeScope<T> {
   tape: KeyTapeEntry[];
   /** The played keys that no allocation took. Empty when recording. */
   unused: KeyTapeEntry[];
-  /** Keys that a played tape had no key for, and so were made new. */
+  /**
+   * Keys that a played tape had no key for, and so were made new. Empty
+   * when recording.
+   */
   fresh: string[];
 }
 
@@ -200,7 +210,10 @@ export class KeyTape {
   private readonly fresh: string[] = [];
   private readonly played: PlayedEntry[];
 
-  private constructor(play: KeyTapeEntry[]) {
+  private constructor(
+    private readonly playing: boolean,
+    play: KeyTapeEntry[],
+  ) {
     this.played = play.map((entry) => ({
       entry,
       used: false,
@@ -217,7 +230,8 @@ export class KeyTape {
     mode: KeyTapeMode,
     fn: () => Promise<T>,
   ): Promise<KeyTapeScope<T>> {
-    const tape = new KeyTape('play' in mode ? mode.play : []);
+    const tape =
+      'play' in mode ? new KeyTape(true, mode.play) : new KeyTape(false, []);
     const result = await running.run(tape, fn);
     return {
       result,
@@ -253,10 +267,13 @@ export class KeyTape {
     return planned;
   }
 
-  // Records an allocation and the keys of it that were made new.
+  // Records an allocation and, when playing, the keys of it that were made
+  // new.
   public record(hints: string[] | undefined, keys: string[], fresh: string[]) {
     this.recorded.push({ hints: hints ? [...hints] : null, keys: [...keys] });
-    this.fresh.push(...fresh);
+    if (this.playing) {
+      this.fresh.push(...fresh);
+    }
   }
 
   // The first played entry not taken yet that fits the hints.

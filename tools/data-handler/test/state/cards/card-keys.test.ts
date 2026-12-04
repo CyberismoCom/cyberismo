@@ -47,7 +47,7 @@ describe('key tape', () => {
       { hints: null, keys: result[1] },
     ]);
     expect(unused).toEqual([]);
-    expect(fresh).toEqual(result.flat());
+    expect(fresh).toEqual([]);
   });
 
   it('records nothing outside a scope', async () => {
@@ -87,6 +87,17 @@ describe('key tape', () => {
     expect(result).toEqual([['test_a'], ['test_c'], ['test_b']]);
   });
 
+  it('prefers the same hints to shared ones', async () => {
+    const play: KeyTapeEntry[] = [
+      { hints: ['tpl_1', 'tpl_2'], keys: ['test_a', 'test_b'] },
+      { hints: ['tpl_1'], keys: ['test_c'] },
+    ];
+    const { result } = await KeyTape.scope({ play }, async () =>
+      keys().allocate(1, ['tpl_1']),
+    );
+    expect(result).toEqual(['test_c']);
+  });
+
   it('plays an allocation without hints by position', async () => {
     const play: KeyTapeEntry[] = [{ hints: null, keys: ['test_a'] }];
     const { result, fresh, tape } = await KeyTape.scope({ play }, async () =>
@@ -108,8 +119,58 @@ describe('key tape', () => {
     expect(unused).toEqual([{ hints: ['tpl_1'], keys: ['test_a'] }]);
   });
 
-  it('refuses hints that do not match the count', () => {
-    expect(() => keys().allocate(2, ['tpl_1'])).toThrow();
+  it.each([
+    {
+      name: 'twice in one allocation',
+      play: [{ hints: ['tpl_1', 'tpl_2'], keys: ['test_a', 'test_a'] }],
+      before: [],
+      hints: ['tpl_1', 'tpl_2'],
+    },
+    {
+      name: 'already handed out',
+      play: [
+        { hints: ['tpl_1'], keys: ['test_a'] },
+        { hints: ['tpl_2'], keys: ['test_a'] },
+      ],
+      before: [['tpl_1']],
+      hints: ['tpl_2'],
+    },
+  ])('refuses a played key $name', async ({ play, before, hints }) => {
+    const registry = keys();
+    const replay = KeyTape.scope({ play }, async () => {
+      for (const earlier of before) {
+        registry.allocate(earlier.length, earlier);
+      }
+      return registry.allocate(hints.length, hints);
+    });
+    await expect(replay).rejects.toThrow(DuplicateCardKeyError);
+    await expect(replay).rejects.toMatchObject({ cardKeys: ['test_a'] });
+  });
+
+  it('allocates nothing when it refuses a played key', async () => {
+    const registry = keys();
+    const play: KeyTapeEntry[] = [
+      { hints: ['tpl_1', 'tpl_2'], keys: ['test_a', 'test_a'] },
+      { hints: ['tpl_3'], keys: ['test_a'] },
+    ];
+    const { result } = await KeyTape.scope({ play }, async () => {
+      expect(() => registry.allocate(2, ['tpl_1', 'tpl_2'])).toThrow(
+        DuplicateCardKeyError,
+      );
+      return registry.allocate(1, ['tpl_3']);
+    });
+    expect(result).toEqual(['test_a']);
+  });
+
+  it('plays a key again once the handed out keys are forgotten', async () => {
+    const registry = keys();
+    const play: KeyTapeEntry[] = [{ hints: ['tpl_1'], keys: ['test_a'] }];
+    await KeyTape.scope({ play }, async () => registry.allocate(1, ['tpl_1']));
+    registry.forgetAllocated();
+    const { result } = await KeyTape.scope({ play }, async () =>
+      registry.allocate(1, ['tpl_1']),
+    );
+    expect(result).toEqual(['test_a']);
   });
 });
 
@@ -237,5 +298,19 @@ describe('key tape on a project', { timeout: 30_000 }, () => {
     );
     await expect(replay).rejects.toThrow(DuplicateCardKeyError);
     await expect(replay).rejects.toMatchObject({ cardKeys: ['decision_5'] });
+  });
+
+  it('forgets the keys of a failed write when it reloads', async () => {
+    recorded = await copy('recorded');
+    const checkout = checkoutOf(recorded);
+    const play: KeyTapeEntry[] = [{ hints: ['tpl_1'], keys: ['decision_x'] }];
+    const allocate = () =>
+      KeyTape.scope({ play }, async () =>
+        checkout.allocateCardKeys(1, ['tpl_1']),
+      );
+    await allocate();
+    await expect(allocate()).rejects.toThrow(DuplicateCardKeyError);
+    await checkout.reload();
+    expect((await allocate()).result).toEqual(['decision_x']);
   });
 });
