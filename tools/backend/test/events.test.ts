@@ -20,7 +20,7 @@ import {
 } from '@cyberismo/data-handler';
 import { X_HONO_DISABLE_SSG_HEADER_KEY } from 'hono/ssg';
 import type { SSEMessage } from 'hono/streaming';
-import type { ChangeEvent } from '@cyberismo/model';
+import type { ChangeEvent, ChangeSetLifecycleEvent } from '@cyberismo/model';
 import { createApp } from '../src/app.js';
 import type { AuthProvider } from '../src/auth/types.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
@@ -700,6 +700,178 @@ describe('change events', () => {
         .filter((message) => message.event === 'card.updated')
         .map((message) => JSON.parse(String(message.data))),
     ).toEqual([{ cardKey: 'decision_5', userId: 'bot', userName: 'Bot' }]);
+  });
+});
+
+describe('changeset events', () => {
+  const event = (
+    action: ChangeSetLifecycleEvent['action'],
+    id = 'abcd1234',
+  ): ChangeSetLifecycleEvent => ({
+    project: 'decision',
+    id,
+    action,
+    actor: { kind: 'user', id: 'bob', name: 'Bob' },
+    at: '2026-12-04T00:00:00.000Z',
+  });
+  const told = (messages: SSEMessage[]) =>
+    messages
+      .filter((message) => message.event === 'changeset.updated')
+      .map((message) => JSON.parse(String(message.data)));
+
+  test("announce the cards of the changeset they follow, not the project's", () => {
+    let listener: ((event: ChangeEvent) => void) | undefined;
+    const events = new ProjectEvents(
+      { subscribe: (added) => ((listener = added), () => {}) },
+      { workspace: { changeSet: 'abcd1234' } },
+    );
+    const messages: SSEMessage[] = [];
+    events.connect(
+      { id: 'reader', name: 'Reader' },
+      readerCapabilities,
+      testDelivery(messages),
+    );
+    const written = (workspace: ChangeEvent['workspace'], key: string) =>
+      listener!({
+        project: 'decision',
+        workspace,
+        epoch: 'epoch',
+        revision: 1,
+        actor: { kind: 'user', id: 'writer', name: 'Writer' },
+        cause: 'direct',
+        at: '2026-12-04T00:00:00.000Z',
+        changes: [{ kind: 'card.updated', key }],
+      });
+    written('main', 'decision_5');
+    written({ changeSet: 'other123' }, 'decision_6');
+    written({ changeSet: 'abcd1234' }, 'decision_7');
+    events.dispose();
+
+    expect(
+      messages
+        .filter((message) => message.event === 'card.updated')
+        .map((message) => JSON.parse(String(message.data))),
+    ).toEqual([{ cardKey: 'decision_7' }]);
+  });
+
+  test('tell who changed a changeset only to those who may see identities', () => {
+    const events = new ProjectEvents();
+    const editor: SSEMessage[] = [];
+    const reader: SSEMessage[] = [];
+    events.connect(
+      { id: 'e', name: 'E' },
+      fullCapabilities,
+      testDelivery(editor),
+    );
+    events.connect(
+      { id: 'r', name: 'R' },
+      readerCapabilities,
+      testDelivery(reader),
+    );
+    const progress = { step: 1, steps: 3 };
+    events.changeSetUpdated({ ...event('updating'), progress });
+    events.dispose();
+
+    const change = {
+      id: 'abcd1234',
+      action: 'updating',
+      at: '2026-12-04T00:00:00.000Z',
+      progress,
+    };
+    expect(told(editor)).toEqual([
+      { ...change, userId: 'bob', userName: 'Bob' },
+    ]);
+    expect(told(reader)).toEqual([change]);
+  });
+
+  test('a closed changeset ends its connections with its close', () => {
+    const events = new ProjectEvents();
+    const messages: SSEMessage[] = [];
+    const closed = vi.fn();
+    events.connect({ id: 'e', name: 'E' }, fullCapabilities, {
+      ...testDelivery(messages),
+      close: closed,
+    });
+    events.changeSetClosed(event('closed'));
+
+    expect(told(messages).map(({ action }) => action)).toEqual(['closed']);
+    // Ended with the message, not closed before it
+    expect(closed).not.toHaveBeenCalled();
+    // A client that connects to the dropped events is closed at once
+    const late = vi.fn();
+    events.connect({ id: 'e', name: 'E' }, fullCapabilities, {
+      ...testDelivery(),
+      close: late,
+    });
+    expect(late).toHaveBeenCalledOnce();
+  });
+
+  test("follow a project's changesets once prepared, and drop a changeset's events as it closes", async () => {
+    const changes = { subscribe: () => () => {} };
+    let lifecycle: ((event: ChangeSetLifecycleEvent) => void) | undefined;
+    const unsubscribe = vi.fn();
+    const changeSets = vi.fn(async () => ({
+      subscribe: (listener: (event: ChangeSetLifecycleEvent) => void) => {
+        lifecycle = listener;
+        return unsubscribe;
+      },
+    }));
+    const opened: unknown[] = [];
+    const directory = {
+      open: async (
+        _prefix: string,
+        _actor: unknown,
+        _identity: unknown,
+        options?: { target?: string },
+      ) => {
+        opened.push(options?.target ?? 'main');
+        return { changes };
+      },
+      changeSets,
+    } as unknown as ProjectDirectory;
+    const projects = new EventsByProject(directory);
+
+    const project = await projects.for('decision');
+    expect(changeSets).not.toHaveBeenCalled();
+    await project.prepare();
+    await project.prepare();
+    expect(changeSets).toHaveBeenCalledOnce();
+
+    const first = await projects.forChangeSet('decision', 'abcd1234');
+    expect(await projects.forChangeSet('decision', 'abcd1234')).toBe(first);
+    expect(opened).toEqual(['main', 'abcd1234']);
+    const onProject: SSEMessage[] = [];
+    const onChangeSet: SSEMessage[] = [];
+    project.connect(
+      { id: 'e', name: 'E' },
+      fullCapabilities,
+      testDelivery(onProject),
+    );
+    first.connect(
+      { id: 'e', name: 'E' },
+      fullCapabilities,
+      testDelivery(onChangeSet),
+    );
+
+    lifecycle!(event('reviewed'));
+    lifecycle!(event('started', 'other123'));
+    lifecycle!(event('closed'));
+    await vi.waitFor(() =>
+      expect(told(onChangeSet).map(({ action }) => action)).toEqual([
+        'reviewed',
+        'closed',
+      ]),
+    );
+    expect(told(onProject).map(({ action }) => action)).toEqual([
+      'reviewed',
+      'started',
+      'closed',
+    ]);
+    const next = await projects.forChangeSet('decision', 'abcd1234');
+    expect(next).not.toBe(first);
+
+    projects.drop('decision');
+    await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce());
   });
 });
 

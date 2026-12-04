@@ -11,6 +11,7 @@ import { createApp } from './app.js';
 import type { AuthProvider } from './auth/types.js';
 import {
   localFolder,
+  type ChangeSetOptions,
   type LogicBackendFactory,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
@@ -21,6 +22,7 @@ export type { AuthProvider, AuthResult } from './auth/types.js';
 export { KeycloakAuthProvider } from './auth/keycloak.js';
 export type { KeycloakConfig } from './auth/keycloak.js';
 export { UserRole } from './types.js';
+export { changeSetOptionsFromEnv } from './utils.js';
 export type { UserInfo } from './types.js';
 export {
   exportSite,
@@ -96,6 +98,11 @@ export interface ServerConfig {
   autocommit?: boolean;
   /** Push each autocommit, when the server opens the projects. */
   autopush?: boolean;
+  /**
+   * Changesets of the projects, when the server opens them; false turns
+   * them off. See changeSetOptionsFromEnv.
+   */
+  changeSets?: ChangeSetOptions | false;
 }
 
 /** What the server is composed of. */
@@ -113,15 +120,21 @@ export interface Server {
   port: number;
   /** The projects that failed to open, when the server opened them. */
   failed: ProjectErrors[];
-  /** Stops listening and polling the policy; the projects stay open. */
+  /**
+   * Stops listening and polling the policy, and ends the connections still
+   * open, such as event streams. When the server opened the projects, it
+   * then closes them, once their reads and writes have ended; a given
+   * directory stays open.
+   */
   close(): Promise<void>;
 }
 
 /**
  * Starts the server. It listens on PORT (or the next free port after it)
  * and HOST, or on a port the system assigns with CYBERISMO_E2E_OSPORT=true.
- * @throws if a directory is given with git options or a logic backend, if
- *   the projects cannot be scanned, or if the server cannot listen.
+ * @throws if a directory is given with git, changeset or logic backend
+ *   options, if the projects cannot be scanned, or if the server cannot
+ *   listen.
  */
 export async function createServer(
   config: ServerConfig,
@@ -129,20 +142,27 @@ export async function createServer(
 ): Promise<Server> {
   if (
     parts.directory &&
-    (parts.logic || config.autocommit || config.autopush)
+    (parts.logic ||
+      config.autocommit ||
+      config.autopush ||
+      config.changeSets !== undefined)
   ) {
     throw new Error(
-      'createServer: a logic backend and git options apply only when the server opens the projects',
+      'createServer: a logic backend, git and changeset options apply only when the server opens the projects',
     );
   }
   let directory = parts.directory;
   let failed: ProjectErrors[] = [];
+  // The directory the server opened, which it closes as it stops
+  let owned: ProjectDirectory | undefined;
   if (!directory) {
     ({ directory, failed } = await localFolder(config.projectPath, {
       autocommit: config.autocommit,
       autopush: config.autopush,
       logic: parts.logic,
+      changeSets: config.changeSets,
     }));
+    owned = directory;
   }
   const projects = directory;
   const useOsAssigned = process.env.CYBERISMO_E2E_OSPORT === 'true';
@@ -164,6 +184,7 @@ export async function createServer(
     bound = await startApp(app, port, !useOsAssigned);
   } catch (error) {
     stopPolling();
+    await owned?.dispose?.();
     throw error;
   }
   return {
@@ -171,9 +192,16 @@ export async function createServer(
     failed,
     close: async () => {
       stopPolling();
-      await new Promise<void>((resolve, reject) =>
-        bound.server.close((error) => (error ? reject(error) : resolve())),
+      const { server } = bound;
+      const stopped = new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
       );
+      // An event stream never ends by itself, and would hold the close open.
+      if ('closeAllConnections' in server) {
+        server.closeAllConnections();
+      }
+      await stopped;
+      await owned?.dispose?.();
     },
   };
 }

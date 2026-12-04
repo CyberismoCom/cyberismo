@@ -133,10 +133,50 @@ describe('createServer', () => {
     expect(await canCreateProjects(server)).toBe(true);
   });
 
+  it('opens the projects with the changeset options it is given', async () => {
+    const changeSets = { maxOpen: 2, autopush: false };
+    await start({ projectPath, changeSets }, { auth });
+
+    expect(localFolder).toHaveBeenCalledWith(
+      projectPath,
+      expect.objectContaining({ changeSets }),
+    );
+  });
+
+  it('closes the projects it opened as it stops, and not a given directory', async () => {
+    const opened = await createServer({ projectPath }, { auth });
+    const directory = (await localFolder.mock.results[0].value).directory;
+    const disposed = vi.spyOn(directory, 'dispose');
+    await opened.close();
+    expect(disposed).toHaveBeenCalledOnce();
+
+    const dispose = vi.fn(async () => {});
+    const given = await createServer(
+      { projectPath },
+      { auth, directory: { ...empty, dispose } },
+    );
+    await given.close();
+    expect(dispose).not.toHaveBeenCalled();
+  });
+
+  it('closes the projects it opened when it cannot listen', async () => {
+    listen.mockRejectedValueOnce(new Error('Cannot listen'));
+
+    await expect(createServer({ projectPath }, { auth })).rejects.toThrow(
+      'Cannot listen',
+    );
+    const directory = (await localFolder.mock.results[0].value).directory;
+    const ws = await directory.open('decision', dataHandler.SYSTEM_ACTOR);
+    await expect(ws.cards.details('decision_5')).rejects.toMatchObject({
+      code: 'workspace-disposed',
+    });
+  });
+
   it.each([
     ['a logic backend', {}, { logic }],
     ['autocommit', { autocommit: true }, {}],
     ['autopush', { autopush: true }, {}],
+    ['changeset options', { changeSets: false as const }, {}],
   ])('refuses a given directory with %s', async (_, options, parts) => {
     await expect(
       createServer(

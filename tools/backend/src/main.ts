@@ -8,7 +8,7 @@ import { MockAuthProvider } from './auth/mock.js';
 import { KeycloakAuthProvider } from './auth/keycloak.js';
 import type { AuthProvider } from './auth/types.js';
 import { formatProjectErrors } from '@cyberismo/model';
-import { gitOptionsFromEnv } from './utils.js';
+import { changeSetOptionsFromEnv, gitOptionsFromEnv } from './utils.js';
 import { parseArgs } from 'node:util';
 import dotenv from 'dotenv';
 
@@ -109,16 +109,35 @@ if (args.export) {
   }
 } else {
   const auth = createAuthProvider();
-  let failed;
+  let server;
   try {
-    ({ failed } = await createServer(
-      { projectPath, multiProject: true, ...gitOptionsFromEnv() },
+    server = await createServer(
+      {
+        projectPath,
+        multiProject: true,
+        ...gitOptionsFromEnv(),
+        changeSets: changeSetOptionsFromEnv(),
+      },
       { auth },
-    ));
+    );
   } catch (error) {
     failToStart(error);
   }
-  if (failed.length > 0) {
-    console.error(formatProjectErrors(failed));
+  if (server.failed.length > 0) {
+    console.error(formatProjectErrors(server.failed));
   }
+  // Writes under way end before the projects close; a second signal does
+  // not wait for them.
+  const stop = (signal: NodeJS.Signals) => {
+    process.once(signal, () => process.exit(1));
+    server
+      .close()
+      .then(() => process.exit(0))
+      .catch((error: unknown) => {
+        console.error(error);
+        process.exit(1);
+      });
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
 }

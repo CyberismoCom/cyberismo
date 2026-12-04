@@ -4,7 +4,10 @@
 import { Hono, type MiddlewareHandler } from 'hono';
 import { staticFrontendDir, staticFrontendDirRelative } from './utils.js';
 import { frontendFallback, serveFrontend } from './frontend.js';
-import { attachProjectDirectory } from './middleware/commandManager.js';
+import {
+  attachChangeSet,
+  attachProjectDirectory,
+} from './middleware/commandManager.js';
 import { errorResponse } from './common/errors.js';
 import calculationsRouter from './domain/calculations/index.js';
 import cardsRouter from './domain/cards/index.js';
@@ -32,6 +35,7 @@ import { isSSGContext } from 'hono/ssg';
 import type { AppVars, TreeOptions } from './types.js';
 import treeMiddleware from './middleware/tree.js';
 import projectRouter from './domain/project/index.js';
+import changeSetsRouter from './domain/changesets/index.js';
 import { createMcpRouter } from './domain/mcp/index.js';
 import { writableProjects } from './overlay.js';
 import { createAuthRouter } from './domain/auth/index.js';
@@ -45,12 +49,18 @@ import { simpleMcpAuthRouter } from '@hono/mcp';
 
 /**
  * Create a Hono sub-app with all project-scoped routes.
+ * @param withChangeSets Also the routes that manage the project's
+ *   changesets: not in a static export, nor inside a changeset.
  */
 function createProjectScopedRoutes(
   middleware: MiddlewareHandler,
+  withChangeSets = false,
 ): Hono<{ Variables: AppVars }> {
   const projectScoped = new Hono<{ Variables: AppVars }>();
   projectScoped.use('*', middleware);
+  if (withChangeSets) {
+    projectScoped.route('/changesets', changeSetsRouter);
+  }
   projectScoped.route('/calculations', calculationsRouter);
   projectScoped.route('/cards', cardsRouter);
   projectScoped.route('/cardTypes', cardTypesRouter);
@@ -217,8 +227,17 @@ export function createApp(
     // Normal mode: dynamic :projectPrefix param
     const scoped = createProjectScopedRoutes(
       attachProjectDirectory(directory, events),
+      true,
     );
     app.route('/api/projects/:projectPrefix', scoped);
+    // The same routes inside a changeset (see domain/changesets/index.ts).
+    // Mounted after the project's, so that the changesets router answers
+    // the paths of its own; the project's middleware runs first, and this
+    // one then replaces the project's handle with the changeset's.
+    app.route(
+      '/api/projects/:projectPrefix/changesets/:changeSetId',
+      createProjectScopedRoutes(attachChangeSet(directory, events)),
+    );
   }
 
   // MCP endpoint for AI assistant integration

@@ -3,7 +3,12 @@
 
 import { randomUUID } from 'node:crypto';
 import type { SSEMessage } from 'hono/streaming';
-import type { ActorRef, ChangeEvent } from '@cyberismo/model';
+import type {
+  ActorRef,
+  ChangeEvent,
+  ChangeSetLifecycleEvent,
+  WorkspaceRef,
+} from '@cyberismo/model';
 
 const LEASE_MS = 90_000;
 const EXPIRY_INTERVAL_MS = 30_000;
@@ -48,18 +53,52 @@ export interface ChangeSource {
   subscribe(listener: (event: ChangeEvent) => void): () => void;
 }
 
-/** The open subscriptions of one project and the presence leases they hold. */
+/** How a project's events follow it. */
+export interface ProjectEventsOptions {
+  /**
+   * The workspace whose cards are announced: the project itself, or one of
+   * its changesets. Main by default.
+   */
+  workspace?: WorkspaceRef;
+  /** What a connection waits for before it joins; see prepare. */
+  prepare?: () => Promise<unknown>;
+}
+
+// Whether two refs name the same workspace.
+function sameWorkspace(a: WorkspaceRef, b: WorkspaceRef): boolean {
+  return a === 'main' || b === 'main' ? a === b : a.changeSet === b.changeSet;
+}
+
+/**
+ * The open subscriptions of one workspace of a project, the project itself
+ * or a changeset, and the presence leases they hold.
+ */
 export class ProjectEvents {
   private connections = new Map<string, Connection>();
   private expiryTimer: ReturnType<typeof setInterval>;
   private unsubscribe: () => void;
+  private readonly workspace: WorkspaceRef;
+  private disposed = false;
 
   /** Announces the cards each of `changes`' events names, whoever wrote them. */
-  constructor(changes?: ChangeSource) {
+  constructor(
+    changes?: ChangeSource,
+    private readonly options: ProjectEventsOptions = {},
+  ) {
+    this.workspace = options.workspace ?? 'main';
     this.expiryTimer = setInterval(() => this.expire(), EXPIRY_INTERVAL_MS);
     this.expiryTimer.unref();
     this.unsubscribe =
       changes?.subscribe((event) => this.changed(event)) ?? (() => {});
+  }
+
+  /**
+   * Has the events ready for a connection: what they follow besides their
+   * workspace's changes, such as its changesets' lifecycle, is followed
+   * once this ends.
+   */
+  async prepare(): Promise<void> {
+    await this.options.prepare?.();
   }
 
   connect(
@@ -68,6 +107,12 @@ export class ProjectEvents {
     delivery: Delivery,
   ): string {
     const connectionId = randomUUID();
+    // Events dropped while a request was given them hear nothing more: the
+    // client connects again and gets the current ones.
+    if (this.disposed) {
+      delivery.close();
+      return connectionId;
+    }
     this.connections.set(connectionId, {
       user,
       capabilities,
@@ -155,10 +200,10 @@ export class ProjectEvents {
     );
   }
 
-  // Only card changes in main go on the wire; a removed card is announced as
-  // updated.
+  // Only card changes in the workspace followed go on the wire; a removed
+  // card is announced as updated.
   private changed(event: ChangeEvent): void {
-    if (event.workspace !== 'main') return;
+    if (!sameWorkspace(event.workspace, this.workspace)) return;
     const cardKeys = event.changes.flatMap((change) =>
       change.kind === 'card.updated' || change.kind === 'card.removed'
         ? [change.key]
@@ -187,7 +232,56 @@ export class ProjectEvents {
     }
   }
 
+  /**
+   * Tells everyone connected that a changeset of the project changed: it was
+   * started, activated, updated, reviewed, merged or closed, for example.
+   * An update in progress tells how far it is. Who did it is told only to
+   * those who may see identities.
+   */
+  changeSetUpdated(event: ChangeSetLifecycleEvent): void {
+    const told = this.changeSetMessages(event);
+    for (const [connectionId, connection] of [...this.connections]) {
+      this.deliver(connectionId, told(connection));
+    }
+  }
+
+  /**
+   * Ends every connection with `event`, the close of the changeset these
+   * events follow, and disposes the events. A client that connects again
+   * gets the changeset's events anew, if it is still open.
+   */
+  changeSetClosed(event: ChangeSetLifecycleEvent): void {
+    const told = this.changeSetMessages(event);
+    const connections = [...this.connections.values()];
+    this.connections.clear();
+    for (const connection of connections) {
+      if (connection.retired) continue;
+      try {
+        connection.delivery.terminate(told(connection));
+      } catch {
+        /* already closed */
+      }
+    }
+    this.dispose();
+  }
+
+  // The changeset.updated message for `event`, as each connection is told
+  // it.
+  private changeSetMessages(event: ChangeSetLifecycleEvent) {
+    const { id, action, at, actor, progress } = event;
+    const change = { id, action, at, ...(progress && { progress }) };
+    const withIdentity = this.encode('changeset.updated', {
+      ...change,
+      userId: actor.id,
+      userName: actor.name,
+    });
+    const withoutIdentity = this.encode('changeset.updated', change);
+    return (connection: Connection) =>
+      connection.capabilities.canSeeIdentity ? withIdentity : withoutIdentity;
+  }
+
   dispose(): void {
+    this.disposed = true;
     this.unsubscribe();
     clearInterval(this.expiryTimer);
     const connections = [...this.connections.values()];

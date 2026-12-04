@@ -5,9 +5,9 @@ import type { ActorRef, CommitIdentity } from '@cyberismo/model';
 import {
   localFolder,
   SYSTEM_ACTOR,
+  type LocalFolderOptions,
   type ProjectDirectory,
   type Workspace,
-  type WorkspaceOptions,
 } from '@cyberismo/data-handler';
 
 // The directory each test handle was opened from.
@@ -16,7 +16,8 @@ const directories = new WeakMap<Workspace, ProjectDirectory>();
 /**
  * Opens the project at `path` through a directory of its own and returns a
  * handle over it. The system acts unless an actor is given; options (e.g.
- * autocommit) pass through.
+ * autocommit) pass through. Changesets are off unless options say where
+ * their worktrees go, so that no test makes the default folder for them.
  * @throws if the project does not load.
  */
 export async function openTestWorkspace(
@@ -24,10 +25,14 @@ export async function openTestWorkspace(
   {
     actor = SYSTEM_ACTOR,
     identity,
+    changeSets = false,
     ...options
-  }: WorkspaceOptions & { actor?: ActorRef; identity?: CommitIdentity } = {},
+  }: LocalFolderOptions & { actor?: ActorRef; identity?: CommitIdentity } = {},
 ): Promise<Workspace> {
-  const { directory, failed } = await localFolder(path, options);
+  const { directory, failed } = await localFolder(path, {
+    ...options,
+    changeSets,
+  });
   if (failed.length > 0) {
     throw new Error(failed.flatMap(({ errors }) => errors).join('\n'));
   }
