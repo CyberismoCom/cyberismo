@@ -371,9 +371,17 @@ export class Checkout {
     }
   }
 
-  // Saves the step of a write that recorded ops, before its commit.
+  // Saves the step of a write that recorded ops, before its commit. A
+  // write that recorded no op must change nothing: its commit would be
+  // one that no step records. It is failed instead, and rolled back. Only
+  // a write method that records no op, a mistake in the code, gets here.
   private async prepareStep(changeSet: ChangeSetBinding, tx: TxRecord) {
     if (tx.ops.length === 0) {
+      if (await this.gitManager.hasUncommittedChanges()) {
+        throw new Error(
+          'A write to a changeset changed files without recording what it did',
+        );
+      }
       return;
     }
     await changeSet.journal.prepare({

@@ -801,6 +801,30 @@ describe('recording writes on a changeset', { timeout: 30_000 }, () => {
     expect((await opened.ws.cards.details(k.A)).content).not.toBe('Edited');
   });
 
+  it('fails a write that changes files without recording an op', async () => {
+    const opened = await open();
+    const head = await opened.head();
+    const file = join(
+      opened.checkout.cardTree.pathOf(opened.k.A),
+      'index.adoc',
+    );
+    const before = await readFile(file, 'utf-8');
+
+    await expect(
+      opened.checkout.lock.write({ actor }, () =>
+        writeFile(file, 'Not recorded'),
+      ),
+    ).rejects.toThrow('without recording what it did');
+
+    expect(await opened.head()).toBe(head);
+    expect(await readFile(file, 'utf-8')).toBe(before);
+    expect(await opened.journal.commits()).toEqual([]);
+    expect(await opened.journal.pending()).toBeUndefined();
+    // A write without an op that changes nothing is let through
+    await opened.checkout.lock.write({ actor }, async () => {});
+    expect(await opened.head()).toBe(head);
+  });
+
   it('refuses a write over a hand edit and keeps the edit', async () => {
     const opened = await open();
     const { k } = opened;
