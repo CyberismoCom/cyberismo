@@ -23,6 +23,7 @@ export {
   ChangeSets,
   CHANGESET_READ_METHODS,
 } from './api/changesets/change-sets.js';
+export type { ChangedAttachment } from './api/changesets/review.js';
 import { macroErrorText } from './api/render.js';
 import { notExportedWarning } from './domain/macros/index.js';
 import { validBumps } from './api/versions.js';

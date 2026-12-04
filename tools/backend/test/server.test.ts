@@ -147,7 +147,19 @@ describe('createServer', () => {
     const opened = await createServer({ projectPath }, { auth });
     const directory = (await localFolder.mock.results[0].value).directory;
     const disposed = vi.spyOn(directory, 'dispose');
-    await opened.close();
+    // An open event stream, which never ends by itself, does not hold the
+    // close open.
+    const events = await get(opened, '/api/projects/decision/events');
+    expect(events.status).toBe(200);
+    const ended = events.body!.getReader().closed.catch(() => {});
+    let timer!: ReturnType<typeof setTimeout>;
+    await Promise.race([
+      opened.close(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('Close hung')), 5000);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    await ended;
     expect(disposed).toHaveBeenCalledOnce();
 
     const dispose = vi.fn(async () => {});

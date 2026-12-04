@@ -74,7 +74,10 @@ function createApp(
     c.json(body(c.get('ws'), !!c.get('events'))),
   );
   // Fixed prefix route (no :projectPrefix param)
-  app.use('/static/*', attachProjectDirectory(directory, events, fixedPrefix));
+  app.use(
+    '/static/*',
+    attachProjectDirectory(directory, events, { fixedPrefix }),
+  );
   app.get('/static/test', (c) => c.json({ ok: true }));
   app.onError((error, c) => {
     const { status, body } = errorResponse(error);

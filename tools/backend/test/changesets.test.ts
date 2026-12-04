@@ -16,8 +16,6 @@ import {
   vi,
 } from 'vitest';
 import {
-  ChangeSetBusyError,
-  ChangeSets,
   localFolder,
   SYSTEM_ACTOR,
   type ProjectDirectory,
@@ -31,7 +29,7 @@ import type {
 } from '@cyberismo/model';
 import { createApp } from '../src/app.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
-import { writableProjects } from '../src/overlay.js';
+import { cancelStreams, ends, eventStream, nextEvent } from './helpers/sse.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
 
 const git = (cwd: string, ...args: string[]) =>
@@ -149,73 +147,19 @@ async function contentOf(
   return ((await response.json()) as { content: string }).content;
 }
 
-const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
-
 // Connects to an event stream as `user`, once it is ready.
 async function connect(app: App, path: string, user = 'alice') {
   const response = await app.request(`${base}${path}/events`, {
     headers: { cookie: `mock-user=${user}` },
   });
   expect(response.status).toBe(200);
-  const reader = response.body!.getReader();
-  readers.push(reader);
-  const stream = { reader, text: '' };
+  const stream = eventStream(response);
   await nextEvent(stream, 'ready');
   return stream;
 }
 
-type Stream = Awaited<ReturnType<typeof connect>>;
-
-// The data of the next event `name` on the stream; earlier events are
-// skipped. Rejects if the stream ends first.
-async function nextEvent(
-  stream: { reader: ReadableStreamDefaultReader<Uint8Array>; text: string },
-  name: string,
-  timeoutMs = 5000,
-): Promise<Record<string, unknown>> {
-  let timer!: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`Missing ${name}`)), timeoutMs);
-  });
-  const decoder = new TextDecoder();
-  try {
-    return await Promise.race([
-      timeout,
-      (async () => {
-        for (;;) {
-          const blocks = stream.text.split('\n\n');
-          stream.text = blocks.pop()!;
-          for (const [index, block] of blocks.entries()) {
-            if (!block.includes(`event: ${name}\n`)) continue;
-            stream.text = [...blocks.slice(index + 1), stream.text].join(
-              '\n\n',
-            );
-            const data = block
-              .split('\n')
-              .find((line) => line.startsWith('data: '))!;
-            return JSON.parse(data.slice(6));
-          }
-          const { value, done } = await stream.reader.read();
-          if (done) throw new Error('Stream closed');
-          stream.text += decoder.decode(value, { stream: true });
-        }
-      })(),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-// Whether the stream ends, skipping what is left on it.
-async function ends(stream: Stream): Promise<boolean> {
-  for (;;) {
-    const { done } = await stream.reader.read();
-    if (done) return true;
-  }
-}
-
 afterEach(async () => {
-  await Promise.all(readers.splice(0).map((reader) => reader.cancel()));
+  await cancelStreams();
   vi.restoreAllMocks();
 });
 
@@ -330,6 +274,12 @@ describe('changeset routes', () => {
     const missing = await request('/changesets/zzzzzzzz');
     expect(missing.status).toBe(404);
     expect(await missing.json()).toMatchObject({ code: 'not-found' });
+    expect(
+      await statusOf('/changesets/active', {
+        method: 'PUT',
+        body: { id: 'zzzzzzzz' },
+      }),
+    ).toBe(404);
     expect(await statusOf('/changesets/zzzzzzzz/cards/decision_5')).toBe(404);
     expect(await statusOf('/changesets/main/cards/decision_5')).toBe(404);
     expect(await statusOf('/changesets/active/cards/decision_5')).toBe(404);
@@ -448,6 +398,12 @@ describe('changeset routes', () => {
       'reviewed',
     );
     expect((await mark({ reviewed: false })).status).toBe(204);
+    const unmarked = (await (
+      await request(`/changesets/${id}/changes`)
+    ).json()) as ChangeList;
+    expect(unmarked.cards.find(({ key }) => key === 'decision_5')?.review).toBe(
+      'not-reviewed',
+    );
 
     const plan = (await (
       await request(`/changesets/${id}/changes/decision_5/revert-plan`, {
@@ -552,36 +508,16 @@ describe('changeset routes', () => {
     expect(await (await request(`/changesets/${id}`)).json()).toMatchObject({
       status: 'discarded',
     });
+    const ids = async (query = '') =>
+      (
+        (await (await request(`/changesets${query}`)).json()) as ChangeSetInfo[]
+      ).map(({ id }) => id);
+    expect(await ids()).not.toContain(id);
+    expect(await ids('?includeClosed=true')).toContain(id);
     expect(
       (await request(`/changesets/${id}`, { method: 'DELETE' })).status,
     ).toBe(410);
   }, 60_000);
-
-  it('answers busy with when to try again', async () => {
-    const id = await start(request);
-    vi.spyOn(ChangeSets.prototype, 'update').mockRejectedValueOnce(
-      new ChangeSetBusyError(id, 'merge'),
-    );
-    const busy = await request(`/changesets/${id}/update`, {
-      method: 'POST',
-      body: {},
-    });
-    expect(busy.status).toBe(409);
-    expect(busy.headers.get('retry-after')).toBe('2');
-    expect(await busy.json()).toMatchObject({ code: 'changeset-busy' });
-  }, 30_000);
-
-  it('opens a changeset through the wrapper that hides read-only projects', async () => {
-    const id = await start(request);
-    const wrapped = writableProjects(directory);
-    const ws = await wrapped.open('decision', SYSTEM_ACTOR, undefined, {
-      target: id,
-    });
-    const main = await wrapped.open('decision', SYSTEM_ACTOR);
-    expect(ws.path).not.toBe(main.path);
-    const changeSets = await wrapped.changeSets!('decision', SYSTEM_ACTOR);
-    expect((await changeSets!.get(id)).id).toBe(id);
-  }, 30_000);
 });
 
 describe('changeset events', () => {
@@ -644,7 +580,7 @@ describe('changeset events', () => {
       id,
       action: 'closed',
     });
-    expect(await ends(inChangeSet)).toBe(true);
+    await ends(inChangeSet);
     const actions: unknown[] = [];
     for (;;) {
       const event = await nextEvent(project, 'changeset.updated');
@@ -713,7 +649,7 @@ describe('the test reset', () => {
         id,
         action: 'closed',
       });
-      expect(await ends(inChangeSet)).toBe(true);
+      await ends(inChangeSet);
       expect(await (await request('/changesets')).json()).toEqual([]);
       await directory.dispose?.();
     } finally {

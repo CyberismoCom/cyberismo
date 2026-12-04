@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ChangeSetLifecycleEvent } from '@cyberismo/model';
-import { SYSTEM_ACTOR, type ProjectDirectory } from '@cyberismo/data-handler';
+import {
+  ChangeSetsUnavailableError,
+  SYSTEM_ACTOR,
+  type ProjectDirectory,
+} from '@cyberismo/data-handler';
 import { ProjectEvents } from './project-events.js';
 
 // The events of one project, and of those of its changesets that were asked
@@ -11,8 +15,8 @@ interface Held {
   events: ProjectEvents;
   // By changeset id; dropped when the changeset's checkout is closed.
   changeSets: Map<string, Promise<ProjectEvents>>;
-  // Stops following the lifecycle of the project's changesets; set once
-  // they are followed.
+  // Stops following the lifecycle of the project's changesets; set while
+  // they are followed, or about to be.
   following?: Promise<(() => void) | undefined>;
 }
 
@@ -20,9 +24,10 @@ interface Held {
  * The events of each project of a directory, by prefix, and of each of its
  * changesets, by prefix and id. A project's events follow its changes,
  * read through a system handle, from first use. Its changesets' lifecycle
- * is followed once a connection to its events is prepared, or a
- * changeset's events are asked for: each lifecycle event goes to the
- * project's events and to the changeset's.
+ * is followed from their first use through the server, or once a
+ * changeset's events are asked for, so that a project that has none sets
+ * none up: each lifecycle event goes to the project's events and to the
+ * changeset's.
  * A changeset's events follow the changes of its checkout, and are dropped
  * when the pool closes that checkout; the next use follows the checkout
  * opened then.
@@ -41,23 +46,36 @@ export class EventsByProject {
   }
 
   /**
+   * Follows the lifecycle of the changesets of the project with `prefix`,
+   * unless it is followed already. A project that cannot have changesets,
+   * or whose changesets cannot be followed now, is tried again on the next
+   * call; a failure is logged.
+   * @throws ProjectNotFoundError if the directory has no such project.
+   */
+  async followChangeSets(prefix: string): Promise<void> {
+    await this.follow(await this.held(prefix));
+  }
+
+  /**
    * The events of the changeset `id` of the project with `prefix`.
    * @throws ProjectNotFoundError if the directory has no such project.
+   * @throws ChangeSetsUnavailableError if the lifecycle of the project's
+   *   changesets cannot be followed.
    * @throws what opening the changeset throws: ChangeSetNotFoundError,
    *   ChangeSetClosedError or ChangeSetsUnavailableError.
    */
   async forChangeSet(prefix: string, id: string): Promise<ProjectEvents> {
     const held = await this.held(prefix);
     // Followed before the checkout is opened, so that its close is heard.
-    await this.follow(held);
+    // Events whose close would not be heard are not kept.
+    if (!(await this.follow(held))) {
+      throw new ChangeSetsUnavailableError(prefix);
+    }
     let events = held.changeSets.get(id);
     if (!events) {
       const opening = this.directory
         .open(prefix, SYSTEM_ACTOR, undefined, { target: id })
-        .then(
-          (ws) =>
-            new ProjectEvents(ws.changes, { workspace: { changeSet: id } }),
-        );
+        .then((ws) => new ProjectEvents(ws.changes));
       held.changeSets.set(id, opening);
       opening.catch(() => {
         if (held.changeSets.get(id) === opening) {
@@ -80,9 +98,7 @@ export class EventsByProject {
     let held = this.projects.get(prefix);
     if (!held) {
       const made: Held = {
-        events: new ProjectEvents(ws.changes, {
-          prepare: () => this.follow(made),
-        }),
+        events: new ProjectEvents(ws.changes),
         changeSets: new Map(),
       };
       this.projects.set(prefix, made);
@@ -95,8 +111,10 @@ export class EventsByProject {
   }
 
   // Follows the lifecycle of the changesets of the project `held` is of,
-  // once. A project that cannot have changesets has none to follow.
-  private follow(held: Held): Promise<unknown> {
+  // once, and gives what stops it. A project that cannot have changesets
+  // has none to follow: only a subscription is kept, as the project may
+  // have them later.
+  private follow(held: Held): Promise<(() => void) | undefined> {
     held.following ??= (async () => {
       const prefix = this.prefixOf(held);
       const changeSets =
@@ -104,11 +122,19 @@ export class EventsByProject {
           ? undefined
           : await this.directory.changeSets?.(prefix, SYSTEM_ACTOR);
       return changeSets?.subscribe((event) => this.lifecycle(held, event));
-    })().catch((error: unknown) => {
-      held.following = undefined;
-      console.error('Following the changesets failed', error);
-      return undefined;
-    });
+    })().then(
+      (stop) => {
+        if (!stop) {
+          held.following = undefined;
+        }
+        return stop;
+      },
+      (error: unknown) => {
+        held.following = undefined;
+        console.error('Following the changesets failed', error);
+        return undefined;
+      },
+    );
     return held.following;
   }
 

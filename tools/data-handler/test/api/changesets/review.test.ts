@@ -289,12 +289,16 @@ describe('card diff', { timeout: 120_000 }, () => {
 
     expect(was).toEqual({ name: 'a.bin', before: expect.any(String) });
     expect(is).toEqual({ name: 'b.bin', after: expect.any(String) });
-    expect(await changeSets.attachment(id, keys.A, was.before!)).toEqual(
-      Buffer.from([1, 2]),
-    );
-    expect(await changeSets.attachment(id, keys.A, is.after!)).toEqual(
-      Buffer.from([3, 4, 0xff]),
-    );
+    expect(await changeSets.attachment(id, keys.A, was.before!)).toEqual({
+      fileBuffer: Buffer.from([1, 2]),
+      fileName: 'a.bin',
+      mimeType: 'application/octet-stream',
+    });
+    expect(await changeSets.attachment(id, keys.A, is.after!)).toEqual({
+      fileBuffer: Buffer.from([3, 4, 0xff]),
+      fileName: 'b.bin',
+      mimeType: 'application/octet-stream',
+    });
     // Another object of the repository, or another card
     const content = (
       await git(cs.path, 'rev-parse', `HEAD:cardRoot/${keys.A}/index.adoc`)

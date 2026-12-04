@@ -13,6 +13,7 @@ import {
 } from 'vitest';
 import type { MockInstance } from 'vitest';
 import {
+  ChangeSetsUnavailableError,
   ProjectNotFoundError,
   SYSTEM_ACTOR,
   type ProjectDirectory,
@@ -34,6 +35,12 @@ import {
   openTestWorkspace,
   directoryOf,
 } from './helpers/open-test-workspace.js';
+import {
+  cancelStreams,
+  eventStream,
+  nextEvent,
+  type EventStream,
+} from './helpers/sse.js';
 
 let app: ReturnType<typeof createApp>;
 let tempTestDataPath: string;
@@ -41,7 +48,6 @@ let ws: Workspace;
 let registry: ProjectDirectory;
 // Not exported by hono; the env key toSSG sets on the requests it makes.
 const SSG_CONTEXT = 'HONO_SSG_CONTEXT';
-const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
 const base = '/api/projects/decision';
 
 beforeAll(async () => {
@@ -52,55 +58,16 @@ beforeAll(async () => {
   app = createApp(new MockAuthProvider({ roster: true }), registry);
 });
 afterEach(async () => {
-  await Promise.all(readers.splice(0).map((reader) => reader.cancel()));
+  await cancelStreams();
   vi.useRealTimers();
 });
 afterAll(async () => {
   await cleanupTempTestData(tempTestDataPath);
 });
 
-async function nextEvent(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  name: string,
-  timeoutMs = 2000,
-) {
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`Missing ${name}`)), timeoutMs);
-  });
-  try {
-    return await Promise.race([
-      timeout,
-      (async () => {
-        const decoder = new TextDecoder();
-        let text = '';
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) throw new Error('Stream closed');
-          text += decoder.decode(value, { stream: true });
-          const blocks = text.split('\n\n');
-          text = blocks.pop()!;
-          for (const block of blocks) {
-            if (!block.includes(`event: ${name}\n`)) continue;
-            const data = block
-              .split('\n')
-              .find((line) => line.startsWith('data: '))!;
-            return JSON.parse(data.slice(6));
-          }
-        }
-      })(),
-    ]);
-  } finally {
-    clearTimeout(timer!);
-  }
-}
-
 /** A short window is enough: delivery is synchronous with the write. */
-async function noEvent(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  name: string,
-) {
-  await expect(nextEvent(reader, name, 300)).rejects.toThrow(`Missing ${name}`);
+async function noEvent(stream: EventStream, name: string) {
+  await expect(nextEvent(stream, name, 300)).rejects.toThrow(`Missing ${name}`);
 }
 
 function decode(chunk: ReadableStreamReadResult<Uint8Array>): string {
@@ -132,9 +99,9 @@ async function connect(user = 'alice', target = app) {
   });
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toContain('text/event-stream');
-  const reader = response.body!.getReader();
-  readers.push(reader);
-  return { reader, ready: await nextEvent(reader, 'ready') };
+  const stream = eventStream(response);
+  const ready = (await nextEvent(stream, 'ready')) as { connectionId: string };
+  return { stream, ready };
 }
 
 async function presence(
@@ -184,8 +151,8 @@ function testDelivery(target: SSEMessage[] = []): Delivery {
 
 describe('project event stream over HTTP', () => {
   test('a reader joins presence but is never told who is on the card', async () => {
-    const { reader: carolStream, ready: carolReady } = await connect('carol');
-    const { reader: bobStream, ready: bobReady } = await connect('bob');
+    const { stream: carolStream, ready: carolReady } = await connect('carol');
+    const { stream: bobStream, ready: bobReady } = await connect('bob');
     expect(carolReady).toEqual({ connectionId: expect.any(String) });
 
     expect(
@@ -208,9 +175,9 @@ describe('project event stream over HTTP', () => {
 
   test('the heartbeat is a named hb event', async () => {
     vi.useFakeTimers();
-    const { reader } = await connect();
+    const { stream } = await connect();
     vi.advanceTimersByTime(30_000);
-    expect(decode(await reader.read())).toBe('event: hb\ndata: \n\n');
+    expect(decode(await stream.reader.read())).toBe('event: hb\ndata: \n\n');
   });
 
   test('connection IDs are bound to their user and invalid cards are rejected', async () => {
@@ -222,8 +189,8 @@ describe('project event stream over HTTP', () => {
   });
 
   test('card.updated withholds identity below Editor', async () => {
-    const { reader: carolStream, ready: carolReady } = await connect('carol');
-    const { reader: bobStream, ready: bobReady } = await connect('bob');
+    const { stream: carolStream, ready: carolReady } = await connect('carol');
+    const { stream: bobStream, ready: bobReady } = await connect('bob');
     expect(
       (await presence(carolReady.connectionId, 'decision_5', 1, 'carol'))
         .status,
@@ -248,12 +215,12 @@ describe('project event stream over HTTP', () => {
   });
 
   test('a write no route made reaches the stream as its actor', async () => {
-    const { reader, ready } = await connect('bob');
+    const { stream, ready } = await connect('bob');
     await presence(ready.connectionId, 'decision_6', 1, 'bob');
 
     // The test's handle acts as the system.
     await ws.cards.edit('decision_6', 'Written without a route');
-    expect(await nextEvent(reader, 'card.updated')).toEqual({
+    expect(await nextEvent(stream, 'card.updated')).toEqual({
       cardKey: 'decision_6',
       userId: 'cyberismo',
       userName: 'Cyberismo Bot',
@@ -325,12 +292,12 @@ describe('project event stream over HTTP', () => {
         new MockAuthProvider({ roster: true }),
         directoryOf(own),
       );
-      const { reader } = await connect('alice', ownApp);
+      const { stream } = await connect('alice', ownApp);
       const reset = await ownApp.request('/api/test/reset', {
         method: 'POST',
       });
       expect(reset.status).toBe(204);
-      expect((await reader.read()).done).toBe(true);
+      expect((await stream.reader.read()).done).toBe(true);
     } finally {
       process.env = env;
       await cleanupTempTestData(ownPath);
@@ -646,7 +613,7 @@ describe('presence bookkeeping', () => {
 });
 
 describe('change events', () => {
-  test("announce the cards main's events name, as their actor, until disposed", () => {
+  test('announce the cards their events name, as their actor, until disposed', () => {
     let listener: ((event: ChangeEvent) => void) | undefined;
     const events = new ProjectEvents({
       subscribe: (added) => {
@@ -681,17 +648,6 @@ describe('change events', () => {
         { kind: 'card.removed', key: 'decision_5' },
       ],
     });
-    // A changeset's cards are not the project's.
-    listener!({
-      project: 'decision',
-      workspace: { changeSet: 'abcd1234' },
-      epoch: 'epoch',
-      revision: 2,
-      actor: { kind: 'user', id: 'writer', name: 'Writer' },
-      cause: 'direct',
-      at: '2026-10-13T00:00:00.000Z',
-      changes: [{ kind: 'card.updated', key: 'decision_6' }],
-    });
     events.dispose();
 
     expect(listener).toBeUndefined();
@@ -718,41 +674,6 @@ describe('changeset events', () => {
     messages
       .filter((message) => message.event === 'changeset.updated')
       .map((message) => JSON.parse(String(message.data)));
-
-  test("announce the cards of the changeset they follow, not the project's", () => {
-    let listener: ((event: ChangeEvent) => void) | undefined;
-    const events = new ProjectEvents(
-      { subscribe: (added) => ((listener = added), () => {}) },
-      { workspace: { changeSet: 'abcd1234' } },
-    );
-    const messages: SSEMessage[] = [];
-    events.connect(
-      { id: 'reader', name: 'Reader' },
-      readerCapabilities,
-      testDelivery(messages),
-    );
-    const written = (workspace: ChangeEvent['workspace'], key: string) =>
-      listener!({
-        project: 'decision',
-        workspace,
-        epoch: 'epoch',
-        revision: 1,
-        actor: { kind: 'user', id: 'writer', name: 'Writer' },
-        cause: 'direct',
-        at: '2026-12-04T00:00:00.000Z',
-        changes: [{ kind: 'card.updated', key }],
-      });
-    written('main', 'decision_5');
-    written({ changeSet: 'other123' }, 'decision_6');
-    written({ changeSet: 'abcd1234' }, 'decision_7');
-    events.dispose();
-
-    expect(
-      messages
-        .filter((message) => message.event === 'card.updated')
-        .map((message) => JSON.parse(String(message.data))),
-    ).toEqual([{ cardKey: 'decision_7' }]);
-  });
 
   test('tell who changed a changeset only to those who may see identities', () => {
     const events = new ProjectEvents();
@@ -786,17 +707,26 @@ describe('changeset events', () => {
 
   test('a closed changeset ends its connections with its close', () => {
     const events = new ProjectEvents();
-    const messages: SSEMessage[] = [];
-    const closed = vi.fn();
-    events.connect({ id: 'e', name: 'E' }, fullCapabilities, {
-      ...testDelivery(messages),
-      close: closed,
-    });
+    const delivery = { send: vi.fn(), close: vi.fn(), terminate: vi.fn() };
+    events.connect({ id: 'e', name: 'E' }, fullCapabilities, delivery);
+    delivery.send.mockClear();
     events.changeSetClosed(event('closed'));
 
-    expect(told(messages).map(({ action }) => action)).toEqual(['closed']);
-    // Ended with the message, not closed before it
-    expect(closed).not.toHaveBeenCalled();
+    // Ended with the message, not told it and left open, nor closed first
+    expect(delivery.terminate).toHaveBeenCalledOnce();
+    expect(
+      told(delivery.terminate.mock.calls.map(([message]) => message)),
+    ).toEqual([
+      {
+        id: 'abcd1234',
+        action: 'closed',
+        at: '2026-12-04T00:00:00.000Z',
+        userId: 'bob',
+        userName: 'Bob',
+      },
+    ]);
+    expect(delivery.send).not.toHaveBeenCalled();
+    expect(delivery.close).not.toHaveBeenCalled();
     // A client that connects to the dropped events is closed at once
     const late = vi.fn();
     events.connect({ id: 'e', name: 'E' }, fullCapabilities, {
@@ -806,16 +736,19 @@ describe('changeset events', () => {
     expect(late).toHaveBeenCalledOnce();
   });
 
-  test("follow a project's changesets once prepared, and drop a changeset's events as it closes", async () => {
+  test("follow a project's changesets once asked, and drop a changeset's events as it closes", async () => {
     const changes = { subscribe: () => () => {} };
     let lifecycle: ((event: ChangeSetLifecycleEvent) => void) | undefined;
     const unsubscribe = vi.fn();
-    const changeSets = vi.fn(async () => ({
+    const changeSets = vi.fn<() => Promise<unknown>>(async () => ({
       subscribe: (listener: (event: ChangeSetLifecycleEvent) => void) => {
         lifecycle = listener;
         return unsubscribe;
       },
     }));
+    // Not yet a project that can have changesets
+    changeSets.mockResolvedValueOnce(undefined);
+    changeSets.mockResolvedValueOnce(undefined);
     const opened: unknown[] = [];
     const directory = {
       open: async (
@@ -833,12 +766,18 @@ describe('changeset events', () => {
 
     const project = await projects.for('decision');
     expect(changeSets).not.toHaveBeenCalled();
-    await project.prepare();
-    await project.prepare();
-    expect(changeSets).toHaveBeenCalledOnce();
+    await projects.followChangeSets('decision');
+    await expect(
+      projects.forChangeSet('decision', 'abcd1234'),
+    ).rejects.toBeInstanceOf(ChangeSetsUnavailableError);
+    // Tried again once it can
+    await projects.followChangeSets('decision');
+    await projects.followChangeSets('decision');
+    expect(changeSets).toHaveBeenCalledTimes(3);
 
     const first = await projects.forChangeSet('decision', 'abcd1234');
     expect(await projects.forChangeSet('decision', 'abcd1234')).toBe(first);
+    expect(changeSets).toHaveBeenCalledTimes(3);
     expect(opened).toEqual(['main', 'abcd1234']);
     const onProject: SSEMessage[] = [];
     const onChangeSet: SSEMessage[] = [];
@@ -892,12 +831,12 @@ describe('stream rotation', () => {
         exp: now / 1000 + 75,
       }),
     };
-    const { reader } = await connect(
+    const { stream } = await connect(
       'irrelevant',
       createApp(provider, directoryOf(own)),
     );
     vi.advanceTimersByTime(50_000);
-    const names = await drainEventNames(reader);
+    const names = await drainEventNames(stream.reader);
     expect(names.at(-1)).toBe('rotating');
   });
 

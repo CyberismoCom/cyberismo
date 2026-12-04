@@ -14,9 +14,8 @@ const HEARTBEAT_INTERVAL_MS = 30_000;
 
 const router = new Hono();
 
-router.get('/', disableSSG(), requireRole(UserRole.Reader), async (c) => {
+router.get('/', disableSSG(), requireRole(UserRole.Reader), (c) => {
   const events = c.get('events');
-  await events.prepare();
   const user = c.get('user');
   const capabilities = {
     canSeeIdentity: isAtLeastRole(user.role, UserRole.Editor),

@@ -15,6 +15,7 @@ import type {
   UpdateResult,
 } from '@cyberismo/model';
 import type { ChangeSetManager } from './manager.js';
+import type { ChangedAttachment } from './review.js';
 
 /**
  * One actor's handle over the changesets of a project: a changeset is
@@ -117,16 +118,20 @@ export class ChangeSets {
   }
 
   /**
-   * Bytes of an attachment of a changed card, by an object id that its
-   * card diff gives: the attachment as it was at the base, or as it is at
-   * the head. Any other object id is refused, so that nothing else of the
-   * repository can be read through it.
+   * An attachment of a changed card, by an object id that its card diff
+   * gives: the attachment as it was at the base, or as it is at the head,
+   * with its name and its media type. Any other object id is refused, so
+   * that nothing else of the repository can be read through it.
    * @throws ChangeSetNotFoundError
    * @throws CardUnchangedError if the changeset does not change the card.
    * @throws AttachmentNotFoundError if the card diff has no attachment with
    *   that object id.
    */
-  public attachment(id: string, cardKey: string, oid: string): Promise<Buffer> {
+  public attachment(
+    id: string,
+    cardKey: string,
+    oid: string,
+  ): Promise<ChangedAttachment> {
     return this.manager.attachment(id, cardKey, oid);
   }
 

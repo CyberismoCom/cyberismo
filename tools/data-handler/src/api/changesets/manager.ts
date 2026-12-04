@@ -78,7 +78,11 @@ import {
   type RecoveryContext,
 } from './recovery.js';
 import { finishClosing, retire, type RetireContext } from './retire.js';
-import { ChangeSetReview, type LiveState } from './review.js';
+import {
+  ChangeSetReview,
+  type ChangedAttachment,
+  type LiveState,
+} from './review.js';
 
 const BRANCHES = `refs/heads/${changeSetBranch('')}`;
 
@@ -661,8 +665,8 @@ export class ChangeSetManager {
   }
 
   /**
-   * Bytes of an attachment of a changed card, by the object id its card
-   * diff gives, at the base or at the head.
+   * An attachment of a changed card, by the object id its card diff
+   * gives, at the base or at the head: its bytes, name and media type.
    * @throws ChangeSetNotFoundError if the project has no such changeset.
    * @throws CardUnchangedError if the changeset does not change the card.
    * @throws AttachmentNotFoundError if the card diff has no attachment with
@@ -672,7 +676,7 @@ export class ChangeSetManager {
     id: string,
     cardKey: string,
     oid: string,
-  ): Promise<Buffer> {
+  ): Promise<ChangedAttachment> {
     return this.review.attachment(await this.recordOf(id), cardKey, oid);
   }
 

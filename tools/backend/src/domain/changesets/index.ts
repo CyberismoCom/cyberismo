@@ -47,7 +47,10 @@
  * checkout is open. Closed means the server closed the checkout, as a merge
  * or a discard does first, or because it was unused: the changeset's stream
  * ends with it, and a client connects again if the changeset is still
- * open. Only those who may see identities are told who acted.
+ * open. Only those who may see identities are told who acted. The server
+ * follows a project's changesets from their first use through these
+ * routes or a changeset's own routes, so that a project whose changesets
+ * are never used does not set them up.
  */
 
 import { Hono, type Context } from 'hono';
@@ -66,19 +69,19 @@ import {
   startChangeSetSchema,
   updateChangeSetSchema,
 } from './schema.js';
-import { attachmentOf, changeSetsOf } from './service.js';
+import { changeSetsOf } from './service.js';
 
 const router = new Hono();
 router.use('*', disableSSG());
 
 // The user's changesets of the project in the path. The router is mounted
 // only where the path has the prefix: a static export has no changesets.
-const changeSets = (c: Context) =>
-  changeSetsOf(
-    c.get('directory'),
-    c.req.param('projectPrefix')!,
-    c.get('user'),
-  );
+// From their first use on, the event streams are told of their lifecycle.
+const changeSets = async (c: Context) => {
+  const prefix = c.req.param('projectPrefix')!;
+  await c.get('eventsByProject').followChangeSets(prefix);
+  return changeSetsOf(c.get('directory'), prefix, c.get('user'));
+};
 
 router.get(
   '/',
@@ -209,16 +212,11 @@ router.get(
   zValidator('param', attachmentParamSchema),
   async (c) => {
     const { id, cardKey, oid } = c.req.valid('param');
-    const attachment = await attachmentOf(
-      await changeSets(c),
-      id,
-      cardKey,
-      oid,
-    );
-    return new Response(new Uint8Array(attachment.bytes), {
+    const attachment = await (await changeSets(c)).attachment(id, cardKey, oid);
+    return new Response(new Uint8Array(attachment.fileBuffer), {
       headers: {
         'Content-Type': attachment.mimeType,
-        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(attachment.name)}`,
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(attachment.fileName)}`,
         // An object id always names the same bytes.
         'Cache-Control': 'private, max-age=31536000, immutable',
       },

@@ -27,7 +27,8 @@ export const listChangeSetsQuerySchema = z.object({
 });
 
 export const startChangeSetSchema = z.object({
-  title: z.string().trim().min(1).max(200),
+  // The data handler refuses a title that is empty once trimmed
+  title: z.string(),
   // Also make it the one the user works in
   activate: z.boolean().optional(),
 });

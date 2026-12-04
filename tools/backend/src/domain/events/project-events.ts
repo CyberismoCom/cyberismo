@@ -7,7 +7,6 @@ import type {
   ActorRef,
   ChangeEvent,
   ChangeSetLifecycleEvent,
-  WorkspaceRef,
 } from '@cyberismo/model';
 
 const LEASE_MS = 90_000;
@@ -48,25 +47,12 @@ interface Connection {
   lastSent: string | null;
 }
 
-/** Where a project's change events come from. */
+/**
+ * Where the change events of one workspace come from: the project itself,
+ * or one of its changesets. Each checkout has a feed of its own.
+ */
 export interface ChangeSource {
   subscribe(listener: (event: ChangeEvent) => void): () => void;
-}
-
-/** How a project's events follow it. */
-export interface ProjectEventsOptions {
-  /**
-   * The workspace whose cards are announced: the project itself, or one of
-   * its changesets. Main by default.
-   */
-  workspace?: WorkspaceRef;
-  /** What a connection waits for before it joins; see prepare. */
-  prepare?: () => Promise<unknown>;
-}
-
-// Whether two refs name the same workspace.
-function sameWorkspace(a: WorkspaceRef, b: WorkspaceRef): boolean {
-  return a === 'main' || b === 'main' ? a === b : a.changeSet === b.changeSet;
 }
 
 /**
@@ -77,28 +63,14 @@ export class ProjectEvents {
   private connections = new Map<string, Connection>();
   private expiryTimer: ReturnType<typeof setInterval>;
   private unsubscribe: () => void;
-  private readonly workspace: WorkspaceRef;
   private disposed = false;
 
   /** Announces the cards each of `changes`' events names, whoever wrote them. */
-  constructor(
-    changes?: ChangeSource,
-    private readonly options: ProjectEventsOptions = {},
-  ) {
-    this.workspace = options.workspace ?? 'main';
+  constructor(changes?: ChangeSource) {
     this.expiryTimer = setInterval(() => this.expire(), EXPIRY_INTERVAL_MS);
     this.expiryTimer.unref();
     this.unsubscribe =
       changes?.subscribe((event) => this.changed(event)) ?? (() => {});
-  }
-
-  /**
-   * Has the events ready for a connection: what they follow besides their
-   * workspace's changes, such as its changesets' lifecycle, is followed
-   * once this ends.
-   */
-  async prepare(): Promise<void> {
-    await this.options.prepare?.();
   }
 
   connect(
@@ -200,10 +172,9 @@ export class ProjectEvents {
     );
   }
 
-  // Only card changes in the workspace followed go on the wire; a removed
-  // card is announced as updated.
+  // Only card changes go on the wire; a removed card is announced as
+  // updated.
   private changed(event: ChangeEvent): void {
-    if (!sameWorkspace(event.workspace, this.workspace)) return;
     const cardKeys = event.changes.flatMap((change) =>
       change.kind === 'card.updated' || change.kind === 'card.removed'
         ? [change.key]

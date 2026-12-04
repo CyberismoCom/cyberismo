@@ -4,10 +4,7 @@
 import { Hono, type MiddlewareHandler } from 'hono';
 import { staticFrontendDir, staticFrontendDirRelative } from './utils.js';
 import { frontendFallback, serveFrontend } from './frontend.js';
-import {
-  attachChangeSet,
-  attachProjectDirectory,
-} from './middleware/commandManager.js';
+import { attachProjectDirectory } from './middleware/commandManager.js';
 import { errorResponse } from './common/errors.js';
 import calculationsRouter from './domain/calculations/index.js';
 import cardsRouter from './domain/cards/index.js';
@@ -219,7 +216,7 @@ export function createApp(
     // static routes instead of dynamic :projectPrefix patterns it would skip.
     for (const prefix of exportPrefixes) {
       const scoped = createProjectScopedRoutes(
-        attachProjectDirectory(directory, events, prefix),
+        attachProjectDirectory(directory, events, { fixedPrefix: prefix }),
       );
       app.route(`/api/projects/${prefix}`, scoped);
     }
@@ -236,7 +233,9 @@ export function createApp(
     // one then replaces the project's handle with the changeset's.
     app.route(
       '/api/projects/:projectPrefix/changesets/:changeSetId',
-      createProjectScopedRoutes(attachChangeSet(directory, events)),
+      createProjectScopedRoutes(
+        attachProjectDirectory(directory, events, { changeSet: true }),
+      ),
     );
   }
 

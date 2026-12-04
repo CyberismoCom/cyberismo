@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import mime from 'mime-types';
 import type {
   ActorRef,
+  AttachmentContent,
   CardChange,
   CardDiff,
   ChangeList,
@@ -36,6 +38,11 @@ import {
   ReviewStaleError,
 } from '../../shared/exceptions/index.js';
 import { archiveRef } from './retire.js';
+
+/** An attachment of a changed card: its bytes, name and media type. */
+export interface ChangedAttachment extends AttachmentContent {
+  fileName: string;
+}
 
 /** What the review of a project's changesets reads from. */
 export interface ReviewContext {
@@ -273,8 +280,9 @@ export class ChangeSetReview {
   }
 
   /**
-   * Bytes of an attachment of a changed card, by its object id, as the card
-   * diff gives it: at the base or at the head.
+   * An attachment of a changed card, by its object id, as the card diff
+   * gives it: at the base or at the head. Its media type comes from its
+   * name.
    * @throws CardUnchangedError if the changeset does not change the card.
    * @throws AttachmentNotFoundError if the card diff has no attachment with
    *   that object id.
@@ -283,15 +291,21 @@ export class ChangeSetReview {
     record: ChangeSetRecord,
     key: string,
     oid: string,
-  ): Promise<Buffer> {
+  ): Promise<ChangedAttachment> {
     const list = await this.list(record);
     this.changeOf(record, list, key);
     const { history } = this.context;
     for (const ref of [list.base, list.head]) {
       const reader = await SlotReader.at(history, ref);
       const attachments = reader.card(key)?.attachments ?? new Map();
-      if ([...attachments.values()].includes(oid)) {
-        return history.readBlob(oid);
+      for (const [fileName, found] of attachments) {
+        if (found === oid) {
+          return {
+            fileBuffer: await history.readBlob(oid),
+            fileName,
+            mimeType: mime.lookup(fileName) || 'application/octet-stream',
+          };
+        }
       }
     }
     throw AttachmentNotFoundError.byObjectId(key, oid);
