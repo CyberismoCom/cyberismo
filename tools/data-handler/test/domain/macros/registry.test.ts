@@ -1278,6 +1278,24 @@ Some content here`;
         );
       });
 
+      it('imageMacro inject mode in a changeset gives its path', async () => {
+        const macro = `{{#image}}"fileName": "the-needle.heic"{{/image}}`;
+        // The checkout as a changeset's checkout sees it
+        const inChangeSet = Object.create(checkout, {
+          changeSet: { value: { id: 'abcd1234', rebuilding: false } },
+        }) as Checkout;
+        const result = await evaluateMacros(macro, {
+          mode: 'inject',
+          checkout: inChangeSet,
+          cardKey: 'decision_1',
+          context: 'localApp',
+        });
+
+        expect(result).toEqual(
+          'image::/api/projects/decision/changesets/abcd1234/cards/decision_1/a/the-needle.heic[]',
+        );
+      });
+
       it('imageMacro with cardKey parameter (success)', async () => {
         const macro = `{{#image}}"fileName": "the-needle.heic", "cardKey": "decision_1"{{/image}}`;
         const result = await evaluateMacros(macro, {

@@ -97,7 +97,17 @@ export default class ImageMacro extends BaseMacro {
     const attributes = this.buildImageAttributes(options);
 
     // In inject mode, always use the API path for consistency
-    const projectPrefix = context.checkout.projectPrefix;
-    return `image::/api/projects/${projectPrefix}/cards/${cardKey}/a/${options.fileName}[${attributes}]`;
+    return `image::${workspaceApiPath(context)}/cards/${cardKey}/a/${options.fileName}[${attributes}]`;
   };
+}
+
+/**
+ * The API path of the workspace that is rendered: the project's, or that of
+ * the changeset its checkout is bound to, so that an attachment that exists
+ * only in the changeset is found. The backend serves both.
+ */
+function workspaceApiPath(context: MacroGenerationContext): string {
+  const project = `/api/projects/${context.checkout.projectPrefix}`;
+  const changeSet = context.checkout.changeSet;
+  return changeSet ? `${project}/changesets/${changeSet.id}` : project;
 }
