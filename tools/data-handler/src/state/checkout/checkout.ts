@@ -28,7 +28,11 @@ import { RWLock } from '../../infra/tx/rw-lock.js';
 import { GitSync } from '../../infra/git/git-sync.js';
 import { GitManager } from '../../infra/git/git-manager.js';
 import { commitTrailers } from '../../infra/tx/tx-record.js';
-import { ChangeFeed, changedAnything } from '../../infra/tx/change-feed.js';
+import {
+  ChangeFeed,
+  changedAnything,
+  recordSettingsChange,
+} from '../../infra/tx/change-feed.js';
 import { Validate } from '../../domain/validation/validate.js';
 import type { LogicBackendFactory } from '../../infra/logic/logic-backend.js';
 import { clingoLogicBackend } from '../../infra/logic/clingo-backend.js';
@@ -319,18 +323,17 @@ export class Checkout {
     settings?: boolean;
   }): Promise<void> {
     await this.repopulate();
-    const tx = this.lock.currentTx();
-    if (!tx || !changed) {
+    if (!changed) {
       return;
     }
-    this.recordCardChange({
-      updated: changed.updated,
-      removed: changed.removed,
-    });
-    for (const name of changed.resources ?? []) {
-      tx.touched.resources.add(name);
+    this.recordCardChange(changed);
+    if (changed.settings) {
+      recordSettingsChange(this.lock);
     }
-    tx.touched.settings ||= changed.settings ?? false;
+    const resources = this.lock.currentTx()?.touched.resources;
+    for (const name of changed.resources ?? []) {
+      resources?.add(name);
+    }
   }
 
   // Re-reads settings, modules, resources, cards and facts from disk, in

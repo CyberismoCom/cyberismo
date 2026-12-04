@@ -262,18 +262,29 @@ describe('GitManager', () => {
 
   describe('commit() with an author date', () => {
     it('records when the change was made', async () => {
+      const at = new Date('2026-01-02T03:04:05Z');
       await writeFile(join(dir, 'cardRoot', 'file.txt'), 'content');
       await gm.commit(
         'Made earlier',
         { name: 'Test User', email: 'test@example.com' },
         {},
-        { authorDate: new Date('2026-01-02T03:04:05Z') },
+        { authorDate: at },
       );
 
-      const dates = await testGit(dir).raw(['log', '-1', '--format=%at %ct']);
-      const [authored, committed] = dates.trim().split(' ').map(Number);
-      expect(authored).toBe(Date.parse('2026-01-02T03:04:05Z') / 1000);
-      expect(committed).toBeGreaterThan(authored);
+      const dates = await testGit(dir).raw([
+        'log',
+        '-1',
+        '--format=%at %ct %ai',
+      ]);
+      const [authored, committed, , , zone] = dates.trim().split(' ');
+      expect(Number(authored)).toBe(at.getTime() / 1000);
+      expect(Number(committed)).toBeGreaterThan(Number(authored));
+      // In the local offset at that time, as git gives a date from the clock.
+      const offset = -at.getTimezoneOffset();
+      const sign = offset < 0 ? '-' : '+';
+      const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0');
+      const minutes = String(Math.abs(offset) % 60).padStart(2, '0');
+      expect(zone).toBe(`${sign}${hours}${minutes}`);
     });
   });
 

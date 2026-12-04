@@ -297,6 +297,37 @@ describe('Clingo solver', () => {
       expect(later.stats.cacheHit).toBe(false);
       expect(later.answers[0]).toContain('days(6)');
     });
+
+    it('shares a result that does not use the time across times', async () => {
+      const program = 'timeless(1). shared.';
+
+      const clock = await ctx.solve(program);
+      const first = await ctx.solve(program, [], {
+        now: new Date('2026-01-15T12:00:00Z'),
+      });
+      const second = await ctx.solve(program, [], {
+        now: new Date('2026-01-16T12:00:00Z'),
+      });
+
+      expect(clock.stats.cacheHit).toBe(false);
+      expect(first.stats.cacheHit).toBe(true);
+      expect(second.stats.cacheHit).toBe(true);
+      expect(second.answers).toEqual(clock.answers);
+    });
+
+    it('keeps results of the clock and of a given time apart', async () => {
+      const program = 'day(@today()). apart.';
+      const now = new Date(2020, 5, 1, 12);
+
+      const clock = await ctx.solve(program);
+      const given = await ctx.solve(program, [], { now });
+      const clockAgain = await ctx.solve(program);
+
+      expect(given.stats.cacheHit).toBe(false);
+      expect(given.answers[0]).toContain('day("2020-06-01")');
+      expect(clockAgain.stats.cacheHit).toBe(true);
+      expect(clockAgain.answers).toEqual(clock.answers);
+    });
   });
 
   describe('Resource parsing functions', () => {

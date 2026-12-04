@@ -50,6 +50,7 @@ namespace node_clingo
         std::vector<ClingoLogMessage> logMessages;
         std::vector<std::string> localAnswers;
         bool todayCalled = false;
+        bool usesTime = false;
         std::string currentKey;
         const TimePoint now =
             query.now_ms ? TimePoint{std::chrono::milliseconds{*query.now_ms}} : std::chrono::system_clock::now();
@@ -96,7 +97,7 @@ namespace node_clingo
 
             const auto handlers = node_clingo::get_function_handlers(now);
 
-            Clingo::GroundCallback ground_cb = [&todayCalled, &handlers](
+            Clingo::GroundCallback ground_cb = [&todayCalled, &usesTime, &handlers](
                                                    Clingo::Location,
                                                    char const* name,
                                                    Clingo::SymbolSpan args,
@@ -104,9 +105,14 @@ namespace node_clingo
                 auto it = handlers.find(name);
                 if (it != handlers.end())
                 {
-                    if (std::string(name) == "today")
+                    const std::string function = name;
+                    if (function == "today")
                     {
                         todayCalled = true;
+                    }
+                    if (function == "today" || function == "daysSince")
+                    {
+                        usesTime = true;
                     }
                     it->second(args, symbolCallback);
                 }
@@ -137,6 +143,7 @@ namespace node_clingo
                     },
                 // A solve given its time has the same answers at any time.
                 .valid_until = todayCalled && !query.now_ms ? next_local_midnight_epoch_ms() : 0,
+                .usesTime = usesTime,
             };
         }
         catch (const std::exception& e)

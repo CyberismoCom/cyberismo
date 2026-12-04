@@ -56,6 +56,9 @@ namespace node_clingo
         std::vector<ClingoLogMessage> logs;
         Stats stats;
         int64_t valid_until = 0;
+        // Whether the solve called @today or @daysSince, so that its answers
+        // depend on the time of the solve.
+        bool usesTime = false;
     };
 
     class SolveResultCache {

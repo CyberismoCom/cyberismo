@@ -172,7 +172,8 @@ class ClingoContext : public Napi::ObjectWrap<ClingoContext> {
     /**
      * solve(program, refs, now?) → Promise<SolveResult>
      * now: time of the solve in epoch milliseconds, for @today and @daysSince;
-     * the system clock when absent. Results are cached per time given.
+     * the system clock when absent. A result that used the given time is
+     * cached for that time only; any other result serves every time.
      */
     Napi::Value Solve(const Napi::CallbackInfo& info)
     {
@@ -193,14 +194,19 @@ class ClingoContext : public Napi::ObjectWrap<ClingoContext> {
             {
                 throw Napi::TypeError::New(env, "Third argument must be a number (epoch milliseconds)");
             }
-            const int64_t now_ms = info[2].As<Napi::Number>().Int64Value();
-            query.now_ms = now_ms;
-            query.hash = XXH3_64bits_withSeed(&now_ms, sizeof(now_ms), query.hash);
+            query.now_ms = info[2].As<Napi::Number>().Int64Value();
         }
 
-        // Cache hit — resolve immediately on the main thread.
+        // Cache hit — resolve immediately on the main thread. A result that
+        // did not use the time serves a solve given one; else look for the
+        // result of that time.
         node_clingo::SolveResult result;
-        if (g_cache.result(query.hash, result))
+        bool hit = g_cache.result(query.hash, result) && !(query.now_ms && result.usesTime);
+        if (!hit && query.now_ms)
+        {
+            hit = g_cache.result(query.cacheKey(true), result);
+        }
+        if (hit)
         {
             auto cacheHitTime = std::chrono::high_resolution_clock::now();
             result.stats.glue = std::chrono::duration_cast<std::chrono::microseconds>(cacheHitTime - startTime);

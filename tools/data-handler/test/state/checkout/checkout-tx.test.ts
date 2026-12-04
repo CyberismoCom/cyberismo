@@ -16,12 +16,12 @@ import { simpleGit } from 'simple-git';
 
 import type { Workspace } from '../../../src/api/workspace.js';
 import { GitManager } from '../../../src/infra/git/git-manager.js';
-import { runWithCommitContext } from '../../../src/infra/tx/commit-context.js';
 import {
   SYSTEM_FRAME,
   type TxRecord,
 } from '../../../src/infra/tx/tx-record.js';
 import { WorkspaceDisposedError } from '../../../src/shared/exceptions/index.js';
+import type { Checkout } from '../../../src/state/checkout/checkout.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
 import { openTestWorkspace } from '../../helpers/open-test-workspace.js';
 
@@ -39,8 +39,8 @@ function testGit(dir: string) {
   });
 }
 
-// The write seams of a checkout: admission, the time of a write, the undo of
-// a moved head and the reload after git moved files.
+// The write seams of a checkout: admission, the undo of a moved head and the
+// reload after git moved files.
 describe('checkout writes', { timeout: 30_000 }, () => {
   let dir: string;
   let ws: Workspace;
@@ -88,92 +88,65 @@ describe('checkout writes', { timeout: 30_000 }, () => {
     expect(await content()).toBe('Edited by hand');
   });
 
-  it('stamps one time on every write of a transaction', async () => {
-    const checkout = await open(true);
-    let tx: TxRecord | undefined;
-    const [created] = await ws.atomic(async () => {
-      tx = checkout.lock.currentTx();
-      await ws.cards.edit('decision_5', 'Edited');
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      await ws.cards.transition('decision_6', 'Deprecate');
-      return ws.cards.create('decision/templates/decision');
-    }, 'Several writes');
-
-    const stamp = tx!.at.toISOString();
-    const edited = await ws.cards.details('decision_5');
-    const transitioned = await ws.cards.details('decision_6');
-    const made = await ws.cards.details(created.key);
-    expect(edited.metadata?.lastUpdated).toBe(stamp);
-    expect(transitioned.metadata?.lastUpdated).toBe(stamp);
-    expect(transitioned.metadata?.lastTransitioned).toBe(stamp);
-    expect(made.metadata?.createdAt).toBe(stamp);
-    expect(made.metadata?.lastUpdated).toBe(stamp);
-    // The commit's author date is the write's time, to the second.
-    const authored = await testGit(dir).raw(['log', '-1', '--format=%at']);
-    expect(Number(authored.trim())).toBe(Math.floor(tx!.at.getTime() / 1000));
-  });
-
-  it('keeps a forced commit time as the author date', async () => {
-    await open(true);
-    const at = new Date('2026-01-02T03:04:05.678Z');
-
-    await runWithCommitContext({ message: 'Made again', at }, () =>
-      ws.cards.edit('decision_5', 'Edited'),
-    );
-
+  // Puts a branch `ahead` one commit past HEAD, which changes decision_5.
+  async function branchAhead() {
     const git = testGit(dir);
-    const [subject, authorDate, authorName] = (
-      await git.raw(['log', '-1', '--format=%s%n%at%n%an'])
-    )
-      .trim()
-      .split('\n');
-    expect(subject).toBe('Made again');
-    expect(Number(authorDate)).toBe(Math.floor(at.getTime() / 1000));
-    expect(authorName).toBe(author.name);
-    const card = await ws.cards.details('decision_5');
-    expect(card.metadata?.lastUpdated).toBe(at.toISOString());
-  });
+    const branch = (await git.revparse(['--abbrev-ref', 'HEAD'])).trim();
+    const old = (await git.revparse(['HEAD'])).trim();
+    await git.checkoutLocalBranch('ahead');
+    await writeFile(
+      join(dir, 'cardRoot', 'decision_5', 'index.adoc'),
+      'Brought in',
+    );
+    await git.add('.');
+    await git.commit('Ahead');
+    await git.checkout(branch);
+    return { git, branch, old, before: await content() };
+  }
+
+  // Lists the calls that undo a write, in order; `resetKeep` replaces the
+  // real one when given.
+  function spyUndo(checkout: Checkout, resetKeep?: (ref: string) => never) {
+    const order: string[] = [];
+    const realResetKeep = checkout.git.resetKeep.bind(checkout.git);
+    const realRollback = checkout.git.rollback.bind(checkout.git);
+    vi.spyOn(checkout.git, 'resetKeep').mockImplementation(async (ref) => {
+      order.push(`resetKeep ${ref}`);
+      return (resetKeep ?? realResetKeep)(ref);
+    });
+    vi.spyOn(checkout.git, 'rollback').mockImplementation(async () => {
+      order.push('rollback');
+      return realRollback();
+    });
+    return order;
+  }
+
+  // Runs a write that moves the head to `ahead` and then fails.
+  function failAfterMove(
+    checkout: Checkout,
+    old: string,
+    afterMove: () => Promise<unknown> = async () => {},
+  ) {
+    return ws.atomic(async () => {
+      checkout.lock.currentTx()!.restoreTo = old;
+      await checkout.git.fastForward('ahead');
+      await checkout.reload({ updated: ['decision_5'] });
+      expect((await ws.cards.details('decision_5')).content).toBe('Brought in');
+      await afterMove();
+      throw new Error('Refused after the move');
+    }, 'Bring in');
+  }
 
   it.each([true, false])(
     'undoes a moved head before rolling back (autocommit %s)',
     async (autocommit) => {
-      const git = testGit(dir);
-      const branch = (await git.revparse(['--abbrev-ref', 'HEAD'])).trim();
-      const old = (await git.revparse(['HEAD'])).trim();
-      await git.checkoutLocalBranch('ahead');
-      await writeFile(
-        join(dir, 'cardRoot', 'decision_5', 'index.adoc'),
-        'Brought in',
-      );
-      await git.add('.');
-      await git.commit('Ahead');
-      await git.checkout(branch);
-      const before = await content();
-
+      const { git, branch, old, before } = await branchAhead();
       const checkout = await open(autocommit);
-      const order: string[] = [];
-      const resetKeep = checkout.git.resetKeep.bind(checkout.git);
-      const rollback = checkout.git.rollback.bind(checkout.git);
-      vi.spyOn(checkout.git, 'resetKeep').mockImplementation(async (ref) => {
-        order.push(`resetKeep ${ref}`);
-        return resetKeep(ref);
-      });
-      vi.spyOn(checkout.git, 'rollback').mockImplementation(async () => {
-        order.push('rollback');
-        return rollback();
-      });
+      const order = spyUndo(checkout);
 
-      await expect(
-        ws.atomic(async () => {
-          checkout.lock.currentTx()!.restoreTo = old;
-          await checkout.git.fastForward('ahead');
-          await checkout.reload({ updated: ['decision_5'] });
-          expect((await ws.cards.details('decision_5')).content).toBe(
-            'Brought in',
-          );
-          throw new Error('Refused after the move');
-        }, 'Bring in'),
-      ).rejects.toThrow('Refused after the move');
+      await expect(failAfterMove(checkout, old)).rejects.toThrow(
+        'Refused after the move',
+      );
 
       expect((await git.revparse(['HEAD'])).trim()).toBe(old);
       expect((await git.revparse(['--abbrev-ref', 'HEAD'])).trim()).toBe(
@@ -187,17 +160,49 @@ describe('checkout writes', { timeout: 30_000 }, () => {
     },
   );
 
-  it('keeps the commit a write set when it has nothing to commit', async () => {
+  it('drops what the failed write changed to undo a moved head', async () => {
+    const { git, old, before } = await branchAhead();
     const checkout = await open(true);
-    const head = (await testGit(dir).revparse(['HEAD'])).trim();
-    let tx: TxRecord | undefined;
+    const order = spyUndo(checkout);
 
-    await checkout.lock.write(SYSTEM_FRAME, async () => {
-      tx = checkout.lock.currentTx();
-      tx!.commit = head;
+    // A change to a file that the move back changes makes git refuse it.
+    await expect(
+      failAfterMove(checkout, old, () =>
+        ws.cards.edit('decision_5', 'Edited after the move'),
+      ),
+    ).rejects.toThrow('Refused after the move');
+
+    expect((await git.revparse(['HEAD'])).trim()).toBe(old);
+    expect(await content()).toBe(before);
+    expect(order).toEqual([
+      `resetKeep ${old}`,
+      'rollback',
+      `resetKeep ${old}`,
+      'rollback',
+    ]);
+  });
+
+  it('ends a failed write when its head cannot be moved back', async () => {
+    const { old } = await branchAhead();
+    const checkout = await open(true);
+    const order = spyUndo(checkout, () => {
+      throw new Error('Cannot move back');
     });
+    const abortWrite = vi.spyOn(checkout.calculationEngine, 'abortWrite');
 
-    expect(tx!.commit).toBe(head);
+    await expect(failAfterMove(checkout, old)).rejects.toThrow(
+      'Refused after the move',
+    );
+
+    expect(order).toEqual([
+      `resetKeep ${old}`,
+      'rollback',
+      `resetKeep ${old}`,
+      'rollback',
+    ]);
+    expect(abortWrite).toHaveBeenCalled();
+    await ws.cards.edit('decision_5', 'Written later');
+    expect(await content()).toBe('Written later');
   });
 
   describe('reload', () => {

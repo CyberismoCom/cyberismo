@@ -16,6 +16,16 @@ import { stripTagPrefix, versionToTag } from '../../shared/utils/version.js';
 // Whitespace and control characters, so a value can't add lines or trailers.
 const LINE_BREAKING = /[\s\p{Cc}]+/gu;
 
+// A time as git's internal date: epoch seconds and the local offset at that
+// time, so that git shows it as it shows a date it takes from the clock.
+function gitDate(date: Date): string {
+  const offset = -date.getTimezoneOffset();
+  const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0');
+  const minutes = String(Math.abs(offset) % 60).padStart(2, '0');
+  const seconds = Math.floor(date.getTime() / 1000);
+  return `@${seconds} ${offset < 0 ? '-' : '+'}${hours}${minutes}`;
+}
+
 export class GitManager {
   private git: ReturnType<typeof createGit>;
   private logger = getChildLogger({ module: 'GitManager' });
@@ -122,7 +132,7 @@ export class GitManager {
       args.push(`--author=${identity.name} <${identity.email}>`);
     }
     if (options.authorDate) {
-      args.push(`--date=${options.authorDate.toISOString()}`);
+      args.push(`--date=${gitDate(options.authorDate)}`);
     }
     // With paths, git commits those paths alone and leaves the rest of the
     // index as it is. Each path must name something git knows, so only those
