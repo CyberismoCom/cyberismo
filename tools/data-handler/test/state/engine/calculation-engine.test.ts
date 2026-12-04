@@ -534,7 +534,8 @@ describe('card query enum field', () => {
       'exportedDocument',
     );
     expect(res.results).toHaveLength(1);
-    expect(res.results[0]).toMatchObject({ levelOffset: '1' });
+    // The exported card is the document, so it is not a chapter
+    expect(res.results[0]).toMatchObject({ levelOffset: '0' });
     const field = res.results[0].fields.find(
       (f: { key: string }) => f.key === 'enumf/fieldTypes/priority',
     );

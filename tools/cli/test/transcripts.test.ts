@@ -296,7 +296,8 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
           ok('Content exported as PDF to out.pdf\n'),
         );
         const source = await readFile(join(project.path, 'out.pdf'), 'utf-8');
-        expect(source).toMatch(/^= Title\nName\n/);
+        // Titled by the exported card
+        expect(source).toMatch(/^= Alpha\nName\n/);
         expect(source).toContain(':revremark: Initial version\n');
 
         await stub(

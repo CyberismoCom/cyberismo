@@ -53,6 +53,8 @@ export const exportCardPdfSchema = z.object({
   cardKey: z.string(),
   exportChildCards: z.boolean(),
   includeHidden: z.boolean().optional(),
+  showMetadata: z.boolean().optional(),
+  tocLevels: z.number().int().min(1).max(5).optional(),
   version: headerValue.optional(),
 });
 
