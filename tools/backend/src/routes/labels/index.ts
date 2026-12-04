@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import { UserRole } from '../../types.js';
-import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
@@ -19,7 +17,7 @@ const router = new Hono();
  *         description: Internal server error
  */
 
-router.get('/', requireRole(UserRole.Reader), async (c) => {
+router.get('/', async (c) => {
   const ws = c.get('ws');
   return c.json(await ws.cards.labels());
 });

@@ -4,8 +4,6 @@
 import { Hono } from 'hono';
 import { createLinkTypeSchema } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
-import { UserRole } from '../../types.js';
-import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
@@ -23,7 +21,7 @@ const router = new Hono();
  *       500:
  *         description: project_path not set or other internal error
  */
-router.get('/', requireRole(UserRole.Reader), async (c) => {
+router.get('/', async (c) => {
   const ws = c.get('ws');
 
   return c.json(await ws.resources.contents('linkTypes'));
@@ -54,17 +52,12 @@ router.get('/', requireRole(UserRole.Reader), async (c) => {
  *       500:
  *         description: Server error
  */
-router.post(
-  '/',
-  requireRole(UserRole.Admin),
-  zValidator('json', createLinkTypeSchema),
-  async (c) => {
-    const ws = c.get('ws');
-    const { identifier } = c.req.valid('json');
+router.post('/', zValidator('json', createLinkTypeSchema), async (c) => {
+  const ws = c.get('ws');
+  const { identifier } = c.req.valid('json');
 
-    await ws.resources.create(identifier, 'linkTypes', {});
-    return c.json({ message: 'Link type created successfully' });
-  },
-);
+  await ws.resources.create(identifier, 'linkTypes', {});
+  return c.json({ message: 'Link type created successfully' });
+});
 
 export default router;

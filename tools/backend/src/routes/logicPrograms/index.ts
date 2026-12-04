@@ -6,14 +6,11 @@ import { resourceNameToString } from '@cyberismo/data-handler';
 
 import { zValidator } from '../../middleware/zvalidator.js';
 import { resourceParamsWithCard } from '../../common/validationSchemas.js';
-import { UserRole } from '../../types.js';
-import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
 router.get(
   '/:prefix/:type/:identifier',
-  requireRole(UserRole.Reader),
   zValidator('param', resourceParamsWithCard),
   async (c) => {
     const ws = c.get('ws');

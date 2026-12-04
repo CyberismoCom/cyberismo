@@ -7,10 +7,8 @@ import { getConfig } from '@/lib/utils';
 import { UserRole, parseRole, roleSatisfies } from './roles';
 
 /**
- * Whether an operator has marked the project being viewed read-only.
- *
- * A tenant-wide setting arrives as a reader role instead, so it needs no
- * handling here.
+ * Whether an operator has marked the project being viewed read-only, on
+ * its own or with the whole instance.
  */
 function useCurrentProjectReadOnly(): boolean {
   const { projectPrefix } = useParams();

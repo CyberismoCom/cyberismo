@@ -3,9 +3,7 @@
 
 import type { Context, MiddlewareHandler } from 'hono';
 import type { UserInfo } from '../types.js';
-import { UserRole } from '../types.js';
 import type { AuthProvider } from '../auth/types.js';
-import { isReadOnly } from '../overlay.js';
 
 // Extend Hono Context type to include our custom properties
 declare module 'hono' {
@@ -15,24 +13,11 @@ declare module 'hono' {
   }
 }
 
-const roleLevel: Record<UserRole, number> = {
-  [UserRole.Connector]: -1,
-  [UserRole.Reader]: 0,
-  [UserRole.Editor]: 1,
-  [UserRole.Admin]: 2,
-};
-
-/** Everyone below administrator is a reader; lifting read-only is their job. */
-function applyReadOnly(user: UserInfo): UserInfo {
-  if (user.role === UserRole.Admin) {
-    return user;
-  }
-  return { ...user, role: UserRole.Reader };
-}
-
 /**
  * Create authentication middleware from an AuthProvider.
- * Validates the user and attaches user info to the context.
+ * Validates the user and attaches user info to the context. What the user
+ * may do is not decided here: the policy gives the permits the user's
+ * workspace is opened with, and data-handler checks them.
  */
 export function createAuthMiddleware(
   provider: AuthProvider,
@@ -42,7 +27,7 @@ export function createAuthMiddleware(
 
     if (result) {
       const { exp, ...user } = result;
-      c.set('user', isReadOnly(c.req.path) ? applyReadOnly(user) : user);
+      c.set('user', user);
       c.set('tokenExp', exp);
     } else {
       // RFC 9728 §5.1: include resource_metadata in WWW-Authenticate
@@ -56,50 +41,6 @@ export function createAuthMiddleware(
         });
       }
       return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    await next();
-  };
-}
-
-/**
- * Check if a role meets or exceeds a minimum role in the hierarchy.
- */
-export function isAtLeastRole(role: UserRole, minimumRole: UserRole): boolean {
-  return roleLevel[role] >= roleLevel[minimumRole];
-}
-
-/**
- * Check if the current user has at least the required role
- */
-export function hasRole(c: Context, minimumRole: UserRole): boolean {
-  const user = c.get('user');
-  if (!user) {
-    return false;
-  }
-
-  return isAtLeastRole(user.role, minimumRole);
-}
-
-/**
- * Require minimum role middleware factory.
- * Optional exactRoles allows orthogonal roles (e.g. Connector) that bypass
- * the hierarchy with an exact match.
- * e.g. requireRole(Admin, [Connector]) → Admin ✓, Editor ✗, Connector ✓
- */
-export function requireRole(
-  minimumRole: UserRole,
-  exactRoles?: UserRole[],
-): MiddlewareHandler {
-  return async (c, next) => {
-    const user = c.get('user');
-
-    if (!user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    if (!hasRole(c, minimumRole) && !exactRoles?.includes(user.role)) {
-      return c.json({ error: 'Forbidden' }, 403);
     }
 
     await next();

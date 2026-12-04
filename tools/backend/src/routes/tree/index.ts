@@ -4,8 +4,6 @@
 import { Hono } from 'hono';
 import { isSSGContext } from 'hono/ssg';
 import type { AppContext } from '../../types.js';
-import { UserRole } from '../../types.js';
-import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
@@ -23,7 +21,7 @@ const router = new Hono();
  *       500:
  *         description: project_path not set or other internal error
  */
-router.get('/', requireRole(UserRole.Reader), async (c: AppContext) => {
+router.get('/', async (c: AppContext) => {
   const ws = c.get('ws');
   const tree = c.get('tree');
 

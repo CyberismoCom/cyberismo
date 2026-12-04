@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Workspace } from '@cyberismo/data-handler';
 import { createApp } from '../src/app.js';
-import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
+import { MockAuthProvider } from '../src/auth/mock.js';
 import {
   buildProject,
   type BuiltProject,
@@ -31,13 +31,10 @@ afterEach(async () => {
   await project.cleanup();
 });
 
-const post = (key: string, body: unknown, role?: string) =>
+const post = (key: string, body: unknown) =>
   app.request(`/api/projects/test/cards/${key}/action`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(role ? { cookie: `${MOCK_ROLE_COOKIE}=${role}` } : {}),
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
 
@@ -58,15 +55,6 @@ describe('POST /cards/:key/action', () => {
     } finally {
       runAction.mockRestore();
     }
-  });
-
-  it('readers cannot run an action', async () => {
-    const response = await post(
-      project.keys[0],
-      { programs: [create] },
-      'reader',
-    );
-    expect(response.status).toBe(403);
   });
 
   it.each([

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * Which projects, or the whole instance, are read-only.
+ * Which projects, or the whole instance, are read-only. The policy
+ * (auth/policy.ts) turns that into what users may do.
  *
  * Polled on a timer so no request waits for it, and permissive on every
  * uncertain path: a freeze arriving late beats an outage. Unset
@@ -41,22 +42,14 @@ export function setPolicy(policy: Policy): void {
   current = policy;
 }
 
-export function isProjectReadOnly(prefix: string): boolean {
-  return current.readOnly || current.projects[prefix]?.readOnly === true;
+/** Whether the whole instance is read-only. */
+export function isInstanceReadOnly(): boolean {
+  return current.readOnly;
 }
 
-/** `/api/projects/<prefix>/…` is the only request shape naming a project. */
-export function isReadOnly(path: string): boolean {
-  if (current.readOnly) return true;
-  const match = /^\/api\/projects\/([^/?#]+)/.exec(path);
-  if (!match) return false;
-  let prefix: string;
-  try {
-    prefix = decodeURIComponent(match[1]);
-  } catch {
-    prefix = match[1];
-  }
-  return isProjectReadOnly(prefix);
+/** Whether the project is read-only, by itself or with the instance. */
+export function isProjectReadOnly(prefix: string): boolean {
+  return current.readOnly || current.projects[prefix]?.readOnly === true;
 }
 
 /**
@@ -160,9 +153,9 @@ export function startPolicyPolling(
 /**
  * Hide read-only projects from MCP.
  *
- * MCP takes the project as an argument rather than in the path, so the role cap
- * cannot see which one a call touches. Making a frozen project unresolvable
- * fails closed, at the cost of hiding it from reads and from administrators too.
+ * MCP takes the project as an argument rather than in the path, so a frozen
+ * project is made unresolvable there: it fails closed, at the cost of hiding
+ * it from reads and from administrators too.
  */
 export function writableProjects(
   directory: ProjectDirectory,

@@ -5,7 +5,6 @@ import { Hono } from 'hono';
 import { ssgParams } from 'hono/ssg';
 import { resourceName, resourceNameToString } from '@cyberismo/data-handler';
 import type { AppContext, ResourceValidationResponse } from '../../types.js';
-import { UserRole } from '../../types.js';
 import { resourceParamsSchema } from '../../common/validationSchemas.js';
 import { zValidator } from '../../middleware/zvalidator.js';
 import {
@@ -15,7 +14,6 @@ import {
   updateOperationBodySchema,
   workflowGraphQuerySchema,
 } from './schema.js';
-import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
@@ -31,7 +29,7 @@ const router = new Hono();
  *       500:
  *         description: project_path not set or other internal error
  */
-router.get('/tree', requireRole(UserRole.Reader), async (c) => {
+router.get('/tree', async (c) => {
   const ws = c.get('ws');
 
   const tree = await ws.resources.tree();
@@ -84,7 +82,6 @@ router.get('/tree', requireRole(UserRole.Reader), async (c) => {
  */
 router.get(
   '/:prefix/:type/:identifier/validate',
-  requireRole(UserRole.Reader),
   zValidator('param', validateResourceParamsSchema),
   async (c) => {
     const ws = c.get('ws');
@@ -99,7 +96,6 @@ router.get(
 
 router.delete(
   '/:prefix/:type/:identifier',
-  requireRole(UserRole.Admin),
   zValidator('param', resourceParamsSchema),
   async (c) => {
     const ws = c.get('ws');
@@ -162,7 +158,6 @@ router.delete(
  */
 router.get(
   '/:prefix/workflows/:identifier/graph',
-  requireRole(UserRole.Reader),
   ssgParams(async (c: AppContext) => {
     const workflows = await c.get('ws').resources.list('workflows');
     return workflows.map((name) => {
@@ -258,7 +253,6 @@ router.get(
  */
 router.post(
   '/:prefix/skills/:identifier/preview',
-  requireRole(UserRole.Admin),
   zValidator('param', prefixIdentifierParamsSchema),
   zValidator('json', skillPreviewBodySchema),
   async (c) => {
@@ -279,7 +273,6 @@ router.post(
 
 router.post(
   '/:prefix/:type/:identifier/operation',
-  requireRole(UserRole.Admin, [UserRole.Connector]),
   zValidator('param', resourceParamsSchema),
   zValidator('json', updateOperationBodySchema),
   async (c) => {

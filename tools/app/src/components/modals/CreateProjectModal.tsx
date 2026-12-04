@@ -29,6 +29,7 @@ import {
   type ProjectFormData,
 } from './CreateProject/projectFormUtils.js';
 import { ModulesStep } from './CreateProject/ModulesStep';
+import { UserRole, useHasMinRole } from '@/lib/auth';
 
 type WizardStep = 'method' | 'clone' | 'projectInfo' | 'modules';
 
@@ -57,7 +58,11 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
   );
   const { createProject, cloneProject, isUpdating } = useProjectMutations();
 
-  const { data: hubModules } = useProjectModulesImportable(createdPrefix || '');
+  // Installing modules changes the project's configuration: admins only.
+  const isAdmin = useHasMinRole(UserRole.Admin);
+  const { data: hubModules } = useProjectModulesImportable(
+    isAdmin && createdPrefix ? createdPrefix : undefined,
+  );
 
   const resetState = () => {
     setStep('method');
@@ -121,14 +126,18 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
         category: form.category.trim() || undefined,
         description: form.description.trim() || undefined,
       });
-      setCreatedPrefix(result.prefix);
-      setStep('modules');
       dispatch(
         addNotification({
           message: t('projectDialog.createSuccess'),
           type: 'success',
         }),
       );
+      if (isAdmin) {
+        setCreatedPrefix(result.prefix);
+        setStep('modules');
+      } else {
+        handleNavigateToProject(result.prefix);
+      }
     } catch (error) {
       dispatch(
         addNotification({

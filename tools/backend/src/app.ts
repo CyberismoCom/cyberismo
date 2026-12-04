@@ -33,6 +33,7 @@ import type { AppVars, TreeOptions } from './types.js';
 import treeMiddleware from './middleware/tree.js';
 import projectRouter from './routes/project/index.js';
 import { createMcpRouter } from './routes/mcp/index.js';
+import { defaultPolicy, type AccessPolicy } from './auth/policy.js';
 import { writableProjects } from './overlay.js';
 import { createAuthRouter } from './routes/auth/index.js';
 import { createAuthMiddleware } from './middleware/auth.js';
@@ -83,6 +84,8 @@ function createProjectScopedRoutes(
  * @param directory - Directory the projects are opened from
  * @param exportPrefixes - The projects a static export serves; set only in
  *   export mode
+ * @param policy - What users may do; data-handler checks it on every
+ *   operation.
  */
 export function createApp(
   authProvider: AuthProvider,
@@ -90,6 +93,7 @@ export function createApp(
   opts?: TreeOptions,
   exportPrefixes?: string[],
   multiProjectRoot?: string,
+  policy: AccessPolicy = defaultPolicy,
 ) {
   const app = new Hono<{ Variables: AppVars }>();
   const exportMode = exportPrefixes !== undefined;
@@ -134,7 +138,10 @@ export function createApp(
 
   // Global routes (no project handle needed)
   app.route('/api/auth', createAuthRouter());
-  app.route('/api/projects', createProjectsRouter(directory, multiProjectRoot));
+  app.route(
+    '/api/projects',
+    createProjectsRouter(directory, policy, multiProjectRoot),
+  );
 
   // Test-mode reset endpoint: wipes the project dir, restores it from the
   // golden snapshot, and reopens its projects in place. Used by the
@@ -213,20 +220,20 @@ export function createApp(
     // static routes instead of dynamic :projectPrefix patterns it would skip.
     for (const prefix of exportPrefixes) {
       const scoped = createProjectScopedRoutes(
-        attachProjectDirectory(directory, events, prefix),
+        attachProjectDirectory(directory, events, policy, prefix),
       );
       app.route(`/api/projects/${prefix}`, scoped);
     }
   } else {
     // Normal mode: dynamic :projectPrefix param
     const scoped = createProjectScopedRoutes(
-      attachProjectDirectory(directory, events),
+      attachProjectDirectory(directory, events, policy),
     );
     app.route('/api/projects/:projectPrefix', scoped);
   }
 
   // MCP endpoint for AI assistant integration
-  app.route('/mcp', createMcpRouter(writableProjects(directory)));
+  app.route('/mcp', createMcpRouter(writableProjects(directory), policy));
 
   app.use('*', serveFrontend(staticFrontendDirRelative));
 
