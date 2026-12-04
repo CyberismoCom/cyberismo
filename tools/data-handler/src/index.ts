@@ -18,19 +18,13 @@ import {
   resourceName,
   resourceNameToString,
 } from './shared/utils/resource-utils.js';
-import {
-  exportedTree,
-  moduleNameFromCardKey,
-  omitHiddenCards,
-} from './shared/utils/card-utils.js';
+import { moduleNameFromCardKey } from './shared/utils/card-utils.js';
 
 export {
   Workspace,
   ExportFormats,
-  exportedTree,
   isResourceFolderType,
   moduleNameFromCardKey,
-  omitHiddenCards,
   resourceName,
   resourceNameToString,
   Validate,

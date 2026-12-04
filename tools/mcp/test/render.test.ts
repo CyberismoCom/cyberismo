@@ -6,7 +6,6 @@ import { type Workspace } from '@cyberismo/data-handler';
 import type { QueryResult } from '@cyberismo/model';
 import {
   renderCard,
-  getCardTree,
   transformFields,
   type RenderedCard,
 } from '../src/lib/render.js';
@@ -151,20 +150,6 @@ describe('transformFields', () => {
       [{ fieldName: 'testField', errorMessage: 'denied' }],
     );
     expect(field.isEditable).toBe(false);
-  });
-});
-
-describe('getCardTree', () => {
-  test('returns non-empty card tree with key and title', async () => {
-    const tree = (await getCardTree(ws)) as Array<{
-      key: string;
-      title: string;
-    }>;
-
-    expect(Array.isArray(tree)).toBe(true);
-    expect(tree.length).toBeGreaterThan(0);
-    expect(tree[0].key).toBeDefined();
-    expect(tree[0].title).toBeDefined();
   });
 });
 

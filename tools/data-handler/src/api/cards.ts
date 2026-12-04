@@ -10,6 +10,7 @@ import type {
   CardListContainer,
   CardLocation,
   MetadataContent,
+  QueryResult,
   TemplateCardTree,
 } from '@cyberismo/model';
 import type { Checkout } from '../state/checkout/checkout.js';
@@ -17,6 +18,7 @@ import { read, write } from '../infra/tx/rw-lock.js';
 import { runAction } from '../domain/actions/index.js';
 import { performed, runHooks, type Visited } from '../domain/hooks/index.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
+import type { ContextOption } from './queries.js';
 import {
   addAttachment,
   removeAttachment,
@@ -42,6 +44,8 @@ import {
   listCards,
   rootCards,
   templateCardTrees,
+  visibleCardTree,
+  type CardTreeOptions,
 } from '../domain/cards/index.js';
 import { performTransition } from '../domain/cards/index.js';
 import {
@@ -435,6 +439,21 @@ export class Cards {
       throw new Error(`Mandatory parameter 'cardKey' missing`);
     }
     return findCard(this.checkout, cardKey);
+  }
+
+  /**
+   * The project's card tree as a view shows it: hidden cards, with their
+   * descendants, are left out, unless `includeHidden` keeps them marked as
+   * hidden. From a hidden start card, nothing in its subtree counts as
+   * hidden. The tree query runs in `context`, 'localApp' by default.
+   * @throws CardNotFoundError if the project does not hold `cardKey`.
+   */
+  @read
+  public async tree(
+    options: CardTreeOptions & ContextOption = {},
+  ): Promise<QueryResult<'tree'>[]> {
+    const { context = 'localApp', ...tree } = options;
+    return visibleCardTree(this.checkout, context, tree);
   }
 
   /** Whether the project, or one of its templates, holds the card. Takes no lock. */
