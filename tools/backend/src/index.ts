@@ -16,7 +16,7 @@ import {
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 import type { ProjectErrors } from '@cyberismo/model';
-export { MockAuthProvider } from './auth/mock.js';
+export { MockAuthProvider, MOCK_USER_ID } from './auth/mock.js';
 export type { MockUserConfig } from './auth/mock.js';
 export type { AuthProvider, AuthResult } from './auth/types.js';
 export { KeycloakAuthProvider } from './auth/keycloak.js';

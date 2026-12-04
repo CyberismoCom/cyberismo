@@ -4,6 +4,7 @@
 import { type Command } from 'commander';
 
 import { formatProjectErrors } from '@cyberismo/model';
+import { changeSetOptionsFromEnv, MOCK_USER_ID } from '@cyberismo/backend';
 import { localFolder } from '@cyberismo/data-handler';
 import { resolveTilde } from '@cyberismo/data-handler/utils/file-utils';
 import { serveStdio, type McpUser } from '@cyberismo/mcp';
@@ -12,8 +13,9 @@ import { CommandWithPath } from '../lib/args.js';
 import { gitUser } from '../lib/git-user.js';
 import type { StartCommandOptions } from '../options.js';
 
-// The local user. Name and email default as in `cyberismo app`.
-const LOCAL_USER_ID = 'local-user';
+// The local user is the user of `cyberismo app` (MOCK_USER_ID), so that an
+// agent works in the changeset the user made active there. Name and email
+// default as in the app.
 const DEFAULT_NAME = 'Local Admin';
 const DEFAULT_EMAIL = 'admin@cyberismo.local';
 
@@ -53,6 +55,7 @@ export function registerMcp(program: Command) {
         autocommit: mergedOptions.autocommit,
         autopush: mergedOptions.autopush,
         watchResourceChanges: mergedOptions.watchResourceChanges,
+        changeSets: changeSetOptionsFromEnv(),
       });
     } catch (error) {
       program.error(
@@ -72,7 +75,7 @@ export function registerMcp(program: Command) {
 
     const git = await gitUser(basePath);
     const user: McpUser = {
-      id: LOCAL_USER_ID,
+      id: MOCK_USER_ID,
       name: git.name ?? DEFAULT_NAME,
       email: git.email ?? DEFAULT_EMAIL,
       kind: 'user',

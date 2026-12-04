@@ -16,7 +16,7 @@ project rules; those live in data-handler.
 
 ## Dependencies
 
-- May use `@cyberismo/data-handler` (root entry, not `utils/*` deep paths), `@cyberismo/model`, `@cyberismo/assets`, and `@cyberismo/backend` for hosting only (`app`, `export`, `preview`).
+- May use `@cyberismo/data-handler` (root entry, not `utils/*` deep paths), `@cyberismo/model`, `@cyberismo/assets`, and `@cyberismo/backend` for hosting only (`app`, `export`, `preview`, and the changeset options and app user of `mcp`).
 - Never `@cyberismo/mcp` or `@cyberismo/app`.
 - Inside: `commands/` -> `lib/`; `lib/` imports no command; a command does not import another command.
 - Enforced: `package.json` workspace dependencies (pnpm resolves only declared packages). The rest is checked in review.

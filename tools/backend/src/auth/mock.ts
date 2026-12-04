@@ -17,6 +17,12 @@ export const MOCK_ROLE_COOKIE = 'mock-role';
 export const MOCK_USER_COOKIE = 'mock-user';
 export const MOCK_EXP_COOKIE = 'mock-exp';
 export const MOCK_AS_PARAM = 'as';
+/**
+ * The id of the default mock user, which `cyberismo app` acts as. The stdio
+ * MCP server acts as the same user, so that an agent works in the changeset
+ * that the user made active in the app.
+ */
+export const MOCK_USER_ID = 'mock-user';
 const RESET_VALUE = 'default';
 const MAX_TTL_SECONDS = 86_400;
 // Mock sessions do not expire. Saying so with a distant deadline rather than
@@ -155,7 +161,7 @@ export class MockAuthProvider implements AuthProvider {
     const exp = expiry ?? noExpiry();
 
     const identity: UserInfo = rosterUser ?? {
-      id: 'mock-user',
+      id: MOCK_USER_ID,
       email: this.userConfig.email ?? 'admin@cyberismo.local',
       name: this.userConfig.name ?? 'Local Admin',
       role: UserRole.Admin,

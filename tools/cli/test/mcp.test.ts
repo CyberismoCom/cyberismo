@@ -5,13 +5,15 @@
 // MCP client such as Claude Code starts it.
 
 import { execFile, spawn } from 'node:child_process';
-import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { MockAuthProvider } from '@cyberismo/backend';
+import { localFolder } from '@cyberismo/data-handler';
 import {
   buildProject,
   type BuiltProject,
@@ -60,6 +62,8 @@ describe('mcp', () => {
     env.HOME = configDir;
     env.USERPROFILE = configDir;
     env.XDG_CONFIG_HOME = configDir;
+    // Changeset worktrees go to the default folder under it.
+    env.XDG_STATE_HOME = join(configDir, 'state');
     env.GIT_CONFIG_NOSYSTEM = '1';
   }, 60_000);
 
@@ -142,6 +146,94 @@ describe('mcp', () => {
     } finally {
       await tildeClient.close();
     }
+  }, 60_000);
+
+  it('works in changesets as the user of the app, with their folder from the environment', async () => {
+    const changeSetsDir = await realpath(
+      await mkdtemp(join(tmpdir(), 'cyberismo-changesets-')),
+    );
+    const changeSetsClient = new Client({
+      name: 'test-client',
+      version: '1.0.0',
+    });
+    await changeSetsClient.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [bin, 'mcp'],
+        cwd: project.path,
+        env: { ...env, CYBERISMO_CHANGESETS_DIR: changeSetsDir },
+      }),
+    );
+    const git = async (...args: string[]) =>
+      (await run('git', args, { cwd: project.path, env })).stdout.trim();
+    try {
+      const callTool = async (name: string, args: Record<string, unknown>) => {
+        const result = await changeSetsClient.callTool({
+          name,
+          arguments: { projectPrefix: 'test', ...args },
+        });
+        const [content] = result.content as { type: string; text: string }[];
+        expect(result.isError, content.text).toBeFalsy();
+        return JSON.parse(content.text);
+      };
+      const { changeSet } = await callTool('start_changeset', {
+        title: 'Work',
+      });
+      const branch = `cyberismo/changesets/${changeSet.id}`;
+      expect(await git('worktree', 'list', '--porcelain')).toContain(
+        `worktree ${changeSetsDir}`,
+      );
+
+      // The write lands in the changeset, not in the project.
+      const head = await git('rev-parse', 'HEAD');
+      const start = await git('rev-parse', branch);
+      await callTool('edit_card_content', {
+        cardKey: project.keys[0],
+        content: 'In changeset',
+      });
+      expect(await git('rev-parse', 'HEAD')).toBe(head);
+      expect(await git('status', '--porcelain')).toBe('');
+      expect(await git('rev-parse', branch)).not.toBe(start);
+
+      // The app's user works in the same changeset.
+      const appUser = await new MockAuthProvider().authenticate(
+        new Request('http://localhost/'),
+      );
+      const { directory } = await localFolder(project.path, {
+        changeSets: { dir: changeSetsDir },
+      });
+      try {
+        const changeSets = await directory.changeSets!('test', {
+          kind: 'user',
+          id: appUser!.id,
+          name: appUser!.name,
+        });
+        expect((await changeSets!.active())?.id).toBe(changeSet.id);
+      } finally {
+        await directory.dispose?.();
+      }
+    } finally {
+      await changeSetsClient.close();
+      await rm(changeSetsDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
+    }
+  }, 60_000);
+
+  it('refuses a changeset setting in the environment that it cannot read', async () => {
+    await expect(
+      run(process.execPath, [bin, 'mcp'], {
+        cwd: project.path,
+        env: { ...env, CYBERISMO_CHANGESETS_MAX_OPEN: 'none' },
+      }),
+    ).rejects.toMatchObject({
+      stderr: expect.stringContaining(
+        "CYBERISMO_CHANGESETS_MAX_OPEN must be a positive integer, not 'none'",
+      ),
+    });
   }, 60_000);
 
   it('answers on stdout with one JSON message on each line, and exits when stdin closes', async () => {
