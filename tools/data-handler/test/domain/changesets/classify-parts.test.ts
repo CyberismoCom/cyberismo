@@ -121,6 +121,7 @@ describe('closure', () => {
 
   it('takes away the state of the cards that hooks changed', () => {
     const transition = op('transition', {
+      kind: 'cards.transition',
       cards: ['A'],
       writes: ['card:A:state'],
       observed: { updated: ['A', 'B'], removed: ['C'] },
@@ -131,6 +132,18 @@ describe('closure', () => {
     expect(
       closure([transition, onB, onC], ['transition']).map((each) => each.id),
     ).toEqual(['onB', 'onC']);
+  });
+
+  it('leaves the target of a link as it was', () => {
+    const link = op('link', {
+      kind: 'cards.addLink',
+      cards: ['A'],
+      writes: ['link:A|relates|B|'],
+      observed: { updated: ['A', 'B'], removed: [] },
+    });
+    const onB = op('onB', { cards: ['B'], reads: ['card:B:state'] });
+
+    expect(closure([link, onB], ['link'])).toEqual([]);
   });
 });
 

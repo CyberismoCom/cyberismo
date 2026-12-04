@@ -1,9 +1,39 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { OpArg, RecordedOp, SlotId } from '@cyberismo/model';
+import type { OpArg, OpKind, RecordedOp, SlotId } from '@cyberismo/model';
 import { slotCards } from './slots.js';
 import { cardSlot } from './slot-ids.js';
+
+// Op kinds that set off no hooks, actions or cascades: the other cards they
+// touch, such as the target of a link, keep their state.
+const NO_EFFECTS = new Set<OpKind>([
+  'cards.move',
+  'cards.rankAfter',
+  'cards.rankFirst',
+  'cards.rebalance',
+  'cards.rebalanceAll',
+  'cards.edit',
+  'cards.editField',
+  'cards.addLabel',
+  'cards.removeLabel',
+  'cards.addLink',
+  'cards.removeLink',
+  'cards.addAttachment',
+  'cards.removeAttachment',
+  'cards.renameAttachment',
+  'settings.setName',
+  'settings.setDescription',
+  'settings.setCategory',
+]);
+
+/**
+ * Whether an op of this kind can change cards other than its own through
+ * hooks, actions or cascades.
+ */
+export function hasEffects(kind: OpKind): boolean {
+  return !NO_EFFECTS.has(kind);
+}
 
 // Every text in an op's arguments, however deep.
 function argTexts(args: OpArg[]): string[] {
@@ -57,7 +87,9 @@ export class Dependencies {
    * Takes away what a skipped op would have made: the slots it writes, the
    * cards it creates, and the state and existence of the cards its hooks
    * or cascades changed. Its own cards keep their state unless it writes
-   * it, so that an edit of the card that does not build on it still runs.
+   * it, so that an edit of the card that does not build on it still runs;
+   * so do the other cards an op without effects touched, such as the
+   * target of a link.
    * @param op The skipped op.
    * @param root The op it is skipped for: itself, or the op it depends on.
    * @returns a function that undoes this.
@@ -65,7 +97,7 @@ export class Dependencies {
   public poison(op: RecordedOp, root: string): () => void {
     const slots = [
       ...op.writes,
-      ...op.observed.updated
+      ...(hasEffects(op.kind) ? op.observed.updated : [])
         .filter((key) => !op.cards.includes(key))
         .map((key) => cardSlot(key, 'state')),
       ...op.observed.removed.map((key) => cardSlot(key, 'exists')),
