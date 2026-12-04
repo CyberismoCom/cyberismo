@@ -3,11 +3,15 @@
 
 import { dirname, join, resolve } from 'node:path';
 
+import { changeSetOptionsFromEnv } from '@cyberismo/backend';
 import {
+  ChangeSetsUnavailableError,
   createGit,
+  localFolder,
   openProjectAt,
   SYSTEM_ACTOR,
   Validate,
+  type ChangeSets,
   type Workspace,
   type WorkspaceOptions,
 } from '@cyberismo/data-handler';
@@ -15,7 +19,12 @@ import {
   pathExists,
   resolveTilde,
 } from '@cyberismo/data-handler/utils/file-utils';
-import type { ActorRef, CommitIdentity } from '@cyberismo/model';
+import {
+  formatProjectErrors,
+  type ActorRef,
+  type CommitIdentity,
+} from '@cyberismo/model';
+import { localUser } from './git-user.js';
 import type { AllCommandOptions } from '../options.js';
 
 // Nearest folder at or above 'path' that holds '.cards'; '' if none.
@@ -140,4 +149,57 @@ export async function openWorkspace(
     autocommit: options.autocommit,
     autopush: options.autopush,
   });
+}
+
+/** The changesets of a command's project, opened for the local user. */
+export interface OpenedChangeSets {
+  changeSets: ChangeSets;
+  /** Path of the project in a changeset's worktree: the '-p' to edit it with. */
+  pathOf(id: string): Promise<string>;
+  /** Closes the project and its changesets. */
+  dispose(): Promise<void>;
+}
+
+/**
+ * The changesets of a command's project, as the local user: the user of
+ * `cyberismo app`, so that what the CLI makes active the app and its
+ * agents work in. The folder of changeset worktrees and the other changeset
+ * options come from the environment, as in the app.
+ * @throws ChangeSetsUnavailableError if the project cannot have changesets.
+ */
+export async function openChangeSets(
+  options: AllCommandOptions,
+): Promise<OpenedChangeSets> {
+  const projectPath = projectPathOf(options);
+  const { directory, failed } = await localFolder(projectPath, {
+    logLevel: options.logLevel,
+    autocommit: options.autocommit,
+    autopush: options.autopush,
+    changeSets: changeSetOptionsFromEnv(),
+  });
+  const dispose = async () => {
+    await directory.dispose?.();
+  };
+  try {
+    if (failed.length > 0) {
+      throw new Error(formatProjectErrors(failed));
+    }
+    const [{ prefix }] = await directory.list();
+    const user = await localUser(projectPath);
+    const actor: ActorRef = { kind: 'user', id: user.id, name: user.name };
+    const identity = { name: user.name, email: user.email };
+    const changeSets = await directory.changeSets?.(prefix, actor, identity);
+    if (!changeSets) {
+      throw new ChangeSetsUnavailableError(prefix);
+    }
+    return {
+      changeSets,
+      pathOf: async (id) =>
+        (await directory.open(prefix, actor, identity, { target: id })).path,
+      dispose,
+    };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
 }

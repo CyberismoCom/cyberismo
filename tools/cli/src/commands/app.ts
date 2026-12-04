@@ -5,7 +5,11 @@ import { resolve } from 'node:path';
 
 import { type Command } from 'commander';
 
-import { MockAuthProvider, createServer } from '@cyberismo/backend';
+import {
+  changeSetOptionsFromEnv,
+  MockAuthProvider,
+  createServer,
+} from '@cyberismo/backend';
 import { formatProjectErrors, type ProjectErrors } from '@cyberismo/model';
 import {
   localFolder,
@@ -72,6 +76,7 @@ export function registerApp(program: Command) {
         autocommit: mergedOptions.autocommit,
         autopush: mergedOptions.autopush,
         watchResourceChanges: mergedOptions.watchResourceChanges,
+        changeSets: changeSetOptionsFromEnv(),
       });
     } catch (error) {
       program.error(

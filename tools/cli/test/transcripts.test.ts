@@ -113,7 +113,7 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
     // Checked-in file, not a snapshot, so `vitest -u` cannot rewrite it.
     it('--help', async () => {
       let help = '';
-      for (const cmd of [[], ['create'], ['show'], ['remove']]) {
+      for (const cmd of [[], ['create'], ['show'], ['remove'], ['changeset']]) {
         const out = await cli(...cmd, '--help');
         expect({ ...out, stdout: '' }).toEqual(ok(''));
         help += `$ cyberismo ${[...cmd, '--help'].join(' ')}\n${out.stdout}\n`;

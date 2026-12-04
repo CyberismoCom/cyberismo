@@ -9,6 +9,7 @@ import { SCHEMA_VERSION } from '@cyberismo/data-handler';
 import { registerAdd } from './commands/add.js';
 import { registerApp } from './commands/app.js';
 import { registerCalc } from './commands/calc.js';
+import { registerChangeSet } from './commands/changeset.js';
 import { registerClean } from './commands/clean.js';
 import { registerCreate } from './commands/create.js';
 import { registerEdit } from './commands/edit.js';
@@ -61,6 +62,7 @@ program
 
 registerAdd(program);
 registerCalc(program);
+registerChangeSet(program);
 registerCreate(program);
 registerEdit(program);
 registerExport(program);

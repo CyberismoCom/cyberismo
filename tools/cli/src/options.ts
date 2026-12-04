@@ -25,6 +25,18 @@ export interface AddCommandOptions extends BaseCommandOptions {
 // Options for 'calc' command
 export type CalcCommandOptions = ContextualCommandOptions;
 
+// Options for the 'changeset' commands
+export interface ChangeSetCommandOptions extends BaseCommandOptions {
+  activate?: boolean;
+  all?: boolean;
+  json?: boolean;
+  clear?: boolean;
+  plan?: string;
+  apply?: string[];
+  skip?: string[];
+  cancel?: boolean;
+}
+
 // Options for 'create' command
 export interface CreateCommandOptions extends BaseCommandOptions {
   skipModuleImport?: boolean;
@@ -117,6 +129,7 @@ export type ValidateCommandOptions = BaseCommandOptions;
 export type AllCommandOptions =
   | AddCommandOptions
   | CalcCommandOptions
+  | ChangeSetCommandOptions
   | CleanCommandOptions
   | CreateCommandOptions
   | EditCommandOptions

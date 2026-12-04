@@ -8,14 +8,19 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { CommanderError } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type * as Backend from '@cyberismo/backend';
 
 import program from '../src/index.js';
 
 const createServer = vi.hoisted(() => vi.fn());
-vi.mock('@cyberismo/backend', () => ({
+vi.mock('@cyberismo/backend', async (importOriginal) => ({
   createServer,
   MockAuthProvider: class {},
+  changeSetOptionsFromEnv: (await importOriginal<typeof Backend>())
+    .changeSetOptionsFromEnv,
 }));
 vi.mock('../src/lib/prompts.js', () => ({ confirm: async () => true }));
 
@@ -72,6 +77,25 @@ describe('app', () => {
     expect(stderr).toMatch(
       /^1 project has errors:\n\nnew \(1\):\n {2}Schema version mismatch: project is at schema version 999, this tool supports up to \d+\. Upgrade cyberismo\.$/,
     );
+  });
+
+  it('takes the changeset options from the environment', async () => {
+    let thrown: unknown;
+    vi.stubEnv('CYBERISMO_CHANGESETS_MAX_OPEN', 'none');
+    program.exitOverride().configureOutput({ writeErr: () => {} });
+    try {
+      await app(root);
+    } catch (error) {
+      thrown = error;
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    expect(thrown).toBeInstanceOf(CommanderError);
+    expect((thrown as CommanderError).message).toBe(
+      "CYBERISMO_CHANGESETS_MAX_OPEN must be a positive integer, not 'none'",
+    );
+    expect(createServer).not.toHaveBeenCalled();
   });
 
   it('reports a project whose folder name is invalid by that alone', async () => {

@@ -13,6 +13,7 @@ Options:
 Commands:
   add                                                                          Add items to the project
   calc                                                                         Used for running logic programs
+  changeset                                                                    Work on changes apart from the project, review them card by card, and merge them
   create                                                                       Create cards, resources and other project items
   edit [options] <cardKey>                                                     Edit a card
   export [options] <format> <output> [cardKey]                                 Export a project or a card
@@ -143,4 +144,25 @@ Sub-command help:
       <type> is plural form of supported types; e.g. "workflows"
       <identifier> name of a specific resource.
     Note that you cannot remove resources from imported modules.
+
+$ cyberismo changeset --help
+Usage: cyberismo changeset [options] [command]
+
+Work on changes apart from the project, review them card by card, and merge them
+
+Options:
+  -h, --help                                     display help for command
+
+Commands:
+  start [options] <title>                        Start a changeset from the project as it is now. The app and its agents work in it, unless --no-activate is given
+  list [options]                                 List the open changesets. * marks the one the app and its agents work in
+  use [options] <id>                             Have the app and its agents work in a changeset, or in the project with "main"
+  diff [options] <id> [cardKey]                  Show what a changeset changes, or how it changes one card, with the fingerprint to review the card with
+  review [options] <id> <cardKey> [fingerprint]  Mark a changed card reviewed as "diff" showed it, by the fingerprint shown there; or take the mark back with --clear
+  revert [options] <id> <cardKey>                Show what reverting a card undoes; with --plan, revert the card to how it was at the base
+  update [options] <id>                          Make the changes of a changeset again on the project as it is now. A conflict with the project stops it with questions; answer them with --apply and --skip
+  merge [options] <id>                           Merge a changeset into the project, with the authors and times of its changes, and close it
+  discard [options] <id>                         Close a changeset without merging it. Its work stays recoverable in git
+  drop-unrecorded [options] <id>                 Drop the changes of a changeset not made through Cyberismo: edits in its folder, and commits made with git
+  help [options] [command]                       display help for command
 

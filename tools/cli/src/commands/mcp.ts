@@ -4,20 +4,14 @@
 import { type Command } from 'commander';
 
 import { formatProjectErrors } from '@cyberismo/model';
-import { changeSetOptionsFromEnv, MOCK_USER_ID } from '@cyberismo/backend';
+import { changeSetOptionsFromEnv } from '@cyberismo/backend';
 import { localFolder } from '@cyberismo/data-handler';
 import { resolveTilde } from '@cyberismo/data-handler/utils/file-utils';
 import { serveStdio, type McpUser } from '@cyberismo/mcp';
 
 import { CommandWithPath } from '../lib/args.js';
-import { gitUser } from '../lib/git-user.js';
+import { localUser } from '../lib/git-user.js';
 import type { StartCommandOptions } from '../options.js';
-
-// The local user is the user of `cyberismo app` (MOCK_USER_ID), so that an
-// agent works in the changeset the user made active there. Name and email
-// default as in the app.
-const DEFAULT_NAME = 'Local Admin';
-const DEFAULT_EMAIL = 'admin@cyberismo.local';
 
 // Standard output carries the protocol, and each line there must be a protocol
 // message. Send the console output of all packages to standard error.
@@ -73,13 +67,9 @@ export function registerMcp(program: Command) {
       console.error(`No projects found in '${basePath}'.`);
     }
 
-    const git = await gitUser(basePath);
-    const user: McpUser = {
-      id: MOCK_USER_ID,
-      name: git.name ?? DEFAULT_NAME,
-      email: git.email ?? DEFAULT_EMAIL,
-      kind: 'user',
-    };
+    // The user of `cyberismo app`, so that an agent works in the changeset
+    // the user made active there.
+    const user: McpUser = { ...(await localUser(basePath)), kind: 'user' };
     // The process ends when the client closes standard input.
     await serveStdio(directory, user);
   });

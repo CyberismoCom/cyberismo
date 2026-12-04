@@ -21,6 +21,7 @@ Options:
 Commands:
   add [options]                                                            Add items to the project
   calc [options]                                                           Used for running logic programs
+  changeset                                                                Work on changes apart from the project, review them card by card, and merge them
   create [options]                                                         Create cards, resources and other project items
   edit [options] <cardKey>                                                 Edit a card
   export [options] <format> <output> [cardKey]                             Export a project or a card
@@ -100,3 +101,86 @@ To see what the command would remove without changing any card, add the `--dry-r
 ----
 $ cyberismo clean --dry-run
 ----
+
+== Working in a changeset
+
+A changeset keeps changes apart from the project until you merge them. Each changeset has a folder of its own, outside the project. Cyberismo records each change made in it, so that you can update the changeset with later changes of the project, and review and revert its changes card by card. The project must be in a git repository that has at least one commit, and git must be version 2.36 or newer.
+
+To start a changeset, enter the following command in the project directory:
+
+[source,console]
+----
+$ cyberismo changeset start "Update the security policies"
+----
+
+The command prints the id of the changeset and its folder. From then on, `cyberismo app` and the AI agents that use the Cyberismo MCP server work in the changeset. To change the changeset with the command line, give its folder with the `-p` option, for example:
+
+[source,console]
+----
+$ cyberismo create label <cardKey> draft -p <folder>
+----
+
+To list the changesets of the project, use `cyberismo changeset list`. To work in another changeset, use `cyberismo changeset use <id>`. To work in the project again, use `cyberismo changeset use main`.
+
+=== Reviewing the changes
+
+To see what a changeset changes, card by card, enter:
+
+[source,console]
+----
+$ cyberismo changeset diff <id>
+----
+
+To see how the changeset changes one card, add the card key. The output ends with the fingerprint of the change. To mark the card reviewed as you saw it, give the fingerprint:
+
+[source,console]
+----
+$ cyberismo changeset diff <id> <cardKey>
+$ cyberismo changeset review <id> <cardKey> <fingerprint>
+----
+
+If the card changes again, the review mark lapses. To take a mark back, use `--clear` instead of the fingerprint.
+
+To undo the changes that the changeset made to one card, first see what the revert undoes:
+
+[source,console]
+----
+$ cyberismo changeset revert <id> <cardKey>
+----
+
+The command shows the changes that the revert drops, and the later changes that depend on them. To revert the card, run the command that it shows, with the `--plan` option.
+
+=== Updating with the project
+
+When the project changes after the changeset started, update the changeset before you merge it:
+
+[source,console]
+----
+$ cyberismo changeset update <id>
+----
+
+The update makes the changes of the changeset again on the project as it is now. If the project changed a card that the changeset also changes, the update stops and asks questions. The changeset stays as it was. Each question tells what the project and the changeset did, and which changes it covers. Answer each question with `--apply <question>` to make the change of the changeset, or with `--skip <question>` to leave it out, and run the update again:
+
+[source,console]
+----
+$ cyberismo changeset update <id> --apply <question> --skip <question>
+----
+
+Cyberismo keeps the answers until the update ends. To forget them, use `cyberismo changeset update <id> --cancel`.
+
+=== Merging or discarding
+
+To bring the changes of a changeset into the project, enter:
+
+[source,console]
+----
+$ cyberismo changeset merge <id>
+----
+
+The project gets the changes with their original authors and times. The merge is refused if the project changed after the last update, or if the changeset adds validation errors or makes the logic programs fail. Cards that were not reviewed do not stop a merge, but the command tells how many there are.
+
+To close a changeset without merging it, use `cyberismo changeset discard <id>`. Its work stays recoverable in git.
+
+Changes made in the folder of a changeset without Cyberismo, such as edits by hand or commits made with git, stop updates, reverts and merges. The error message lists them. To drop them, use `cyberismo changeset drop-unrecorded <id>`.
+
+By default, the changeset folders are in the state folder of your user, for example `~/.local/state/cyberismo/changesets` on Linux and macOS. To use another folder, set the environment variable `CYBERISMO_CHANGESETS_DIR`. The folder must be outside the project and its git repository.

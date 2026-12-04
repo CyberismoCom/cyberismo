@@ -10,7 +10,11 @@ import {
 import type { ErrorCode } from '@cyberismo/model';
 
 import { program } from './program.js';
-import { openWorkspace } from './open.js';
+import {
+  openChangeSets,
+  openWorkspace,
+  type OpenedChangeSets,
+} from './open.js';
 import type { AllCommandOptions } from '../options.js';
 
 // Shown when a failure carries no message of its own.
@@ -55,12 +59,31 @@ export function fail(message: string | undefined, exitCode = 1): never {
   return program.error(message || GENERIC_FAILURE_MESSAGE, { exitCode });
 }
 
-// A domain error's message; a module request adds git's text, which only
-// the CLI shows.
+// The lists in a changeset refusal's details that say what to fix: files
+// with changes, commits and errors.
+const LISTED: Partial<Record<ErrorCode, string[]>> = {
+  'changeset-unrecorded': ['files', 'commits'],
+  'changeset-invalid': ['errors'],
+  'changeset-logic-failed': ['errors'],
+  'project-uncommitted': ['files'],
+};
+
+// The lines that a refusal's details list, indented.
+function listedLines(error: DomainError): string[] {
+  return (LISTED[error.code] ?? []).flatMap((key) => {
+    const list = error.details?.[key];
+    return Array.isArray(list) ? list.map((item) => `  ${item}`) : [];
+  });
+}
+
+// A domain error's message; a module request adds git's text, and a
+// changeset refusal what it lists, which only the CLI shows.
 function domainMessage(error: DomainError): string {
-  return error instanceof ModuleRequestError && error.detail
-    ? `${error.message}\n${error.detail}`
-    : error.message;
+  const message =
+    error instanceof ModuleRequestError && error.detail
+      ? `${error.message}\n${error.detail}`
+      : error.message;
+  return [message, ...listedLines(error)].join('\n');
 }
 
 // The message a failure prints.
@@ -88,4 +111,22 @@ export async function onProject<T>(
   } catch (error) {
     return failWith(error);
   }
+}
+
+// Runs an operation on the changesets of the command's project, and closes
+// them after; a failure exits with its code.
+export async function onChangeSets<T>(
+  options: AllCommandOptions,
+  operation: (opened: OpenedChangeSets) => Promise<T>,
+): Promise<T> {
+  let opened: OpenedChangeSets | undefined;
+  let outcome: { value: T } | { error: unknown };
+  try {
+    opened = await openChangeSets(options);
+    outcome = { value: await operation(opened) };
+  } catch (error) {
+    outcome = { error };
+  }
+  await opened?.dispose();
+  return 'error' in outcome ? failWith(outcome.error) : outcome.value;
 }

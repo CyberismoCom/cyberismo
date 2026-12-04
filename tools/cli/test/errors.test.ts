@@ -4,10 +4,21 @@
 import { CommanderError } from 'commander';
 import { describe, expect, it } from 'vitest';
 
+import {
+  ChangeSetBusyError,
+  ChangeSetInvalidError,
+  ChangeSetLogicError,
+  ChangeSetProjectEditedError,
+  ChangeSetUnrecordedError,
+} from '@cyberismo/data-handler';
 import { ERROR_CODES, ERROR_HTTP_STATUS } from '@cyberismo/model';
 
 import { program } from '../src/lib/program.js';
-import { exitCodeFor, GENERIC_FAILURE_MESSAGE } from '../src/lib/errors.js';
+import {
+  errorMessage,
+  exitCodeFor,
+  GENERIC_FAILURE_MESSAGE,
+} from '../src/lib/errors.js';
 import { handleResponse } from '../src/lib/output.js';
 
 // Every error code, the HTTP status the backend serves it with, and the CLI
@@ -49,6 +60,29 @@ describe('error codes', () => {
   it.each(TABLE)('%s maps to HTTP %i and exit %i', (code, status, exit) => {
     expect(ERROR_HTTP_STATUS[code]).toBe(status);
     expect(exitCodeFor(code)).toBe(exit);
+  });
+});
+
+describe('errorMessage', () => {
+  it('lists what a changeset refusal says to fix', () => {
+    const unrecorded = new ChangeSetUnrecordedError('abcd1234', {
+      dirty: true,
+      files: ['cardRoot/a/index.adoc', 'cardRoot/b/index.json'],
+      commits: ['c1'],
+    });
+    expect(errorMessage(unrecorded)).toBe(
+      `${unrecorded.message}\n  cardRoot/a/index.adoc\n  cardRoot/b/index.json\n  c1`,
+    );
+    for (const refusal of [
+      new ChangeSetInvalidError('abcd1234', ['bad field']),
+      new ChangeSetLogicError('abcd1234', ['bad field']),
+    ]) {
+      expect(errorMessage(refusal)).toBe(`${refusal.message}\n  bad field`);
+    }
+    const edited = new ChangeSetProjectEditedError('abcd1234', ['a.json']);
+    expect(errorMessage(edited)).toBe(`${edited.message}\n  a.json`);
+    const busy = new ChangeSetBusyError('abcd1234', 'merge');
+    expect(errorMessage(busy)).toBe(busy.message);
   });
 });
 
