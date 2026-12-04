@@ -11,6 +11,7 @@ import {
   ChangeSetInvalidError,
   ChangeSetLogicError,
   ChangeSetMergeUndoError,
+  ChangeSetProjectEditedError,
   ChangeSetUnrecordedError,
   CycleError,
   LogicInternalError,
@@ -125,6 +126,13 @@ describe('errorResponse', () => {
       500,
       'merge-undo-failed',
       { id: 'abcd1234', old: 'old', head: 'head' },
+      undefined,
+    ],
+    [
+      new ChangeSetProjectEditedError('abcd1234', ['cardRoot/a/index.adoc']),
+      409,
+      'project-uncommitted',
+      { id: 'abcd1234', files: ['cardRoot/a/index.adoc'] },
       undefined,
     ],
   ])(

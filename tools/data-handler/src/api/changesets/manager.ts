@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 import { SCHEMA_VERSION } from '@cyberismo/migrations';
 import type {
@@ -43,7 +42,6 @@ import {
   MIN_GIT_VERSION,
 } from '../../infra/git/git-repository.js';
 import { changeSetWorktreeFolder } from '../../infra/paths/changeset-dir.js';
-import { runWithCommitContext } from '../../infra/tx/commit-context.js';
 import { SYSTEM_ACTOR, type TxRecord } from '../../infra/tx/tx-record.js';
 import {
   ChangeSetBehindError,
@@ -53,6 +51,7 @@ import {
   ChangeSetLogicError,
   ChangeSetMergeUndoError,
   ChangeSetNotFoundError,
+  ChangeSetProjectEditedError,
   DHValidationError,
   WorkspaceDisposedError,
 } from '../../shared/exceptions/index.js';
@@ -80,12 +79,6 @@ const BRANCHES = `refs/heads/${changeSetBranch('')}`;
 // The 'updating' events of one update are this far apart at least, in
 // milliseconds.
 const PROGRESS_MS = 250;
-
-// How often a merge tries to move the project while another git process
-// holds its index, and how long it waits before the first retry, in
-// milliseconds; each wait is longer than the one before.
-const FAST_FORWARD_TRIES = 5;
-const FAST_FORWARD_WAIT_MS = 100;
 
 /** What the changesets of a directory's projects share. */
 export interface ChangeSetSettings {
@@ -429,6 +422,8 @@ export class ChangeSetManager {
    * @throws ChangeSetBehindError if the project changed after the
    *   changeset's base, also in another project of its repository: update
    *   the changeset first.
+   * @throws ChangeSetProjectEditedError if the project commits its writes
+   *   and has changes made by hand that are not committed.
    * @throws ChangeSetInvalidError if the changeset adds validation errors.
    * @throws ChangeSetLogicError if the logic programs fail with the
    *   changeset and do not without it.
@@ -477,10 +472,7 @@ export class ChangeSetManager {
       id,
       record.base,
     );
-    const projectHead = await this.committedProjectHead();
-    if (projectHead !== record.base) {
-      throw new ChangeSetBehindError(id, record.base, projectHead);
-    }
+    await this.checkProjectTakes(record, await this.committedProjectHead());
     const validation = await newValidationErrors(checkout, this.main);
     if (validation.length > 0) {
       throw new ChangeSetInvalidError(id, validation);
@@ -521,11 +513,12 @@ export class ChangeSetManager {
 
   // Moves the project's branch forward to `head`, in one write of the
   // project as `actor`, which re-reads the project and tells what changed.
-  // Should the write fail after the branch moved, for example when the
-  // logic programs refuse the merged project, the branch is moved back
-  // before the write's other undo runs. A refusal found before anything
-  // moved ends the write without its undo, which would also drop edits
-  // made by hand, and is thrown after it.
+  // The write is refused before it starts when the project cannot take the
+  // changeset. Should the write fail after the branch moved, for example
+  // when the logic programs refuse the merged project, the branch is moved
+  // back before the write's other undo runs. A fast-forward that git
+  // refuses moved nothing; it ends the write without its undo, which would
+  // also drop edits made by hand, and is thrown after it.
   private async mergeIntoProject(
     actor: ActorRef,
     identity: CommitIdentity | undefined,
@@ -534,49 +527,48 @@ export class ChangeSetManager {
   ): Promise<ChangeSummary> {
     let tx: TxRecord | undefined;
     let refusal: unknown;
-    let old = record.base;
     let changes: ChangeSummary | undefined;
     try {
-      await runWithCommitContext(
-        { message: `Merge changeset "${record.title}"` },
-        () =>
-          this.main.lock.write({ actor, identity }, async () => {
-            const running = this.main.lock.currentTx()!;
-            tx = running;
+      await this.main.lock.write(
+        { actor, identity, check: () => this.checkProjectTakes(record) },
+        async () => {
+          const running = this.main.lock.currentTx()!;
+          tx = running;
+          const summary = changeSummary(
+            await this.history.changedFiles(record.base, head),
+            this.main.projectPrefix,
+          );
+          running.restoreTo = record.base;
+          try {
+            await this.main.git.fastForward(head);
+          } catch (error) {
+            running.restoreTo = undefined;
             // The project's write lock keeps out its other writers, but not
             // those of another project of the same repository
-            old = await this.history.headCommit();
-            if (old !== record.base) {
-              refusal = new ChangeSetBehindError(record.id, record.base, old);
-              return;
-            }
-            const summary = changeSummary(
-              await this.history.changedFiles(old, head),
-              this.main.projectPrefix,
-            );
-            running.restoreTo = old;
-            try {
-              await fastForward(this.main.git, head);
-            } catch (error) {
-              // Git moved nothing
-              running.restoreTo = undefined;
-              refusal = error;
-              return;
-            }
-            await this.main.reload(summary);
-            running.commit = head;
-            running.cause = 'merge';
-            running.changeSet = record.id;
-            changes = summary;
-          }),
+            const projectHead = await this.history.headCommit();
+            refusal =
+              projectHead === record.base
+                ? error
+                : new ChangeSetBehindError(record.id, record.base, projectHead);
+            return;
+          }
+          // Only a write that merged has the merge's name; any other one
+          // commits what it finds as any write does
+          running.message = `Merge changeset "${record.title}"`;
+          await this.main.reload(summary);
+          running.commit = head;
+          running.cause = 'merge';
+          running.changeSet = record.id;
+          changes = summary;
+        },
       );
     } catch (error) {
       if (tx?.restoreFailed) {
         this.logger.error(
-          { error, id: record.id, old, head },
+          { error, id: record.id, old: record.base, head },
           'A merge failed, and the project could not be moved back',
         );
-        throw new ChangeSetMergeUndoError(record.id, old, head, {
+        throw new ChangeSetMergeUndoError(record.id, record.base, head, {
           cause: error,
         });
       }
@@ -586,6 +578,26 @@ export class ChangeSetManager {
       throw refusal;
     }
     return changes!;
+  }
+
+  // Refuses a merge that the project cannot take: the project moved on
+  // from the changeset's base, or, when it commits its writes, it has
+  // changes made by hand, which the merge's write would commit in its name.
+  // Takes no lock, so that the merge's write can call it at its admission.
+  private async checkProjectTakes(
+    record: ChangeSetRecord,
+    projectHead?: string,
+  ) {
+    const at = projectHead ?? (await this.history.headCommit());
+    if (at !== record.base) {
+      throw new ChangeSetBehindError(record.id, record.base, at);
+    }
+    if (this.main.autocommits) {
+      const { dirty, files } = await this.main.git.worktreeStatus();
+      if (dirty) {
+        throw new ChangeSetProjectEditedError(record.id, files);
+      }
+    }
   }
 
   // Closes a merged changeset. Its record says so first; should the rest
@@ -1269,24 +1281,6 @@ export class ChangeSetManager {
       } catch (error) {
         this.logger.error({ error }, 'Changeset listener failed');
       }
-    }
-  }
-}
-
-// Moves the checked-out branch forward to `head`. Git refuses while another
-// git process holds the index; the move is tried again a few times, a
-// little later each time.
-async function fastForward(git: GitManager, head: string) {
-  for (let tries = 1; ; tries++) {
-    try {
-      return await git.fastForward(head);
-    } catch (error) {
-      const locked =
-        error instanceof Error && error.message.includes('index.lock');
-      if (!locked || tries >= FAST_FORWARD_TRIES) {
-        throw error;
-      }
-      await sleep(FAST_FORWARD_WAIT_MS * tries);
     }
   }
 }

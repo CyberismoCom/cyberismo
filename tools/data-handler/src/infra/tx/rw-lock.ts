@@ -163,6 +163,7 @@ export class RWLock {
     await this.acquireWrite();
     try {
       await this.admit('write', frame);
+      await frame.check?.();
     } catch (error) {
       this.releaseWrite();
       throw error;

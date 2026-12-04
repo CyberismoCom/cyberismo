@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { setTimeout as sleep } from 'node:timers/promises';
 import semver from 'semver';
 import type { CommitIdentity } from '@cyberismo/model';
 import {
@@ -17,6 +18,12 @@ import { stripTagPrefix, versionToTag } from '../../shared/utils/version.js';
 
 // Whitespace and control characters, so a value can't add lines or trailers.
 const LINE_BREAKING = /[\s\p{Cc}]+/gu;
+
+// How often a fast-forward is tried while another git process holds the
+// index, and how long it waits before the first retry, in milliseconds;
+// each wait is longer than the one before.
+const FAST_FORWARD_TRIES = 5;
+const FAST_FORWARD_WAIT_MS = 100;
 
 // A time as git's internal date: epoch seconds and the offset at that time
 // in the given time zone, so that git shows it as it shows a date it takes
@@ -178,20 +185,32 @@ export class GitManager {
    * Move the checked-out branch forward to a commit that contains it, and
    * update the working tree to match. Refused, with nothing changed, when the
    * branch has commits that the target does not have, or when a local change
-   * would be overwritten.
+   * would be overwritten. While another git process holds the index, the
+   * move is tried again a few times, a little later each time.
    * @param ref Commit to move to.
    * @returns the commit the branch now points at.
    */
   async fastForward(ref: string): Promise<string> {
     this.logger.info({ ref }, 'Fast-forwarding');
-    await this.git.raw([
-      'merge',
-      '--ff-only',
-      '--no-stat',
-      '--end-of-options',
-      ref,
-    ]);
-    return (await this.git.revparse(['HEAD'])).trim();
+    for (let tries = 1; ; tries++) {
+      try {
+        await this.git.raw([
+          'merge',
+          '--ff-only',
+          '--no-stat',
+          '--end-of-options',
+          ref,
+        ]);
+        return (await this.git.revparse(['HEAD'])).trim();
+      } catch (error) {
+        const locked =
+          error instanceof Error && error.message.includes('index.lock');
+        if (!locked || tries >= FAST_FORWARD_TRIES) {
+          throw error;
+        }
+        await sleep(FAST_FORWARD_WAIT_MS * tries);
+      }
+    }
   }
 
   /**

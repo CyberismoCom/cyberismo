@@ -37,6 +37,7 @@ const TABLE = [
   ['changeset-invalid', 409, 1],
   ['changeset-logic-failed', 409, 1],
   ['merge-undo-failed', 500, 1],
+  ['project-uncommitted', 409, 1],
   ['internal', 500, 1],
 ] as const;
 

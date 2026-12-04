@@ -27,6 +27,7 @@ export const ERROR_CODES = [
   'changeset-invalid',
   'changeset-logic-failed',
   'merge-undo-failed',
+  'project-uncommitted',
   'internal',
 ] as const;
 
@@ -80,6 +81,9 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   'changeset-logic-failed': 409,
   // A merge failed, and the project could not be moved back from it.
   'merge-undo-failed': 500,
+  // The project has changes made by hand that are not committed, which a
+  // merge would commit; commit or undo them first.
+  'project-uncommitted': 409,
   internal: 500,
 };
 

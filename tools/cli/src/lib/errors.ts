@@ -42,6 +42,7 @@ const EXIT_CODES: Record<ErrorCode, number> = {
   'changeset-invalid': 1,
   'changeset-logic-failed': 1,
   'merge-undo-failed': 1,
+  'project-uncommitted': 1,
   internal: 1,
 };
 

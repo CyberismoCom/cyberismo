@@ -377,6 +377,23 @@ describe('GitManager', () => {
       expect((await git.revparse(['HEAD'])).trim()).toBe(main);
       expect(await gm.hasUncommittedChanges()).toBe(false);
     });
+
+    it('tries again while another git process holds the index', async () => {
+      const git = testGit(dir);
+      await writeFile(join(dir, 'cardRoot', 'base.txt'), 'base');
+      await gm.commit('Baseline');
+      const trunk = (await git.branch()).current;
+      await git.checkoutLocalBranch('ahead');
+      await writeFile(join(dir, 'cardRoot', 'ahead.txt'), 'ahead');
+      const ahead = (await gm.commit('Ahead'))!;
+      await git.checkout(trunk);
+      // Another process takes the index, and lets it go a moment later
+      const lock = join(dir, '.git', 'index.lock');
+      await writeFile(lock, '');
+      setTimeout(() => void rm(lock, { force: true }), 50);
+
+      expect(await gm.fastForward('ahead')).toBe(ahead);
+    });
   });
 
   describe('fastForward() with local changes', () => {

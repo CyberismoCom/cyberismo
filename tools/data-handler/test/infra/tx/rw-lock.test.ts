@@ -147,6 +147,45 @@ describe('RWLock', () => {
       expect(lock.isIdle()).toBe(true);
     });
 
+    it("runs the frame's own check after the admission check, and refuses a write it throws for without any hook", async () => {
+      const order: string[] = [];
+      const lock = new RWLock('test', async () => {
+        order.push('admit');
+      });
+      lock.onAfterWrite(async () => {
+        order.push('after');
+      });
+      lock.onWriteError(async () => {
+        order.push('rollback');
+      });
+      let ran = false;
+
+      await expect(
+        lock.write(
+          {
+            ...SYSTEM_FRAME,
+            check: async () => {
+              order.push('check');
+              throw new Error('refused');
+            },
+          },
+          async () => {
+            ran = true;
+          },
+        ),
+      ).rejects.toThrow('refused');
+      expect(ran).toBe(false);
+      expect(order).toEqual(['admit', 'check']);
+      expect(lock.isIdle()).toBe(true);
+      // A check that passes lets the write run
+      expect(
+        await lock.write(
+          { ...SYSTEM_FRAME, check: async () => {} },
+          async () => 'ran',
+        ),
+      ).toBe('ran');
+    });
+
     it('is idle only while no read or write runs or waits', async () => {
       const lock = new RWLock();
       expect(lock.isIdle()).toBe(true);

@@ -24,6 +24,12 @@ export interface WriteFrame {
   identity?: CommitIdentity;
   /** Token that admits the write past a gate that refuses other writes. */
   pass?: symbol;
+  /**
+   * Called once the write has the lock, after the lock's own admission and
+   * before the write has its record; throwing refuses the write, and no
+   * hook runs. It must not take the lock.
+   */
+  check?: () => Promise<void>;
 }
 
 /** Frame of writes that no user started. */

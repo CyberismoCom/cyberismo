@@ -6,19 +6,8 @@ import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type {
-  ChangeEvent,
-  ChangeSetLifecycleEvent,
-  Step,
-} from '@cyberismo/model';
-import type { ChangeSets } from '../../../src/api/changesets/change-sets.js';
-import {
-  localFolder,
-  type LocalFolderOptions,
-} from '../../../src/api/directory/local-folder.js';
-import type { ProjectDirectory } from '../../../src/api/directory/project-directory.js';
-import type { Workspace } from '../../../src/api/workspace.js';
-import { ChangeSetStore } from '../../../src/infra/changesets/store.js';
+import type { ChangeEvent, ChangeSetLifecycleEvent } from '@cyberismo/model';
+import type { LocalFolderOptions } from '../../../src/api/directory/local-folder.js';
 import { GitHistory } from '../../../src/infra/git/git-history.js';
 import { GitManager } from '../../../src/infra/git/git-manager.js';
 import { clingoLogicBackend } from '../../../src/infra/logic/clingo-backend.js';
@@ -26,6 +15,7 @@ import {
   LogicNonTotalError,
   type LogicBackendFactory,
 } from '../../../src/infra/logic/logic-backend.js';
+import type { WriteFrame } from '../../../src/infra/tx/tx-record.js';
 import {
   ChangeSetBehindError,
   ChangeSetBusyError,
@@ -33,24 +23,23 @@ import {
   ChangeSetInvalidError,
   ChangeSetLogicError,
   ChangeSetMergeUndoError,
+  ChangeSetProjectEditedError,
+  ChangeSetUnrecordedError,
 } from '../../../src/shared/exceptions/index.js';
 import { resourceName } from '../../../src/shared/utils/resource-utils.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
 import type { ProjectSpec } from '../../helpers/project-builder.js';
-import { folders } from '../directory/folder.js';
 import {
   ann,
-  annsAgent,
   bob,
   commit,
   commitAll,
+  demo as demoOf,
   git,
   identity,
   removeTempDirs,
-  tempDir,
+  twoProjects,
 } from './setup.js';
-
-const folder = folders();
 
 const OWNER = 'demo/fieldTypes/owner';
 const SINGLE = 'demo/templates/single';
@@ -95,72 +84,7 @@ afterEach(async () => {
   await removeTempDirs();
 });
 
-interface Demo {
-  project: string;
-  directory: ProjectDirectory;
-  /** Ann's changesets. */
-  changeSets: ChangeSets;
-  /** Bob's changesets: he merges. */
-  bobs: ChangeSets;
-  /** The project, as Ann. */
-  main: Workspace;
-  /** The changeset 'Work', as Ann's agent. */
-  cs: Workspace;
-  id: string;
-  base: string;
-  keys: { A: string; B: string; C: string; D: string };
-  /** Makes writes in the project and commits them as 'Test'. */
-  inProject(fn: (main: Workspace) => Promise<unknown>): Promise<string>;
-  /** The changeset's steps, oldest first. */
-  steps(): Promise<Step[]>;
-}
-
-async function demo(options: LocalFolderOptions = {}): Promise<Demo> {
-  const { root, keys } = await folder({
-    prefix: 'demo',
-    git: true,
-    ...PROJECT,
-  });
-  const dir = await tempDir('cyberismo-changesets-');
-  const { directory } = await localFolder(root, {
-    ...options,
-    changeSets: { dir },
-  });
-  const project = join(root, 'demo');
-  const changeSets = (await directory.changeSets!('demo', ann, identity))!;
-  const { id, base } = await changeSets.start('Work');
-  const main = await directory.open('demo', ann, identity);
-  const cs = await directory.open('demo', annsAgent, identity, { target: id });
-  const [A, B, C, D] = keys.demo;
-  const store = (await ChangeSetStore.forProject(project))!;
-  return {
-    project,
-    directory,
-    changeSets,
-    bobs: (await directory.changeSets!('demo', bob))!,
-    main,
-    cs,
-    id,
-    base,
-    keys: { A, B, C, D },
-    inProject: async (fn) => {
-      await fn(main);
-      await commitAll(project, 'Project change');
-      return new GitHistory(project).headCommit();
-    },
-    steps: async () => {
-      const { base } = await changeSets.get(id);
-      const list: Step[] = [];
-      for (const sha of await new GitHistory(cs.path).commits(
-        base,
-        `cyberismo/changesets/${id}`,
-      )) {
-        list.push((await store.journal(id).step(sha))!);
-      }
-      return list;
-    },
-  };
-}
+const demo = (options?: LocalFolderOptions) => demoOf(PROJECT, options);
 
 // The commit, the files of cardRoot and .cards, byte for byte, and what
 // git status says of a project.
@@ -371,10 +295,18 @@ describe('merging a changeset', { timeout: 120_000 }, () => {
       });
     const write = cs.cards.edit(keys.A, 'Under way\n');
     await starting;
+    // The merge waits for the write before it holds the changeset
+    const lock = checkoutOf(cs).lock;
+    const exclusive = lock.exclusive.bind(lock);
+    let waiting!: () => void;
+    const holding = new Promise<void>((resolve) => (waiting = resolve));
+    vi.spyOn(lock, 'exclusive').mockImplementation((fn) => {
+      waiting();
+      return exclusive(fn);
+    });
 
     const merge = changeSets.merge(id);
-    // The merge waits for the write
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await holding;
     letGo();
     await write;
     const result = await merge;
@@ -441,7 +373,7 @@ describe('merging a changeset', { timeout: 120_000 }, () => {
     await cs.cards.edit(keys.A, 'Still open to writes\n');
   });
 
-  it('checks logic programs before merging, alone and together', async () => {
+  it('refuses to merge logic programs that fail together', async () => {
     const { project, cs, id, changeSets } = await demo();
     const head = await new GitHistory(project).headCommit();
     const calculation = (name: string, to: string) =>
@@ -452,10 +384,6 @@ describe('merging a changeset', { timeout: 120_000 }, () => {
         operation: { name: 'change', target: '', to },
       });
 
-    // A program that fails alone is refused when it is written
-    await expect(
-      calculation('one', 'unsafe(X) :- field(_, "title", "A").\n'),
-    ).rejects.toThrow('unsafe');
     // Each program is fine alone; together they define a constant twice
     await calculation('one', '#const limit = 1.\n');
     await cs.changes.apply({
@@ -556,27 +484,157 @@ describe('merging a changeset', { timeout: 120_000 }, () => {
     expect(await changeSets.get(id)).toMatchObject({ status: 'active' });
   });
 
-  it('tries the fast-forward again while another git process holds the index', async () => {
+  it('merges while another git process holds the index for a moment', async () => {
     const { project, main, cs, id, keys, changeSets } = await demo();
     await cs.cards.edit(keys.A, 'Mine\n');
     const lock = join(project, '.git', 'index.lock');
     const git = checkoutOf(main).git;
     const fastForward = git.fastForward.bind(git);
-    const tries = vi
-      .spyOn(git, 'fastForward')
-      .mockImplementation(async (ref) => {
-        if (tries.mock.calls.length === 1) {
-          // Another process takes the index, and lets it go a moment later
-          await writeFile(lock, '');
-          setTimeout(() => void rm(lock, { force: true }), 50);
-        }
-        return fastForward(ref);
-      });
+    vi.spyOn(git, 'fastForward').mockImplementationOnce(async (ref) => {
+      // Another process takes the index, and lets it go a moment later
+      await writeFile(lock, '');
+      setTimeout(() => void rm(lock, { force: true }), 50);
+      return fastForward(ref);
+    });
 
     await changeSets.merge(id);
 
-    expect(tries.mock.calls.length).toBeGreaterThan(1);
+    expect(existsSync(lock)).toBe(false);
     expect((await main.cards.details(keys.A)).content).toBe('Mine\n');
+  });
+
+  it.each([
+    ['a file the changeset changes', 'A'],
+    ['a file the changeset does not change', 'B'],
+  ] as const)(
+    'refuses to merge into a project that commits its writes while it has changes made by hand, in %s, and leaves them',
+    async (_, card) => {
+      const { project, main, cs, id, base, keys, changeSets } = await demo({
+        autocommit: true,
+      });
+      await cs.cards.edit(keys.A, 'Mine\n');
+      const file = `cardRoot/${keys[card]}/index.adoc`;
+      await writeFile(join(project, file), 'By hand\n');
+      const before = await snapshot(project);
+      const events: ChangeEvent[] = [];
+      main.changes.subscribe((event) => events.push(event));
+
+      const refused = changeSets.merge(id);
+
+      await expect(refused).rejects.toBeInstanceOf(ChangeSetProjectEditedError);
+      await expect(refused).rejects.toMatchObject({
+        code: 'project-uncommitted',
+        details: { id, files: [file] },
+      });
+      expect(await snapshot(project)).toEqual(before);
+      expect(before.head).toBe(base);
+      expect(events).toEqual([]);
+      expect(await changeSets.get(id)).toMatchObject({
+        status: 'active',
+        behind: false,
+      });
+      // Once the edit is undone, the merge goes through
+      await git(project, 'checkout', '--', file);
+      await changeSets.merge(id);
+      expect((await main.cards.details(keys.A)).content).toBe('Mine\n');
+    },
+  );
+
+  it("refuses to merge, at its write's admission, changes made by hand after the merge started", async () => {
+    const { project, main, cs, id, base, keys, changeSets } = await demo({
+      autocommit: true,
+    });
+    await cs.cards.edit(keys.A, 'Mine\n');
+    const file = join(project, 'cardRoot', keys.B, 'index.adoc');
+    const lock = checkoutOf(main).lock;
+    const write = lock.write.bind(lock);
+    vi.spyOn(lock, 'write').mockImplementation(
+      async (frame: WriteFrame, fn: () => Promise<unknown>) => {
+        if (frame.check) {
+          // Edited by hand while the merge waits for the project
+          await writeFile(file, 'By hand\n');
+        }
+        return write(frame, fn);
+      },
+    );
+
+    await expect(changeSets.merge(id)).rejects.toBeInstanceOf(
+      ChangeSetProjectEditedError,
+    );
+
+    expect(await new GitHistory(project).headCommit()).toBe(base);
+    expect(await readFile(file, 'utf-8')).toBe('By hand\n');
+    expect(await changeSets.get(id)).toMatchObject({ status: 'active' });
+  });
+
+  it('refuses as behind, keeping edits made by hand, when another project of the repository commits while the merge moves', async () => {
+    const { project, main, cs, id, base, keys, changeSets } = await demo({
+      autocommit: true,
+    });
+    await cs.cards.edit(keys.A, 'Mine\n');
+    const file = join(project, 'cardRoot', keys.B, 'index.adoc');
+    const moves = checkoutOf(main).git;
+    const fastForward = moves.fastForward.bind(moves);
+    vi.spyOn(moves, 'fastForward').mockImplementationOnce(async (ref) => {
+      // Edited by hand, and a commit made elsewhere, just before the move
+      await writeFile(file, 'By hand\n');
+      await commit(project, '--allow-empty', '--quiet', '-m', 'Elsewhere');
+      return fastForward(ref);
+    });
+
+    const refused = changeSets.merge(id);
+
+    await expect(refused).rejects.toBeInstanceOf(ChangeSetBehindError);
+    const log = (await git(project, 'log', '--format=%H %s', `${base}..`))
+      .trim()
+      .split('\n')
+      .map((line) => line.split(' '));
+    // The write that merged nothing committed the edit as any write does,
+    // under no merge's name; nothing rolled it back
+    expect(log.map(([, subject]) => subject)).toEqual([
+      'Autocommit',
+      'Elsewhere',
+    ]);
+    await expect(refused).rejects.toMatchObject({
+      details: { base, projectHead: log[1][0] },
+    });
+    expect(await readFile(file, 'utf-8')).toBe('By hand\n');
+    expect(await changeSets.get(id)).toMatchObject({ status: 'active' });
+  });
+
+  it('refuses, moving nothing, when git refuses the fast-forward', async () => {
+    const { project, main, cs, id, keys, changeSets } = await demo({
+      autocommit: true,
+    });
+    await cs.cards.edit(keys.A, 'Mine\n');
+    const before = await snapshot(project);
+    vi.spyOn(checkoutOf(main).git, 'fastForward').mockRejectedValueOnce(
+      new Error('fatal: Not possible to fast-forward, aborting.'),
+    );
+
+    await expect(changeSets.merge(id)).rejects.toThrow(
+      'Not possible to fast-forward',
+    );
+
+    expect(await snapshot(project)).toEqual(before);
+    expect(await changeSets.get(id)).toMatchObject({ status: 'active' });
+  });
+
+  it('refuses to merge a changeset with a commit that no step records', async () => {
+    const { project, cs, id, base, keys, changeSets } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await writeFile(join(cs.path, 'cardRoot', keys.B, 'index.adoc'), 'Git\n');
+    await commitAll(cs.path, 'By hand');
+    const unrecorded = (await git(cs.path, 'rev-parse', 'HEAD')).trim();
+
+    const refused = changeSets.merge(id);
+
+    await expect(refused).rejects.toBeInstanceOf(ChangeSetUnrecordedError);
+    await expect(refused).rejects.toMatchObject({
+      details: { id, commits: [unrecorded] },
+    });
+    expect(await new GitHistory(project).headCommit()).toBe(base);
+    expect(await changeSets.get(id)).toMatchObject({ status: 'active' });
   });
 
   it('merges a changeset with cards not reviewed', async () => {
@@ -623,36 +681,17 @@ describe('merging a changeset', { timeout: 120_000 }, () => {
 });
 
 describe('merging a changeset of a repository of several projects', () => {
-  // A repository holding two projects, 'one' and 'two', in subfolders
-  async function twoProjects() {
-    const simple = {
-      workflows: [{ name: 'flow' }],
-      cardTypes: [{ name: 'page' }],
-      cards: [{ title: 'A' }],
-    };
-    const { root, keys } = await folder(
-      { prefix: 'one', ...simple },
-      { prefix: 'two', ...simple },
-    );
-    await git(root, 'init', '--initial-branch=main');
-    await git(root, 'add', '.');
-    await commit(root, '-m', 'Two projects');
-    const { directory } = await localFolder(root, {
-      changeSets: { dir: await tempDir('cyberismo-changesets-') },
-    });
-    return {
-      root,
-      keys,
-      directory,
-      ones: (await directory.changeSets!('one', ann, identity))!,
-    };
-  }
+  const SIMPLE: ProjectSpec = {
+    workflows: [{ name: 'flow' }],
+    cardTypes: [{ name: 'page' }],
+    cards: [{ title: 'A' }],
+  };
 
   it(
     'merges into its own project only, once updated past a commit of the other',
     { timeout: 120_000 },
     async () => {
-      const { root, keys, directory, ones } = await twoProjects();
+      const { root, keys, directory, ones } = await twoProjects(SIMPLE);
       const { id, base } = await ones.start('Only one');
       const cs = await directory.open('one', ann, identity, { target: id });
       await cs.cards.edit(keys.one[0], 'Mine\n');

@@ -481,6 +481,24 @@ export class ChangeSetMergeUndoError extends DomainError {
 }
 
 /**
+ * Thrown when a changeset cannot be merged because the project, which
+ * commits its writes, has changes that are not committed: edits made by
+ * hand. The merge's write would commit them in its name.
+ * @param id The changeset.
+ * @param files The files with the changes, relative to the project.
+ */
+export class ChangeSetProjectEditedError extends DomainError {
+  readonly code = 'project-uncommitted';
+  constructor(id: string, files: string[]) {
+    super(
+      `Changeset '${id}' cannot be merged: the project has changes not made through Cyberismo; commit or undo them first`,
+    );
+    this.name = 'ChangeSetProjectEditedError';
+    this.details = { id, files };
+  }
+}
+
+/**
  * Thrown when a card cannot be reverted on its own: another card's op
  * changed it.
  * @param cardKey The card to revert.

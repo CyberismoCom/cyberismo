@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SCHEMA_VERSION } from '@cyberismo/migrations';
 import type {
   ChangeSetLifecycleEvent,
-  Step,
   StopQuestion,
   UpdateResult,
 } from '@cyberismo/model';
@@ -17,7 +16,6 @@ import {
   localFolder,
   type LocalFolderOptions,
 } from '../../../src/api/directory/local-folder.js';
-import type { ProjectDirectory } from '../../../src/api/directory/project-directory.js';
 import type { Workspace } from '../../../src/api/workspace.js';
 import { ChangeSetStore } from '../../../src/infra/changesets/store.js';
 import { clingoLogicBackend } from '../../../src/infra/logic/clingo-backend.js';
@@ -34,18 +32,17 @@ import {
   ChangeSetUnrecordedError,
 } from '../../../src/shared/exceptions/index.js';
 import type { ProjectSpec } from '../../helpers/project-builder.js';
-import { folders } from '../directory/folder.js';
 import {
   ann,
   annsAgent,
   commitAll,
+  demo as demoOf,
   git,
   identity,
   removeTempDirs,
   tempDir,
+  type Demo as SharedDemo,
 } from './setup.js';
-
-const folder = folders();
 
 const OWNER = 'demo/fieldTypes/owner';
 const NOTE = 'demo/fieldTypes/note';
@@ -109,80 +106,22 @@ afterEach(async () => {
   await removeTempDirs();
 });
 
-interface Demo {
-  root: string;
-  dir: string;
-  project: string;
-  directory: ProjectDirectory;
-  changeSets: ChangeSets;
-  /** The project, as Ann. */
-  main: Workspace;
-  /** The changeset 'Work', as Ann. */
-  cs: Workspace;
-  id: string;
-  keys: { A: string; B: string; C: string; D: string };
-  store: ChangeSetStore;
-  /** Makes writes in the project and commits them as 'Test'. */
-  inProject(fn: (main: Workspace) => Promise<unknown>): Promise<string>;
-  /** The changeset's steps, oldest first. */
-  steps(): Promise<Step[]>;
+interface Demo extends SharedDemo {
   /** What an update that does not move the branch leaves as it was. */
   state(): Promise<unknown>;
 }
 
 async function demo(options: LocalFolderOptions = {}): Promise<Demo> {
-  const { root, keys } = await folder({
-    prefix: 'demo',
-    git: true,
-    ...PROJECT,
-  });
-  const dir = await tempDir('cyberismo-changesets-');
-  const { directory } = await localFolder(root, {
-    ...options,
-    changeSets: { dir, ...(options.changeSets || {}) },
-  });
-  const project = join(root, 'demo');
-  const changeSets = (await directory.changeSets!('demo', ann, identity))!;
-  const { id } = await changeSets.start('Work');
-  const main = await directory.open('demo', ann, identity);
-  const cs = await directory.open('demo', annsAgent, identity, { target: id });
-  const [A, B, C, D] = keys.demo;
-  const store = (await ChangeSetStore.forProject(project))!;
-  const history = new GitHistory(cs.path);
-  const steps = async () => {
-    const { base } = await changeSets.get(id);
-    const list: Step[] = [];
-    for (const sha of await history.commits(
-      base,
-      `cyberismo/changesets/${id}`,
-    )) {
-      list.push((await store.journal(id).step(sha))!);
-    }
-    return list;
-  };
+  const shared = await demoOf(PROJECT, options);
+  const { cs, id, store } = shared;
   return {
-    root,
-    dir,
-    project,
-    directory,
-    changeSets,
-    main,
-    cs,
-    id,
-    keys: { A, B, C, D },
-    store,
-    inProject: async (fn) => {
-      await fn(main);
-      await commitAll(project, 'Project change');
-      return new GitHistory(project).headCommit();
-    },
-    steps,
+    ...shared,
     state: async () => {
       const stepDir = join(store.journal(id).dir, 'steps');
       const files = await readdir(stepDir).catch(() => []);
       return {
         branch: await new GitRepository(cs.path).currentBranch(),
-        head: await history.headCommit(),
+        head: await new GitHistory(cs.path).headCommit(),
         tree: (await git(cs.path, 'rev-parse', 'HEAD^{tree}')).trim(),
         dirty: await git(cs.path, 'status', '--porcelain'),
         steps: await Promise.all(

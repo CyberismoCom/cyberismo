@@ -45,6 +45,7 @@ import {
   removeTempDirs,
   sync,
   tempDir,
+  twoProjects,
 } from './setup.js';
 
 const folder = folders();
@@ -1034,29 +1035,8 @@ describe('changeset worktrees', { timeout: 60_000 }, () => {
 
   // A repository holding two projects, 'one' and 'two', in subfolders
   describe('of a project in a repository of several projects', () => {
-    async function twoProjects() {
-      const { root, keys } = await folder(
-        { prefix: 'one', ...PROJECT },
-        { prefix: 'two', ...PROJECT },
-      );
-      await writeFile(join(root, 'README.md'), 'Two projects\n');
-      await git(root, 'init', '--initial-branch=main');
-      await git(root, 'add', '.');
-      await commit(root, '-m', 'Two projects');
-      const { directory } = await localFolder(root, {
-        changeSets: { dir: await worktreeFolder() },
-      });
-      return {
-        root,
-        keys,
-        directory,
-        ones: (await directory.changeSets!('one', ann, identity))!,
-        twos: (await directory.changeSets!('two', ann, identity))!,
-      };
-    }
-
     it("keeps each project's changesets to itself", async () => {
-      const { ones, twos } = await twoProjects();
+      const { ones, twos } = await twoProjects(PROJECT);
 
       const info = await ones.start('Only one', { activate: true });
 
@@ -1067,7 +1047,7 @@ describe('changeset worktrees', { timeout: 60_000 }, () => {
     });
 
     it('checks out only its project', async () => {
-      const { root, keys, directory, ones } = await twoProjects();
+      const { root, keys, directory, ones } = await twoProjects(PROJECT);
       const { id } = await ones.start('Sparse');
 
       const ws = await directory.open('one', ann, identity, { target: id });
@@ -1096,7 +1076,7 @@ describe('changeset worktrees', { timeout: 60_000 }, () => {
     });
 
     it('refuses to rebuild a changeset with a commit outside its project', async () => {
-      const { keys, directory, ones } = await twoProjects();
+      const { keys, directory, ones } = await twoProjects(PROJECT);
       const info = await ones.start('Outside');
       const ws = await directory.open('one', ann, identity, {
         target: info.id,
