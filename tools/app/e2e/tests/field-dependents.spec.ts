@@ -46,7 +46,7 @@ test.describe('Field macro of a dependent card', () => {
       const child = await create(parent);
       parentPath = `/projects/${prefix}/cards/${parent}`;
       parentApiPath = `/api/projects/${prefix}/cards/${parent}`;
-      const patched = await context.request.patch(parentApiPath, {
+      const patched = await context.request.put(`${parentApiPath}/content`, {
         data: {
           content: [
             '{{#field}}"field": "test/fieldTypes/integer"{{/field}}',
@@ -86,8 +86,8 @@ test.describe('Field macro of a dependent card', () => {
       await bob.addCookies([
         { name: 'mock-user', value: 'bob', url: backend.baseURL },
       ]);
-      const patched = await bob.request.patch(parentApiPath, {
-        data: { metadata: { 'test/fieldTypes/integer': 9 } },
+      const patched = await bob.request.patch(`${parentApiPath}/fields`, {
+        data: { field: 'test/fieldTypes/integer', value: 9 },
       });
       expect(patched.ok()).toBeTruthy();
     } finally {
