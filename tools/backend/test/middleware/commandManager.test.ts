@@ -3,10 +3,9 @@
 
 import { describe, it, expect } from 'vitest';
 import { Hono } from 'hono';
-import type { ActorRef } from '@cyberismo/model';
+import type { ActorRef, CommitIdentity } from '@cyberismo/model';
 import {
   ProjectNotFoundError,
-  type CommitIdentity,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';

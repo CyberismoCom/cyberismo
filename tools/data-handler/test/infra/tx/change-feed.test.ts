@@ -287,7 +287,6 @@ describe('change feed seal', () => {
       cause: 'direct',
     });
     expect(second.event?.revision).toBe(2);
-    expect(second.event?.workspace).not.toBe(first.event?.workspace);
   });
 
   it('seals a merge with its changes, naming the changeset merged', () => {

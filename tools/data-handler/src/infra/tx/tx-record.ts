@@ -8,8 +8,6 @@ import type {
   CommitIdentity,
 } from '@cyberismo/model';
 
-export type { CommitIdentity } from '@cyberismo/model';
-
 /** Actor of writes that no user started. */
 export const SYSTEM_ACTOR: ActorRef = {
   kind: 'system',

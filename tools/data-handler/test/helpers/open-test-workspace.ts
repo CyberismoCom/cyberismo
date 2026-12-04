@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ActorRef } from '@cyberismo/model';
+import type { ActorRef, CommitIdentity } from '@cyberismo/model';
 import { openProjectAt } from '../../src/api/directory/local-folder.js';
 import type { Workspace, WorkspaceOptions } from '../../src/api/workspace.js';
-import {
-  SYSTEM_ACTOR,
-  type CommitIdentity,
-} from '../../src/infra/tx/tx-record.js';
+import { SYSTEM_ACTOR } from '../../src/infra/tx/tx-record.js';
 
 /**
  * Opens a fresh checkout at `path` and returns a handle over it. The system

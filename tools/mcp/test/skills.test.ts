@@ -8,11 +8,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
   ProjectNotFoundError,
-  type CommitIdentity,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
-import type { ActorRef } from '@cyberismo/model';
+import type { ActorRef, CommitIdentity } from '@cyberismo/model';
 import { createMcpServer } from '../src/server.js';
 import { authenticated, testDataPath } from './test-utils.js';
 import {

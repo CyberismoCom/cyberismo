@@ -88,11 +88,7 @@ export class ChangeFeed {
       : [{ kind: 'project.reloaded' }];
     tx.event = {
       project,
-      // A copy per event, so that no listener can change another's.
-      workspace:
-        typeof this.workspace === 'string'
-          ? this.workspace
-          : { ...this.workspace },
+      workspace: this.workspace,
       epoch: this.epoch,
       revision: ++this.revision,
       ...(tx.commit && { commit: tx.commit }),

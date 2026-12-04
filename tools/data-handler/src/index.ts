@@ -83,7 +83,7 @@ export {
   queryOptions,
   type QueryOptions,
 } from './state/engine/query-options.js';
-export { SYSTEM_ACTOR, type CommitIdentity } from './infra/tx/tx-record.js';
+export { SYSTEM_ACTOR } from './infra/tx/tx-record.js';
 export { createGit } from './infra/git/git-config.js';
 export {
   LogicError,

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import semver from 'semver';
+import type { CommitIdentity } from '@cyberismo/model';
 import {
   BOT_IDENTITY,
   CONTENT_PATHS,
@@ -11,7 +12,6 @@ import {
 import { GitRepository } from './git-repository.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { stripTagPrefix, versionToTag } from '../../shared/utils/version.js';
-import type { CommitIdentity } from '../tx/tx-record.js';
 
 // Whitespace and control characters, so a value can't add lines or trailers.
 const LINE_BREAKING = /[\s\p{Cc}]+/gu;

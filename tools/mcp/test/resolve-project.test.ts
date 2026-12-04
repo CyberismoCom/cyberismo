@@ -5,11 +5,10 @@ import { describe, expect, test } from 'vitest';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   ProjectNotFoundError,
-  type CommitIdentity,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
-import type { ActorRef } from '@cyberismo/model';
+import type { ActorRef, CommitIdentity } from '@cyberismo/model';
 import { resolveWorkspace } from '../src/lib/resolve-project.js';
 import { TEST_USER } from './test-utils.js';
 

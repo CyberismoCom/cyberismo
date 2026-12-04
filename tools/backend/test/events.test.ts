@@ -646,7 +646,7 @@ describe('presence bookkeeping', () => {
 });
 
 describe('change events', () => {
-  test('announce the cards an event names, as its actor, until disposed', () => {
+  test("announce the cards main's events name, as their actor, until disposed", () => {
     let listener: ((event: ChangeEvent) => void) | undefined;
     const events = new ProjectEvents({
       subscribe: (added) => {
@@ -681,6 +681,17 @@ describe('change events', () => {
         { kind: 'card.removed', key: 'decision_5' },
       ],
     });
+    // A changeset's cards are not the project's.
+    listener!({
+      project: 'decision',
+      workspace: { changeSet: 'abcd1234' },
+      epoch: 'epoch',
+      revision: 2,
+      actor: { kind: 'user', id: 'writer', name: 'Writer' },
+      cause: 'direct',
+      at: '2026-10-13T00:00:00.000Z',
+      changes: [{ kind: 'card.updated', key: 'decision_6' }],
+    });
     events.dispose();
 
     expect(listener).toBeUndefined();
@@ -689,35 +700,6 @@ describe('change events', () => {
         .filter((message) => message.event === 'card.updated')
         .map((message) => JSON.parse(String(message.data))),
     ).toEqual([{ cardKey: 'decision_5', userId: 'bot', userName: 'Bot' }]);
-  });
-
-  test("do not announce a changeset's cards on the project's stream", () => {
-    let listener: ((event: ChangeEvent) => void) | undefined;
-    const events = new ProjectEvents({
-      subscribe: (added) => {
-        listener = added;
-        return () => (listener = undefined);
-      },
-    });
-    const messages: SSEMessage[] = [];
-    const editor = { id: 'editor', name: 'Editor' };
-    events.connect(editor, fullCapabilities, testDelivery(messages));
-
-    listener!({
-      project: 'decision',
-      workspace: { changeSet: 'abcd1234' },
-      epoch: 'epoch',
-      revision: 1,
-      actor: { kind: 'user', id: 'writer', name: 'Writer' },
-      cause: 'direct',
-      at: '2026-10-13T00:00:00.000Z',
-      changes: [{ kind: 'card.updated', key: 'decision_5' }],
-    });
-    events.dispose();
-
-    expect(
-      messages.filter((message) => message.event === 'card.updated'),
-    ).toEqual([]);
   });
 });
 

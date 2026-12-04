@@ -6,6 +6,7 @@ import type {
   ChangeSetActivity,
   ChangeSetStatus,
   ErrorCode,
+  UnrecordedEdits,
 } from '@cyberismo/model';
 
 /**
@@ -341,10 +342,7 @@ export class ChangeSetBusyError extends DomainError {
  */
 export class ChangeSetUnrecordedError extends DomainError {
   readonly code = 'changeset-unrecorded';
-  constructor(
-    id: string,
-    unrecorded: { dirty: boolean; files?: string[]; commits: string[] },
-  ) {
+  constructor(id: string, unrecorded: UnrecordedEdits & { files?: string[] }) {
     super(
       `Changeset '${id}' has changes not made through Cyberismo; drop them first`,
     );

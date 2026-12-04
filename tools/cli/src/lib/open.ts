@@ -8,7 +8,6 @@ import {
   openProjectAt,
   SYSTEM_ACTOR,
   Validate,
-  type CommitIdentity,
   type Workspace,
   type WorkspaceOptions,
 } from '@cyberismo/data-handler';
@@ -16,7 +15,7 @@ import {
   pathExists,
   resolveTilde,
 } from '@cyberismo/data-handler/utils/file-utils';
-import type { ActorRef } from '@cyberismo/model';
+import type { ActorRef, CommitIdentity } from '@cyberismo/model';
 import type { AllCommandOptions } from '../options.js';
 
 // Nearest folder at or above 'path' that holds '.cards'; '' if none.

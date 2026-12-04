@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type {
   ActorRef,
   CloneProjectResult,
+  CommitIdentity,
   CreateProjectParams,
   CreateProjectResult,
   ProjectErrors,
@@ -22,7 +23,7 @@ import {
   configuredFolders,
   isProjectFolder,
 } from '../../infra/paths/project-folders.js';
-import { SYSTEM_ACTOR, type CommitIdentity } from '../../infra/tx/tx-record.js';
+import { SYSTEM_ACTOR } from '../../infra/tx/tx-record.js';
 import { Workspace, type WorkspaceOptions } from '../workspace.js';
 import { createAndOpen } from './create-project.js';
 import type { ProjectDirectory } from './project-directory.js';

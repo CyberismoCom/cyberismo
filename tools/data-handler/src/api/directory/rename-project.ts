@@ -6,8 +6,7 @@ import { checkoutOf } from '../../state/checkout/internal.js';
 import type { Workspace } from '../workspace.js';
 import { renameProjectPrefix } from './prefix-rename.js';
 import { write } from '../../infra/tx/rw-lock.js';
-import type { CommitIdentity } from '../../infra/tx/tx-record.js';
-import type { ActorRef } from '@cyberismo/model';
+import type { ActorRef, CommitIdentity } from '@cyberismo/model';
 
 /**
  * Handles the 'rename' command: an authoring helper that changes a project's

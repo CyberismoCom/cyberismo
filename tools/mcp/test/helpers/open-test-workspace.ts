@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ActorRef } from '@cyberismo/model';
+import type { ActorRef, CommitIdentity } from '@cyberismo/model';
 import {
   localFolder,
   SYSTEM_ACTOR,
-  type CommitIdentity,
   type ProjectDirectory,
   type Workspace,
   type WorkspaceOptions,

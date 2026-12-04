@@ -5,11 +5,10 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import {
   ProjectNotFoundError,
-  type CommitIdentity,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
-import type { ActorRef } from '@cyberismo/model';
+import type { ActorRef, CommitIdentity } from '@cyberismo/model';
 
 /** The authenticated user an MCP host puts in `AuthInfo.extra.user`. */
 export interface McpUser {

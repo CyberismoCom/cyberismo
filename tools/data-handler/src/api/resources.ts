@@ -4,6 +4,7 @@
 import type {
   ActorRef,
   AnyResourceContent,
+  CommitIdentity,
   Context,
   CreateParamsByType,
   ResourceContent,
@@ -27,7 +28,6 @@ import {
 import { runWithDefaultCommitMessage } from '../infra/tx/commit-context.js';
 import { resourceName } from '../shared/utils/resource-utils.js';
 import { read, write } from '../infra/tx/rw-lock.js';
-import type { CommitIdentity } from '../infra/tx/tx-record.js';
 import type { Changes } from './changes.js';
 
 /**

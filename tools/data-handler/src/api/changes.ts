@@ -1,11 +1,15 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ActorRef, ChangeEvent, MutationInput } from '@cyberismo/model';
+import type {
+  ActorRef,
+  ChangeEvent,
+  CommitIdentity,
+  MutationInput,
+} from '@cyberismo/model';
 import type { Checkout } from '../state/checkout/checkout.js';
 import { ResourceMutations } from '../domain/resources/index.js';
 import { write } from '../infra/tx/rw-lock.js';
-import type { CommitIdentity } from '../infra/tx/tx-record.js';
 
 /**
  * Resource changes of one handle. Writes through it are the handle's

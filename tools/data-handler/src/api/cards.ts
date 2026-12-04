@@ -9,6 +9,7 @@ import type {
   CardAttachment,
   CardListContainer,
   CardLocation,
+  CommitIdentity,
   MetadataContent,
   TemplateCardTree,
 } from '@cyberismo/model';
@@ -16,7 +17,6 @@ import type { Checkout } from '../state/checkout/checkout.js';
 import { read, write } from '../infra/tx/rw-lock.js';
 import { runAction } from '../domain/actions/index.js';
 import { performed, runHooks, type Visited } from '../domain/hooks/index.js';
-import type { CommitIdentity } from '../infra/tx/tx-record.js';
 import {
   addAttachment,
   removeAttachment,

@@ -4,11 +4,11 @@
 import type {
   ActorRef,
   CloneProjectResult,
+  CommitIdentity,
   CreateProjectParams,
   CreateProjectResult,
   ProjectSummary,
 } from '@cyberismo/model';
-import type { CommitIdentity } from '../../infra/tx/tx-record.js';
 import type { Workspace } from '../workspace.js';
 
 /**

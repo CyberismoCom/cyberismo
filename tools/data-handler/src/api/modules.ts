@@ -59,6 +59,7 @@ import {
 
 import type {
   ActorRef,
+  CommitIdentity,
   Credentials,
   HubDetails,
   HubFetchFailure,
@@ -77,7 +78,6 @@ import type {
   UpdateTarget,
 } from '@cyberismo/model';
 import type { Checkout } from '../state/checkout/checkout.js';
-import type { CommitIdentity } from '../infra/tx/tx-record.js';
 import type { ResolveConflict } from '../domain/modules/index.js';
 import type { ResolvedModule } from '../domain/resources/index.js';
 import type { SourceLayer } from '../infra/modules/source.js';

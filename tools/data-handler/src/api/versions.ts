@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import semver from 'semver';
-import type { ActorRef, PublishResult, VersionBump } from '@cyberismo/model';
+import type {
+  ActorRef,
+  CommitIdentity,
+  PublishResult,
+  VersionBump,
+} from '@cyberismo/model';
 import { Validate } from '../domain/validation/index.js';
 import type { Checkout } from '../state/checkout/checkout.js';
 import type { ConfigurationLogEntry } from '../infra/replay-log/configuration-logger.js';
@@ -15,7 +20,6 @@ import { classify } from '../domain/resources/index.js';
 import { entryToMutationInput } from '../domain/resources/index.js';
 import { recordSettingsChange } from '../infra/tx/change-feed.js';
 import { write } from '../infra/tx/rw-lock.js';
-import type { CommitIdentity } from '../infra/tx/tx-record.js';
 import { tagVersion } from '../domain/versions/index.js';
 import { errorFunction } from '../shared/utils/error-utils.js';
 
