@@ -31,6 +31,7 @@ import {
   ChangeSetClosedError,
   ChangeSetNotFoundError,
   DHValidationError,
+  WorkspaceDisposedError,
 } from '../../shared/exceptions/index.js';
 import { isInside, pathExists } from '../../shared/utils/file-utils.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
@@ -270,8 +271,12 @@ export class ChangeSetManager {
       // Under the project's write lock, taken after the store's turn and
       // never the other way round: a write of the project, such as a rename
       // that refuses while changesets are open, runs wholly before the base
-      // is read or wholly after the record is saved.
+      // is read or wholly after the record is saved. The lock does not
+      // refuse a project that was closed, as its writes do.
       const record = await this.main.lock.exclusive(async () => {
+        if (this.main.disposed) {
+          throw new WorkspaceDisposedError();
+        }
         await this.commitProjectChanges();
         const record: ChangeSetRecord = {
           v: 1,

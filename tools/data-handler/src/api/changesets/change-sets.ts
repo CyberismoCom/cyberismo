@@ -52,6 +52,7 @@ export class ChangeSets {
    * @param title What the changeset is for.
    * @param options.activate Also make it the one the actor works in.
    * @throws DHValidationError if the title is empty.
+   * @throws WorkspaceDisposedError if the project was closed.
    */
   public start(
     title: string,

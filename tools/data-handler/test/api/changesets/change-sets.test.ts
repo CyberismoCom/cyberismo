@@ -784,6 +784,10 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     await expect(
       directory.open('demo', ann, identity, { target: id }),
     ).rejects.toThrow(WorkspaceDisposedError);
+    await expect(changeSets.start('Too late')).rejects.toThrow(
+      WorkspaceDisposedError,
+    );
+    expect((await changeSets.list()).map((info) => info.id)).toEqual([id]);
   });
 
   it('closes the changesets of a project before reloading it', async () => {
@@ -885,6 +889,33 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     if (renamed.status === 'rejected') {
       expect(renamed.reason).toBeInstanceOf(ChangeSetsOpenError);
     }
+  });
+
+  it('refuses to rename a project that commits its writes, keeping its hand edits', async () => {
+    const { root, keys } = await folder({
+      prefix: 'demo',
+      git: true,
+      ...PROJECT,
+    });
+    const project = join(root, 'demo');
+    const [key] = keys.demo;
+    const { directory } = await localFolder(root, {
+      autocommit: true,
+      changeSets: { dir: await worktreeFolder() },
+    });
+    await (await directory.changeSets!('demo', ann))!.start('Open');
+    const file = join(project, 'cardRoot', key, 'index.adoc');
+    await writeFile(file, 'Edited outside the app');
+    await writeFile(join(project, 'cardRoot', 'notes.txt'), 'New');
+
+    await expect(directory.rename('demo', 'renamed', ann)).rejects.toThrow(
+      ChangeSetsOpenError,
+    );
+
+    expect(await readFile(file, 'utf-8')).toBe('Edited outside the app');
+    expect(await git(project, 'status', '--porcelain')).toBe(
+      ` M cardRoot/${key}/index.adoc\n?? cardRoot/notes.txt\n`,
+    );
   });
 
   it('turns changesets off for a folder inside the projects', async () => {

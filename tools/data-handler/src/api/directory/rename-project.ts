@@ -17,13 +17,15 @@ const NOT_WITH_OPEN_CHANGESETS = Symbol('notWithOpenChangeSets');
 
 /**
  * Refuses the method while the project has open changesets, which were
- * started from the project under its current prefix. Put it below
- * `@write`: the check runs holding the project's write lock, which a start
- * also holds while it saves its record, so that no changeset starts between
- * the check and the method. It reads the records without taking a turn
- * with the project's changeset management: a start takes that turn before
- * the write lock, and a rename inside a write would wait for it the other
- * way round.
+ * started from the project under its current prefix. Put it both above and
+ * below `@write`. Above, it refuses before the write's record, as a refusal
+ * must: the rollback of a failed write would erase the project's changes
+ * that are not committed. Below, the check runs holding the project's write
+ * lock, which a start also holds while it saves its record, so that no
+ * changeset starts between the check and the method. It reads the records
+ * without taking a turn with the project's changeset management: a start
+ * takes that turn before the write lock, and a rename inside a write would
+ * wait for it the other way round.
  */
 function notWithOpenChangeSets<Args extends unknown[], Return>(
   target: (this: PrefixRename, ...args: Args) => Promise<Return>,
@@ -77,6 +79,7 @@ export class PrefixRename {
    * @param force Rename even though a version has been published
    */
   @notInChangeSet('Rename project prefix')
+  @notWithOpenChangeSets
   @write((to) => `Rename project prefix to ${to}`)
   @notWithOpenChangeSets
   public async rename(to: string, force = false) {
