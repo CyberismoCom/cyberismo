@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import semver from 'semver';
 import type { CommitIdentity } from '@cyberismo/model';
@@ -282,6 +284,55 @@ export class GitManager {
     await this.git.raw(['reset', '--quiet', '--', ...CONTENT_PATHS]);
     await this.rollback();
     await this.git.raw(['checkout', '--end-of-options', branch, '--']);
+  }
+
+  /**
+   * Checks out a branch as forceCheckout does, but keeps the project's
+   * files that differ from HEAD, or that git does not track, as they are:
+   * each is written back as it was, or removed again, on top of the
+   * branch. A change made by hand while the worktree was elsewhere is not
+   * lost, and shows as a change not committed on the branch.
+   * @returns the files kept, relative to the project, sorted.
+   */
+  async forceCheckoutKeepingEdits(branch: string): Promise<string[]> {
+    const listed = async (args: string[]) =>
+      (await this.git.raw([...args, '--', ...CONTENT_PATHS]))
+        .split('\0')
+        .filter((path) => path !== '');
+    const files = [
+      ...new Set([
+        ...(await listed([
+          'diff',
+          '--name-only',
+          '--no-renames',
+          '--relative',
+          '-z',
+          'HEAD',
+        ])),
+        ...(await listed(['ls-files', '-z', '--others', '--exclude-standard'])),
+      ]),
+    ].sort();
+    const kept = new Map<string, Buffer | null>();
+    for (const file of files) {
+      kept.set(
+        file,
+        await readFile(join(this.projectPath, file)).catch(() => null),
+      );
+    }
+    await this.forceCheckout(branch);
+    for (const [file, bytes] of kept) {
+      const path = join(this.projectPath, file);
+      if (bytes === null) {
+        await rm(path, { force: true });
+      } else {
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, bytes);
+      }
+    }
+    if (files.length > 0) {
+      this.logger.warn({ branch, files }, 'Kept changes made by hand');
+    }
+    return files;
   }
 
   /** List all version tags (v*) sorted by version descending. */

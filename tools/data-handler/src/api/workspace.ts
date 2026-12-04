@@ -20,6 +20,15 @@ import { setCheckout } from '../state/checkout/internal.js';
 /** How a workspace's checkout is opened. */
 export type WorkspaceOptions = OpenOptions;
 
+// Makes a handle whose writes pass a gate; set by Workspace, which alone
+// may call its constructor.
+let makeReplaying: (
+  checkout: Checkout,
+  actor: ActorRef,
+  identity: CommitIdentity | undefined,
+  pass: symbol,
+) => Workspace;
+
 /**
  * One actor's handle over a shared checkout. Writes through it are the
  * actor's. It holds no state of its own and is never disposed.
@@ -65,23 +74,9 @@ export class Workspace {
     return new Workspace(checkout, actor, identity);
   }
 
-  /**
-   * A handle whose writes pass the gate that `pass` opens: for the writes
-   * that a rebuild of a changeset makes again, as their original actor.
-   * Not exported from the package.
-   * @internal
-   * @param checkout Checkout of the changeset.
-   * @param actor Who made the original writes.
-   * @param identity Git author of the original writes.
-   * @param pass Token of the gate the rebuild holds.
-   */
-  public static replaying(
-    checkout: Checkout,
-    actor: ActorRef,
-    identity: CommitIdentity | undefined,
-    pass: symbol,
-  ): Workspace {
-    return new Workspace(checkout, actor, identity, pass);
+  static {
+    makeReplaying = (checkout, actor, identity, pass) =>
+      new Workspace(checkout, actor, identity, pass);
   }
 
   /** Card operations, as this handle's actor. */
@@ -198,4 +193,23 @@ export class Workspace {
   public async consistent<T>(fn: () => Promise<T>): Promise<T> {
     return this.#checkout.lock.read(fn);
   }
+}
+
+/**
+ * A handle whose writes pass the gate that `pass` opens: for the writes
+ * that a rebuild of a changeset makes again, as their original actor. Not
+ * a member of Workspace, and not exported from the package, so that only
+ * the rebuild can make one.
+ * @param checkout Checkout of the changeset.
+ * @param actor Who made the original writes.
+ * @param identity Git author of the original writes.
+ * @param pass Token of the gate the rebuild holds.
+ */
+export function replayingWorkspace(
+  checkout: Checkout,
+  actor: ActorRef,
+  identity: CommitIdentity | undefined,
+  pass: symbol,
+): Workspace {
+  return makeReplaying(checkout, actor, identity, pass);
 }

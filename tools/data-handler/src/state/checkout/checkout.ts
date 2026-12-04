@@ -26,7 +26,7 @@ import { readCardsConfig } from '../../infra/paths/cards-config.js';
 import { ResourceHandler } from '../resources/resource-handler.js';
 import { ContentWatcher } from './project-content-watcher.js';
 import { getChildLogger, initLogger } from '../../shared/utils/log-utils.js';
-import { RWLock } from '../../infra/tx/rw-lock.js';
+import { refusedNested, RWLock } from '../../infra/tx/rw-lock.js';
 import { GitSync } from '../../infra/git/git-sync.js';
 import { GitManager } from '../../infra/git/git-manager.js';
 import { GitHistory } from '../../infra/git/git-history.js';
@@ -241,8 +241,13 @@ export class Checkout {
         });
       }
 
-      // Rollback on failed writes
-      this.lock.onWriteError(async () => {
+      // Rollback on failed writes. A write that changed nothing before a
+      // write nested in it was refused has nothing to undo: the rollback
+      // would only erase changes made by hand.
+      this.lock.onWriteError(async (error, tx) => {
+        if (refusedNested(error) && !changedAnything(tx)) {
+          return;
+        }
         await this.gitManager.rollback();
         await this.repopulate();
       });
@@ -347,8 +352,8 @@ export class Checkout {
   // refuses a write while the worktree is off the changeset's branch, as a
   // rebuild leaves it until it ends or is recovered: the write's commit
   // would move no branch. And it refuses a write over files changed outside
-  // the API: the write's commit would take them in, and its rollback would
-  // erase them.
+  // the API, also one with the token: the write's commit would take them
+  // in, and its rollback would erase them.
   private async admit(mode: 'read' | 'write', frame?: WriteFrame) {
     if (this.disposed) throw new WorkspaceDisposedError();
     const changeSet = this.options.changeSet;
@@ -359,14 +364,14 @@ export class Checkout {
       throw new ChangeSetBusyError(changeSet.id, changeSet.gate.doing);
     }
     const held = changeSet.gate !== undefined;
-    const status = held ? undefined : await this.gitManager.worktreeStatus();
-    if (status && status.branch !== changeSetBranch(changeSet.id)) {
+    const status = await this.gitManager.worktreeStatus();
+    if (!held && status.branch !== changeSetBranch(changeSet.id)) {
       throw new ChangeSetBusyError(changeSet.id, 'update');
     }
     // A step that an earlier write left pending, because its file failed
     // after its commit, is filed before this write saves its own.
     await changeSet.journal.adoptPending(this.gitHistory);
-    if (status?.dirty) {
+    if (status.dirty) {
       throw new ChangeSetUnrecordedError(changeSet.id, {
         dirty: true,
         files: status.files,

@@ -9,37 +9,26 @@ import { write } from '../../infra/tx/rw-lock.js';
 import { notInChangeSet } from '../../infra/changesets/blocked.js';
 import { ChangeSetStore } from '../../infra/changesets/store.js';
 import { ChangeSetsOpenError } from '../../shared/exceptions/index.js';
-import { tagMethod } from '../../shared/utils/method-tags.js';
 import type { ActorRef, CommitIdentity } from '@cyberismo/model';
 
-/** Tag of a method that is refused while changesets are open. */
-const NOT_WITH_OPEN_CHANGESETS = Symbol('notWithOpenChangeSets');
-
 /**
- * Refuses the method while the project has open changesets, which were
- * started from the project under its current prefix. Put it both above and
- * below `@write`. Above, it refuses before the write's record, as a refusal
- * must: the rollback of a failed write would erase the project's changes
- * that are not committed. Below, the check runs holding the project's write
- * lock, which a start also holds while it saves its record, so that no
- * changeset starts between the check and the method. It reads the records
- * without taking a turn with the project's changeset management: a start
- * takes that turn before the write lock, and a rename inside a write would
- * wait for it the other way round.
+ * Refuses a rename while the project has open changesets, which were
+ * started from the project under its current prefix. It runs at the
+ * admission of the rename's write, holding the project's write lock, which
+ * a start also holds while it saves its record: no changeset starts
+ * between the check and the rename, and a refusal runs no hook of the
+ * write, so the rollback cannot erase changes made by hand. A rename
+ * inside another write is checked first thing in it. The records are read
+ * without a turn of the project's changeset management: a start takes
+ * that turn before the write lock, and a rename inside a write would wait
+ * for it the other way round.
  */
-function notWithOpenChangeSets<Args extends unknown[], Return>(
-  target: (this: PrefixRename, ...args: Args) => Promise<Return>,
-): (this: PrefixRename, ...args: Args) => Promise<Return> {
-  const wrapper = async function (this: PrefixRename, ...args: Args) {
-    const store = await ChangeSetStore.forProject(this.path);
-    const open = (await store?.openIds()) ?? [];
-    if (open.length > 0) {
-      throw new ChangeSetsOpenError(open);
-    }
-    return target.call(this, ...args);
-  };
-  tagMethod(wrapper, target, NOT_WITH_OPEN_CHANGESETS);
-  return wrapper;
+async function refuseOpenChangeSets(rename: PrefixRename): Promise<void> {
+  const store = await ChangeSetStore.forProject(rename.path);
+  const open = (await store?.openIds()) ?? [];
+  if (open.length > 0) {
+    throw new ChangeSetsOpenError(open);
+  }
 }
 
 /**
@@ -79,9 +68,9 @@ export class PrefixRename {
    * @param force Rename even though a version has been published
    */
   @notInChangeSet('Rename project prefix')
-  @notWithOpenChangeSets
-  @write((to) => `Rename project prefix to ${to}`)
-  @notWithOpenChangeSets
+  @write((to) => `Rename project prefix to ${to}`, {
+    check: refuseOpenChangeSets,
+  })
   public async rename(to: string, force = false) {
     if (!to) {
       throw new Error(`Input validation error: empty 'to' is not allowed`);

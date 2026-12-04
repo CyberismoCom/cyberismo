@@ -27,7 +27,8 @@ export interface WriteFrame {
   /**
    * Called once the write has the lock, after the lock's own admission and
    * before the write has its record; throwing refuses the write, and no
-   * hook runs. It must not take the lock.
+   * hook runs. It must not take the lock. A write nested in another runs
+   * it first thing, inside the other's record.
    */
   check?: () => Promise<void>;
 }

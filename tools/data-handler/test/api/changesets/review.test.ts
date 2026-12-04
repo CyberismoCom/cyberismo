@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChangeSetLifecycleEvent, UpdateResult } from '@cyberismo/model';
 import { GitHistory } from '../../../src/infra/git/git-history.js';
 import {
+  AttachmentNotFoundError,
   CardRevertError,
   CardUnchangedError,
   ChangeSetClosedError,
@@ -52,8 +53,12 @@ const PROJECT: ProjectSpec = {
   ],
   templates: [{ name: 'single', cards: [{ title: 'one' }] }],
   calculations: {
-    // Starting B closes C while C is open
-    rules: `onTransitionExecuteTransition(X, "Start", Y, "Close") :- field(X, "title", "B"), field(Y, "title", "C"), field(Y, "workflowState", "Open").`,
+    rules: [
+      // Starting B closes C while C is open
+      `onTransitionExecuteTransition(X, "Start", Y, "Close") :- field(X, "title", "B"), field(Y, "title", "C"), field(Y, "workflowState", "Open").`,
+      // D cannot close while A is open
+      `transitionDenied(C, "Close", "D waits for A") :- field(C, "title", "D"), field(X, "title", "A"), field(X, "workflowState", "Open").`,
+    ].join('\n'),
   },
 };
 
@@ -269,6 +274,40 @@ describe('card diff', { timeout: 120_000 }, () => {
     await expect(changeSets.cardDiff(id, keys.D)).rejects.toThrow(
       CardUnchangedError,
     );
+  });
+
+  it('gives the bytes of an attachment of a card diff, and nothing else', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await inProject((ws) =>
+      ws.cards.addAttachment(keys.A, 'a.bin', Buffer.from([1, 2])),
+    );
+    updated(await changeSets.update(id));
+    await cs.cards.removeAttachment(keys.A, 'a.bin');
+    await cs.cards.addAttachment(keys.A, 'b.bin', Buffer.from([3, 4, 0xff]));
+
+    const [was, is] = (await changeSets.cardDiff(id, keys.A)).attachments;
+
+    expect(was).toEqual({ name: 'a.bin', before: expect.any(String) });
+    expect(is).toEqual({ name: 'b.bin', after: expect.any(String) });
+    expect(await changeSets.attachment(id, keys.A, was.before!)).toEqual(
+      Buffer.from([1, 2]),
+    );
+    expect(await changeSets.attachment(id, keys.A, is.after!)).toEqual(
+      Buffer.from([3, 4, 0xff]),
+    );
+    // Another object of the repository, or another card
+    const content = (
+      await git(cs.path, 'rev-parse', `HEAD:cardRoot/${keys.A}/index.adoc`)
+    ).trim();
+    await expect(
+      changeSets.attachment(id, keys.A, content),
+    ).rejects.toBeInstanceOf(AttachmentNotFoundError);
+    await expect(
+      changeSets.attachment(id, keys.A, 'not an id'),
+    ).rejects.toBeInstanceOf(AttachmentNotFoundError);
+    await expect(
+      changeSets.attachment(id, keys.B, is.after!),
+    ).rejects.toBeInstanceOf(CardUnchangedError);
   });
 
   it('shows a moved, a deleted and a created card', async () => {
@@ -593,6 +632,82 @@ describe('revert', { timeout: 120_000 }, () => {
     await expect(changeSets.revertPlan(id, keys.B)).rejects.toThrow(
       CardUnchangedError,
     );
+  });
+
+  it('stops a revert that a rule refuses now, and skips what it refuses when told', async () => {
+    const { cs, id, keys, changeSets, base, steps } = await demo();
+    await cs.cards.transition(keys.A, 'Start');
+    await cs.cards.transition(keys.D, 'Close');
+    const [start, close] = await steps();
+    const head = await new GitHistory(cs.path).headCommit();
+    const plan = await changeSets.revertPlan(id, keys.A);
+    expect(plan.dependents).toEqual([]);
+
+    const result = await changeSets.revert(id, keys.A, {
+      planId: plan.planId,
+    });
+
+    expect(result.status).toBe('stopped');
+    const [question, ...others] = (
+      result as Extract<UpdateResult, { status: 'stopped' }>
+    ).questions;
+    expect(others).toEqual([]);
+    expect(question).toMatchObject({
+      id: `not-allowed:op:${close.ops[0].id}`,
+      reason: 'not-allowed',
+      card: keys.D,
+      choices: ['skip'],
+      canApply: false,
+      refusedBy: 'D waits for A',
+      details: { transition: { name: 'Close', from: 'Open', to: 'Done' } },
+    });
+    expect(await new GitHistory(cs.path).headCommit()).toBe(head);
+
+    const done = updated(
+      await changeSets.revert(id, keys.A, {
+        planId: plan.planId,
+        decisions: { [question.id]: 'skip' },
+      }),
+    );
+
+    expect(done).toMatchObject({
+      base,
+      replayed: 0,
+      skipped: [
+        { op: start.ops[0].id, why: 'reverted' },
+        { op: close.ops[0].id, why: 'chosen' },
+      ],
+    });
+    expect((await changeSets.changes(id)).cards).toEqual([]);
+    expect((await cs.cards.details(keys.D)).metadata?.workflowState).toBe(
+      'Open',
+    );
+  });
+
+  it('keeps the answers of an update that stopped over a revert', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.editField(keys.A, OWNER, 'Ann');
+    await cs.cards.edit(keys.B, 'Mine\n');
+    await cs.cards.edit(keys.C, 'Reverted\n');
+    await inProject(async (ws) => {
+      await ws.cards.editField(keys.A, OWNER, 'Bob');
+      await ws.cards.edit(keys.B, 'Theirs\n');
+    });
+    const asked = async (decisions: Record<string, 'apply' | 'skip'> = {}) => {
+      const result = await changeSets.update(id, { decisions });
+      expect(result.status).toBe('stopped');
+      return (
+        result as Extract<UpdateResult, { status: 'stopped' }>
+      ).questions.map((question) => question.id);
+    };
+    const [owner, content] = await asked();
+    expect(await asked({ [owner]: 'apply' })).toEqual([content]);
+
+    const { planId } = await changeSets.revertPlan(id, keys.C);
+    updated(await changeSets.revert(id, keys.C, { planId }));
+
+    // The answer given before the revert holds still
+    expect(await asked()).toEqual([content]);
   });
 
   it('refuses a plan made before a later write', async () => {

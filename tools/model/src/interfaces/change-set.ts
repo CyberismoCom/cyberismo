@@ -371,6 +371,15 @@ export interface ProjectCommit {
   at: string;
 }
 
+/**
+ * Where a card is: under which card, in the project or in which template.
+ * `card` is unset at the root, `template` in the project.
+ */
+export interface CardPlace {
+  card?: string;
+  template?: string;
+}
+
 /** What the stop dialog shows of a question, by its reason. */
 export interface StopDetails {
   /**
@@ -390,8 +399,81 @@ export interface StopDetails {
    * changed, as the lines of each side.
    */
   content?: { base: string[]; mine: string[]; project: string[] }[];
-  /** The card that no longer exists in the project (missing). */
-  missing?: { card: string; title?: string };
+  /**
+   * A label of a card: whether the card has it at the base, in the
+   * changeset and in the project.
+   */
+  label?: { name: string; base: boolean; mine: boolean; project: boolean };
+  /**
+   * A link: whether it is there at the base, in the changeset and in the
+   * project. An external item at either end is `connector:itemKey`.
+   */
+  link?: {
+    from: string;
+    linkType: string;
+    to: string;
+    description?: string;
+    base: boolean;
+    mine: boolean;
+    project: boolean;
+  };
+  /**
+   * An attachment of a card, as blob object ids at the base, in the
+   * changeset and in the project; null where it does not exist.
+   */
+  attachment?: {
+    name: string;
+    base: string | null;
+    mine: string | null;
+    project: string | null;
+  };
+  /**
+   * Where a card is at the base, in the changeset and in the project; null
+   * where it does not exist.
+   */
+  parent?: {
+    base: CardPlace | null;
+    mine: CardPlace | null;
+    project: CardPlace | null;
+  };
+  /**
+   * The cards under a card, the card itself included, that the project
+   * added, changed or removed after the base, sorted.
+   */
+  subtree?: { added: string[]; changed: string[]; removed: string[] };
+  /**
+   * A resource, or one of its keys, at the base, in the changeset and in
+   * the project; null where it does not exist. `key` is the key, or
+   * `key/subKey`; the values of a whole resource, of its cards (key
+   * `cards`) and of a file of its content (key `content/<file>`) are
+   * version ids, to compare and not to show.
+   */
+  resource?: {
+    name: string;
+    key?: string;
+    base: JsonValue;
+    mine: JsonValue;
+    project: JsonValue;
+  };
+  /** A project setting at the base, in the changeset and in the project. */
+  setting?: {
+    name: string;
+    base: JsonValue;
+    mine: JsonValue;
+    project: JsonValue;
+  };
+  /**
+   * What no longer exists in the project (missing): a card, an attachment
+   * of a card, or a resource; and the project commit that removed it, as
+   * far as git tells.
+   */
+  missing?: {
+    card?: string;
+    title?: string;
+    attachment?: string;
+    resource?: string;
+    removed?: ProjectCommit;
+  };
   /** The transition that a workflow rule refuses now (not-allowed). */
   transition?: { name: string; from: string; to: string };
 }

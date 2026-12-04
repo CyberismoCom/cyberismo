@@ -133,8 +133,9 @@ export class RWLock {
 
   /**
    * Execute `fn` under an exclusive write lock.
-   * If already inside a write context, joins it: runs fn directly (no hooks),
-   * and gives the record the commit message if it has none yet.
+   * If already inside a write context, joins it: runs the frame's check, if
+   * it has one, then fn directly (no hooks), and gives the record the
+   * commit message if it has none yet.
    * @param frame Actor of the write; required unless the write is nested.
    * @throws MissingActorError when an outermost write has no frame.
    */
@@ -151,6 +152,12 @@ export class RWLock {
     const current = this.context.getStore();
     if (current?.active && current.mode === 'write') {
       current.tx!.message ??= getCommitContext().message;
+      try {
+        await frame?.check?.();
+      } catch (error) {
+        if (error instanceof Object) refusals.add(error);
+        throw error;
+      }
       return fn();
     }
     if (current?.active && current.mode === 'read') {
@@ -336,6 +343,18 @@ export class RWLock {
   }
 }
 
+// Errors of the checks of nested writes: those writes did nothing.
+const refusals = new WeakSet<object>();
+
+/**
+ * Whether a write failed with the refusal of a write nested in it, by the
+ * nested write's check: the nested write did nothing. Whether the outer
+ * write did anything before is for its record to tell.
+ */
+export function refusedNested(error: unknown): boolean {
+  return error instanceof Object && refusals.has(error);
+}
+
 // Helper to access the lock from a command instance via its `checkout` property.
 function getLock(instance: object): RWLock {
   const lock = (instance as { checkout?: { lock?: RWLock } }).checkout?.lock;
@@ -368,12 +387,25 @@ function handleFrame(instance: object): WriteFrame | undefined {
 /** Tag of a method that the write decorator wraps; see methodTags(). */
 export const WRITE = Symbol('write');
 
+/** What a write decorator checks before the method runs. */
+export interface WriteOptions<This> {
+  /**
+   * Refuses the call by throwing. Runs as the write's admission check
+   * (see WriteFrame.check), so that a refusal runs no hook; inside another
+   * write, it runs first thing in that write.
+   */
+  check?: (instance: This) => Promise<void>;
+}
+
 /**
  * A Helper decorator built for commands that automatically handles using a write lock.
  *
  * Two forms:
  * - `@write()`: just acquires the write lock, no commit message (for wrapper methods)
  * - `@write((param) => \`Do ${param}\`)`: acquires the write lock and sets a default commit message
+ *
+ * With `options.check`, the write is refused at its admission when the
+ * check throws.
  */
 export function write<This extends object, Args extends unknown[], Return>(): (
   target: (this: This, ...args: Args) => Promise<Return>,
@@ -382,18 +414,30 @@ export function write<This extends object, Args extends unknown[], Return>(): (
 export function write<This extends object, Args extends unknown[], Return>(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   message: (...args: any[]) => string,
+  options?: WriteOptions<This>,
 ): (
   target: (this: This, ...args: Args) => Promise<Return>,
 ) => (this: This, ...args: Args) => Promise<Return>;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function write(message?: (...args: any[]) => string): unknown {
+export function write(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  message?: (...args: any[]) => string,
+  options?: WriteOptions<object>,
+): unknown {
   return function (target: (...args: unknown[]) => Promise<unknown>) {
     const wrapper = function (this: object, ...args: unknown[]) {
       const run = () => {
         const fn = () => target.call(this, ...args);
         const frame = handleFrame(this);
-        return frame ? getLock(this).write(frame, fn) : getLock(this).write(fn);
+        const check = options?.check && (() => options.check!(this));
+        if (frame) {
+          return getLock(this).write({ ...frame, check }, fn);
+        }
+        // Only a nested write has no frame; it checks first thing
+        return getLock(this).write(async () => {
+          await check?.();
+          return fn();
+        });
       };
       if (!message) {
         return run();

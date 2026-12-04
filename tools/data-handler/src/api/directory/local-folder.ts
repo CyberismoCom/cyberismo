@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { join } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import type {
   ActorRef,
   CloneProjectResult,
@@ -98,8 +99,9 @@ export async function openProjectAt(
   );
 }
 
-// The changeset whose worktree has the project at `path`: its branch is
-// checked out there, and the changeset is open.
+// The open changeset whose worktree has the project at `path`. Its writes
+// are recorded; and while the worktree is off the changeset's branch, as a
+// rebuild leaves it until it ends or is recovered, they are refused.
 async function changeSetAt(
   path: string,
 ): Promise<ChangeSetBinding | undefined> {
@@ -107,12 +109,45 @@ async function changeSetAt(
   if (!store) {
     return undefined;
   }
-  const branch = await new GitRepository(path).currentBranch();
-  const id = branch && changeSetIdOf(branch);
+  const id = await changeSetIdAt(new GitRepository(path), store);
   if (!id || (await store.record(id))?.status !== 'active') {
     return undefined;
   }
   return changeSetBinding(store, id);
+}
+
+// The changeset whose worktree `repository` is in: the one whose branch is
+// checked out there. Off every changeset branch, in a worktree other than
+// the main one: the one the worktree's folder is named after, as every
+// changeset worktree is; else the one with a rebuild under way, or cut
+// short, whose branch no worktree has checked out.
+async function changeSetIdAt(
+  repository: GitRepository,
+  store: ChangeSetStore,
+): Promise<string | undefined> {
+  const branch = await repository.currentBranch();
+  const byBranch = branch && changeSetIdOf(branch);
+  if (byBranch) {
+    return byBranch;
+  }
+  const top = await repository.showToplevel();
+  const worktrees = await repository.listWorktrees();
+  const [main] = worktrees;
+  if (!main || (await realpath(main.path).catch(() => main.path)) === top) {
+    return undefined;
+  }
+  const named = basename(top);
+  if (isChangeSetId(named) && (await store.record(named))) {
+    return named;
+  }
+  const checkedOut = new Set(worktrees.map((worktree) => worktree.branch));
+  const rebuilding = (await store.records()).filter(
+    (record) =>
+      record.status === 'active' &&
+      store.hasRebuild(record.id) &&
+      !checkedOut.has(record.branch),
+  );
+  return rebuilding.length === 1 ? rebuilding[0].id : undefined;
 }
 
 /**

@@ -117,6 +117,20 @@ export class ChangeSets {
   }
 
   /**
+   * Bytes of an attachment of a changed card, by an object id that its
+   * card diff gives: the attachment as it was at the base, or as it is at
+   * the head. Any other object id is refused, so that nothing else of the
+   * repository can be read through it.
+   * @throws ChangeSetNotFoundError
+   * @throws CardUnchangedError if the changeset does not change the card.
+   * @throws AttachmentNotFoundError if the card diff has no attachment with
+   *   that object id.
+   */
+  public attachment(id: string, cardKey: string, oid: string): Promise<Buffer> {
+    return this.manager.attachment(id, cardKey, oid);
+  }
+
+  /**
    * Marks a changed card reviewed as it is now, or takes the mark back. When
    * the card changes again, the mark lapses: the card shows as changed after
    * review until it is marked again.
@@ -292,6 +306,7 @@ export const CHANGESET_READ_METHODS = [
   'active',
   'changes',
   'cardDiff',
+  'attachment',
   'revertPlan',
   'subscribe',
 ] as const satisfies readonly (keyof ChangeSets)[];

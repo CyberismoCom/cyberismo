@@ -661,6 +661,22 @@ export class ChangeSetManager {
   }
 
   /**
+   * Bytes of an attachment of a changed card, by the object id its card
+   * diff gives, at the base or at the head.
+   * @throws ChangeSetNotFoundError if the project has no such changeset.
+   * @throws CardUnchangedError if the changeset does not change the card.
+   * @throws AttachmentNotFoundError if the card diff has no attachment with
+   *   that object id.
+   */
+  public async attachment(
+    id: string,
+    cardKey: string,
+    oid: string,
+  ): Promise<Buffer> {
+    return this.review.attachment(await this.recordOf(id), cardKey, oid);
+  }
+
+  /**
    * Marks a changed card of an open changeset reviewed as it is now, or
    * takes its mark back. The mark lapses when the card's change changes.
    * @param fingerprint The fingerprint of the card's change as the reviewer
@@ -1015,20 +1031,23 @@ export class ChangeSetManager {
     };
   }
 
-  // Tells how far an update is, a few times a second at most; the first
-  // and the last steps always.
+  // Tells how far an update is: always when it has the changeset and knows
+  // its steps, and then a few times a second at most, the first and the
+  // last steps always.
   private tell(id: string, actor: ActorRef, progress: UpdateProgress) {
     this.running.set(id, progress);
-    const now = Date.now();
-    const last = this.told.get(id);
-    if (
-      last !== undefined &&
-      now - last < PROGRESS_MS &&
-      progress.step + 1 < progress.steps
-    ) {
-      return;
+    if (progress.op) {
+      const now = Date.now();
+      const last = this.told.get(id);
+      if (
+        last !== undefined &&
+        now - last < PROGRESS_MS &&
+        progress.step + 1 < progress.steps
+      ) {
+        return;
+      }
+      this.told.set(id, now);
     }
-    this.told.set(id, now);
     this.emit('updating', id, actor, progress);
   }
 

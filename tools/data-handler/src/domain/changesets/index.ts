@@ -23,6 +23,7 @@ export { OPS, type OpSpec } from './plan.js';
 export {
   failureReason,
   failureText,
+  missingOf,
   replayNotices,
   transitionOf,
 } from './replay.js';

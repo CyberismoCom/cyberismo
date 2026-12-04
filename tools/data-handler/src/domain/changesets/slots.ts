@@ -446,6 +446,17 @@ export class SlotReader {
     return value === undefined ? null : canonicalJson(value);
   }
 
+  /**
+   * The card and every card under it, each with a fingerprint of its own
+   * files; empty when the card does not exist. Load the card's subtree
+   * slot first.
+   */
+  public subtree(cardKey: string): Map<string, string> {
+    return new Map(
+      this.subtreeKeys(cardKey).map((key) => [key, this.fingerprint(key)]),
+    );
+  }
+
   // The card and every card under it, in the tree of the commit.
   private subtreeKeys(key: string): string[] {
     const keys: string[] = [];

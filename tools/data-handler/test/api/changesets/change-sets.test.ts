@@ -925,6 +925,88 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     );
   });
 
+  // A project that commits its writes, with a changeset of Ann's started
+  // when `open` is set, and changes made by hand to card A's content and a
+  // new file.
+  async function editedByHand(open: boolean) {
+    const { root, keys } = await folder({
+      prefix: 'demo',
+      git: true,
+      ...PROJECT,
+    });
+    const project = join(root, 'demo');
+    const [key] = keys.demo;
+    const { directory } = await localFolder(root, {
+      autocommit: true,
+      changeSets: { dir: await worktreeFolder() },
+    });
+    const changeSets = (await directory.changeSets!('demo', ann))!;
+    if (open) {
+      await changeSets.start('Open');
+    }
+    const file = join(project, 'cardRoot', key, 'index.adoc');
+    await writeFile(file, 'Edited outside the app');
+    await writeFile(join(project, 'cardRoot', 'notes.txt'), 'New');
+    return {
+      project,
+      key,
+      directory,
+      changeSets,
+      main: await directory.open('demo', ann, identity),
+      // Whether the changes made by hand are there still
+      kept: async () => {
+        expect(await readFile(file, 'utf-8')).toBe('Edited outside the app');
+        expect(await git(project, 'status', '--porcelain')).toBe(
+          ` M cardRoot/${key}/index.adoc\n?? cardRoot/notes.txt\n`,
+        );
+      },
+    };
+  }
+
+  it('refuses a rename that a start got ahead of, keeping the hand edits', async () => {
+    const { directory, changeSets, main, kept } = await editedByHand(false);
+    const lock = checkoutOf(main).lock;
+    // The project is busy: the start waits for its lock, then the rename
+    let release!: () => void;
+    const busy = lock.exclusive(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    const exclusive = vi.spyOn(lock, 'exclusive');
+    const write = vi.spyOn(lock, 'write');
+    const started = changeSets.start('First');
+    await vi.waitFor(() => expect(exclusive).toHaveBeenCalled());
+    const renamed = directory.rename('demo', 'renamed', ann);
+    renamed.catch(() => {});
+    await vi.waitFor(() => expect(write).toHaveBeenCalled());
+
+    release();
+    await busy;
+
+    // The start saved its record before the rename's write was let in
+    await expect(renamed).rejects.toThrow(ChangeSetsOpenError);
+    await started;
+    await kept();
+  });
+
+  it('refuses a rename inside a write of the project, keeping the hand edits', async () => {
+    const { key, main, kept } = await editedByHand(true);
+
+    await expect(
+      main.atomic(() => renameProject(main, 'renamed'), 'Rename'),
+    ).rejects.toThrow(ChangeSetsOpenError);
+
+    await kept();
+    // A write that changed something before the refusal is undone, as any
+    // write that fails
+    await expect(
+      main.atomic(async () => {
+        await main.cards.edit(key, 'In the write');
+        await renameProject(main, 'renamed');
+      }, 'Edit and rename'),
+    ).rejects.toThrow(ChangeSetsOpenError);
+    expect((await main.cards.details(key)).content).not.toBe('In the write');
+  });
+
   it('turns changesets off for a folder inside the projects', async () => {
     const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
     const { directory } = await localFolder(root, {
@@ -1000,6 +1082,73 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     const main = await openProjectAt(project, ann, identity);
     expect(checkoutOf(main).changeSet).toBeUndefined();
     await checkoutOf(main).dispose();
+  });
+
+  it('refuses the writes of the CLI in a worktree off its branch', async () => {
+    const { key, directory, changeSets } = await demo();
+    const { id } = await changeSets.start('Detached');
+    const ws = await directory.open('demo', ann, identity, { target: id });
+    await ws.cards.edit(key, 'Recorded');
+    const head = (await git(ws.path, 'rev-parse', 'HEAD')).trim();
+    // As a rebuild leaves it until it ends or is recovered
+    await git(ws.path, 'checkout', '--quiet', '--detach');
+
+    const cli = await openProjectAt(ws.path, ann, identity);
+    try {
+      expect(checkoutOf(cli).changeSet?.id).toBe(id);
+      await expect(cli.cards.edit(key, 'From the CLI')).rejects.toBeInstanceOf(
+        ChangeSetBusyError,
+      );
+    } finally {
+      await checkoutOf(cli).dispose();
+    }
+
+    expect((await git(ws.path, 'rev-parse', 'HEAD')).trim()).toBe(head);
+    expect(
+      (await git(ws.path, 'rev-parse', `cyberismo/changesets/${id}`)).trim(),
+    ).toBe(head);
+    expect(await git(ws.path, 'status', '--porcelain')).toBe('');
+  });
+
+  it('finds the changeset of a worktree off its branch by its rebuild', async () => {
+    const { project, key, directory, changeSets } = await demo();
+    const { id, base } = await changeSets.start('Rebuilding');
+    const ws = await directory.open('demo', ann, identity, { target: id });
+    await git(ws.path, 'checkout', '--quiet', '--detach');
+    // Another worktree of the changeset's commit, in a folder of its own
+    const elsewhere = join(await tempDir('cyberismo-elsewhere-'), 'copy');
+    await git(
+      project,
+      'worktree',
+      'add',
+      '--quiet',
+      '--detach',
+      elsewhere,
+      `cyberismo/changesets/${id}`,
+    );
+    const store = (await ChangeSetStore.forProject(project))!;
+
+    const unbound = await openProjectAt(elsewhere, ann, identity);
+    expect(checkoutOf(unbound).changeSet).toBeUndefined();
+    await checkoutOf(unbound).dispose();
+    await store.saveRebuild(id, {
+      v: 1,
+      oldHead: base,
+      base,
+      onto: base,
+      mode: 'update',
+      startedAt: new Date().toISOString(),
+    });
+    const cli = await openProjectAt(elsewhere, ann, identity);
+    try {
+      expect(checkoutOf(cli).changeSet?.id).toBe(id);
+      await expect(cli.cards.edit(key, 'From the CLI')).rejects.toBeInstanceOf(
+        ChangeSetBusyError,
+      );
+    } finally {
+      await checkoutOf(cli).dispose();
+      await store.removeRebuild(id);
+    }
   });
 });
 

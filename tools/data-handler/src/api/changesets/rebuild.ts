@@ -22,6 +22,7 @@ import {
   Classifier,
   failureReason,
   failureText,
+  missingOf,
   newLogicErrors,
   newPolicyFailures,
   newValidationErrors,
@@ -54,7 +55,7 @@ import {
   migrateProject,
   schemaVersionOf,
 } from '../directory/migrate-project.js';
-import { Workspace } from '../workspace.js';
+import { replayingWorkspace, type Workspace } from '../workspace.js';
 import { dispatch } from './dispatch.js';
 import { ReplayContext, type ReplayedOp } from './replay-context.js';
 import { previousRef } from './retire.js';
@@ -99,7 +100,10 @@ export interface RebuildOptions {
    * adds to it are reported. Without one, none are looked for.
    */
   main?: Checkout;
-  /** Told how far the rebuild is, before each step. */
+  /**
+   * Told how far the rebuild is: once writes to the changeset have ended
+   * and its steps are known, and before each step.
+   */
   onProgress?: (progress: UpdateProgress) => void;
   /**
    * The steps, checked already, when the worktree was put on `onto` before
@@ -132,6 +136,12 @@ interface Rebuild {
   branch: string;
   token: symbol;
   options: RebuildOptions;
+  /**
+   * Whether a stop keeps the changes in the worktree that no write made:
+   * not while a migration of the worktree, whose files a stop drops, is
+   * cut short.
+   */
+  keepEdits: boolean;
 }
 
 /** What a changeset's worktree and branch hold, from its base to its head. */
@@ -284,6 +294,7 @@ export async function rebuild(
       branch: changeSetBranch(binding.id),
       token,
       options,
+      keepEdits: true,
     });
   } catch (error) {
     lift = !(error instanceof RebuildStopError);
@@ -320,6 +331,7 @@ async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
   const steps = allSteps.filter(
     (step) => !step.ops.every((op) => op.kind === 'system.migrate'),
   );
+  options.onProgress?.({ step: 0, steps: steps.length });
   const journal: RebuildJournal = {
     v: 1,
     oldHead,
@@ -361,6 +373,7 @@ async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
       actor: options.actor,
     });
     await checkout.lock.exclusive(async () => {
+      await refuseEdits(run);
       await checkout.git.checkoutDetached(options.onto);
       await migrateOldSchema(run);
       await checkout.reload();
@@ -369,12 +382,13 @@ async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
       options.onProgress?.({
         step: at,
         steps: steps.length,
-        op: opSummary(step, step.ops[0]),
+        op: opSummary(step, step.ops[0], classifier.titleOf),
       });
       await replayStep(run, step, at, classifier, tally);
     }
     if (classifier.stopped) {
       const questions = await classifier.openQuestions(history);
+      await refuseEdits(run);
       await stopRound(run, { ...saved, ...classifier.used });
       return {
         status: 'stopped',
@@ -397,7 +411,11 @@ async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
         await policyFailures(checkout),
       );
     }
-    journal.done = { skipped: tally.skipped };
+    await refuseEdits(run);
+    journal.done = {
+      skipped: tally.skipped,
+      used: Object.keys(classifier.used),
+    };
     await store?.saveRebuild(binding.id, journal);
     try {
       await checkout.git.moveBranchHere(run.branch, oldHead);
@@ -441,7 +459,7 @@ async function rebuildHeld(run: Rebuild): Promise<UpdateResult> {
   }
   binding.rebuilding = false;
   // This pushes the moved branch, which the rebuild's writes did not
-  await announceReload(checkout, { actor: options.actor, pass: run.token });
+  await tellReload(run);
   return {
     status: 'updated',
     base: options.onto,
@@ -512,7 +530,7 @@ async function replayStep(
       unused: [],
     }));
     if (ops.length > 0) {
-      ws ??= Workspace.replaying(
+      ws ??= replayingWorkspace(
         checkout,
         step.actor,
         step.identity ?? (await authorOf(history, step)),
@@ -536,6 +554,10 @@ async function replayStep(
         );
       } catch (error) {
         classifier.rollback();
+        // A change made by hand meanwhile stops the rebuild, and is kept
+        if (error instanceof ChangeSetUnrecordedError) {
+          throw error;
+        }
         const reason = failureReason(error);
         const message = failureText(error, checkout.basePath);
         if (!reason) {
@@ -547,10 +569,12 @@ async function replayStep(
         if (failed) {
           const op = failed.original;
           const transition = transitionOf(checkout, op);
+          const missing = reason === 'missing' ? missingOf(error) : undefined;
           classifier.fail(op, status(op.id), {
             reason,
             message,
             ...(transition && { transition }),
+            ...(missing && { missing }),
           });
         } else {
           classifier.failStep(step, { reason, message });
@@ -617,6 +641,8 @@ async function migrateOldSchema(run: Rebuild) {
   if (from === undefined || from >= SCHEMA_VERSION) {
     return;
   }
+  // Cut short, the migration leaves files that a stop drops
+  run.keepEdits = false;
   await migrateProject(checkout.basePath);
   const message = `Migrate changeset to schema ${SCHEMA_VERSION}`;
   const parent = await history.headCommit();
@@ -653,18 +679,59 @@ async function migrateOldSchema(run: Rebuild) {
   } else {
     await binding.journal.abort();
   }
+  run.keepEdits = true;
+}
+
+// Refuses to go on when the worktree has changes that no write made: they
+// were made by hand while the rebuild ran. A write that holds the gate is
+// refused over them too, so none is taken into a rebuilt commit; the stop
+// keeps them, and they block the changeset as any such change does.
+async function refuseEdits(run: Rebuild) {
+  const { dirty, files } = await run.checkout.git.worktreeStatus();
+  if (dirty) {
+    throw new ChangeSetUnrecordedError(run.binding.id, {
+      dirty,
+      files,
+      commits: [],
+    });
+  }
+}
+
+// Tells the checkout's listeners to read it again, unless changes made by
+// hand are in the worktree: the write that tells them is refused then, and
+// the changeset is blocked until they are dropped.
+async function tellReload(run: Rebuild) {
+  try {
+    await announceReload(run.checkout, {
+      actor: run.options.actor,
+      pass: run.token,
+    });
+  } catch (error) {
+    if (!(error instanceof ChangeSetUnrecordedError)) {
+      throw error;
+    }
+    logger().warn(
+      { id: run.binding.id, files: error.details?.files },
+      'A changeset has changes made by hand after a rebuild',
+    );
+  }
 }
 
 // Puts the worktree back on the branch, which never moved, drops the step
 // files of the commits the rebuild made, keeps the answers given so far,
-// and re-reads the checkout.
+// and re-reads the checkout. Changes in the worktree that no write made
+// were made by hand while the rebuild ran: they are kept.
 async function stopRound(
   run: Rebuild,
   decisions: Parameters<ChangeSetStore['saveDecisions']>[1],
 ) {
   const { checkout, binding, history, branch, options } = run;
   await checkout.lock.exclusive(async () => {
-    await checkout.git.forceCheckout(branch);
+    if (run.keepEdits) {
+      await checkout.git.forceCheckoutKeepingEdits(branch);
+    } else {
+      await checkout.git.forceCheckout(branch);
+    }
     await checkout.reload();
   });
   await binding.journal.prune(
@@ -675,13 +742,15 @@ async function stopRound(
     await options.store.removeRebuild(binding.id);
   }
   binding.rebuilding = false;
-  await announceReload(checkout, { actor: options.actor, pass: run.token });
+  await tellReload(run);
 }
 
 /**
  * Finishes a rebuild whose branch has moved: the changeset now starts from
  * the commit it was rebuilt onto, the ops left out are logged, the answers
- * are dropped, the old head is kept under the 'previous' ref, with a
+ * are dropped (after a revert, only those it used: the answers to an
+ * update that stopped hold for its next round), the old head is kept
+ * under the 'previous' ref, with a
  * reflog, and the step files of the replaced history are removed. Its
  * journal goes last, so a recovery can do this again. Call holding the
  * store's turn.
@@ -717,7 +786,15 @@ export async function finishRebuild(
       done: { ...journal.done, logged: true },
     });
   }
-  await store.saveDecisions(id, {});
+  if (journal.mode === 'update') {
+    await store.saveDecisions(id, {});
+  } else {
+    const decisions = await store.decisions(id);
+    for (const question of journal.done?.used ?? []) {
+      delete decisions[question];
+    }
+    await store.saveDecisions(id, decisions);
+  }
   await new GitRepository(path).updateRef(
     previousRef(id),
     journal.oldHead,

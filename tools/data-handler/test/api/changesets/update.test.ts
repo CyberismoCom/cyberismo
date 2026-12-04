@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { writeFileSync } from 'node:fs';
 import { cp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +13,7 @@ import type {
   UpdateResult,
 } from '@cyberismo/model';
 import type { ChangeSets } from '../../../src/api/changesets/change-sets.js';
+import { Cards } from '../../../src/api/cards.js';
 import {
   localFolder,
   type LocalFolderOptions,
@@ -28,6 +30,7 @@ import { GitManager } from '../../../src/infra/git/git-manager.js';
 import { GitRepository } from '../../../src/infra/git/git-repository.js';
 import { GitSync } from '../../../src/infra/git/git-sync.js';
 import {
+  CardNotFoundError,
   ChangeSetBusyError,
   ChangeSetUnrecordedError,
 } from '../../../src/shared/exceptions/index.js';
@@ -385,7 +388,10 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
   it('asks about a card deleted here while the project added under it', async () => {
     const { cs, id, keys, changeSets, inProject } = await demo();
     await cs.cards.remove(keys.C);
-    await inProject((ws) => ws.cards.create(SINGLE, keys.D));
+    let added = '';
+    await inProject(async (ws) => {
+      [{ key: added }] = await ws.cards.create(SINGLE, keys.D);
+    });
 
     const [question] = stopped(await changeSets.update(id));
 
@@ -394,6 +400,8 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
       reason: 'changed-in-project',
       card: keys.C,
       choices: ['apply', 'skip'],
+      details: { subtree: { added: [added], removed: [] } },
+      message: `The project changed card "C" (${keys.C}) or a card under it`,
     });
   });
 
@@ -414,7 +422,9 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
         card: keys.A,
         ops: [{ op: create.ops[0].id, kind: 'cards.create' }],
         dependents: [{ op: edit.ops[0].id, kind: 'cards.edit' }],
-        details: { missing: { card: keys.A, title: 'A' } },
+        details: {
+          missing: { card: keys.A, title: 'A', removed: { sha: onto } },
+        },
         project: { commits: [{ sha: onto, author: 'Test' }] },
         choices: ['skip'],
         canApply: false,
@@ -449,6 +459,224 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
 
     expect(stopped(await changeSets.update(id))).toMatchObject([
       { id: `missing:card:${keys.D}`, choices: ['skip'] },
+    ]);
+  });
+
+  it('asks one question, skip only, about the changes to a card the project deleted', async () => {
+    const { cs, id, keys, changeSets, inProject, steps } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await cs.cards.editField(keys.A, NOTE, 'n');
+    await cs.cards.transition(keys.A, 'Start');
+    const ops = (await steps()).map((step) => step.ops[0].id);
+    const onto = await inProject((ws) => ws.cards.remove(keys.A));
+
+    const questions = stopped(await changeSets.update(id));
+
+    expect(questions).toHaveLength(1);
+    const [question] = questions;
+    expect(question).toMatchObject({
+      id: `missing:card:${keys.A}`,
+      reason: 'missing',
+      card: keys.A,
+      choices: ['skip'],
+      canApply: false,
+      details: {
+        missing: {
+          card: keys.A,
+          title: 'A',
+          removed: { sha: onto, author: 'Test' },
+        },
+      },
+    });
+    expect(
+      [...question.ops, ...question.dependents].map((op) => op.op),
+    ).toEqual(ops);
+    expect(question.message).toBe(
+      `Card "A" (${keys.A}) no longer exists in the project`,
+    );
+
+    expect(
+      await changeSets.update(id, { decisions: { [question.id]: 'skip' } }),
+    ).toMatchObject({ status: 'updated', counts: { skipped: 3 } });
+  });
+
+  it('shows and tells what the project changed of labels, links and attachments', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await inProject((ws) =>
+      ws.cards.addAttachment(keys.A, 'a.txt', Buffer.from('Base')),
+    );
+    await changeSets.update(id);
+    await cs.cards.addLabel(keys.B, 'x');
+    await cs.cards.removeLabel(keys.B, 'x');
+    await cs.cards.addLink(keys.B, keys.D, RELATES);
+    await cs.cards.removeLink(keys.B, keys.D, RELATES);
+    await cs.cards.removeAttachment(keys.A, 'a.txt');
+    await inProject(async (ws) => {
+      await ws.cards.addLabel(keys.B, 'x');
+      await ws.cards.addLink(keys.B, keys.D, RELATES);
+      await ws.cards.removeAttachment(keys.A, 'a.txt');
+      await ws.cards.addAttachment(keys.A, 'a.txt', Buffer.from('Theirs'));
+    });
+
+    const questions = stopped(await changeSets.update(id));
+
+    expect(questions).toMatchObject([
+      {
+        id: `changed-in-project:card:${keys.B}:label:x`,
+        details: {
+          label: { name: 'x', base: false, mine: false, project: true },
+        },
+        message: `The project also added label "x" to card "B" (${keys.B})`,
+      },
+      {
+        id: `changed-in-project:link:${keys.B}|${RELATES}|${keys.D}|`,
+        details: {
+          link: {
+            from: keys.B,
+            linkType: RELATES,
+            to: keys.D,
+            base: false,
+            mine: false,
+            project: true,
+          },
+        },
+        message: `The project also added the link "relates" from card "B" (${keys.B}) to card "D" (${keys.D})`,
+      },
+      {
+        id: `changed-in-project:card:${keys.A}:attachment:a.txt`,
+        details: {
+          attachment: {
+            name: 'a.txt',
+            base: expect.any(String),
+            mine: null,
+            project: expect.any(String),
+          },
+        },
+        message: `The project also changed attachment "a.txt" of card "A" (${keys.A})`,
+      },
+    ]);
+    const { attachment } = questions[2].details;
+    expect(attachment!.base).not.toBe(attachment!.project);
+  });
+
+  it('shows and tells where the project moved a card the changeset moved', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.move(keys.B, keys.C);
+    await inProject((ws) => ws.cards.move(keys.B, keys.D));
+
+    const [question, ...others] = stopped(await changeSets.update(id));
+
+    expect(others).toEqual([]);
+    expect(question).toMatchObject({
+      id: `changed-in-project:card:${keys.B}:parent`,
+      details: {
+        parent: { base: {}, mine: { card: keys.C }, project: { card: keys.D } },
+      },
+      message: `The project also moved card "B" (${keys.B}) under card "D" (${keys.D})`,
+    });
+  });
+
+  it('shows and tells what the project changed of resources, templates and settings', async () => {
+    const { project, cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.editField(keys.A, OWNER, 'Ann');
+    await cs.cards.create(SINGLE);
+    await cs.settings.setName('Mine');
+    const cardType = join(project, '.cards/local/cardTypes/page.json');
+    await writeFile(
+      cardType,
+      JSON.stringify({
+        ...JSON.parse(await readFile(cardType, 'utf-8')),
+        displayName: 'Page',
+      }),
+    );
+    const templateCards = join(project, '.cards/local/templates/single/c');
+    const [templateCard] = (await readdir(templateCards)).filter(
+      (name) => !name.startsWith('.'),
+    );
+    await writeFile(
+      join(templateCards, templateCard, 'index.adoc'),
+      'Changed in the project\n',
+    );
+    await inProject((ws) => ws.settings.setName('Theirs'));
+
+    const questions = stopped(await changeSets.update(id));
+
+    expect(questions).toMatchObject([
+      {
+        id: 'changed-in-project:resource:demo/cardTypes/page',
+        details: {
+          resource: {
+            name: 'demo/cardTypes/page',
+            base: expect.any(String),
+            project: expect.any(String),
+          },
+        },
+        message: 'The project also changed card type "page"',
+      },
+      {
+        id: `changed-in-project:template:${SINGLE}:cards`,
+        details: { resource: { name: SINGLE, key: 'cards' } },
+        message: 'The project also changed the cards of template "single"',
+      },
+      {
+        id: 'changed-in-project:settings:name',
+        details: {
+          setting: { name: 'name', mine: 'Mine', project: 'Theirs' },
+        },
+        message: "The project also changed the project's name",
+      },
+    ]);
+    for (const question of questions) {
+      expect(question.message).not.toMatch(/resource:|template:|settings:/);
+    }
+  });
+
+  it('tells which card a change made again did not find, and who removed it', async () => {
+    const { cs, id, keys, changeSets, inProject, steps } = await demo();
+    await cs.cards.edit(keys.B, 'Mine\n');
+    const [step] = await steps();
+    const onto = await inProject((ws) => ws.cards.remove(keys.A));
+    // The edit fails on a card it does not name, as an action of it may
+    vi.spyOn(Cards.prototype, 'edit').mockRejectedValueOnce(
+      new CardNotFoundError(keys.A),
+    );
+
+    const [question, ...others] = stopped(await changeSets.update(id));
+
+    expect(others).toEqual([]);
+    expect(question).toMatchObject({
+      id: `missing:op:${step.ops[0].id}`,
+      reason: 'missing',
+      card: keys.B,
+      choices: ['skip'],
+      details: {
+        missing: {
+          card: keys.A,
+          title: 'A',
+          removed: { sha: onto, author: 'Test' },
+        },
+      },
+      project: { commits: [{ sha: onto }] },
+    });
+    expect(question.message).toBe(
+      `Edit content cannot be made again: Card "A" (${keys.A}) no longer exists in the project`,
+    );
+  });
+
+  it('names only the project commits that transitioned the card', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.editField(keys.A, NOTE, 'n');
+    await inProject((ws) => ws.cards.editField(keys.A, OWNER, 'Bob'));
+    const transitioned = await inProject((ws) =>
+      ws.cards.transition(keys.A, 'Start'),
+    );
+    await inProject((ws) => ws.cards.edit(keys.A, 'Theirs\n'));
+
+    const [question] = stopped(await changeSets.update(id));
+
+    expect(question).toMatchObject({ id: `transitioned:card:${keys.A}` });
+    expect(question.project.commits).toEqual([
+      { sha: transitioned, author: 'Test', at: expect.any(String) },
     ]);
   });
 
@@ -736,13 +964,24 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
       updating: true,
       progress: { step: 0, steps: 2 },
     });
-    expect(events[0]).toMatchObject({
+    // Told first when it has the changeset, then before each step
+    expect(events[0]).toEqual(
+      expect.objectContaining({
+        action: 'updating',
+        id,
+        progress: { step: 0, steps: 2 },
+      }),
+    );
+    expect(events[1]).toMatchObject({
       action: 'updating',
-      id,
       progress: {
         step: 0,
         steps: 2,
-        op: { kind: 'cards.edit', summary: 'Edit content' },
+        op: {
+          kind: 'cards.edit',
+          summary: 'Edit content',
+          card: { key: keys.A, title: 'A' },
+        },
       },
     });
     expect(events[events.length - 1]).toMatchObject({ action: 'updated' });
@@ -764,7 +1003,22 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
 
     expect((await changeSets.update(id)).status).toBe('updated');
 
-    expect(steps).toEqual([0, 3]);
+    // When it has the changeset, then at the first and the last steps
+    expect(steps).toEqual([0, 0, 3]);
+  });
+
+  it('tells that it updates also when it has no step to make again', async () => {
+    const { id, changeSets, inProject } = await demo();
+    await inProject((ws) => ws.settings.setName('Renamed'));
+    const events: ChangeSetLifecycleEvent[] = [];
+    changeSets.subscribe((event) => events.push(event));
+
+    expect((await changeSets.update(id)).status).toBe('updated');
+
+    expect(events.map((event) => [event.action, event.progress])).toEqual([
+      ['updating', { step: 0, steps: 0 }],
+      ['updated', undefined],
+    ]);
   });
 
   it('tells that it ended when it fails after telling how far it is', async () => {
@@ -782,8 +1036,50 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
 
     await expect(changeSets.update(id)).rejects.toThrow();
 
-    expect(actions).toEqual(['updating', 'stopped']);
+    expect(actions).toEqual(['updating', 'updating', 'stopped']);
   });
+
+  it.each([
+    ['before it makes the first step again', 0],
+    ['between two steps', 1],
+  ])(
+    'stops when a file is changed by hand %s, and keeps the change',
+    async (_when, step) => {
+      const { cs, id, keys, changeSets, inProject, state } = await demo();
+      await cs.cards.edit(keys.A, 'Mine\n');
+      await cs.cards.edit(keys.B, 'Mine\n');
+      await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+      const before = (await state()) as Record<string, unknown>;
+      const path = `cardRoot/${keys.C}/c/${keys.D}/index.adoc`;
+      const stop = changeSets.subscribe((event) => {
+        if (
+          event.action === 'updating' &&
+          event.progress?.step === step &&
+          (step === 0) === !event.progress.op
+        ) {
+          writeFileSync(join(cs.path, path), 'By hand\n');
+          stop();
+        }
+      });
+
+      await expect(changeSets.update(id)).rejects.toMatchObject({
+        code: 'changeset-unrecorded',
+        details: { dirty: true, files: [path], commits: [] },
+      });
+
+      expect(await readFile(join(cs.path, path), 'utf-8')).toBe('By hand\n');
+      const after = (await state()) as Record<string, unknown>;
+      expect({ ...after, dirty: '' }).toEqual({ ...before, dirty: '' });
+      expect(after.dirty).toBe(` M ${path}\n`);
+      expect(await changeSets.get(id)).toMatchObject({
+        updating: false,
+        unrecordedEdits: { dirty: true, files: [path] },
+      });
+      // Once it is dropped, the update goes on
+      await changeSets.dropUnrecorded(id);
+      expect((await changeSets.update(id)).status).toBe('updated');
+    },
+  );
 
   it('includes writes made while questions are open', async () => {
     const { cs, id, keys, changeSets, inProject } = await demo();

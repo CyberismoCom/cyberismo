@@ -26,7 +26,6 @@ import {
   CARD_CONTENT_FILE,
   CARD_METADATA_FILE,
 } from '../../state/cards/card-tree-scan.js';
-import { overlappingChanges } from './content-overlap.js';
 import { closure, Dependencies, hasEffects } from './dependencies.js';
 import { describeOp, opSummary } from './describe.js';
 import {
@@ -35,7 +34,15 @@ import {
   parseLinkSlot,
   parseResourceSlot,
   parseTemplateSlot,
+  resourceSlot,
 } from './slot-ids.js';
+import {
+  loadSlotTitles,
+  resourceText,
+  slotDetails,
+  slotMessage,
+  type SlotSides,
+} from './slot-questions.js';
 import { slotCards, type SlotReader } from './slots.js';
 
 /** What a rebuild does with one op. */
@@ -58,6 +65,15 @@ export interface Failure {
   message: string;
   /** The transition the op made, for a refused transition. */
   transition?: { name: string; from: string; to: string };
+  /** What the op did not find: a card, an attachment of it, a resource. */
+  missing?: Missing;
+}
+
+/** What a replayed op did not find. */
+export interface Missing {
+  card?: string;
+  attachment?: string;
+  resource?: string;
 }
 
 /** What a classification works from. */
@@ -131,9 +147,13 @@ function stateName(value: SlotValue): string | null {
   return value === null ? null : value.slice(0, value.lastIndexOf('@'));
 }
 
-// A slot value of canonical JSON, as JSON.
-function jsonOf(value: SlotValue): JsonValue {
-  return value === null ? null : (JSON.parse(value) as JsonValue);
+// The slot value of a card's state, from its metadata as JSON text.
+function stateOf(text: string | null): SlotValue {
+  if (text === null) {
+    return null;
+  }
+  const metadata = JSON.parse(text) as Record<string, JsonValue>;
+  return `${metadata.workflowState}@${metadata.lastTransitioned ?? ''}`;
 }
 
 /**
@@ -165,6 +185,11 @@ export class Classifier {
   private readonly failedOps = new Map<string, Failure>();
   private readonly failedSteps = new Map<string, Failure>();
   private undo: (() => void)[] = [];
+  // Ops made again, as if 'apply' or as recorded, in steps that succeeded:
+  // 'apply' is offered only for questions whose ops all were.
+  private readonly ran = new Set<string>();
+  // What the classification of the last step made again.
+  private running: string[] = [];
   /** The answers this round used, by question id. */
   public readonly used: Record<QuestionId, Decision> = {};
 
@@ -207,17 +232,26 @@ export class Classifier {
         );
       }
     }
+    this.running = [...statuses]
+      .filter(([, status]) => status.kind === 'run' || status.kind === 'probe')
+      .map(([id]) => id);
     return statuses;
   }
 
-  /** Keeps what the classification of the last step found. */
+  /**
+   * Keeps what the classification of the last step found: the step was
+   * made with the ops it said to make.
+   */
   public commit(): void {
+    for (const id of this.running) this.ran.add(id);
+    this.running = [];
     this.undo = [];
   }
 
   /** Forgets what the classification of the last step found. */
   public rollback(): void {
     for (const undo of this.undo.reverse()) undo();
+    this.running = [];
     this.undo = [];
   }
 
@@ -292,28 +326,37 @@ export class Classifier {
         : { kind: 'hold' };
     }
 
-    const questions: Question[] = [];
+    // The cards the op needs, or is made on, that the project deleted. Such
+    // an op can only be skipped: the questions about the state or the
+    // content of a card that is gone are not asked.
+    const gone = new Set<string>();
     for (const slot of op.reads) {
       const card = parseCardSlot(slot);
-      if (
-        card?.part === 'exists' &&
-        base.has(card.key) &&
-        !onto.has(card.key)
-      ) {
-        questions.push(
-          this.question({
-            id: `missing:card:${card.key}`,
-            reason: 'missing',
-            card: card.key,
-            slot,
-            value: null,
-          }),
-        );
-      }
+      if (card?.part === 'exists') gone.add(card.key);
     }
-    if (questions.length === 0 && this.converges(op)) {
+    for (const key of op.cards) gone.add(key);
+    const missing = [...gone]
+      .filter((key) => base.has(key) && !onto.has(key))
+      .map((key) =>
+        this.question({
+          id: `missing:card:${key}`,
+          reason: 'missing',
+          card: key,
+          slot: cardSlot(key, 'exists'),
+          value: null,
+        }),
+      );
+    if (missing.length > 0) {
+      for (const question of missing) this.addOp(question, placed);
+      this.poison(op, op.id);
+      return missing.some((question) => this.decide(question) === 'skip')
+        ? { kind: 'skip', why: 'chosen' }
+        : { kind: 'hold' };
+    }
+    if (this.converges(op)) {
       return { kind: 'converged' };
     }
+    const questions: Question[] = [];
     for (const key of op.cards) {
       const slot = cardSlot(key, 'state');
       if (base.has(key) && this.changed(slot)) {
@@ -363,15 +406,6 @@ export class Classifier {
     }
     if (answers.every((answer) => answer === 'apply')) {
       return { kind: 'run', applied: true };
-    }
-    if (
-      questions.some(
-        (question, at) =>
-          question.reason === 'missing' && answers[at] === undefined,
-      )
-    ) {
-      this.poison(op, op.id);
-      return { kind: 'hold' };
     }
     return { kind: 'probe' };
   }
@@ -483,10 +517,29 @@ export class Classifier {
     return questions;
   }
 
-  private titleOf = (cardKey: string): string | undefined =>
+  /** Title of a card: in the changeset, else in the project or at the base. */
+  public titleOf = (cardKey: string): string | undefined =>
     this.input.head.titleOf(cardKey) ??
     this.input.onto.titleOf(cardKey) ??
     this.input.base.titleOf(cardKey);
+
+  // A card for the user, with its title where known.
+  private cardText = (key: string): string => {
+    const title = this.titleOf(key);
+    return `card ${title ? `"${title}" (${key})` : key}`;
+  };
+
+  // The slots at the base, in the changeset and in the project.
+  private sides(history: GitHistory): SlotSides {
+    const { base, onto, head } = this.input;
+    return {
+      base,
+      mine: head,
+      project: onto,
+      history,
+      cardText: this.cardText,
+    };
+  }
 
   private async stopQuestion(
     question: Question,
@@ -508,11 +561,24 @@ export class Classifier {
       question.ops
         .map(({ op }) => this.refused.get(op.id))
         .find((each) => each !== undefined);
+    // Apply is offered only when every op it covers was made as if it were
+    // answered so, and nothing refused it
     const canApply =
       choicesOf(question.reason).includes('apply') &&
-      !question.ops.some(({ op }) => this.refused.has(op.id));
+      question.ops.every(
+        ({ op }) => this.ran.has(op.id) && !this.refused.has(op.id),
+      );
     const slot = question.slot;
-    const details = await this.details(question, history, refusal);
+    const missing = this.missingOf(question);
+    if (missing?.card) {
+      // The titles of the cards that a step did not find
+      await base.load([], [missing.card]);
+    }
+    const commits =
+      slot !== undefined
+        ? await this.commitsOf(slot, projectLog, history)
+        : missing && (await this.removalsOf(missing, projectLog));
+    const details = await this.details(question, history, refusal, commits);
     const first = question.ops[0];
     return {
       id: question.id,
@@ -528,9 +594,7 @@ export class Classifier {
       project: {
         before: slot === undefined ? null : base.value(slot),
         after: slot === undefined ? null : onto.value(slot),
-        ...(slot !== undefined && {
-          commits: this.commitsOf(slot, projectLog),
-        }),
+        ...(commits !== undefined && { commits }),
       },
       ...(slot !== undefined && { mine: head.value(slot) }),
       details,
@@ -538,8 +602,20 @@ export class Classifier {
       canApply,
       ...(refusal && { refusedBy: refusal.message }),
       position: { step: first.stepIndex + 1, steps: steps.length },
-      message: this.messageOf(question, refusal),
+      message: this.messageOf(question, history, refusal),
     };
+  }
+
+  // What a question is about that the project no longer has: a card that
+  // it deleted, or what a step did not find when it was made again.
+  private missingOf(question: Question): Missing | undefined {
+    if (question.reason !== 'missing') {
+      return undefined;
+    }
+    if (question.failure) {
+      return question.failure.missing;
+    }
+    return question.card !== undefined ? { card: question.card } : undefined;
   }
 
   // What the dialog shows for a question's reason.
@@ -547,6 +623,7 @@ export class Classifier {
     question: Question,
     history: GitHistory,
     refusal: Failure | undefined,
+    commits: ProjectCommit[] | undefined,
   ): Promise<StopDetails> {
     const { base, onto, head } = this.input;
     const details: StopDetails = {};
@@ -558,32 +635,22 @@ export class Classifier {
         project: stateName(onto.value(slot)),
       };
     }
-    if (question.reason === 'missing' && question.card) {
-      const title = base.titleOf(question.card);
+    const missing = this.missingOf(question);
+    if (missing) {
+      const title = missing.card && base.titleOf(missing.card);
+      // The newest commit that changed it: the one that removed it, when
+      // the project did
+      const [removed] = commits ?? [];
       details.missing = {
-        card: question.card,
-        ...(title !== undefined && { title }),
+        ...missing,
+        ...(title && { title }),
+        ...(removed && { removed }),
       };
     }
-    const part = slot && parseCardSlot(slot)?.part;
-    if (question.reason === 'changed-in-project' && slot && part) {
-      if (part.startsWith('field:')) {
-        details.field = {
-          name: part.slice('field:'.length),
-          base: jsonOf(base.value(slot)),
-          mine: jsonOf(head.value(slot)),
-          project: jsonOf(onto.value(slot)),
-        };
-      } else if (part === 'content') {
-        const content = await contentOverlap(history, {
-          base: base.value(slot),
-          mine: head.value(slot),
-          project: onto.value(slot),
-        });
-        if (content) {
-          details.content = content;
-        }
-      }
+    if (question.reason === 'changed-in-project' && slot) {
+      const sides = this.sides(history);
+      await loadSlotTitles(slot, sides);
+      Object.assign(details, await slotDetails(slot, sides));
     }
     if (refusal?.transition) {
       details.transition = refusal.transition;
@@ -591,21 +658,81 @@ export class Classifier {
     return details;
   }
 
-  // The project commits after the base that changed the file of a slot,
-  // newest first.
-  private commitsOf(slot: SlotId, projectLog: CommitInfo[]): ProjectCommit[] {
+  // The project commits after the base that changed a slot, newest first:
+  // those that changed its files, and of a card's state, only those that
+  // changed the state.
+  private async commitsOf(
+    slot: SlotId,
+    projectLog: CommitInfo[],
+    history: GitHistory,
+  ): Promise<ProjectCommit[]> {
     const paths = this.pathsOf(slot);
-    return projectLog
-      .filter((commit) =>
-        commit.files.some((file) =>
-          paths.some((path) => file === path || file.startsWith(`${path}/`)),
-        ),
-      )
-      .map((commit) => ({
-        sha: commit.hash,
-        author: commit.author.name,
-        at: commit.date,
-      }));
+    let commits = touching(projectLog, paths);
+    const card = parseCardSlot(slot);
+    if (card?.part === 'state') {
+      commits = await this.transitions(card.key, commits, history);
+    }
+    return commits.map(projectCommit);
+  }
+
+  // The project commits that removed what a step did not find, newest
+  // first; none when the project still has it.
+  private async removalsOf(
+    missing: Missing,
+    projectLog: CommitInfo[],
+  ): Promise<ProjectCommit[]> {
+    const { onto } = this.input;
+    const slot =
+      missing.card !== undefined
+        ? cardSlot(
+            missing.card,
+            missing.attachment !== undefined
+              ? `attachment:${missing.attachment}`
+              : 'exists',
+          )
+        : missing.resource !== undefined
+          ? resourceSlot(missing.resource)
+          : undefined;
+    if (slot === undefined) {
+      return [];
+    }
+    const gone =
+      missing.attachment === undefined && missing.card !== undefined
+        ? !onto.has(missing.card)
+        : onto.value(slot) === null;
+    return gone
+      ? touching(projectLog, this.pathsOf(slot)).map(projectCommit)
+      : [];
+  }
+
+  // The commits, of those given, that changed the workflow state of a
+  // card: its metadata differs in state from that of the commit before.
+  private async transitions(
+    key: string,
+    commits: CommitInfo[],
+    history: GitHistory,
+  ): Promise<CommitInfo[]> {
+    const { base, onto } = this.input;
+    const files = [
+      ...new Set(
+        [base.folderOf(key), onto.folderOf(key)]
+          .filter((folder): folder is string => folder !== undefined)
+          .map((folder) => `${folder}/${CARD_METADATA_FILE}`),
+      ),
+    ];
+    const reads = commits.flatMap((commit) =>
+      [commit.hash, `${commit.hash}^`].flatMap((ref) =>
+        files.map((path) => ({ ref, path })),
+      ),
+    );
+    const texts = await history.readFiles(reads);
+    // The state at a commit, from the first of the files it has
+    const stateAt = (at: number) =>
+      stateOf(texts.slice(at, at + files.length).find((text) => text) ?? null);
+    return commits.filter((_commit, index) => {
+      const at = index * 2 * files.length;
+      return stateAt(at) !== stateAt(at + files.length);
+    });
   }
 
   // The files and folders of the project that hold a slot.
@@ -644,62 +771,59 @@ export class Classifier {
     return slot.startsWith('settings:') ? [CONFIGURATION_FILE] : [];
   }
 
-  private messageOf(question: Question, refusal?: Failure): string {
-    const card = question.card;
-    const cardText = card
-      ? `card ${this.titleOf(card) ? `"${this.titleOf(card)}" (${card})` : card}`
-      : '';
+  private messageOf(
+    question: Question,
+    history: GitHistory,
+    refusal?: Failure,
+  ): string {
     const { base, onto } = this.input;
     const first = question.ops[0];
     switch (question.reason) {
       case 'transitioned': {
         const slot = question.slot!;
-        return `The project moved ${cardText} from ${stateName(base.value(slot))} to ${stateName(onto.value(slot))} after the changeset started`;
+        const from = stateName(base.value(slot));
+        const to = stateName(onto.value(slot));
+        const card = this.cardText(question.card!);
+        return from && to && from !== to
+          ? `The project moved ${card} from ${from} to ${to} after the changeset started`
+          : `The project transitioned ${card} after the changeset started`;
       }
-      case 'changed-in-project': {
-        const part = question.slot && parseCardSlot(question.slot)?.part;
-        if (part?.startsWith('field:')) {
-          return `The project also changed ${part.slice('field:'.length)} of ${cardText}`;
+      case 'changed-in-project':
+        return slotMessage(question.slot!, this.sides(history));
+      case 'missing': {
+        const missing = this.missingOf(question);
+        if (!missing) {
+          break;
         }
-        if (part === 'content') {
-          return `The project also changed the content of ${cardText}`;
-        }
-        if (part === 'subtree') {
-          return `The project changed ${cardText} or a card under it`;
-        }
-        return `The project also changed ${question.slot}`;
+        const what =
+          missing.card !== undefined
+            ? missing.attachment !== undefined
+              ? `attachment "${missing.attachment}" of ${this.cardText(missing.card)}`
+              : this.cardText(missing.card)
+            : resourceText(missing.resource!);
+        const text = `${what.charAt(0).toUpperCase()}${what.slice(1)} no longer exists in the project`;
+        return question.failure
+          ? `${describeOp(first.op, this.titleOf)} cannot be made again: ${text}`
+          : text;
       }
-      case 'missing':
-        return `${cardText.charAt(0).toUpperCase()}${cardText.slice(1)} no longer exists in the project`;
-      default:
-        if (question.id.startsWith('not-allowed:step:')) {
-          return `The changes of "${first.step.message}" cannot be made again: ${refusal?.message}`;
-        }
-        return `${describeOp(first.op, this.titleOf)} cannot be made again: ${refusal?.message}`;
     }
+    if (question.id.startsWith('not-allowed:step:')) {
+      return `The changes of "${first.step.message}" cannot be made again: ${refusal?.message}`;
+    }
+    return `${describeOp(first.op, this.titleOf)} cannot be made again: ${refusal?.message}`;
   }
 }
 
-// The parts of a card's content that both sides changed.
-async function contentOverlap(
-  history: GitHistory,
-  oids: { base: SlotValue; mine: SlotValue; project: SlotValue },
-) {
-  const { base, mine, project } = oids;
-  if (base === null || mine === null || project === null) {
-    return undefined;
-  }
-  const text = async (oid: string) =>
-    (await history.readBlob(oid)).toString('utf-8');
-  return overlappingChanges(
-    {
-      base: await text(base),
-      mine: await text(mine),
-      project: await text(project),
-    },
-    {
-      mine: await history.diffHunks(base, mine),
-      project: await history.diffHunks(base, project),
-    },
+// The project commits of a log that changed any of the files or folders.
+function touching(log: CommitInfo[], paths: string[]): CommitInfo[] {
+  return log.filter((commit) =>
+    commit.files.some((file) =>
+      paths.some((path) => file === path || file.startsWith(`${path}/`)),
+    ),
   );
+}
+
+// A commit as a question shows it.
+function projectCommit(commit: CommitInfo): ProjectCommit {
+  return { sha: commit.hash, author: commit.author.name, at: commit.date };
 }

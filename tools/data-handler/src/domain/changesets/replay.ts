@@ -19,6 +19,7 @@ import {
   ResourceNotFoundError,
 } from '../../shared/exceptions/index.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
+import type { Missing } from './classify.js';
 
 // Errors a replayed op may fail with that a user can answer by skipping
 // the op: the rules, the cards or the keys are not what they were. A logic
@@ -50,6 +51,29 @@ export function failureReason(error: unknown): StopReason | undefined {
     return failureReason(error.cause);
   }
   return REASONS.find(([type]) => error instanceof type)?.[1];
+}
+
+/**
+ * What an op that a rebuild made again did not find, from what it threw:
+ * a card, an attachment of a card, or a resource.
+ * @param error What the op threw.
+ * @returns undefined when the error names nothing missing.
+ */
+export function missingOf(error: unknown): Missing | undefined {
+  if (error instanceof ActionFailedError) {
+    return missingOf(error.cause);
+  }
+  if (error instanceof AttachmentNotFoundError) {
+    return { card: error.cardKey, attachment: error.fileName };
+  }
+  if (error instanceof CardNotFoundError) {
+    const cardKey = error.details?.cardKey;
+    return typeof cardKey === 'string' ? { card: cardKey } : undefined;
+  }
+  if (error instanceof ResourceNotFoundError) {
+    return { resource: error.resourceName };
+  }
+  return undefined;
 }
 
 /**

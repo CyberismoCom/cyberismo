@@ -30,6 +30,7 @@ import type {
 } from '../../infra/changesets/store.js';
 import type { GitHistory } from '../../infra/git/git-history.js';
 import {
+  AttachmentNotFoundError,
   CardRevertError,
   CardUnchangedError,
   ReviewStaleError,
@@ -269,6 +270,31 @@ export class ChangeSetReview {
       ...(await cardSnapshots(history, { before, after }, key)),
       history: cardHistory(change, events, mark, await this.rebuilds(record)),
     };
+  }
+
+  /**
+   * Bytes of an attachment of a changed card, by its object id, as the card
+   * diff gives it: at the base or at the head.
+   * @throws CardUnchangedError if the changeset does not change the card.
+   * @throws AttachmentNotFoundError if the card diff has no attachment with
+   *   that object id.
+   */
+  public async attachment(
+    record: ChangeSetRecord,
+    key: string,
+    oid: string,
+  ): Promise<Buffer> {
+    const list = await this.list(record);
+    this.changeOf(record, list, key);
+    const { history } = this.context;
+    for (const ref of [list.base, list.head]) {
+      const reader = await SlotReader.at(history, ref);
+      const attachments = reader.card(key)?.attachments ?? new Map();
+      if ([...attachments.values()].includes(oid)) {
+        return history.readBlob(oid);
+      }
+    }
+    throw new AttachmentNotFoundError(key, oid);
   }
 
   // The rebuilds of a changeset that are known: its last update, and its

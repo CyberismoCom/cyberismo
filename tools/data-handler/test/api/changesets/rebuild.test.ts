@@ -11,7 +11,6 @@ import {
   rebuild,
   type RebuildOptions,
 } from '../../../src/api/changesets/rebuild.js';
-import { Workspace } from '../../../src/api/workspace.js';
 import { GitHistory } from '../../../src/infra/git/git-history.js';
 import { GitManager } from '../../../src/infra/git/git-manager.js';
 import { GitRepository } from '../../../src/infra/git/git-repository.js';
@@ -325,14 +324,15 @@ describe('rebuild', { timeout: 60_000 }, () => {
 
   it('refuses writes while it runs, as busy with it', async () => {
     const opened = await open();
-    const replaying = vi.spyOn(Workspace, 'replaying');
+    const original = GitManager.prototype.checkoutDetached;
+    const detached = vi.spyOn(GitManager.prototype, 'checkoutDetached');
     let refused: Promise<unknown> | undefined;
-    replaying.mockImplementation((...args) => {
+    detached.mockImplementation(function (this: GitManager, ref: string) {
       refused ??= opened.ws.cards.edit(opened.A, 'Written meanwhile');
       // Not caught here, so that the refusal is checked below.
       refused.catch(() => {});
-      replaying.mockRestore();
-      return Workspace.replaying(...args);
+      detached.mockRestore();
+      return original.call(this, ref);
     });
 
     expect(await rebuildOf(opened, { mode: 'update' })).toMatchObject({
