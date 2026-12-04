@@ -46,8 +46,9 @@ export class ChangeSets {
   }
 
   /**
-   * Starts a changeset from the project as it is now. Changes in the
-   * project that are not committed are committed first, as the system.
+   * Starts a changeset from the project's last commit. When the project
+   * does not commit its writes, its changes that are not committed are
+   * committed first, as the system.
    * @param title What the changeset is for.
    * @param options.activate Also make it the one the actor works in.
    * @throws DHValidationError if the title is empty.

@@ -248,9 +248,9 @@ export class ChangeSetManager {
   }
 
   /**
-   * Starts a changeset from the project as it is now. Changes in the
-   * project that are not committed are committed first, as the system, so
-   * that the changeset starts from them.
+   * Starts a changeset from the project's last commit. When the project
+   * does not commit its writes, its changes that are not committed are
+   * committed first, as the system, so that the changeset starts from them.
    * @param actor Who starts it; its owner.
    * @param title What it is for.
    * @param activate Also make it the one `actor` works in.
@@ -550,8 +550,13 @@ export class ChangeSetManager {
   }
 
   // Commits what the project has that is not committed, as the system, in
-  // a write of the project, so that no write of it runs meanwhile.
+  // a write of the project, so that no write of it runs meanwhile. A
+  // project that commits its writes has nothing of its own uncommitted:
+  // what is there was edited by hand, and is left to whoever edited it.
   private async commitProjectChanges() {
+    if (this.main.autocommits) {
+      return;
+    }
     const message = 'Commit changes made in the project';
     await runWithCommitContext({ message }, () =>
       this.main.lock.write(SYSTEM_FRAME, async () => {

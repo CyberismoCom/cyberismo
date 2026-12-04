@@ -855,6 +855,11 @@ export class Checkout {
     return this.gitManager;
   }
 
+  /** Whether each write is committed when it ends. @internal */
+  public get autocommits(): boolean {
+    return Boolean(this.options.autocommit);
+  }
+
   /**
    * Initialize git repo for autocommit mode. No-op if autocommit is disabled.
    */

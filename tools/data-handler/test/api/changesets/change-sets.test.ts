@@ -238,6 +238,36 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     await expect(changeSets.start('  ')).rejects.toThrow(DHValidationError);
   });
 
+  it('starts from the last commit of a project that commits its writes, leaving hand edits alone', async () => {
+    const { root, keys } = await folder({
+      prefix: 'demo',
+      git: true,
+      ...PROJECT,
+    });
+    const project = join(root, 'demo');
+    const [key] = keys.demo;
+    const { directory } = await localFolder(root, {
+      autocommit: true,
+      changeSets: { dir: await worktreeFolder() },
+    });
+    const head = await new GitHistory(project).headCommit();
+    const file = join(project, 'cardRoot', key, 'index.adoc');
+    const original = await readFile(file, 'utf-8');
+    await writeFile(file, 'Edited outside the app');
+
+    const info = await (await directory.changeSets!('demo', ann))!.start(
+      'From HEAD',
+    );
+
+    expect(info.base).toBe(head);
+    expect(await new GitHistory(project).headCommit()).toBe(head);
+    expect(await git(project, 'status', '--porcelain')).toBe(
+      ` M cardRoot/${key}/index.adoc\n`,
+    );
+    expect(await readFile(file, 'utf-8')).toBe('Edited outside the app');
+    expect(await contentOf(directory, key, info.id)).toBe(original);
+  });
+
   it('works in a changeset apart from the project', async () => {
     const { project, key, directory, changeSets } = await demo();
     const { id } = await changeSets.start('Apart');
