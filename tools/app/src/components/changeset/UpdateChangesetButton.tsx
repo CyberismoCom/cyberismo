@@ -38,7 +38,8 @@ export function UpdateChangesetButton({
     <Button
       size="sm"
       variant={behind ? 'solid' : 'outlined'}
-      startDecorator={<SyncIcon />}
+      // A 20px icon keeps the outlined button 32px high, with its border.
+      startDecorator={<SyncIcon fontSize="small" />}
       disabled={blocked || changeSet.updating || following}
       data-cy="updateChangesetButton"
       onClick={() =>

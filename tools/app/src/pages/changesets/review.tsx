@@ -43,6 +43,7 @@ import {
   nextToReview,
   reviewItemId,
   reviewSections,
+  reviewedFields,
   type ReviewItem,
 } from '@/lib/changeReview';
 
@@ -159,7 +160,7 @@ export default function ReviewPage() {
         ...(change.contentChanged
           ? [t('changeset.reviewPage.part.content')]
           : []),
-        ...change.fields.map((field) =>
+        ...reviewedFields(change.fields).map((field) =>
           fieldLabel(field.name).toLocaleLowerCase(),
         ),
         ...(change.links.added.length + change.links.removed.length > 0
@@ -301,7 +302,9 @@ export default function ReviewPage() {
 
   return (
     <TwoColumnLayout
-      leftPanelDefaultSize="288px"
+      // With the 2px resize handle after it, the sidebar takes 288px, and
+      // the main column starts 24px after it.
+      leftPanelDefaultSize="286px"
       leftPanelMinSize="240px"
       leftPanelMaxSize="40%"
       leftPanel={

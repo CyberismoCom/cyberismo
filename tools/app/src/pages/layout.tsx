@@ -37,6 +37,7 @@ import { PROJECT_NOT_FOUND_ROUTE_ID, type ResourceName } from '@/lib/constants';
 import { useCallback, useEffect, useState } from 'react';
 import { deriveLastPath, setLastPathForPrefix } from '@/lib/slices/project';
 import { useChangeSet } from '@/lib/api/changesets';
+import { useCreatesCards } from '@/lib/hooks/changeset';
 import { pageOfPath } from '@/lib/changesetScope';
 import { ChangeSetUnavailable } from '@/components/changeset/ChangeSetUnavailable';
 import { UpdateChangesetModal } from '@/components/modals/UpdateChangesetModal';
@@ -55,6 +56,7 @@ export default function Layout() {
   useNavigationGuard();
 
   const inCards = useIsInCards();
+  const createsCards = useCreatesCards();
   const canEdit = useHasMinRole(UserRole.Editor);
   const isAdmin = useHasMinRole(UserRole.Admin);
   const { templateResource, parentCardKey } =
@@ -127,7 +129,7 @@ export default function Layout() {
         <StaleConnectionBanner />
         <AppToolbar
           onCreate={(resourceType) => {
-            if (inCards) {
+            if (createsCards) {
               if (!canEdit) return;
               openModal('card')();
             } else {

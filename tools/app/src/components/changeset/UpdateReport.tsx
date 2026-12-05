@@ -51,7 +51,8 @@ export function UpdateReport({
       <DialogTitle id="update-report-title" component="h2">
         {t(`${REPORT}.title`)}
       </DialogTitle>
-      <Divider />
+      {/* Full width, as when it is a child of the dialog itself. */}
+      <Divider inset="context" />
       <DialogContent sx={{ gap: 2 }} data-cy="updateReport">
         <Typography level="body-md" textColor="text.secondary">
           {t(`${REPORT}.intro`)}

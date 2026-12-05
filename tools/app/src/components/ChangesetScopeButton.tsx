@@ -200,19 +200,37 @@ export function ChangesetScopeButton() {
               sx={{ display: { xs: 'none', sm: 'inline-block' } }}
             />
           }
-          sx={{
+          sx={(theme) => ({
             ml: { xs: 1.5, sm: 3 },
+            // On a narrow bar, the buttons after it never touch it.
+            mr: { xs: 1, sm: 0 },
             minWidth: 0,
             maxWidth: { xs: 150, sm: 420 },
             flexShrink: 1,
             whiteSpace: 'nowrap',
-            ...(!inChangeSet && {
-              color: 'common.white',
-              '&:hover, &:active, &[aria-expanded="true"]': {
-                bgcolor: BAR_TINT,
-              },
-            }),
-          }}
+            ...(inChangeSet
+              ? {
+                  // The dark scheme makes primary 600 and 700 light, which
+                  // Joy takes for the soft hover and active fills: the
+                  // title would not show on them. The tint of the bar over
+                  // the soft fill marks the hover instead.
+                  [theme.getColorSchemeSelector('dark')]: {
+                    '&:hover, &:active, &[aria-expanded="true"]': {
+                      bgcolor: 'primary.softBg',
+                      backgroundImage: `linear-gradient(${BAR_TINT}, ${BAR_TINT})`,
+                    },
+                  },
+                }
+              : {
+                  color: 'common.white',
+                  '&:hover, &:active, &[aria-expanded="true"]': {
+                    bgcolor: BAR_TINT,
+                    // Joy darkens the text of a plain neutral button on
+                    // hover, which the dark bar would hide.
+                    color: 'common.white',
+                  },
+                }),
+          })}
         >
           {inChangeSet ? (
             <Box

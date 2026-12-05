@@ -237,7 +237,7 @@ export function ChangeList({
           else options.current.delete(item.id);
         }}
         onClick={() => select(item.id)}
-        sx={{
+        sx={(theme) => ({
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
@@ -253,12 +253,19 @@ export function ChangeList({
           '&:hover': {
             bgcolor: selected ? 'neutral.softActiveBg' : 'neutral.plainHoverBg',
           },
+          // The soft active fill of the dark scheme is too light for the
+          // tertiary text and the marks of the row.
+          ...(selected && {
+            [theme.getColorSchemeSelector('dark')]: {
+              '&, &:hover': { bgcolor: 'neutral.softHoverBg' },
+            },
+          }),
           '&:focus-visible': {
             outline: '2px solid',
             outlineColor: 'focusVisible',
             outlineOffset: '-2px',
           },
-        }}
+        })}
       >
         <Stack direction="row" alignItems="center" gap={0.75}>
           <StatusIcon icon={Icon} color="text.icon" />
@@ -267,7 +274,8 @@ export function ChangeList({
             fontWeight="md"
             textColor="text.primary"
             noWrap
-            sx={{ flex: 1, minWidth: 0 }}
+            // A title line of 20px makes the row 52px high.
+            sx={{ flex: 1, minWidth: 0, lineHeight: 'sm' }}
           >
             {title}
           </Typography>
@@ -381,7 +389,8 @@ export function ChangeList({
               }
               aria-label={t('changeset.reviewPage.filter.label')}
               data-cy="reviewFilter"
-              sx={{ flex: 1, minWidth: 0, fontWeight: 'md' }}
+              // The filter keeps its count in full; the author gives way.
+              sx={{ flex: '1 0 auto', fontWeight: 'md' }}
             >
               {REVIEW_FILTERS.map((filter) => (
                 <Option key={filter} value={filter}>
@@ -399,7 +408,17 @@ export function ChangeList({
               }
               aria-label={t('changeset.reviewPage.authorLabel')}
               data-cy="authorFilter"
-              sx={{ fontWeight: 'md', maxWidth: '50%' }}
+              sx={{
+                flex: '0 1 auto',
+                minWidth: 0,
+                fontWeight: 'md',
+                '& .MuiSelect-button': {
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  display: 'block',
+                },
+              }}
             >
               <Option value="">{t('changeset.reviewPage.allAuthors')}</Option>
               {authors.map((author) => (
@@ -415,7 +434,7 @@ export function ChangeList({
             gap={1}
             sx={{ px: 2, pt: 1 }}
           >
-            <Typography level="body-xs" textColor="text.tertiary">
+            <Typography level="body-xs" textColor="text.tertiary" noWrap>
               {t('changeset.reviewPage.progress', {
                 reviewed: counts.reviewed,
                 count: counts.cards,
@@ -427,6 +446,7 @@ export function ChangeList({
                 type="button"
                 level="body-xs"
                 onClick={() => select(nextToReview())}
+                sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
               >
                 {t('changeset.reviewPage.nextToReview')}
               </JoyLink>

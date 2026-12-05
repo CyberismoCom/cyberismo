@@ -280,15 +280,35 @@ export function fieldValueText(value: JsonValue): string | null {
   return String(value);
 }
 
+// Fields that the app keeps itself and that change only with another
+// change: when the card was made, from which template, and when its
+// workflow state last changed.
+const BOOKKEEPING_FIELDS = new Set([
+  'createdAt',
+  'templateCardKey',
+  'lastTransitioned',
+]);
+
+/** The changed fields of a card that a review shows: not the bookkeeping. */
+export function reviewedFields<T extends { name: string }>(fields: T[]): T[] {
+  return fields.filter((field) => !BOOKKEEPING_FIELDS.has(field.name));
+}
+
 /** The last part of a field's name, such as `owner` of `base/fieldTypes/owner`. */
 export function shortFieldName(name: string): string {
   return name.split('/').pop() ?? name;
 }
 
+// The locale of the dates and times of changesets: in English, the day
+// before the month and the 24-hour clock, as in "3 Dec, 14:02".
+function dateLocale(language: string): string {
+  return language === 'en' ? 'en-GB' : language;
+}
+
 /** A day, such as "3 Dec", with the year when it is not this year. */
 export function formatDay(iso: string, language: string): string {
   const date = new Date(iso);
-  return new Intl.DateTimeFormat(language, {
+  return new Intl.DateTimeFormat(dateLocale(language), {
     day: 'numeric',
     month: 'short',
     ...(date.getFullYear() !== new Date().getFullYear() && {
@@ -299,7 +319,7 @@ export function formatDay(iso: string, language: string): string {
 
 /** A time of day, such as "14:02". */
 export function formatTime(iso: string, language: string): string {
-  return new Intl.DateTimeFormat(language, {
+  return new Intl.DateTimeFormat(dateLocale(language), {
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(iso));

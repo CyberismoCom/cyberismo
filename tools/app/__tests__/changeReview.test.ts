@@ -10,6 +10,8 @@ import {
   fieldValueText,
   filterCount,
   foldUnchanged,
+  formatDay,
+  formatTime,
   historyEntries,
   inFilter,
   lineCounts,
@@ -17,6 +19,7 @@ import {
   moveSelection,
   nextToReview,
   reviewSections,
+  reviewedFields,
 } from '@/lib/changeReview';
 import { ann, card, op } from './helpers/changes';
 
@@ -220,6 +223,30 @@ describe('field values', () => {
     expect(fieldValueText(['a', 'b'])).toBe('a, b');
     expect(fieldValueText(false)).toBe('false');
     expect(fieldValueText({ a: 1 })).toBe('{"a":1}');
+  });
+});
+
+describe('the fields a review shows', () => {
+  it('leaves out the fields that the app keeps itself', () => {
+    const fields = [
+      'title',
+      'createdAt',
+      'templateCardKey',
+      'lastTransitioned',
+      'workflowState',
+    ].map((name) => ({ name, before: null, after: 'x' }));
+    expect(reviewedFields(fields).map((field) => field.name)).toEqual([
+      'title',
+      'workflowState',
+    ]);
+  });
+});
+
+describe('dates of changesets', () => {
+  it('put the day before the month and use the 24-hour clock in English', () => {
+    const at = new Date(new Date().getFullYear(), 11, 3, 14, 2).toISOString();
+    expect(formatDay(at, 'en')).toBe('3 Dec');
+    expect(formatTime(at, 'en')).toBe('14:02');
   });
 });
 

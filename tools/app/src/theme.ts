@@ -56,6 +56,16 @@ const theme = extendTheme({
         }),
       },
     },
+    JoyDialogActions: {
+      styleOverrides: {
+        // Joy shrinks buttons in the actions of a dialog to the dialog's
+        // nested radius, as in a card.
+        root: ({ theme }) => ({
+          '--Button-radius': theme.vars.radius.sm,
+          '--IconButton-radius': theme.vars.radius.sm,
+        }),
+      },
+    },
     JoyAlert: {
       styleOverrides: {
         // Joy shrinks buttons in an alert to the alert's nested radius (3px).

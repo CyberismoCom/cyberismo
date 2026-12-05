@@ -37,7 +37,8 @@ function Lapsed({ text }: { text: string }) {
     <Typography
       level="body-xs"
       startDecorator={<HistoryIcon sx={{ fontSize: 14 }} />}
-      sx={{ color: 'warning.plainColor', mt: 0.25 }}
+      // A line of its own: in the text of an entry, Joy sets it inline.
+      sx={{ color: 'warning.plainColor', mt: 0.25, display: 'flex' }}
     >
       {text}
     </Typography>
@@ -61,8 +62,14 @@ export function ChangeHistory({
 }) {
   const { t } = useTranslation();
   const { dayTime } = useDateFormat();
+  // A line of its own: in the text of an entry, Joy sets it inline.
   const time = (iso: string) => (
-    <Typography level="body-xs" textColor="text.tertiary" component="div">
+    <Typography
+      level="body-xs"
+      textColor="text.tertiary"
+      component="div"
+      sx={{ display: 'block' }}
+    >
       {dayTime(iso)}
     </Typography>
   );
@@ -116,6 +123,7 @@ export function ChangeHistory({
                       level="body-xs"
                       textColor="text.tertiary"
                       component="div"
+                      sx={{ display: 'block' }}
                     >
                       {t('changeset.reviewPage.history.via', {
                         card: titleOf(op.via.card),

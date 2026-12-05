@@ -25,7 +25,7 @@ import {
   useConfigTemplateCreationContext,
 } from '@/lib/hooks';
 import { UserRole, useHasMinRole } from '@/lib/auth';
-import { useScopedPath } from '@/lib/hooks/changeset';
+import { useCreatesCards, useScopedPath } from '@/lib/hooks/changeset';
 import type { ResourceName } from '@/lib/constants';
 import { RESOURCES } from '@/lib/constants';
 import { ThemeModeToggle } from './ThemeModeToggle';
@@ -60,7 +60,10 @@ export function CreateButton({
         startDecorator={<AddIcon />}
         aria-label={t('toolbar.newCard')}
         sx={{
-          marginRight: 2,
+          // On a narrow bar, only the icon shows, in a square button.
+          mr: { xs: 1, sm: 2 },
+          px: { xs: 0, sm: 1.5 },
+          minWidth: { xs: 32, sm: 0 },
           '--Button-gap': { xs: 0, sm: '0.375rem' },
         }}
         onClick={() => onClick()}
@@ -123,9 +126,11 @@ export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
   const scoped = useScopedPath();
   const { t } = useTranslation();
   const inCards = useIsInCards();
+  const createsCards = useCreatesCards();
   const canEdit = useHasMinRole(UserRole.Editor);
   const isAdmin = useHasMinRole(UserRole.Admin);
-  const canCreate = inCards ? canEdit : isAdmin;
+  const canCreate = createsCards ? canEdit : isAdmin;
+  const menuButton = inCards && !!onMenuClick;
   useKeyboardShortcut(
     {
       key: 'c',
@@ -147,7 +152,7 @@ export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
         borderColor: 'divider',
       }}
     >
-      {inCards && onMenuClick && (
+      {menuButton && (
         <IconButton
           variant="plain"
           color="neutral"
@@ -159,7 +164,12 @@ export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
           <MenuIcon />
         </IconButton>
       )}
-      <Box marginLeft={2} height="19px">
+      <Box
+        height="19px"
+        // Next to the menu button, a narrow bar keeps its room for the
+        // scope button.
+        sx={{ ml: { xs: menuButton ? 1 : 2, sm: 2 } }}
+      >
         <Link to={scoped('/cards')}>
           <img
             src="/images/cyberismo.png"
@@ -176,7 +186,10 @@ export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
         <ThemeModeToggle />
       </Box>
       {canCreate && (
-        <CreateButton type={inCards ? 'Card' : 'Resource'} onClick={onCreate} />
+        <CreateButton
+          type={createsCards ? 'Card' : 'Resource'}
+          onClick={onCreate}
+        />
       )}
       <UserMenu />
     </Stack>

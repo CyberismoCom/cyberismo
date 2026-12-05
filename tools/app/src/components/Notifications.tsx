@@ -95,6 +95,8 @@ export function Notifications({ navigate }: NotificationsProps) {
                       href={href}
                       color="neutral"
                       textColor="inherit"
+                      // The size of the message, not Joy's body size.
+                      level="inherit"
                       underline="always"
                       onClick={(event) => {
                         // Modified clicks open the link the browser's way

@@ -40,6 +40,7 @@ import { getStateColor } from '@/lib/utils';
 import { Eyebrow } from '../Eyebrow';
 import { ActorMark } from './ActorMark';
 import { diffTableSx } from './diffTableSx';
+import { PROGRESS_TRACK_SX } from './progressTrackSx';
 import { FieldValue } from './FieldDiffTable';
 
 const STOP = 'changeset.update.stop';
@@ -550,10 +551,18 @@ export function UpdateStop({
   const { t } = useTranslation();
   const actorName = useActorName();
   const { parts } = useDateFormat();
-  const [change, ...covered] = question.ops;
+  const [change, ...later] = question.ops;
   const { step, steps } = question.position;
   const apply = applyChoice(question);
-  const dependents = groupDependents(question.dependents);
+  // When a card, its parent or a link target is missing, the later
+  // changes to the same card need it too: Skip names them with the
+  // changes that depend on this one, and counts them all.
+  const missing = question.reason === 'missing';
+  const skippedWith = missing
+    ? [...later, ...question.dependents]
+    : question.dependents;
+  const covered = missing ? [] : later;
+  const dependents = groupDependents(skippedWith);
   const groupText = (group: (typeof dependents)[number]) =>
     group.count > 1
       ? t(`${STOP}.dependentMany`, {
@@ -567,7 +576,8 @@ export function UpdateStop({
       <DialogTitle id="update-stop-title" component="h2">
         {t(`${STOP}.title`, { step, steps })}
       </DialogTitle>
-      <Divider />
+      {/* Full width, as when it is a child of the dialog itself. */}
+      <Divider inset="context" />
       <DialogContent sx={{ gap: 2 }} data-cy="updateStop">
         <Stack gap={0.5}>
           <Stack
@@ -588,6 +598,7 @@ export function UpdateStop({
             value={percentOf(step, steps)}
             thickness={6}
             aria-label={t(`${STOP}.paused`, { step, steps })}
+            sx={PROGRESS_TRACK_SX}
           />
         </Stack>
 
@@ -665,7 +676,7 @@ export function UpdateStop({
                   [theme.focus.selector]: theme.focus.default,
                 })}
               >
-                {t(`${STOP}.dependents`, { count: question.dependents.length })}
+                {t(`${STOP}.dependents`, { count: skippedWith.length })}
               </Box>
               <List
                 size="sm"
@@ -722,9 +733,9 @@ export function UpdateStop({
             disabled={busy}
             data-cy="skipChangeButton"
           >
-            {question.dependents.length > 0
+            {skippedWith.length > 0
               ? t(`${STOP}.skipWithDependents`, {
-                  count: question.dependents.length,
+                  count: skippedWith.length,
                 })
               : t(`${STOP}.skip`)}
           </Button>

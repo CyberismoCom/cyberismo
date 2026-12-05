@@ -162,6 +162,7 @@
       "changedInChangeset": "{{agent}}, an agent for {{person}}, changed this card in the changeset at {{time}}.",
       "mark": "Agent",
       "showChanges": "Show changes",
+      "undo": "Undo",
       "what": "{{summary}}."
     },
     "agentFor": "{{agent}}, agent for {{person}}",

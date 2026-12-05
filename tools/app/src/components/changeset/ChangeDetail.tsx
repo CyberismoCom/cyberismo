@@ -25,7 +25,7 @@ import type {
   LinkRef,
 } from '@cyberismo/model';
 import { changeSetApiPaths } from '@/lib/swr';
-import { lineCounts, noticeText } from '@/lib/changeReview';
+import { lineCounts, noticeText, reviewedFields } from '@/lib/changeReview';
 import { useDateFormat } from '@/lib/hooks/changeset';
 import { ChangeHistory } from './ChangeHistory';
 import { ContentDiff } from './ContentDiff';
@@ -185,7 +185,7 @@ export function CardChangeDetail({
           },
         ]
       : []),
-    ...shown.fields.map((field) => ({
+    ...reviewedFields(shown.fields).map((field) => ({
       ...field,
       label: fieldLabel(field.name),
     })),
@@ -205,10 +205,21 @@ export function CardChangeDetail({
     }) + (link.linkDescription ? ` (${link.linkDescription})` : '');
 
   return (
-    <Stack direction="row" gap={4} sx={{ pt: 2, pb: 3, minHeight: 0 }}>
+    // On a narrow page, the history goes under the detail.
+    <Stack
+      direction={{ xs: 'column', lg: 'row' }}
+      gap={4}
+      sx={{ pt: 2, pb: 3, minHeight: 0 }}
+    >
       <Stack gap={2} sx={{ flex: 1, minWidth: 0 }}>
-        <Stack direction="row" alignItems="flex-start" gap={1.5}>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Stack
+          direction="row"
+          alignItems="flex-start"
+          gap={1.5}
+          // The actions go under the heading when both do not fit.
+          flexWrap="wrap"
+        >
+          <Box sx={{ flex: '1 1 240px', minWidth: 0 }}>
             <Typography
               level="h4"
               component="h2"
@@ -251,7 +262,7 @@ export function CardChangeDetail({
             </Typography>
           </Box>
           {canEdit && (
-            <Stack direction="row" gap={1}>
+            <Stack direction="row" gap={1} sx={{ whiteSpace: 'nowrap' }}>
               <Button
                 size="sm"
                 variant={reviewed ? 'plain' : 'soft'}
@@ -379,15 +390,18 @@ export function CardChangeDetail({
                 </Typography>
               </Section>
             )}
-            {shown.contentChanged && lines && (
-              <Section
-                title={t('changeset.reviewPage.detail.content')}
-                note={t('changeset.reviewPage.detail.lines', lines)}
-                cy="contentDiff"
-              >
-                <ContentDiff lines={diff.content} />
-              </Section>
-            )}
+            {/* A card made without content has no lines to show. */}
+            {shown.contentChanged &&
+              lines &&
+              lines.added + lines.removed > 0 && (
+                <Section
+                  title={t('changeset.reviewPage.detail.content')}
+                  note={t('changeset.reviewPage.detail.lines', lines)}
+                  cy="contentDiff"
+                >
+                  <ContentDiff lines={diff.content} />
+                </Section>
+              )}
             {noLinks ? (
               <Section>
                 <Typography level="body-sm" textColor="text.tertiary">
@@ -485,7 +499,7 @@ export function CardChangeDetail({
         )}
       </Stack>
       {diff && (
-        <Box sx={{ width: 300, flex: 'none', pt: 0.5 }}>
+        <Box sx={{ width: { xs: 'auto', lg: 300 }, flex: 'none', pt: 0.5 }}>
           <ChangeHistory
             history={diff.history}
             userId={userId}

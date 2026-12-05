@@ -42,6 +42,7 @@ import {
 import { scopeBasePath } from '@/lib/changesetScope';
 import { UpdateStop, type StopLookups } from '../changeset/UpdateStop';
 import { UpdateReport } from '../changeset/UpdateReport';
+import { PROGRESS_TRACK_SX } from '../changeset/progressTrackSx';
 
 const RUNNING = 'changeset.update.running';
 
@@ -61,7 +62,8 @@ function UpdateRunning({
       <DialogTitle id="update-running-title" component="h2">
         {t(`${RUNNING}.title`)}
       </DialogTitle>
-      <Divider />
+      {/* Full width, as when it is a child of the dialog itself. */}
+      <Divider inset="context" />
       <DialogContent sx={{ gap: 2 }} data-cy="updateRunning">
         <Typography level="body-md" textColor="text.secondary">
           {t(`${RUNNING}.intro`)}
@@ -88,6 +90,7 @@ function UpdateRunning({
             value={progress ? percentOf(progress.step, progress.steps) : 0}
             thickness={6}
             aria-label={t(`${RUNNING}.title`)}
+            sx={PROGRESS_TRACK_SX}
           />
           {progress?.op && (
             <Typography level="body-sm" textColor="text.tertiary">

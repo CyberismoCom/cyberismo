@@ -229,18 +229,20 @@ describe('PresenceIndicator', () => {
 describe('AgentChangeAlert', () => {
   const renderAt = (path: string) =>
     render(
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route
-            path="/projects/:projectPrefix/cards/:key"
-            element={<AgentChangeAlert cardKey="TST_1" write={write} />}
-          />
-          <Route
-            path="/projects/:projectPrefix/changesets/:changeSetId/cards/:key"
-            element={<AgentChangeAlert cardKey="TST_1" write={write} />}
-          />
-        </Routes>
-      </MemoryRouter>,
+      <Provider store={configureStore({ reducer: rootReducer })}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route
+              path="/projects/:projectPrefix/cards/:key"
+              element={<AgentChangeAlert cardKey="TST_1" write={write} />}
+            />
+            <Route
+              path="/projects/:projectPrefix/changesets/:changeSetId/cards/:key"
+              element={<AgentChangeAlert cardKey="TST_1" write={write} />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </Provider>,
     );
 
   it('tells what the agent did in the changeset, with a link to the change', () => {
@@ -257,6 +259,10 @@ describe('AgentChangeAlert', () => {
     expect(alert).toHaveTextContent(
       `Claude Code, an agent for Me Myself, changed this card in the changeset at ${time}. Edit content. Show changes`,
       { normalizeWhitespace: true },
+    );
+    // The changes to the card can be undone from here, as in the review.
+    expect(screen.getByTestId('agentChangeUndo')).toHaveTextContent(
+      t.changeset.agent.undo,
     );
     expect(screen.getByTestId('agentChangeShow')).toHaveAttribute(
       'href',
@@ -287,5 +293,6 @@ describe('AgentChangeAlert', () => {
       `Claude Code, an agent for Me Myself, changed this card at ${time}.`,
     );
     expect(screen.queryByTestId('agentChangeShow')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('agentChangeUndo')).not.toBeInTheDocument();
   });
 });

@@ -182,7 +182,8 @@ export function ReviewHeader({
   return (
     <Stack gap={1.5} sx={{ pt: 2 }} component="header">
       <Stack direction="row" alignItems="flex-start" gap={2} flexWrap="wrap">
-        <Box sx={{ flex: 1, minWidth: 0 }}>
+        {/* The actions go under the title when both do not fit. */}
+        <Box sx={{ flex: '1 1 280px', minWidth: 0 }}>
           <Typography
             level="body-sm"
             textColor="text.tertiary"
@@ -203,7 +204,12 @@ export function ReviewHeader({
         </Box>
         {canAct && open && (
           // Level with the title, below the eyebrow.
-          <Stack direction="row" gap={1} sx={{ pt: 2.5 }}>
+          <Stack
+            direction="row"
+            alignItems="center"
+            gap={1}
+            sx={{ pt: 2.5, whiteSpace: 'nowrap' }}
+          >
             <UpdateChangesetButton
               projectPrefix={projectPrefix}
               changeSet={changeSet}
@@ -212,8 +218,9 @@ export function ReviewHeader({
             />
             <Button
               size="sm"
-              variant={canMerge ? 'solid' : 'outlined'}
-              startDecorator={<MergeIcon />}
+              // Disabled, it has the neutral fill and no border.
+              variant="solid"
+              startDecorator={<MergeIcon fontSize="small" />}
               disabled={!canMerge}
               data-cy="mergeChangesetButton"
               onClick={() => setConfirming('merge')}

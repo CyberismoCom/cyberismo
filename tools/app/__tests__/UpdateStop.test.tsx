@@ -83,7 +83,7 @@ describe('the stop dialog', () => {
     expect(dialog).toHaveTextContent('Edit content');
     expect(dialog).toHaveTextContent('in Using the app');
     // The date is in the language of the app.
-    expect(dialog).toHaveTextContent(`${ann.name}, Dec 3 at`);
+    expect(dialog).toHaveTextContent(`${ann.name}, 3 Dec at`);
     // The reason, with the states and who changed it.
     expect(dialog).toHaveTextContent(stop.transitioned.headline);
     expect(
@@ -197,7 +197,7 @@ describe('the stop dialog', () => {
     );
     expect(dialog).toHaveTextContent(stop.missing.parent);
     expect(dialog).toHaveTextContent(
-      'Colleague deleted Query language tst_33 on Dec 4 at',
+      'Colleague deleted Query language tst_33 on 4 Dec at',
     );
     const dependents = within(dialog).getByTestId('stopDependents');
     expect(dependents).toHaveTextContent('4 later changes depend on this one');
@@ -208,6 +208,28 @@ describe('the stop dialog', () => {
     expect(button(stop.apply)).toBeNull();
     fireEvent.click(button('Skip this and 4 dependent changes')!);
     expect(onChoose).toHaveBeenCalledWith('skip');
+  });
+
+  it('counts the later changes to a missing card with its dependents', () => {
+    const { dialog, button } = renderStop(
+      question('missing:card:tst_4', {
+        reason: 'missing',
+        choices: ['skip'],
+        canApply: false,
+        ops: [
+          { ...op('edit'), summary: 'Edit content', card },
+          { ...op('link'), summary: 'Add link', card },
+        ],
+        dependents: [{ ...op('d1'), summary: 'Edit content', card }],
+        details: { missing: { card: 'tst_4', title: card.title } },
+      }),
+    );
+    // One list and one count: the choice skips them all.
+    const dependents = within(dialog).getByTestId('stopDependents');
+    expect(dependents).toHaveTextContent('2 later changes depend on this one');
+    expect(dependents).toHaveTextContent('Add link in Using the app');
+    expect(dialog).not.toHaveTextContent('Your choice also covers');
+    expect(button('Skip this and 2 dependent changes')).not.toBeNull();
   });
 
   it('says what the rule says, and offers no apply, when a rule refuses the change', () => {

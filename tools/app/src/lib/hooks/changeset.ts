@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useCallback, useMemo } from 'react';
-import { useParams } from 'react-router';
+import { useMatch, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { ActorRef, ChangeList } from '@cyberismo/model';
 import { scopeBasePath, scopedPath, scopeFromPath } from '../changesetScope';
 import { formatDay, formatTime } from '../changeReview';
+import { useChangeSet } from '../api/changesets';
+import { useIsInCards } from './utils';
 
 /** The scope of the current route: the project, or one of its changesets. */
 export function useScope(): {
@@ -33,6 +35,21 @@ export function useScope(): {
 export function useScopedPath(): (page: string) => string {
   const { basePath } = useScope();
   return useCallback((page: string) => scopedPath(basePath, page), [basePath]);
+}
+
+/**
+ * Whether the create button of the app bar makes a card: on the pages of
+ * cards, and on the review page of an open changeset, which has no
+ * resource to make.
+ */
+export function useCreatesCards(): boolean {
+  const inCards = useIsInCards();
+  const review = useMatch({
+    path: '/projects/:projectPrefix/changesets/:changeSetId/review',
+    end: false,
+  });
+  const { data: changeSet } = useChangeSet(review?.params.changeSetId);
+  return inCards || (!!review && changeSet?.status === 'active');
 }
 
 /**
