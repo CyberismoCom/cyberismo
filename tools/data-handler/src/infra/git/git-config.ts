@@ -101,9 +101,9 @@ export function toGitPath(path: string, separator: string = sep): string {
 }
 
 /**
- * Run a git command that reads its input from stdin, which simple-git cannot
- * give, and return its output as bytes. Rejects when git exits with an error,
- * with git's own message.
+ * Run a git command with input on stdin, or with an environment of its own,
+ * neither of which simple-git can give, and return its output as bytes.
+ * Rejects when git exits with an error, with git's own message.
  * @param cwd Folder to run git in.
  * @param args Arguments after 'git'.
  * @param input What to write to git's stdin.

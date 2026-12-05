@@ -261,6 +261,9 @@ class LocalFolder implements ProjectDirectory {
   >();
   // The main checkouts of the projects found to have no changesets.
   private readonly withoutChangeSets = new WeakSet<Checkout>();
+  // How many times each project was read again, so that a "no" found while
+  // it was read again is not kept.
+  private readonly reloads = new WeakMap<Checkout, number>();
 
   constructor(
     private readonly root: string,
@@ -286,6 +289,7 @@ class LocalFolder implements ProjectDirectory {
     checkout.changeFeed.subscribe(({ project, changes }) => {
       this.follow(checkout, project);
       if (changes.some((change) => change.kind === 'project.reloaded')) {
+        this.reloads.set(checkout, (this.reloads.get(checkout) ?? 0) + 1);
         this.forgetNoChangeSets(checkout);
       }
     });
@@ -525,6 +529,7 @@ class LocalFolder implements ProjectDirectory {
     prefix: string,
     dir: string,
   ): Promise<ChangeSetAvailability> {
+    const reloads = this.reloads.get(main) ?? 0;
     let found: ChangeSetAvailability;
     try {
       // A changeset's worktree opened as a project would start changesets
@@ -544,7 +549,12 @@ class LocalFolder implements ProjectDirectory {
       return { reason: 'Changesets could not be set up for the project' };
     }
     if ('reason' in found) {
-      this.withoutChangeSets.add(main);
+      if ((this.reloads.get(main) ?? 0) === reloads) {
+        this.withoutChangeSets.add(main);
+      } else {
+        // Read again while it was asked: it is asked again next time
+        this.managers.delete(main);
+      }
       logger.debug({ prefix, reason: found.reason }, 'No changesets');
       return found;
     }

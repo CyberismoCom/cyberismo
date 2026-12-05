@@ -30,34 +30,37 @@ export function recoveredRef(id: string): string {
 }
 
 /**
- * Saves what the project in the worktree of a changeset has that its HEAD
- * does not under the recovered ref, before a recovery drops it. Files a
- * rebuild half made cannot be told apart from edits made by hand, so both
- * are kept; where they are is logged.
+ * Puts the worktree of a changeset back on its branch, dropping what the
+ * project in it has that its HEAD does not. That is saved under the
+ * recovered ref first: files a rebuild half made cannot be told apart from
+ * edits made by hand, so both are kept; where they are is logged. A
+ * recovery never puts a worktree back on its branch in any other way.
+ * @param git Git of the project's folder in the worktree.
  * @param path The project's folder in the worktree.
- * @param id The changeset.
+ * @param record The changeset's record.
  */
-export async function saveWorktreeEdits(
+export async function putBackOnBranch(
+  git: GitManager,
   path: string,
-  id: string,
+  record: ChangeSetRecord,
 ): Promise<void> {
-  const commit = await new GitManager(path).saveEdits(
-    `Edits in the worktree of changeset ${id}, saved when it was recovered`,
+  const commit = await git.saveEdits(
+    `Edits in the worktree of changeset ${record.id}, saved when it was recovered`,
   );
-  if (!commit) {
-    return;
+  if (commit) {
+    const ref = recoveredRef(record.id);
+    await new GitRepository(path).updateRef(
+      ref,
+      commit,
+      undefined,
+      'Recover the worktree',
+    );
+    logger().warn(
+      { id: record.id, ref, commit },
+      'Saved the edits in the worktree of a changeset before putting it back on its branch',
+    );
   }
-  const ref = recoveredRef(id);
-  await new GitRepository(path).updateRef(
-    ref,
-    commit,
-    undefined,
-    'Recover the worktree',
-  );
-  logger().warn(
-    { id, ref, commit },
-    'Saved the edits in the worktree of a changeset before putting it back on its branch',
-  );
+  await git.forceCheckout(record.branch);
 }
 
 /** What a recovery of a changeset works on. */
@@ -146,13 +149,11 @@ export async function recoverRebuild(
   const recover = async () => {
     if (moved) {
       if ((await new GitRepository(path).currentBranch()) !== record.branch) {
-        await saveWorktreeEdits(path, record.id);
-        await git.forceCheckout(record.branch);
+        await putBackOnBranch(git, path, record);
       }
       await finishRebuild(store, path, record.id, journal);
     } else {
-      await saveWorktreeEdits(path, record.id);
-      await git.forceCheckout(record.branch);
+      await putBackOnBranch(git, path, record);
       await store
         .journal(record.id)
         .prune(await history.commits(record.base, head));

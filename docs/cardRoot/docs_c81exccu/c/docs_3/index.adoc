@@ -185,4 +185,6 @@ To close a changeset without merging it, use `cyberismo changeset discard <id>`.
 
 Changes made in the folder of a changeset without Cyberismo, such as edits by hand or commits made with git, stop updates, reverts and merges. The error message lists them. To drop them, use `cyberismo changeset drop-unrecorded <id>`.
 
-By default, the changeset folders are in the state folder of your user, for example `~/.local/state/cyberismo/changesets` on Linux and macOS. To use another folder, set the environment variable `CYBERISMO_CHANGESETS_DIR`. The folder must be outside the project and its git repository.
+If Cyberismo stops while it updates a changeset or reverts a card in it, it puts the folder of the changeset back on its branch the next time the changeset is used. Before it does that, it saves the files in the folder that differ from the last commit of the changeset under the git ref `refs/cyberismo/changesets/<id>/recovered`, so that edits made in the folder are not lost. `cyberismo changeset list` shows the ref. Read the files from it with git, for example `git show refs/cyberismo/changesets/<id>/recovered:<file>`. To drop the saved files, use `cyberismo changeset drop-recovered <id>`.
+
+By default, the changeset folders are in the state folder of your user, for example `~/.local/state/cyberismo/changesets` on Linux and macOS. To use another folder, set the environment variable `CYBERISMO_CHANGESETS_DIR`. The folder must be outside the project and its git repository. Cyberismo creates the folder when the first changeset starts.

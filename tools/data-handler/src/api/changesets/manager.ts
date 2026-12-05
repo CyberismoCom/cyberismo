@@ -79,9 +79,9 @@ import {
 } from './rebuild.js';
 import {
   ensureWorktree,
+  putBackOnBranch,
   recoveredRef,
   recoverRebuild,
-  saveWorktreeEdits,
   type RecoveryContext,
 } from './recovery.js';
 import { finishClosing, retire, type RetireContext } from './retire.js';
@@ -1668,8 +1668,7 @@ export class ChangeSetManager {
       'The worktree of a changeset is off its branch; putting it back',
     );
     const path = join(worktree, this.pathInRepo);
-    await saveWorktreeEdits(path, record.id);
-    await new GitManager(path).forceCheckout(record.branch);
+    await putBackOnBranch(new GitManager(path), path, record);
   }
 
   // Removes the step files of commits that are not on the changeset's

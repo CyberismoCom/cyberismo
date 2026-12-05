@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChangeSetInfo, ChangeSetLifecycleEvent } from '@cyberismo/model';
 import type { ChangeSets } from '../../../src/api/changesets/change-sets.js';
+import { ChangeSetManager } from '../../../src/api/changesets/manager.js';
 import { rebuild } from '../../../src/api/changesets/rebuild.js';
 import { ChangeSetPool } from '../../../src/api/directory/change-set-pool.js';
 import {
@@ -22,7 +23,10 @@ import type { PendingStep } from '../../../src/infra/changesets/step-journal.js'
 import { ChangeSetStore } from '../../../src/infra/changesets/store.js';
 import { GitHistory } from '../../../src/infra/git/git-history.js';
 import { GitRepository } from '../../../src/infra/git/git-repository.js';
-import { SYSTEM_FRAME } from '../../../src/infra/tx/tx-record.js';
+import {
+  SYSTEM_FRAME,
+  type TxRecord,
+} from '../../../src/infra/tx/tx-record.js';
 import {
   ChangeSetBusyError,
   ChangeSetClosedError,
@@ -228,6 +232,41 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     expect(await later.changeSets!('renamed', ann)).toBeDefined();
   });
 
+  it('does not keep a no found while the project was read again', async () => {
+    const { root } = await folder({ prefix: 'demo', ...PROJECT });
+    const { directory } = await localFolder(root, {
+      changeSets: { dir: await worktreeFolder() },
+    });
+    const create = ChangeSetManager.create.bind(ChangeSetManager);
+    vi.spyOn(ChangeSetManager, 'create').mockImplementationOnce(
+      async (main, settings) => {
+        const found = await create(main, settings);
+        // A write read the project again meanwhile
+        main.changeFeed.publish({
+          event: { project: 'demo', changes: [{ kind: 'project.reloaded' }] },
+        } as unknown as TxRecord);
+        return found;
+      },
+    );
+
+    expect(await directory.changeSets!('demo', ann)).toBeUndefined();
+    await makeRepository(join(root, 'demo'));
+    expect(await directory.changeSets!('demo', ann)).toBeDefined();
+  });
+
+  it('asks again each time when setting up changesets failed', async () => {
+    const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
+    const { directory } = await localFolder(root, {
+      changeSets: { dir: await worktreeFolder() },
+    });
+    vi.spyOn(ChangeSetManager, 'create').mockRejectedValueOnce(
+      new Error('Failed'),
+    );
+
+    expect(await directory.changeSets!('demo', ann)).toBeUndefined();
+    expect(await directory.changeSets!('demo', ann)).toBeDefined();
+  });
+
   it('creates the changeset folder when the first changeset starts', async () => {
     const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
     const dir = join(await worktreeFolder(), 'not', 'yet');
@@ -265,6 +304,36 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
         expect(await directory.changeSets!('demo', ann)).toBeUndefined();
         expect(await changeSets.list()).toEqual([]);
         expect(await branches(join(root, 'demo'))).toBe('');
+      } finally {
+        await chmod(locked, 0o755);
+      }
+    },
+  );
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'turns changesets off when the folder cannot be created as a missing worktree is checked out again',
+    async () => {
+      const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
+      const locked = await worktreeFolder();
+      const dir = join(locked, 'changesets');
+      const { directory } = await localFolder(root, { changeSets: { dir } });
+      const changeSets = (await directory.changeSets!('demo', ann, identity))!;
+      const { id } = await changeSets.start('First');
+      await directory.dispose!();
+      await rm(dir, { recursive: true, force: true });
+      await chmod(locked, 0o555);
+      try {
+        // Another server over the same folders
+        const { directory: later } = await localFolder(root, {
+          changeSets: { dir },
+        });
+        await expect(
+          later.open('demo', ann, identity, { target: id }),
+        ).rejects.toThrow(
+          "Project 'demo' cannot have changesets: The changeset folder cannot be created or written",
+        );
+        expect(await later.changeSets!('demo', ann)).toBeUndefined();
+        expect(existsSync(dir)).toBe(false);
       } finally {
         await chmod(locked, 0o755);
       }
@@ -696,6 +765,51 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     await expect(changeSets.dropRecoveredEdits('abcd1234')).rejects.toThrow(
       ChangeSetNotFoundError,
     );
+  });
+
+  it('keeps what was edited in a worktree after a crash when the rebuild had moved the branch', async () => {
+    const { root, project, key, dir, directory, changeSets } = await demo();
+    const { id, branch, base } = await changeSets.start('Moved');
+    const ws = await directory.open('demo', ann, identity, { target: id });
+    // The rebuild moved the branch to a commit with its step, and crashed
+    // before the worktree was back on the branch
+    await ws.cards.edit(key, 'Rebuilt');
+    const head = await new GitHistory(ws.path).headCommit();
+    await git(ws.path, 'checkout', '--quiet', '--detach');
+    const store = (await ChangeSetStore.forProject(project))!;
+    await store.saveRebuild(id, {
+      v: 1,
+      oldHead: base,
+      base,
+      onto: base,
+      mode: 'update',
+      startedAt: new Date().toISOString(),
+    });
+    const file = join('cardRoot', key, 'index.adoc');
+    await writeFile(join(ws.path, file), 'Edited after the crash');
+
+    // Another server over the same folders
+    const { directory: later } = await localFolder(root, {
+      changeSets: { dir },
+    });
+    const again = await later.open('demo', ann, identity, { target: id });
+
+    expect(store.hasRebuild(id)).toBe(false);
+    expect(await new GitRepository(again.path).currentBranch()).toBe(branch);
+    expect(await new GitHistory(again.path).headCommit()).toBe(head);
+    expect(await git(again.path, 'status', '--porcelain')).toBe('');
+    expect(await contentOf(later, key, id)).toBe('Rebuilt');
+    const { recoveredEdits } = await (await later.changeSets!(
+      'demo',
+      ann,
+    ))!.get(id);
+    expect(recoveredEdits?.files).toEqual([`cardRoot/${key}/index.adoc`]);
+    expect(await git(project, 'show', `${recoveredEdits!.ref}:${file}`)).toBe(
+      'Edited after the crash',
+    );
+    expect(
+      (await git(project, 'rev-parse', `${recoveredEdits!.ref}^`)).trim(),
+    ).toBe(head);
   });
 
   it('closes a failed start again', async () => {
