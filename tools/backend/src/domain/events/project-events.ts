@@ -205,10 +205,13 @@ export class ProjectEvents {
 
   cardsUpdated(cardKeys: string[], actor: ActorRef): void {
     for (const cardKey of new Set(cardKeys)) {
+      // An agent's write names the agent too, such as the MCP client that
+      // made it for the user.
       const withIdentity = this.encode('card.updated', {
         cardKey,
         userId: actor.id,
         userName: actor.name,
+        ...(actor.agent && { agentName: actor.agent.name }),
       });
       const withoutIdentity = this.encode('card.updated', { cardKey });
       // Project-wide, since a page can show fields of cards it is not on.

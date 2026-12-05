@@ -613,7 +613,7 @@ describe('presence bookkeeping', () => {
 });
 
 describe('change events', () => {
-  test('announce the cards their events name, as their actor, until disposed', () => {
+  test('announce the cards their events name, as their actor and its agent, until disposed', () => {
     let listener: ((event: ChangeEvent) => void) | undefined;
     const events = new ProjectEvents({
       subscribe: (added) => {
@@ -629,6 +629,12 @@ describe('change events', () => {
       testDelivery(messages),
     );
     events.update(connectionId, editor.id, 1, 'decision_5', 'viewing');
+    const toReader: SSEMessage[] = [];
+    events.connect(
+      { id: 'reader', name: 'Reader' },
+      readerCapabilities,
+      testDelivery(toReader),
+    );
 
     listener!({
       project: 'decision',
@@ -655,7 +661,20 @@ describe('change events', () => {
       messages
         .filter((message) => message.event === 'card.updated')
         .map((message) => JSON.parse(String(message.data))),
-    ).toEqual([{ cardKey: 'decision_5', userId: 'bot', userName: 'Bot' }]);
+    ).toEqual([
+      {
+        cardKey: 'decision_5',
+        userId: 'bot',
+        userName: 'Bot',
+        agentName: 'claude',
+      },
+    ]);
+    // Who wrote it, the agent too, is an identity.
+    expect(
+      toReader
+        .filter((message) => message.event === 'card.updated')
+        .map((message) => JSON.parse(String(message.data))),
+    ).toEqual([{ cardKey: 'decision_5' }]);
   });
 
   test('announce that the project may have moved on', () => {
