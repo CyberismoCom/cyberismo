@@ -97,7 +97,10 @@ export interface MergeCheckInput {
  * changeset's base, or, when it does not commit its writes, it has changes
  * that are not committed, which an update or a merge commits first, so
  * that the base is no longer the project's last commit. The one definition
- * of behind, for the changeset's info, its change list and a merge.
+ * of behind, for the changeset's info, its change list and a merge. They
+ * also count as behind a changeset whose worktree is on an older schema,
+ * which its checkout cannot open until an update migrates it; the manager
+ * reads the worktree for that, and only while the checkout is not open.
  * @param main Checkout of the project.
  * @param record The changeset.
  * @param projectHead The project's last commit.

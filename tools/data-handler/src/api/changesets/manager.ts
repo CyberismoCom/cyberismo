@@ -1545,7 +1545,8 @@ export class ChangeSetManager {
     return {
       behind:
         open &&
-        (await isBehind(this.main, record, position.head, position.dirty)),
+        ((await isBehind(this.main, record, position.head, position.dirty)) ||
+          (await this.leftOnOlderSchema(record))),
       updating,
       ...(unrecorded && { unrecordedEdits: unrecorded }),
     };

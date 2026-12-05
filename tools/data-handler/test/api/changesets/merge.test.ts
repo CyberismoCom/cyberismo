@@ -1135,12 +1135,17 @@ describe('checking a merge without merging', { timeout: 120_000 }, () => {
       contentChecked: false,
     });
     await mergeAsChecked(changeSets, id, check);
+    // The changeset, its list and its change list say it too
+    expect((await changeSets.get(id)).behind).toBe(true);
+    expect((await changeSets.list())[0].behind).toBe(true);
+    expect((await changeSets.changes(id)).behind).toBe(true);
     // An update migrates it, on the same base
     expect(await changeSets.update(id)).toMatchObject({
       status: 'updated',
       base,
       replayed: 1,
     });
+    expect((await changeSets.get(id)).behind).toBe(false);
     const updated = await changeSets.mergeCheck(id);
     expect(updated.canMerge).toBe(true);
     await mergeAsChecked(changeSets, id, updated);
