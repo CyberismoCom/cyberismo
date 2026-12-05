@@ -9,8 +9,10 @@ import type { MacroContext } from '.';
 import { ActionLostError, useCardMutations } from '@/lib/api';
 import { UserRole, useHasMinRole } from '@/lib/auth';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks';
-import { addNotification } from '@/lib/slices/notifications';
+import { useScope } from '@/lib/hooks/changeset';
 import { selectProjectPrefix } from '@/lib/slices/project';
+import { scopeBasePath } from '@/lib/changesetScope';
+import { addNotification } from '@/lib/slices/notifications';
 import { ApiCallError } from '@/lib/swr';
 
 // At most this many created cards are linked in the success toast.
@@ -53,6 +55,8 @@ export default function Action({
   const dispatch = useAppDispatch();
   const canEdit = useHasMinRole(UserRole.Editor);
   const prefix = useAppSelector(selectProjectPrefix);
+  // Links to the cards an action made stay in the changeset it ran in.
+  const { changeSetId } = useScope();
   const { runAction, isUpdating } = useCardMutations(cardKey);
   const running = isUpdating('action');
   const blocked = !canEdit;
@@ -80,7 +84,7 @@ export default function Action({
           type: 'success',
           links: created.slice(0, LINKS_SHOWN).map(({ key, title }) => ({
             label: title || key,
-            href: `/projects/${prefix}/cards/${key}`,
+            href: `${prefix ? scopeBasePath({ projectPrefix: prefix, changeSetId }) : ''}/cards/${key}`,
           })),
           ...(more > 0 && { more: t('action.more', { count: more }) }),
         }),

@@ -15,6 +15,7 @@ import {
   Box,
 } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import DnDFile from '../DnDFile';
 import { useAttachments } from '@/lib/api/attachments';
 import { useAppDispatch } from '@/lib/hooks';
@@ -34,6 +35,7 @@ export function AddAttachmentModal({
   onAttachmentAdded,
 }: AddAttachmentModalProps) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
 
   const [files, setFiles] = React.useState<File[]>([]);
 
@@ -144,7 +146,7 @@ export function AddAttachmentModal({
                 }
               }}
             >
-              {t('add')}
+              {writeLabel('add')}
             </Button>
             <Button onClick={handleClose} variant="plain" color="neutral">
               {t('cancel')}

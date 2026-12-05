@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { Box, Button, Stack } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import type { ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import CodeMirror from '@uiw/react-codemirror';
 import { StreamLanguage } from '@codemirror/language';
@@ -54,6 +55,7 @@ export const ContentEditor = forwardRef<
   ref,
 ) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const isDarkMode = useIsDarkMode();
   const [view, setView] = useState<EditorView | null>(null);
   const [editor, setEditor] = useState<HTMLDivElement | null>(null);
@@ -131,7 +133,7 @@ export const ContentEditor = forwardRef<
               disabled={!dirty}
               onClick={onSave}
             >
-              {t('save')}
+              {writeLabel('save')}
             </Button>
           </Stack>
         )}

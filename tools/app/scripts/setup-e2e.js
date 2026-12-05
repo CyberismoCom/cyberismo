@@ -118,6 +118,18 @@ writeFileSync(
   JSON.stringify({ localTemplateCardKey }, null, 2),
 );
 
+// Changesets need the project in a git repository with a commit: the test
+// project gets a repository of its own, which the golden snapshot and each
+// worker's copy keep. The commit does not depend on the user's git settings.
+execSync(
+  [
+    'git init --quiet',
+    'git add --all',
+    'git -c user.name="Cyberismo e2e" -c user.email=e2e@example.invalid -c commit.gpgsign=false commit --quiet --no-verify -m "Set up the e2e test project"',
+  ].join(' && '),
+  { cwd: batPath, stdio: 'inherit' },
+);
+
 console.log('E2e test project created successfully.');
 
 const goldenPath = `${batPath}.golden`;

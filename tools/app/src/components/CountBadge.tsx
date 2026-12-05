@@ -24,10 +24,13 @@ const SLOT_SX = {
 
 /**
  * A 24×24 circular soft-primary badge displaying a count. Renders nothing when
- * `count` is 0 so callers don't need to guard the call.
+ * `count` is 0 so callers do not need to guard the call. A count of three
+ * digits or more does not fit the circle: the badge grows into a pill of the
+ * same height.
  */
 export const CountBadge = ({ count }: { count: number }) => {
   if (count <= 0) return null;
+  const wide = count >= 100;
   return (
     <Typography
       level="body-xs"
@@ -36,6 +39,13 @@ export const CountBadge = ({ count }: { count: number }) => {
         lineHeight: 1,
         margin: 0,
         padding: 0,
+        ...(wide && {
+          width: 'auto',
+          minWidth: 24,
+          px: 1,
+          // Half the height, so that the ends are round.
+          borderRadius: 'lg',
+        }),
       }}
     >
       {count}

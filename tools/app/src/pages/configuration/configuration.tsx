@@ -3,7 +3,8 @@
 
 import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link as RouterLink, useParams } from 'react-router';
+import { Link as RouterLink } from 'react-router';
+import { useScope } from '@/lib/hooks/changeset';
 import { Box, Card, Stack, Typography } from '@mui/joy';
 import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded';
 import SectionHeading from '@/components/config-editors/SectionHeading';
@@ -107,12 +108,12 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 
 export default function Configuration() {
   const { t } = useTranslation();
-  const { projectPrefix } = useParams();
+  const { basePath: scopePath } = useScope();
   const { resourceTree, isLoading, loadError } = useResourceTree();
   const counts = useMemo(() => countResources(resourceTree), [resourceTree]);
   const generalNode = resourceTree.find((node) => node.type === 'general');
   const general = generalNode?.type === 'general' ? generalNode : undefined;
-  const basePath = `/projects/${projectPrefix}/configuration`;
+  const basePath = `${scopePath}/configuration`;
 
   return (
     <Stack height="100%" minHeight={0}>

@@ -8,7 +8,7 @@ import {
   useOptionalKeyParam,
   useAppDispatch,
 } from '@/lib/hooks';
-import { Stack, styled } from '@mui/joy';
+import { Box, CircularProgress, Stack, styled } from '@mui/joy';
 import { Outlet, useLocation, useMatches, useParams } from 'react-router';
 import {
   NewCardModal,
@@ -36,6 +36,8 @@ import { UserRole, useHasMinRole } from '@/lib/auth';
 import { PROJECT_NOT_FOUND_ROUTE_ID, type ResourceName } from '@/lib/constants';
 import { useCallback, useEffect, useState } from 'react';
 import { deriveLastPath, setLastPathForPrefix } from '@/lib/slices/project';
+import { useChangeSet } from '@/lib/api/changesets';
+import { ChangeSetUnavailable } from '@/components/changeset/ChangeSetUnavailable';
 
 export type AppLayoutOutletContext = {
   drawerOpen: boolean;
@@ -71,7 +73,14 @@ export default function Layout() {
   });
   const key = useOptionalKeyParam();
   const location = useLocation();
-  const { projectPrefix } = useParams();
+  const { projectPrefix, changeSetId } = useParams();
+  // In a changeset, its pages show only while it is open.
+  const { data: changeSet, loadError: changeSetError } =
+    useChangeSet(changeSetId);
+  const changeSetOpen = !changeSetId || changeSet?.status === 'active';
+  const changeSetClosed =
+    !!changeSetId &&
+    (!!changeSetError || (!!changeSet && changeSet.status !== 'active'));
   const dispatch = useAppDispatch();
   const notFound = useMatches().some(
     (match) => match.id === PROJECT_NOT_FOUND_ROUTE_ID,
@@ -101,7 +110,12 @@ export default function Layout() {
   );
 
   return (
-    <ProjectEventsProvider key={projectPrefix} projectPrefix={projectPrefix}>
+    <ProjectEventsProvider
+      key={`${projectPrefix}/${changeSetId ?? ''}`}
+      projectPrefix={projectPrefix}
+      changeSetId={changeSetId}
+      enabled={changeSetOpen}
+    >
       <Stack>
         <StaleConnectionBanner />
         <AppToolbar
@@ -129,11 +143,22 @@ export default function Layout() {
           }}
         >
           <Main>
-            <Outlet
-              context={
-                { drawerOpen, setDrawerOpen } satisfies AppLayoutOutletContext
-              }
-            />
+            {changeSetClosed ? (
+              <ChangeSetUnavailable
+                changeSet={changeSet}
+                error={changeSetError}
+              />
+            ) : changeSetOpen ? (
+              <Outlet
+                context={
+                  { drawerOpen, setDrawerOpen } satisfies AppLayoutOutletContext
+                }
+              />
+            ) : (
+              <Box padding={2}>
+                <CircularProgress size="md" color="primary" />
+              </Box>
+            )}
           </Main>
         </AppModalsProvider>
         <NewCardModal

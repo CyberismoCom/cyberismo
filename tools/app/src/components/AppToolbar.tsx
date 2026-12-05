@@ -29,6 +29,10 @@ import type { ResourceName } from '@/lib/constants';
 import { RESOURCES } from '@/lib/constants';
 import { ThemeModeToggle } from './ThemeModeToggle';
 import UserMenu from './UserMenu';
+import {
+  ChangesetReviewLink,
+  ChangesetScopeButton,
+} from './ChangesetScopeButton';
 
 interface AppToolbarProps {
   onCreate: (resourceType?: ResourceName) => void;
@@ -163,6 +167,8 @@ export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
           />
         </Link>
       </Box>
+      <ChangesetScopeButton />
+      <ChangesetReviewLink />
       <Box sx={{ flexGrow: 1 }} />
       <Box sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
         <ThemeModeToggle />

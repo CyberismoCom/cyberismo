@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Box, Button, IconButton, Stack, Textarea, Typography } from '@mui/joy';
 import EditIcon from '@mui/icons-material/Edit';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 
 import { useAppDispatch, focusLeftEditor, formKeyHandler } from '@/lib/hooks';
 import { addNotification } from '@/lib/slices/notifications';
@@ -28,6 +29,7 @@ export const CardTitle: React.FC<CardTitleProps> = ({
   onSave,
 }) => {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const dispatch = useAppDispatch();
   const canEditRole = useHasMinRole(UserRole.Editor);
 
@@ -173,7 +175,7 @@ export const CardTitle: React.FC<CardTitleProps> = ({
               onMouseDown={(e) => e.preventDefault()}
               disabled={value.trim() === ''}
             >
-              {t('save')}
+              {writeLabel('save')}
             </Button>
           </Stack>
         </Stack>

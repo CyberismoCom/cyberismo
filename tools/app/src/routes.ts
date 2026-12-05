@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { createBrowserRouter, redirect } from 'react-router';
+import { createBrowserRouter, redirect, type RouteObject } from 'react-router';
 import CardsLayout from './pages/cards/layout';
 import CardsPage from './pages/cards/cards';
 import CardPage from './pages/cards/card-view';
@@ -26,6 +26,7 @@ import { PROJECT_NOT_FOUND_ROUTE_ID } from './lib/constants.js';
 import { fetchAvailableProjects } from './lib/projectUtils.js';
 import type { AvailableProject } from './lib/projectUtils.js';
 import { getConfig } from './lib/utils.js';
+import { scopeBasePath, scopeFromPath } from './lib/changesetScope.js';
 
 // Resolve which project to use: try the given prefix first, then persisted, then first available
 async function resolveProject(urlPrefix?: string) {
@@ -50,6 +51,93 @@ async function resolveProject(urlPrefix?: string) {
   return { prefix, projects };
 }
 
+// The pages of a scope: the same in the project and in a changeset.
+function scopePages(notFoundId?: string): RouteObject[] {
+  return [
+    {
+      index: true,
+      loader: ({ params }) =>
+        params.changeSetId
+          ? redirect('cards')
+          : redirect(
+              projectEntryPath(
+                params.projectPrefix!,
+                selectLastPathByPrefix(store.getState()),
+              ),
+            ),
+    },
+    {
+      Component: CardsLayout,
+      children: [
+        {
+          path: 'cards.html',
+          loader: () => redirect('cards'),
+        },
+        {
+          path: 'cards',
+          Component: CardsPage,
+        },
+        {
+          path: 'cards/:key.html',
+          loader: ({ params }) => {
+            return redirect(
+              `${scopeBasePath({
+                projectPrefix: params.projectPrefix!,
+                changeSetId: params.changeSetId,
+              })}/cards/${params.key}`,
+            );
+          },
+        },
+        {
+          path: 'cards/:key',
+          Component: CardPage,
+        },
+      ],
+    },
+    {
+      Component: ConfigLayout,
+      children: [
+        {
+          path: 'configuration/',
+          Component: Configuration,
+        },
+        {
+          path: 'configuration/general',
+          Component: General,
+        },
+        {
+          path: 'configuration/:resourceType',
+          Component: ResourceOverviewPage,
+        },
+        {
+          path: 'configuration/:module/:type/:resource',
+          Component: Resource,
+        },
+        {
+          path: 'configuration/:module/:type/:resource/:file',
+          Component: Resource,
+        },
+      ],
+    },
+    {
+      ...(notFoundId && { id: notFoundId }),
+      path: '*',
+      Component: NotFoundPage,
+    },
+  ];
+}
+
+// Opens the project in the path, or answers that there is none.
+async function projectLoader({
+  params,
+}: {
+  params: { projectPrefix?: string };
+}) {
+  const { prefix } = await resolveProject(params.projectPrefix);
+  if (prefix === params.projectPrefix) return null;
+  throw new Response('Project not found', { status: 404 });
+}
+
 // wrap all the routes in a cards layout
 export function createAppRouter() {
   return createBrowserRouter([
@@ -71,86 +159,32 @@ export function createAppRouter() {
       path: '/projects/:projectPrefix',
       Component: Layout,
       ErrorBoundary: ProjectNotFoundPage,
-      loader: async ({ params }) => {
-        const { prefix } = await resolveProject(params.projectPrefix);
-        if (prefix === params.projectPrefix) return null;
-        throw new Response('Project not found', { status: 404 });
-      },
-      children: [
-        {
-          index: true,
-          loader: ({ params }) =>
-            redirect(
-              projectEntryPath(
-                params.projectPrefix!,
-                selectLastPathByPrefix(store.getState()),
-              ),
-            ),
-        },
-        {
-          Component: CardsLayout,
-          children: [
-            {
-              path: 'cards.html',
-              loader: () => redirect('cards'),
-            },
-            {
-              path: 'cards',
-              Component: CardsPage,
-            },
-            {
-              path: 'cards/:key.html',
-              loader: ({ params }) => {
-                return redirect(
-                  `/projects/${params.projectPrefix}/cards/${params.key}`,
-                );
-              },
-            },
-            {
-              path: 'cards/:key',
-              Component: CardPage,
-            },
-          ],
-        },
-        {
-          Component: ConfigLayout,
-          children: [
-            {
-              path: 'configuration/',
-              Component: Configuration,
-            },
-            {
-              path: 'configuration/general',
-              Component: General,
-            },
-            {
-              path: 'configuration/:resourceType',
-              Component: ResourceOverviewPage,
-            },
-            {
-              path: 'configuration/:module/:type/:resource',
-              Component: Resource,
-            },
-            {
-              path: 'configuration/:module/:type/:resource/:file',
-              Component: Resource,
-            },
-          ],
-        },
-        {
-          id: PROJECT_NOT_FOUND_ROUTE_ID,
-          path: '*',
-          Component: NotFoundPage,
-        },
-      ],
+      loader: projectLoader,
+      children: scopePages(PROJECT_NOT_FOUND_ROUTE_ID),
     },
     {
-      // Catch legacy URLs without /projects/ prefix (e.g. /cards/KEY, /configuration/...)
+      // The same pages in a changeset of the project. Layout shows instead
+      // that a changeset is closed or missing.
+      path: '/projects/:projectPrefix/changesets/:changeSetId',
+      Component: Layout,
+      ErrorBoundary: ProjectNotFoundPage,
+      loader: projectLoader,
+      children: scopePages(),
+    },
+    {
+      // Catch legacy URLs without /projects/ prefix (e.g. /cards/KEY,
+      // /configuration/...), which the app also uses for its own links. A
+      // loader runs before the URL changes, so the URL is still the page
+      // the link is on: a link in a changeset stays in it.
       path: '*',
       loader: async ({ request }) => {
+        const url = new URL(request.url);
+        const scope = scopeFromPath(window.location.pathname);
+        if (scope?.changeSetId) {
+          return redirect(`${scopeBasePath(scope)}${url.pathname}`);
+        }
         const active = selectProjectPrefix(store.getState());
         const prefix = active ?? (await resolveProject()).prefix;
-        const url = new URL(request.url);
         if (prefix) {
           return redirect(`/projects/${prefix}${url.pathname}`);
         }

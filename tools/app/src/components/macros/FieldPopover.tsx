@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import { Box, Button, Sheet, Stack } from '@mui/joy';
 import { ClickAwayListener, Popper } from '@mui/material';
 import type { MetadataValue } from '@/lib/definitions';
@@ -33,6 +34,7 @@ export function FieldPopover({
   onClose: (restoreFocus: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const { dataType, enumValues } = row;
 
   const {
@@ -136,7 +138,7 @@ export function FieldPopover({
               onClick={handleSave}
               onMouseDown={(e) => e.preventDefault()}
             >
-              {t('save')}
+              {writeLabel('save')}
             </Button>
           </Stack>
         </Sheet>

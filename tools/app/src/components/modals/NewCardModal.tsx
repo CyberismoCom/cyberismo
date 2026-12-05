@@ -18,6 +18,7 @@ import {
 } from '@mui/joy';
 import ClearIcon from '@mui/icons-material/Clear';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import { useCard, useTemplates } from '@/lib/api';
 import { useAppDispatch } from '@/lib/hooks';
 import { useAppRouter } from '@/lib/hooks';
@@ -34,6 +35,7 @@ interface NewCardModalProps {
 
 export function NewCardModal({ open, onClose, cardKey }: NewCardModalProps) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const [chosenTemplate, setChosenTemplate] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>('');
   const [createAtRoot, setCreateAtRoot] = useState(false);
@@ -201,7 +203,7 @@ export function NewCardModal({ open, onClose, cardKey }: NewCardModalProps) {
               }}
               color="primary"
             >
-              {t('create')}
+              {writeLabel('create')}
             </Button>
             <Button
               onClick={handleClose}

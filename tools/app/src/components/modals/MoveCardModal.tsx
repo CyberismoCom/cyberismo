@@ -21,6 +21,7 @@ import {
   Stack,
 } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import { useCard, useCardSource, useResourceTree } from '../../lib/api';
 import { useAppSelector } from '../../lib/hooks';
 import {
@@ -56,6 +57,7 @@ enum TabEnum {
 
 export function MoveCardModal({ open, onClose, cardKey }: MoveCardModalProps) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
 
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
@@ -354,7 +356,7 @@ export function MoveCardModal({ open, onClose, cardKey }: MoveCardModalProps) {
               disabled={selected === null || isUpdating()}
               loading={isUpdating('move')}
             >
-              {t('move')}
+              {writeLabel('move')}
             </Button>
             <Button
               onClick={onClose}

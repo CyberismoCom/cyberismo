@@ -17,6 +17,7 @@ import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import { useResource } from '@/lib/api';
 import { useErrorNotification, useListItemEditing } from '@/lib/hooks';
 import { useKeyboardShortcut } from '@/lib/hooks/utils';
@@ -88,6 +89,7 @@ export function WorkflowStatesEditor({
   readOnly?: boolean;
 }) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const withErrorNotification = useErrorNotification();
   const { update, isUpdating } = useResource(workflow.name);
   const previewRowRef = useRef<HTMLDivElement>(null);
@@ -572,7 +574,7 @@ export function WorkflowStatesEditor({
               variant="solid"
               disabled={disableAll || isAnyEditingLocked || !isNewStateValid}
             >
-              {t('workflowStates.addState')}
+              {writeLabel('addState')}
             </Button>
           </Stack>
         </form>
@@ -695,7 +697,7 @@ export function WorkflowStatesEditor({
             </FormControl>
           </Stack>
         }
-        confirmText={t('delete')}
+        confirmText={writeLabel('delete')}
         confirmDisabled={!replacementState}
       />
 
@@ -713,7 +715,7 @@ export function WorkflowStatesEditor({
         content={t('workflowStates.deleteTransitionConfirm', {
           name: transitionToDelete?.name,
         })}
-        confirmText={t('delete')}
+        confirmText={writeLabel('delete')}
       />
     </>
   );

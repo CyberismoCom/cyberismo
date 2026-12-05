@@ -5,6 +5,7 @@ import { useCard } from '../../../lib/api';
 import { useChildAmount } from '@/lib/hooks';
 import { useMemo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import { Typography } from '@mui/joy';
 import { BaseDeleteModal } from './BaseDeleteModal';
 
@@ -22,6 +23,7 @@ export function DeleteModal({
   afterDelete,
 }: DeleteModalProps) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const { deleteCard, isUpdating } = useCard(cardKey);
   const childAmount = useChildAmount(cardKey);
 
@@ -62,7 +64,7 @@ export function DeleteModal({
       onClose={onClose}
       title={t('deleteCardModal.title')}
       content={content}
-      confirmText={t('delete')}
+      confirmText={writeLabel('delete')}
       onDelete={handleDelete}
       disabled={isUpdating('delete') || isUpdating()}
       warning={warning}

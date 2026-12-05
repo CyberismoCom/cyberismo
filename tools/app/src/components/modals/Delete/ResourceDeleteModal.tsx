@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Trans, useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import { BaseDeleteModal } from './BaseDeleteModal';
 import { useMemo, useState } from 'react';
 import { Typography } from '@mui/joy';
@@ -24,6 +25,7 @@ export function ResourceDeleteModal({
   resourceType,
 }: ResourceDeleteModalProps) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const { deleteResource } = useResource(resourceName);
   const dispatch = useAppDispatch();
   const [isDeleting, setIsDeleting] = useState(false);
@@ -51,7 +53,7 @@ export function ResourceDeleteModal({
       disabled={isDeleting}
       title={t('deleteResourceModal.title', { resourceType })}
       content={content}
-      confirmText={t('delete')}
+      confirmText={writeLabel('delete')}
       onDelete={async () => {
         try {
           setIsDeleting(true);

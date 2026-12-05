@@ -28,6 +28,8 @@ browser-safe types and code from `@cyberismo/model`. `@/*` maps to `src/*`.
 - Server data comes through `lib/api/` hooks (SWR); Redux holds client state only.
 - Permission-gated UI uses `lib/auth/`; the backend still enforces the role.
 - User-visible strings live in `locales/`; e2e reads them from there.
+- A changeset is a scope of its own: its pages are the project's pages under `/projects/:prefix/changesets/:id/`, and `projectApiPaths` reads and writes them through the changeset's API mount, so the SWR keys of a changeset and of its project never meet (`lib/changesetScope.ts`). Plain project URLs stay on the project. App links that start with `/cards` or `/configuration` stay in the scope they are followed from. The routes that manage changesets are in `changeSetApiPaths` and `lib/api/changesets.ts`.
+- In a changeset, a button that writes says so: its label comes from `useWriteLabel` (`lib/hooks/changeset.ts`).
 - Content parts render only from the `parts` sent with the content (the reference extension from `@cyberismo/model/parts/references`, used in `lib/asciidoc.ts`; `components/card/renderCardContent.tsx`); there is no generic HTML part.
 - e2e (Playwright, `e2e/tests/`) covers user journeys; `__tests__/` (Vitest) covers units and non-trivial component logic.
 

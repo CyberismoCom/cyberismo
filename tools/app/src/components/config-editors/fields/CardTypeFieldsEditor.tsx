@@ -20,6 +20,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import type { AnyNode } from '@/lib/api/types';
 import type { VisibilityGroup } from '@/lib/api/cardType';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import { useResource, useCardTypeMutations } from '@/lib/api';
 import { useAppDispatch, useListItemEditing } from '@/lib/hooks';
 import { formKeyHandler, useKeyboardShortcut } from '@/lib/hooks/utils';
@@ -72,6 +73,7 @@ export function CardTypeFieldsEditor({
   readOnly?: boolean;
 }) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const dispatch = useAppDispatch();
   const { update, isUpdating } = useResource(cardType.name);
   const {
@@ -726,7 +728,7 @@ export function CardTypeFieldsEditor({
               sx={{ alignSelf: 'stretch' }}
               disabled={!canAddField}
             >
-              {t('add')}
+              {writeLabel('add')}
             </Button>
           </Stack>
         </form>
@@ -750,7 +752,7 @@ export function CardTypeFieldsEditor({
         }}
         title={t('deleteCustomField')}
         content={t('deleteCustomFieldConfirm', { field: fieldToDelete })}
-        confirmText={t('delete')}
+        confirmText={writeLabel('delete')}
       />
     </Stack>
   );

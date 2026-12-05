@@ -339,9 +339,15 @@ export function useDocumentTitle(title: string) {
  * @returns true if the current location is in the cards page, false otherwise
  */
 export function useIsInCards() {
-  return (
-    useMatch({ path: '/projects/:projectPrefix/cards', end: false }) !== null
-  );
+  const inProject = useMatch({
+    path: '/projects/:projectPrefix/cards',
+    end: false,
+  });
+  const inChangeSet = useMatch({
+    path: '/projects/:projectPrefix/changesets/:changeSetId/cards',
+    end: false,
+  });
+  return inProject !== null || inChangeSet !== null;
 }
 
 /**

@@ -11,6 +11,7 @@ import { useProject } from '@/lib/api/project';
 import { useParams } from 'react-router';
 import { findResourceNodeByName } from '@/lib/utils';
 import { useAppRouter } from '@/lib/hooks';
+import { useScope } from '@/lib/hooks/changeset';
 import { resolveConfigTreeMove } from '@/lib/configTreeMove';
 import { addNotification } from '@/lib/slices/notifications';
 import { UserRole, useHasMinRole } from '@/lib/auth';
@@ -35,8 +36,8 @@ export default function ConfigMenu() {
   const { t } = useTranslation();
   const dispatch = useDispatch();
 
-  const { module, type, resource, file, resourceType, projectPrefix } =
-    useParams();
+  const { module, type, resource, file, resourceType } = useParams();
+  const { basePath } = useScope();
 
   const selectedName = (() => {
     if (module && type && resource) {
@@ -91,7 +92,7 @@ export default function ConfigMenu() {
     <BaseTreeComponent
       title={`Configuration - ${project?.name}`}
       linkTo="/configuration"
-      onBackClick={() => push(`/projects/${projectPrefix}/cards`)}
+      onBackClick={() => push(`${basePath}/cards`)}
       backLabel={t('configTree.backToProject')}
       data={resourceTree}
       nodeRenderer={ConfigTreeNode}

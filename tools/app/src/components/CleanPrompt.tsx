@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import { cleanProject } from '@/lib/api';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks';
 import { dismissCleanPrompt } from '@/lib/slices/cleanPrompt';
@@ -21,6 +22,7 @@ import { GenericConfirmModal } from '@/components/modals';
  */
 export function CleanPrompt() {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const dispatch = useAppDispatch();
   const findings = useAppSelector((state) => state.cleanPrompt.findings);
   const scannedPrefix = useAppSelector(
@@ -75,7 +77,7 @@ export function CleanPrompt() {
         count: findings?.findings.length ?? 0,
         cards: t('cleanPromptCards', { count: findings?.cardCount ?? 0 }),
       })}
-      confirmText={t('cleanConfirm')}
+      confirmText={writeLabel('remove')}
       confirmColor="primary"
       confirmDisabled={cleaning}
       onConfirm={confirmClean}

@@ -2,20 +2,34 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Cache, SWRConfiguration } from 'swr';
+import { mutate } from 'swr';
 import i18n from 'i18next';
 import { getConfig } from './utils';
 import { store } from './store';
 import { setSessionExpired } from './slices/session';
 import { addNotification, removeNotification } from './slices/notifications';
+import { scopeApiBase, scopeFromPath, type Scope } from './changesetScope';
 
 /**
- * Resolves the project prefix from the URL if not explicitly provided.
+ * Resolves the scope to read and write in. The project prefix comes from
+ * the URL if not given. The changeset comes from the URL too, when the URL
+ * is in the same project, unless `changeSetId` names one, or is null for
+ * the project itself.
  */
-function resolveProjectPrefix(projectPrefix?: string): string {
-  if (projectPrefix) return projectPrefix;
-  const match = window.location.pathname.match(/\/projects\/([^/]+)/);
-  if (!match) throw new Error('No project prefix found in URL');
-  return decodeURIComponent(match[1]);
+export function resolveScope(
+  projectPrefix?: string,
+  changeSetId?: string | null,
+): Scope {
+  const current = scopeFromPath(window.location.pathname);
+  const prefix = projectPrefix || current?.projectPrefix;
+  if (!prefix) throw new Error('No project prefix found in URL');
+  const id =
+    changeSetId === undefined
+      ? current?.projectPrefix === prefix
+        ? current.changeSetId
+        : undefined
+      : (changeSetId ?? undefined);
+  return { projectPrefix: prefix, ...(id && { changeSetId: id }) };
 }
 
 /** Global API paths that are not project-scoped. */
@@ -29,11 +43,18 @@ export const globalApiPaths = {
 };
 
 /**
- * Returns project-scoped API paths for the given project.
+ * Returns project-scoped API paths for the given project: inside a
+ * changeset, the same paths under the changeset's mount, so that the cache
+ * keys of a changeset and of its project never meet.
  * If `projectPrefix` is omitted, it is resolved from `window.location.pathname`.
+ * @param changeSetId The changeset to read and write in, or null for the
+ *   project; by default, the one the URL is in.
  */
-export function projectApiPaths(projectPrefix?: string) {
-  const base = `/api/projects/${encodeURIComponent(resolveProjectPrefix(projectPrefix))}`;
+export function projectApiPaths(
+  projectPrefix?: string,
+  changeSetId?: string | null,
+) {
+  const base = scopeApiBase(resolveScope(projectPrefix, changeSetId));
   return {
     cards: () => `${base}/cards`,
     card: (key: string) => `${base}/cards/${encodeURIComponent(key)}`,
@@ -115,17 +136,114 @@ export function projectApiPaths(projectPrefix?: string) {
   };
 }
 
+/**
+ * Paths of the changesets of a project: the routes that start, list and
+ * manage them, apart from the project routes that each serves under its
+ * mount (see projectApiPaths).
+ * If `projectPrefix` is omitted, it is resolved from `window.location.pathname`.
+ */
+export function changeSetApiPaths(projectPrefix?: string) {
+  const base = `${scopeApiBase(resolveScope(projectPrefix, null))}/changesets`;
+  const one = (id: string) => `${base}/${encodeURIComponent(id)}`;
+  const change = (id: string, cardKey: string) =>
+    `${one(id)}/changes/${encodeURIComponent(cardKey)}`;
+  return {
+    list: (includeClosed = false) =>
+      includeClosed ? `${base}?includeClosed=true` : base,
+    active: () => `${base}/active`,
+    one,
+    update: (id: string) => `${one(id)}/update`,
+    cancelUpdate: (id: string) => `${one(id)}/update/cancel`,
+    dropUnrecorded: (id: string) => `${one(id)}/drop-unrecorded`,
+    recoveredEdits: (id: string) => `${one(id)}/recovered-edits`,
+    merge: (id: string) => `${one(id)}/merge`,
+    mergeCheck: (id: string) => `${one(id)}/merge-check`,
+    changes: (id: string) => `${one(id)}/changes`,
+    change,
+    changeAttachment: (id: string, cardKey: string, oid: string) =>
+      `${change(id, cardKey)}/attachments/${encodeURIComponent(oid)}`,
+    reviewed: (id: string, cardKey: string) =>
+      `${change(id, cardKey)}/reviewed`,
+    revertPlan: (id: string, cardKey: string) =>
+      `${change(id, cardKey)}/revert-plan`,
+    revert: (id: string, cardKey: string) => `${change(id, cardKey)}/revert`,
+  };
+}
+
+// The paths below a changeset's id that manage it; every other path below
+// it is a project route served in the changeset.
+const CHANGESET_ROUTES = new Set([
+  'changes',
+  'merge',
+  'merge-check',
+  'update',
+  'drop-unrecorded',
+  'recovered-edits',
+]);
+
+/**
+ * Whether `key` is a cache key of the changeset `id` itself: the
+ * changeset, its changes and card diffs, and its merge check, but not the
+ * project routes served in it.
+ */
+export function isChangeSetSummaryKey(
+  key: unknown,
+  projectPrefix: string,
+  id: string,
+): boolean {
+  if (typeof key !== 'string') return false;
+  const one = changeSetApiPaths(projectPrefix).one(id);
+  if (key === one) return true;
+  if (!key.startsWith(`${one}/`)) return false;
+  return CHANGESET_ROUTES.has(key.slice(one.length + 1).split(/[/?]/)[0]);
+}
+
+/** Whether `key` is a cache key of the list of a project's changesets. */
+export function isChangeSetListKey(
+  key: unknown,
+  projectPrefix: string,
+): boolean {
+  if (typeof key !== 'string') return false;
+  const list = changeSetApiPaths(projectPrefix).list();
+  return key === list || key.startsWith(`${list}?`);
+}
+
+/**
+ * Reads again what a changeset's summary shows, such as the count of its
+ * changes and whether it can be merged, and the list of changesets.
+ */
+export function revalidateChangeSetSummary(projectPrefix: string, id: string) {
+  return mutate(
+    (key) =>
+      isChangeSetSummaryKey(key, projectPrefix, id) ||
+      isChangeSetListKey(key, projectPrefix),
+  );
+}
+
+// A write that a changeset's mount or one of its routes answered changed
+// what the changeset holds, or its review: its summary is read again.
+function afterWrite(url: string) {
+  const match = url.match(/^\/api\/projects\/([^/]+)\/changesets\/([^/?]+)/);
+  if (!match || match[2] === 'active') return;
+  void revalidateChangeSetSummary(
+    decodeURIComponent(match[1]),
+    decodeURIComponent(match[2]),
+  );
+}
+
 export class ApiCallError extends Error {
   public reason: string;
   /**
    * @param response The error response.
    * @param reason The error message of the body, or its text.
    * @param details The details of a JSON error body, if it has them.
+   * @param code The error code of a JSON error body, if it has one.
    */
   constructor(
     public response: Response,
     reason?: string,
     public details?: Record<string, unknown>,
+    public code?: string,
   ) {
     super(
       reason ?? `Api call failed: ${response.status} ${response.statusText}`,
@@ -154,7 +272,7 @@ export async function createApiCallError(
   const text = await response.text();
   try {
     const json = JSON.parse(text);
-    return new ApiCallError(response, json.error, json.details);
+    return new ApiCallError(response, json.error, json.details, json.code);
   } catch {
     return new ApiCallError(response, text);
   }
@@ -208,10 +326,12 @@ export async function callApi<T>(
     }
   }
 
-  return handleResponse(
+  const result = await handleResponse<T>(
     await fetch(`${url}${getConfig().staticMode ? '.json' : ''}`, requestOpts),
     options?.responseType,
   );
+  if (method !== 'GET') afterWrite(url);
+  return result;
 }
 
 // default fetcher for swr

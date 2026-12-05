@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createContext } from 'react';
+import type { ChangeSetEvent } from '../api/changesets';
 
 export interface PresenceEntry {
   userId: string;
@@ -25,9 +26,14 @@ export const ProjectEventsContext = createContext<{
   subscribeToCardUpdates: (
     listener: (event: CardUpdatedEvent) => void,
   ) => () => void;
+  /** Lifecycle events of the project's changesets. */
+  subscribeToChangeSetEvents: (
+    listener: (event: ChangeSetEvent) => void,
+  ) => () => void;
 }>({
   presence: {},
   disconnected: false,
   reportPresence: () => () => {},
   subscribeToCardUpdates: () => () => {},
+  subscribeToChangeSetEvents: () => () => {},
 });

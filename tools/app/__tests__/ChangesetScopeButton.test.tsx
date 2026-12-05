@@ -1,0 +1,284 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { Provider } from 'react-redux';
+import { configureStore } from '@reduxjs/toolkit';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import type { ChangeList, ChangeSetInfo } from '@cyberismo/model';
+import type * as ChangeSetsModule from '@/lib/api/changesets';
+import rootReducer from '@/lib/slices';
+import t from '@/locales/en/translation.json';
+
+configure({ testIdAttribute: 'data-cy' });
+
+const state = vi.hoisted(() => ({
+  available: true,
+  canEdit: true,
+  changeSets: [] as unknown[],
+  changes: undefined as unknown,
+}));
+const api = vi.hoisted(() => ({
+  activateChangeSet: vi.fn(async () => {}),
+  deactivateChangeSet: vi.fn(async () => {}),
+  pathForScope: vi.fn(
+    async (_pathname: string, target: { changeSetId?: string }) =>
+      target.changeSetId
+        ? `/projects/TST/changesets/${target.changeSetId}/cards/TST_1`
+        : '/projects/TST/cards/TST_1',
+  ),
+}));
+
+vi.mock('@/lib/api/changesets', async (importOriginal) => ({
+  ...(await importOriginal<typeof ChangeSetsModule>()),
+  ...api,
+  useChangeSetsAvailable: () => state.available,
+  useChangeSets: () => ({ data: state.changeSets }),
+  useChangeSet: (id?: string | null) => ({
+    data: (state.changeSets as ChangeSetInfo[]).find((each) => each.id === id),
+  }),
+  useChangeList: (id?: string | null) => ({
+    data: id ? state.changes : undefined,
+  }),
+}));
+vi.mock('@/lib/api/projects', () => ({
+  useAvailableProjects: () => ({
+    data: {
+      projects: [{ prefix: 'TST', name: 'Test project' }],
+      canCreateProjects: false,
+    },
+  }),
+}));
+vi.mock('@/lib/api/user', () => ({
+  useUser: () => ({ user: { id: 'me', name: 'Me', role: 'editor' } }),
+}));
+vi.mock('@/lib/auth', () => ({
+  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
+  useHasMinRole: () => state.canEdit,
+}));
+
+const { ChangesetScopeButton, ChangesetReviewLink } =
+  await import('@/components/ChangesetScopeButton');
+
+const changeSet = (
+  id: string,
+  title: string,
+  overrides: Partial<ChangeSetInfo> = {},
+): ChangeSetInfo => ({
+  id,
+  title,
+  owner: { kind: 'user', id: 'me', name: 'Me' },
+  created: '2026-12-03T10:00:00.000Z',
+  branch: `cyberismo/changesets/${id}`,
+  base: 'abc',
+  status: 'active',
+  active: false,
+  behind: false,
+  updating: false,
+  reviewProgress: { reviewed: 0, cards: 1 },
+  ...overrides,
+});
+
+const changes = (cards: number, configuration: number) =>
+  ({ counts: { cards, configuration } }) as unknown as ChangeList;
+
+function Where() {
+  return <div data-cy="where">{useLocation().pathname}</div>;
+}
+
+function renderAt(path: string) {
+  const store = configureStore({ reducer: rootReducer });
+  const bar = (
+    <>
+      <ChangesetScopeButton />
+      <ChangesetReviewLink />
+      <Where />
+    </>
+  );
+  return render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route
+            path="/projects/:projectPrefix/changesets/:changeSetId/*"
+            element={bar}
+          />
+          <Route path="/projects/:projectPrefix/*" element={bar} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  );
+}
+
+beforeEach(() => {
+  state.available = true;
+  state.canEdit = true;
+  state.changeSets = [
+    changeSet('cs000001', 'Explain changesets in the docs', { active: true }),
+    changeSet('cs000002', 'Update the ISMS module page'),
+    changeSet('cs000003', 'Someone else', {
+      owner: { kind: 'user', id: 'other', name: 'Other' },
+    }),
+  ];
+  state.changes = changes(3, 1);
+  vi.clearAllMocks();
+});
+
+describe('ChangesetScopeButton in the project', () => {
+  it('says the project, and offers to start a changeset', () => {
+    renderAt('/projects/TST/cards/TST_1');
+    const button = screen.getByRole('button', {
+      name: t.changeset.scope.project,
+    });
+    expect(button).toHaveTextContent(t.changeset.scope.project);
+    expect(screen.queryByTestId('changesetReviewLink')).toBeNull();
+
+    fireEvent.click(button);
+    expect(screen.getByText('Test project')).toBeInTheDocument();
+    expect(
+      screen.getByText(t.changeset.menu.editsGoToProject),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('menuitem', { name: t.changeset.menu.start }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(t.changeset.menu.yourOpenChangesets),
+    ).toBeInTheDocument();
+  });
+
+  it("lists only the user's open changesets, with their counts", () => {
+    renderAt('/projects/TST/cards/TST_1');
+    fireEvent.click(screen.getByTestId('changesetScopeButton'));
+    const items = screen
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent);
+    expect(items).toEqual([
+      t.changeset.menu.start,
+      'Explain changesets in the docs1',
+      'Update the ISMS module page1',
+    ]);
+  });
+
+  it('switches to a changeset and makes it the active one', async () => {
+    renderAt('/projects/TST/cards/TST_1');
+    fireEvent.click(screen.getByTestId('changesetScopeButton'));
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: /Update the ISMS module page/ }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(
+        '/projects/TST/changesets/cs000002/cards/TST_1',
+      ),
+    );
+    expect(api.activateChangeSet).toHaveBeenCalledWith('cs000002', 'TST');
+  });
+
+  it('switches without setting the active changeset for a reader', async () => {
+    state.canEdit = false;
+    renderAt('/projects/TST/cards/TST_1');
+    fireEvent.click(screen.getByTestId('changesetScopeButton'));
+    expect(
+      screen.queryByRole('menuitem', { name: t.changeset.menu.start }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: /Explain changesets in the docs/ }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(
+        '/projects/TST/changesets/cs000001/cards/TST_1',
+      ),
+    );
+    expect(api.activateChangeSet).not.toHaveBeenCalled();
+  });
+
+  it('is not there when the project cannot have changesets', () => {
+    state.available = false;
+    renderAt('/projects/TST/cards/TST_1');
+    expect(screen.queryByTestId('changesetScopeButton')).toBeNull();
+  });
+});
+
+describe('ChangesetScopeButton in a changeset', () => {
+  it('names the changeset, and links to its review with the count', () => {
+    renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
+    const button = screen.getByTestId('changesetScopeButton');
+    expect(button).toHaveTextContent(
+      `${t.changeset.scope.changesetLabel}Explain changesets in the docs`,
+    );
+    expect(button).toHaveAttribute(
+      'aria-label',
+      'Changeset: Explain changesets in the docs. Open changeset menu',
+    );
+    const review = screen.getByTestId('changesetReviewLink');
+    expect(review).toHaveTextContent(`${t.changeset.review}4`);
+    expect(review).toHaveAttribute(
+      'href',
+      '/projects/TST/changesets/cs000001/review',
+    );
+  });
+
+  it('tells where edits go and what the changeset has', () => {
+    renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
+    fireEvent.click(screen.getByTestId('changesetScopeButton'));
+    expect(
+      screen.getByText(/by Me\. 3 cards and 1 configuration change\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(t.changeset.menu.editsGoToChangeset),
+    ).toBeInTheDocument();
+    const items = screen
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent);
+    expect(items).toEqual([
+      `${t.changeset.menu.reviewChanges}4`,
+      t.changeset.menu.backToProject,
+      'Update the ISMS module page1',
+      t.changeset.menu.start,
+    ]);
+    expect(
+      screen.getByText(t.changeset.menu.switchChangeset),
+    ).toBeInTheDocument();
+  });
+
+  it('says when it has no changes yet', () => {
+    state.changes = changes(0, 0);
+    renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
+    fireEvent.click(screen.getByTestId('changesetScopeButton'));
+    expect(screen.getByText(/No changes yet\./)).toBeInTheDocument();
+    expect(screen.getByTestId('changesetReviewLink')).toHaveTextContent(
+      new RegExp(`^${t.changeset.review}$`),
+    );
+  });
+
+  it('goes back to the project and clears the active changeset', async () => {
+    renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
+    fireEvent.click(screen.getByTestId('changesetScopeButton'));
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: t.changeset.menu.backToProject }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(
+        /^\/projects\/TST\/cards\/TST_1$/,
+      ),
+    );
+    expect(api.deactivateChangeSet).toHaveBeenCalledWith('TST');
+  });
+
+  it('shows the project for a changeset that is closed', () => {
+    state.changeSets = [
+      changeSet('cs000001', 'Merged one', { status: 'merged' }),
+    ];
+    renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
+    expect(screen.getByTestId('changesetScopeButton')).toHaveTextContent(
+      t.changeset.scope.project,
+    );
+    expect(screen.queryByTestId('changesetReviewLink')).toBeNull();
+  });
+});

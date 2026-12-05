@@ -11,7 +11,7 @@ import {
   type SubmitHandler,
 } from 'react-hook-form';
 import { Stack, Button } from '@mui/joy';
-import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import { type ResourceFormProps } from './BaseResourceModal';
 
 export interface BaseCreateFormProps<
@@ -33,7 +33,7 @@ export function BaseCreateForm<TFieldValues extends FieldValues>({
   resourceTypeLabel,
   children,
 }: BaseCreateFormProps<TFieldValues>) {
-  const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const {
     control,
     handleSubmit,
@@ -59,7 +59,7 @@ export function BaseCreateForm<TFieldValues extends FieldValues>({
           disabled={!isValid}
           sx={{ mt: 2 }}
         >
-          {t('newResourceModal.create', { resourceType: resourceTypeLabel })}
+          {writeLabel('createResource', { resourceType: resourceTypeLabel })}
         </Button>
       </Stack>
     </form>

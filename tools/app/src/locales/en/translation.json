@@ -156,6 +156,67 @@
     "whileEditing": "{{name}} saved changes to this card while you are editing. Your draft is unchanged."
   },
   "category": "Category",
+  "changeset": {
+    "agentFor": "{{agent}}, agent for {{person}}",
+    "menu": {
+      "backToProject": "Back to the project",
+      "cards_one": "{{count}} card",
+      "cards_other": "{{count}} cards",
+      "changesetHeading": "Changeset",
+      "configurationChanges_one": "{{count}} configuration change",
+      "configurationChanges_other": "{{count}} configuration changes",
+      "editsGoToChangeset": "Your edits and the edits of your agents go here. The project does not change until you merge.",
+      "editsGoToProject": "Your edits go straight to the project.",
+      "noChanges": "No changes yet.",
+      "projectHeading": "Project",
+      "reviewChanges": "Review changes",
+      "start": "Start a changeset…",
+      "started": "Started {{date}} by {{name}}.",
+      "summaryBoth": "{{cards}} and {{configuration}}.",
+      "summaryOne": "{{changes}}.",
+      "switchChangeset": "Switch changeset",
+      "yourOpenChangesets": "Your open changesets"
+    },
+    "review": "Review",
+    "reviewLabel_one": "Review {{count}} change",
+    "reviewLabel_other": "Review {{count}} changes",
+    "scope": {
+      "changesetLabel": "Changeset:",
+      "openMenu": "Changeset: {{title}}. Open changeset menu",
+      "project": "Project"
+    },
+    "start": {
+      "confirm": "Start changeset",
+      "failed": "Could not start the changeset: {{error}}",
+      "from": "The changeset starts from {{project}} as it is now.",
+      "intro": "Your edits and the edits of your AI agents go into the changeset. The project does not change until you merge the changeset.",
+      "title": "Start a changeset",
+      "titleHelp": "Name the work so that you can find the changeset again.",
+      "titleLabel": "Title"
+    },
+    "switchFailed": "Could not switch: {{error}}",
+    "unavailable": {
+      "backToProject": "Go to the project",
+      "discarded": "Its changes did not go into the project.",
+      "discardedTitle": "This changeset was discarded",
+      "failedTitle": "Could not open this changeset",
+      "merged": "Its changes are in the project now.",
+      "mergedTitle": "This changeset was merged",
+      "notFound": "The project has no changeset with this link.",
+      "notFoundTitle": "This changeset does not exist"
+    },
+    "write": {
+      "add": "Add to changeset",
+      "addState": "Add state to changeset",
+      "create": "Create in changeset",
+      "createResource": "Create {{resourceType}} in changeset",
+      "delete": "Delete in changeset",
+      "move": "Move card in changeset",
+      "remove": "Remove in changeset",
+      "save": "Save to changeset",
+      "update": "Update in changeset"
+    }
+  },
   "cleanConfirm": "Remove",
   "cleanPartial_one": "Dormant field values removed, but {{count}} card could not be updated",
   "cleanPartial_other": "Dormant field values removed, but {{count}} cards could not be updated",

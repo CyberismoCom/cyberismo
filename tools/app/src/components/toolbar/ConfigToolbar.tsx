@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Button, Breadcrumbs, Link, Typography } from '@mui/joy';
+import { Link as RouterLink } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import type { AnyNode } from '../../lib/api/types';
 import BaseToolbar from './BaseToolbar';
 import { ConfigContextMenu } from '../context-menus';
 import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useScope } from '@/lib/hooks/changeset';
 
 interface ConfigToolbarProps {
   node: AnyNode;
@@ -28,7 +31,9 @@ export function ConfigToolbar({
   enabled,
 }: ConfigToolbarProps) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const isAdmin = useHasMinRole(UserRole.Admin);
+  const { basePath } = useScope();
 
   // Create breadcrumbs from the node path
   const breadcrumbs = (() => {
@@ -36,7 +41,11 @@ export function ConfigToolbar({
 
     return (
       <Breadcrumbs size="sm" sx={{ px: 0 }}>
-        <Link href="/configuration" color="neutral">
+        <Link
+          component={RouterLink}
+          to={`${basePath}/configuration`}
+          color="neutral"
+        >
           {t('configuration')}
         </Link>
         {pathParts.map((part, index) => {
@@ -87,7 +96,7 @@ export function ConfigToolbar({
           loading={loading}
           disabled={disabled}
         >
-          {t('update')}
+          {writeLabel('update')}
         </Button>
       )}
     </>

@@ -3,6 +3,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import { Box, Button, IconButton, Stack, Typography } from '@mui/joy';
 import { CountBadge } from '@/components/CountBadge';
 import Edit from '@mui/icons-material/Edit';
@@ -49,6 +50,7 @@ export default function LinkedCardsSection({
   onDeleteLink,
 }: LinkedCardSectionProps) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const { isUpdating } = useCard(card.key);
   const dispatch = useAppDispatch();
   const canEdit = useHasMinRole(UserRole.Editor);
@@ -307,7 +309,7 @@ export default function LinkedCardsSection({
         }}
         title={t('deleteLink')}
         content={t('deleteLinkConfirm')}
-        confirmText={t('delete')}
+        confirmText={writeLabel('delete')}
       />
     </>
   );

@@ -17,6 +17,7 @@ import {
   Typography,
 } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import type { CalculationLink, CreateLinksOptions } from '@cyberismo/model';
 import type { MacroContext } from '.';
 import { useCard, useLinkCandidates, useLinkTypes } from '@/lib/api';
@@ -142,6 +143,7 @@ function CreateLinksDialog({
   onClose,
 }: CreateLinksDialogProps) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const dispatch = useAppDispatch();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -300,7 +302,7 @@ function CreateLinksDialog({
               disabled={picks.length === 0}
               onClick={create}
             >
-              {t('createLinks.create')}
+              {writeLabel('createLinks')}
             </Button>
           </Box>
         </DialogActions>

@@ -45,6 +45,7 @@ import { EditorView, lineNumbers } from '@codemirror/view';
 import { asciidoc } from 'codemirror-asciidoc';
 import { CODE_MIRROR_BASE_PROPS, CODE_MIRROR_THEMES } from '@/lib/constants';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import { parseContent } from '@/lib/api/actions/card.js';
 import { adocToHtml } from '@/lib/asciidoc';
 
@@ -81,6 +82,7 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
 
     const dispatch = useAppDispatch();
     const { t } = useTranslation();
+    const writeLabel = useWriteLabel();
     const isDarkMode = useIsDarkMode();
     const canEditRole = useHasMinRole(UserRole.Editor);
 
@@ -288,7 +290,7 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
                     startDecorator={<EditIcon />}
                     onClick={handleSave}
                   >
-                    {t('save')}
+                    {writeLabel('save')}
                   </Button>
                 </Stack>
               </Box>

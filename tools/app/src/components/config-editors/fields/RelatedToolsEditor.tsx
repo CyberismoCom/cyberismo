@@ -12,6 +12,7 @@ import {
 } from '@mui/joy';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import { useWriteLabel } from '@/lib/hooks/changeset';
 import { useResource } from '@/lib/api';
 import { useAppDispatch, useListItemEditing } from '@/lib/hooks';
 import { formKeyHandler, useKeyboardShortcut } from '@/lib/hooks/utils';
@@ -42,6 +43,7 @@ export function RelatedToolsEditor({
   readOnly?: boolean;
 }) {
   const { t } = useTranslation();
+  const writeLabel = useWriteLabel();
   const dispatch = useAppDispatch();
   const { update, isUpdating } = useResource(skill.name);
 
@@ -258,7 +260,7 @@ export function RelatedToolsEditor({
               sx={{ alignSelf: 'stretch' }}
               disabled={!canAddTool}
             >
-              {t('add')}
+              {writeLabel('add')}
             </Button>
           </Stack>
         </form>
@@ -285,7 +287,7 @@ export function RelatedToolsEditor({
         }}
         title={t('deleteRelatedTool')}
         content={t('deleteRelatedToolConfirm', { value: toolToDelete })}
-        confirmText={t('delete')}
+        confirmText={writeLabel('delete')}
       />
     </Stack>
   );
