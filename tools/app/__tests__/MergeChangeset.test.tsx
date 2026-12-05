@@ -13,18 +13,13 @@ import {
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
-import type {
-  ChangeList,
-  ChangeSetInfo,
-  MergeCheck,
-  MergeRefusal,
-} from '@cyberismo/model';
+import type { ChangeList, MergeCheck, MergeRefusal } from '@cyberismo/model';
 import type * as ChangeSetsModule from '@/lib/api/changesets';
 import type * as SwrModule from '@/lib/swr';
 import rootReducer from '@/lib/slices';
 import { ReviewHeader } from '@/components/changeset/ReviewHeader';
 import t from '@/locales/en/translation.json';
-import { ann, card, op } from './helpers/changes';
+import { ann, card, changeSetInfo, me, op } from './helpers/changes';
 
 configure({ testIdAttribute: 'data-cy' });
 
@@ -33,24 +28,29 @@ const discard = t.changeset.discard;
 
 const state = vi.hoisted(() => ({
   check: undefined as unknown,
+  checkError: undefined as unknown,
   canEdit: true,
 }));
 const api = vi.hoisted(() => ({
   mergeChangeSet: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   discardChangeSet: vi.fn<(...args: unknown[]) => Promise<void>>(),
-  pathForScope: vi.fn(async (path: string) => path),
+  projectPathFor: vi.fn(
+    async (prefix: string, key?: string) =>
+      `/projects/${prefix}/cards${key ? `/${key}` : ''}`,
+  ),
+  checkAgain: vi.fn(async () => undefined),
   revalidateChangeSetSummary: vi.fn(async () => {}),
-  logicProgramOf: vi.fn<(name: string | null) => void>(),
 }));
 
 vi.mock('@/lib/api/changesets', async (importOriginal) => ({
   ...(await importOriginal<typeof ChangeSetsModule>()),
   mergeChangeSet: api.mergeChangeSet,
   discardChangeSet: api.discardChangeSet,
-  pathForScope: api.pathForScope,
+  projectPathFor: api.projectPathFor,
   useMergeCheck: (id: string | null) => ({
     data: id ? state.check : undefined,
-    loadError: undefined,
+    loadError: id ? state.checkError : undefined,
+    mutate: api.checkAgain,
   }),
 }));
 vi.mock('@/lib/api/changesetUpdate', () => ({
@@ -66,37 +66,15 @@ vi.mock('@/lib/api/projects', () => ({
   }),
 }));
 vi.mock('@/lib/api/logicPrograms', () => ({
-  useLogicPrograms: (name: string | null) => {
-    api.logicProgramOf(name);
-    return {
-      logicPrograms: name ? { logicProgram: `program of ${name}` } : undefined,
-      error: undefined,
-    };
-  },
+  useLogicPrograms: (name: string | null) => ({
+    logicPrograms: name ? { logicProgram: `program of ${name}` } : undefined,
+    error: undefined,
+  }),
 }));
 vi.mock('@/lib/auth', () => ({
   UserRole: { Reader: 0, Editor: 1, Admin: 2 },
   useHasMinRole: () => state.canEdit,
 }));
-
-const me = { kind: 'user' as const, id: 'me', name: 'Me Myself' };
-
-function changeSetInfo(overrides: Partial<ChangeSetInfo> = {}): ChangeSetInfo {
-  return {
-    id: 'cs000001',
-    title: 'Explain changesets',
-    owner: me,
-    created: '2026-12-03T10:00:00.000Z',
-    branch: 'cyberismo/changesets/cs000001',
-    base: 'abc',
-    status: 'active',
-    active: true,
-    behind: false,
-    updating: false,
-    reviewProgress: { reviewed: 1, cards: 3 },
-    ...overrides,
-  };
-}
 
 // Three cards, one of them reviewed, by two authors; one configuration
 // change; seven steps.
@@ -192,6 +170,7 @@ const isSolid = (button: HTMLElement) =>
 
 beforeEach(() => {
   state.check = mergeable();
+  state.checkError = undefined;
   state.canEdit = true;
   api.mergeChangeSet.mockReset().mockResolvedValue({
     commit: 'm1',
@@ -199,9 +178,9 @@ beforeEach(() => {
     warnings: [],
   });
   api.discardChangeSet.mockReset().mockResolvedValue(undefined);
-  api.pathForScope.mockClear();
+  api.projectPathFor.mockClear();
+  api.checkAgain.mockClear();
   api.revalidateChangeSetSummary.mockClear();
-  api.logicProgramOf.mockClear();
 });
 
 describe('the actions of the review page', () => {
@@ -226,11 +205,36 @@ describe('the actions of the review page', () => {
     expect(mergeButton()).toBeDisabled();
   });
 
-  it('shows no actions to a reader', () => {
+  it('shows no actions to a reader, nor why Merge is not available', () => {
     state.canEdit = false;
+    state.check = refused({
+      code: 'project-uncommitted',
+      message: 'uncommitted',
+      details: { files: ['cardRoot/tst_9/index.adoc'] },
+    });
     renderHeader();
     expect(screen.queryByTestId('mergeChangesetButton')).toBeNull();
     expect(screen.queryByTestId('discardChangesetButton')).toBeNull();
+    expect(screen.queryByTestId('mergeBlocked')).toBeNull();
+  });
+
+  it('does not offer a merge while an update runs, whatever the check says', () => {
+    renderHeader(changeSetInfo({ updating: true }));
+    expect(mergeButton()).toBeDisabled();
+  });
+
+  it('says when the merge check could not run, and checks again', () => {
+    state.check = undefined;
+    state.checkError = new Error('the logic engine stopped');
+    renderHeader();
+    expect(mergeButton()).toBeDisabled();
+    const alert = screen.getByTestId('mergeBlocked');
+    expect(alert).toHaveTextContent(merge.blocked.checkFailed);
+    expect(alert).toHaveTextContent('the logic engine stopped');
+    fireEvent.click(
+      within(alert).getByRole('button', { name: merge.blocked.checkAgain }),
+    );
+    expect(api.checkAgain).toHaveBeenCalled();
   });
 });
 
@@ -258,6 +262,7 @@ describe('a merge that is refused', () => {
     });
     renderHeader();
     expect(mergeButton()).toBeDisabled();
+    expect(isSolid(updateButton())).toBe(true);
     expect(screen.getByTestId('reviewBehind')).toBeInTheDocument();
   });
 
@@ -267,7 +272,7 @@ describe('a merge that is refused', () => {
       message: 'invalid',
       details: {
         errors: [
-          "Card 'tst_2' has invalid state 'Gone'",
+          "Card 'tst_2': has no owner",
           "Resource 'tst/workflows/simple' has no initial state",
           'Something else',
         ],
@@ -278,6 +283,10 @@ describe('a merge that is refused', () => {
     const alert = screen.getByTestId('mergeBlocked');
     expect(alert).toHaveTextContent(
       'Merge is not available: 3 new validation errors.',
+    );
+    // A card leads with its title, as the page names cards.
+    expect(within(alert).getAllByRole('listitem')[0]).toHaveTextContent(
+      /^Card tst_2: has no owner Go to card$/,
     );
     expect(
       within(alert).getByRole('link', { name: merge.blocked.goToCard }),
@@ -339,6 +348,19 @@ describe('a merge that is refused', () => {
     expect(mergeButton()).toBeDisabled();
     expect(screen.getByTestId('mergeBlocked')).toHaveTextContent(
       merge.blocked.busy.merge,
+    );
+  });
+
+  it('says when an update holds the changeset before the changeset does', () => {
+    state.check = refused({
+      code: 'changeset-busy',
+      message: 'busy',
+      details: { doing: 'update' },
+    });
+    renderHeader();
+    expect(mergeButton()).toBeDisabled();
+    expect(screen.getByTestId('mergeBlocked')).toHaveTextContent(
+      merge.blocked.busy.update,
     );
   });
 
@@ -442,6 +464,21 @@ describe('the merge dialog', () => {
     });
   });
 
+  it('stays open while the merge runs', async () => {
+    api.mergeChangeSet.mockReturnValue(new Promise(() => {}));
+    renderHeader();
+    const dialog = openDialog();
+    const confirm = within(dialog).getByRole('button', {
+      name: merge.confirm,
+    });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirm).toBeDisabled());
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.click(within(dialog).getByRole('button', { name: t.cancel }));
+    expect(screen.getByRole('dialog', { name: merge.title })).toBe(dialog);
+    expect(confirm).toBeDisabled();
+  });
+
   it('stays and tells why when the merge is refused', async () => {
     api.mergeChangeSet.mockRejectedValue(new Error('the project moved on'));
     const { store } = renderHeader();
@@ -493,6 +530,30 @@ describe('the discard dialog', () => {
       type: 'info',
       message: 'Discarded Explain changesets. Edits go to the project again.',
     });
+  });
+});
+
+describe('a discard that fails', () => {
+  it('stays on the page and tells why', async () => {
+    api.discardChangeSet.mockRejectedValue(new Error('the disk is full'));
+    const { store } = renderHeader();
+    fireEvent.click(screen.getByTestId('discardChangesetButton'));
+    const dialog = screen.getByRole('dialog', { name: discard.title });
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    const confirm = within(dialog).getByRole('button', {
+      name: discard.confirm,
+    });
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(store.getState().notifications.notifications).toHaveLength(1),
+    );
+    expect(store.getState().notifications.notifications[0]).toMatchObject({
+      type: 'error',
+      message: 'Could not discard the changeset: the disk is full',
+    });
+    expect(screen.queryByTestId('where')).toBeNull();
+    // The dialog can be confirmed again.
+    await waitFor(() => expect(confirm).toBeEnabled());
   });
 });
 

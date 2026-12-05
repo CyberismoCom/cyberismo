@@ -14,6 +14,7 @@ import {
   Button,
   Alert,
 } from '@mui/joy';
+import type { SxProps } from '@mui/joy/styles/types';
 import { useTranslation } from 'react-i18next';
 import Warning from '@mui/icons-material/Warning';
 
@@ -27,6 +28,8 @@ export interface BaseDeleteModalProps {
   disabled: boolean;
   warning?: string;
   confirmButtonProps?: Record<string, unknown>;
+  /** Styles of the dialog, such as its width. */
+  sx?: SxProps;
 }
 
 export function BaseDeleteModal({
@@ -39,6 +42,7 @@ export function BaseDeleteModal({
   disabled,
   warning,
   confirmButtonProps,
+  sx,
 }: BaseDeleteModalProps) {
   const { t } = useTranslation();
   const [checked, setChecked] = React.useState(false);
@@ -53,7 +57,7 @@ export function BaseDeleteModal({
         onClose();
       }}
     >
-      <ModalDialog>
+      <ModalDialog sx={sx}>
         <DialogTitle>{title}</DialogTitle>
         <Divider />
         <DialogContent>

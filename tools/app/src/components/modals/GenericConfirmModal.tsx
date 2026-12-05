@@ -11,6 +11,7 @@ import {
   DialogActions,
   Button,
 } from '@mui/joy';
+import type { SxProps } from '@mui/joy/styles/types';
 import { useTranslation } from 'react-i18next';
 
 export interface GenericConfirmModalProps {
@@ -22,6 +23,8 @@ export interface GenericConfirmModalProps {
   confirmColor?: 'primary' | 'danger';
   confirmDisabled?: boolean;
   onConfirm: () => void;
+  /** Styles of the dialog, such as its width. */
+  sx?: SxProps;
 }
 
 export function GenericConfirmModal({
@@ -33,12 +36,13 @@ export function GenericConfirmModal({
   confirmColor = 'danger',
   confirmDisabled = false,
   onConfirm,
+  sx,
 }: GenericConfirmModalProps) {
   const { t } = useTranslation();
 
   return (
     <Modal open={open} onClose={onClose}>
-      <ModalDialog>
+      <ModalDialog sx={sx}>
         <DialogTitle>{title}</DialogTitle>
         <Divider />
         <DialogContent>

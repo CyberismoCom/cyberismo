@@ -22,7 +22,7 @@ import PlaylistAddCheckIcon from '@mui/icons-material/PlaylistAddCheck';
 import SyncIcon from '@mui/icons-material/Sync';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
-import type { ChangeList, ChangeSetInfo } from '@cyberismo/model';
+import type { ChangeSetInfo } from '@cyberismo/model';
 import {
   activateChangeSet,
   changeCount,
@@ -37,7 +37,11 @@ import { useAvailableProjects } from '@/lib/api/projects';
 import { useUser } from '@/lib/api/user';
 import { UserRole, useHasMinRole } from '@/lib/auth';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks/redux';
-import { useActorName, useScope } from '@/lib/hooks/changeset';
+import {
+  useActorName,
+  useChangesSummary,
+  useScope,
+} from '@/lib/hooks/changeset';
 import { addNotification } from '@/lib/slices/notifications';
 import { updateShown } from '@/lib/slices/changesetUpdate';
 import { formatDay } from '@/lib/changeReview';
@@ -50,31 +54,6 @@ import { StartChangesetModal } from './modals/StartChangesetModal';
 // has no token for a light tint over it; this is the tint of the bar's
 // other plain buttons when their menu is open.
 const BAR_TINT = 'rgba(255 255 255 / 0.12)';
-
-/** The changes a changeset has, as the menu says them. */
-function useChangesSummary() {
-  const { t } = useTranslation();
-  return (changes: ChangeList | undefined) => {
-    if (!changes) return '';
-    const { cards, configuration } = changes.counts;
-    const cardsText = t('changeset.menu.cards', { count: cards });
-    const configurationText = t('changeset.menu.configurationChanges', {
-      count: configuration,
-    });
-    if (cards > 0 && configuration > 0) {
-      return t('changeset.menu.summaryBoth', {
-        cards: cardsText,
-        configuration: configurationText,
-      });
-    }
-    if (cards > 0 || configuration > 0) {
-      return t('changeset.menu.summaryOne', {
-        changes: cards > 0 ? cardsText : configurationText,
-      });
-    }
-    return t('changeset.menu.noChanges');
-  };
-}
 
 /**
  * The scope button of the app bar: where edits go now, the project or a
@@ -100,7 +79,7 @@ export function ChangesetScopeButton() {
   // them.
   const canEdit = useHasMinRole(UserRole.Editor, { ignoreUpdating: true });
   const actorName = useActorName();
-  const changesSummary = useChangesSummary();
+  const summary = useChangesSummary();
   const [startOpen, setStartOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const session = useAppSelector((state) => state.changesetUpdate.session);
@@ -278,7 +257,12 @@ export function ChangesetScopeButton() {
                     date: formatDay(changeSet.created, i18n.language),
                     name: actorName(changeSet.owner),
                   })}{' '}
-                  {changesSummary(changes)}
+                  {changes &&
+                    (summary(changes)
+                      ? t('changeset.menu.summary', {
+                          summary: summary(changes),
+                        })
+                      : t('changeset.menu.noChanges'))}
                 </Typography>
                 <Typography level="body-xs" textColor="text.tertiary">
                   {updating

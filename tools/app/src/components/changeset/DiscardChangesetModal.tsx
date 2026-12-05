@@ -5,9 +5,8 @@ import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import type { ChangeSetInfo } from '@cyberismo/model';
-import { discardChangeSet } from '@/lib/api/changesets';
+import { discardChangeSet, projectPathFor } from '@/lib/api/changesets';
 import { useAppDispatch } from '@/lib/hooks/redux';
-import { leaveChangeSet } from '@/lib/leaveChangeSet';
 import { addNotification } from '@/lib/slices/notifications';
 import { BaseDeleteModal } from '../modals/Delete/BaseDeleteModal';
 
@@ -41,6 +40,9 @@ export function DiscardChangesetModal({
   const discard = async () => {
     setDiscarding(true);
     try {
+      // Where to go is known before the discard, so that the app leaves at
+      // once and does not show the changeset as discarded in between.
+      const target = await projectPathFor(projectPrefix, cardKey);
       await discardChangeSet(changeSet.id, projectPrefix);
       dispatch(
         addNotification({
@@ -51,7 +53,7 @@ export function DiscardChangesetModal({
         }),
       );
       onClose();
-      await leaveChangeSet(navigate, projectPrefix, cardKey);
+      navigate(target);
     } catch (error) {
       dispatch(
         addNotification({
@@ -68,8 +70,11 @@ export function DiscardChangesetModal({
 
   return (
     <BaseDeleteModal
+      sx={{ width: 560, maxWidth: '100%' }}
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!discarding) onClose();
+      }}
       title={t('changeset.discard.title')}
       content={
         <Trans

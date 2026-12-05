@@ -18,11 +18,14 @@ export function UpdateChangesetButton({
   projectPrefix,
   changeSet,
   blocked,
+  behind,
 }: {
   projectPrefix: string;
   changeSet: ChangeSetInfo;
   /** Something blocks an update now, which the page says. */
   blocked: boolean;
+  /** The project has moved on, which makes this the primary action. */
+  behind: boolean;
 }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -34,7 +37,7 @@ export function UpdateChangesetButton({
   return (
     <Button
       size="sm"
-      variant={changeSet.behind ? 'solid' : 'outlined'}
+      variant={behind ? 'solid' : 'outlined'}
       startDecorator={<SyncIcon />}
       disabled={blocked || changeSet.updating || following}
       data-cy="updateChangesetButton"

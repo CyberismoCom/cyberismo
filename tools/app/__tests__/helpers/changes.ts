@@ -4,12 +4,39 @@
 import type {
   ActorRef,
   CardChange,
+  ChangeSetInfo,
   OpSummary,
   StopQuestion,
 } from '@cyberismo/model';
 
 /** The person who made the changes, unless a test says another. */
 export const ann: ActorRef = { kind: 'user', id: 'ann', name: 'Ann Example' };
+
+/** The user of the app, who owns the changeset. */
+export const me = { kind: 'user' as const, id: 'me', name: 'Me Myself' };
+
+/**
+ * An open changeset of the user's, which they work in, with one of its
+ * twelve cards reviewed, unless `overrides` say otherwise.
+ */
+export function changeSetInfo(
+  overrides: Partial<ChangeSetInfo> = {},
+): ChangeSetInfo {
+  return {
+    id: 'cs000001',
+    title: 'Explain changesets',
+    owner: me,
+    created: '2026-12-03T10:00:00.000Z',
+    branch: 'cyberismo/changesets/cs000001',
+    base: 'abc',
+    status: 'active',
+    active: true,
+    behind: false,
+    updating: false,
+    reviewProgress: { reviewed: 1, cards: 12 },
+    ...overrides,
+  };
+}
 
 /** An op of a changeset, as the review and its questions show it. */
 export const op = (id: string, actor: ActorRef = ann): OpSummary => ({

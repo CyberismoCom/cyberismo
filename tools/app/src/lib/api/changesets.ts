@@ -444,3 +444,17 @@ export async function pathForScope(
     return `${scopeBasePath(target)}/cards`;
   }
 }
+
+/**
+ * Where the app goes in the project when it leaves a changeset that is
+ * merged or discarded: the card that the page showed, if the project has
+ * it, else the project's cards.
+ */
+export function projectPathFor(
+  projectPrefix: string,
+  cardKey?: string,
+): Promise<string> {
+  const project = { projectPrefix };
+  const page = cardKey ? `/cards/${encodeURIComponent(cardKey)}` : '/cards';
+  return pathForScope(`${scopeBasePath(project)}${page}`, project);
+}

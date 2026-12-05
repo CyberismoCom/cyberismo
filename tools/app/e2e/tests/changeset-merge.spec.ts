@@ -107,6 +107,10 @@ test('a merge takes the change into the project with its author', async ({
   );
   await expect(page.getByTestId('reviewDetail')).toContainText('Bob');
   await expect(page.getByTestId('mergeChangesetButton')).toHaveCount(0);
+
+  // Its other pages are closed with it.
+  await page.goto(`/projects/${prefix}/changesets/${id}/cards/${cardKey}`);
+  await expect(page.getByTestId('changesetUnavailable')).toBeVisible();
 });
 
 test('a changeset behind the project is updated before a merge', async ({
@@ -172,4 +176,8 @@ test('a discard leaves the project as it was', async ({ page }) => {
   expect(((await active.json()) as { changeSet: unknown }).changeSet).toBe(
     null,
   );
+
+  // Nothing of it is left to review.
+  await page.goto(`/projects/${prefix}/changesets/${id}/review`);
+  await expect(page.getByTestId('changesetUnavailable')).toBeVisible();
 });

@@ -8,9 +8,20 @@ import { withoutHiddenCards } from '../utils';
 
 import type { SWRConfiguration } from 'swr';
 
-export const useTree = (options?: SWRConfiguration, projectPrefix?: string) =>
+/**
+ * The card tree.
+ * @param options SWR options.
+ * @param projectPrefix The project; by default, the one the URL is in.
+ * @param changeSetId The changeset; by default, the one the URL is in, and
+ *   null for the project itself.
+ */
+export const useTree = (
+  options?: SWRConfiguration,
+  projectPrefix?: string,
+  changeSetId?: string | null,
+) =>
   useSWRHook<'tree'>(
-    projectApiPaths(projectPrefix).tree(),
+    projectApiPaths(projectPrefix, changeSetId).tree(),
     'tree',
     null,
     options,

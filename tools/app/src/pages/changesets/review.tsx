@@ -70,10 +70,16 @@ export default function ReviewPage() {
   const [params, setParams] = useSearchParams();
   const { data: changeSet } = useChangeSet(changeSetId);
   const { data: changes, loadError } = useChangeList(changeSetId);
-  const { tree } = useTree();
-  const { titleOf, fieldLabel } = useChangeLabels(undefined, changeSetId);
-  const { user } = useUser();
+  // A closed changeset has no cards or configuration of its own to read:
+  // the project's name its cards and fields.
   const closed = !!changeSet && changeSet.status !== 'active';
+  const { tree } = useTree(undefined, undefined, closed ? null : undefined);
+  const { titleOf, fieldLabel } = useChangeLabels(
+    undefined,
+    changeSetId,
+    closed,
+  );
+  const { user } = useUser();
   const canEdit = useHasMinRole(UserRole.Editor) && !closed;
   const [query, setQuery] = useState<ChangeListQuery>({
     search: '',
@@ -337,9 +343,7 @@ export default function ReviewPage() {
             titleOf={titleOf}
             onShowCard={(key) => select(reviewItemId.card(key))}
             basePath={basePath}
-            cardKey={
-              selectedCard?.kind === 'deleted' ? undefined : selectedCard?.key
-            }
+            cardKey={selectedCard?.key}
           />
           {!changes ? (
             loadError ? (

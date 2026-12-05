@@ -172,8 +172,8 @@
       "reviewChanges": "Review changes",
       "start": "Start a changeset…",
       "started": "Started {{date}} by {{name}}.",
-      "summaryBoth": "{{cards}} and {{configuration}}.",
-      "summaryOne": "{{changes}}.",
+      "summary": "{{summary}}.",
+      "summaryBoth": "{{cards}} and {{configuration}}",
       "switchChangeset": "Switch changeset",
       "yourOpenChangesets": "Your open changesets"
     },
@@ -505,9 +505,13 @@
       "blocked": {
         "busy": {
           "discard": "Merge is not available: the changeset is being discarded.",
-          "merge": "Merge is not available: the changeset is being merged."
+          "merge": "Merge is not available: the changeset is being merged.",
+          "revert": "Merge is not available: a change of the changeset is being undone.",
+          "update": "Merge is not available: the changeset is being updated."
         },
         "busyBody": "Wait for it to end.",
+        "checkFailed": "Merge is not available: the merge check could not run.",
+        "checkAgain": "Check again",
         "goToCard": "Go to card",
         "goToResource": "Go to resource",
         "invalid_one": "Merge is not available: {{count}} new validation error.",
@@ -535,7 +539,6 @@
       "policyChecks_one": "{{count}} policy check fails that passes in the project. It does not stop the merge.",
       "policyChecks_other": "{{count}} policy checks fail that pass in the project. They do not stop the merge.",
       "showHistory": "Show history",
-      "summaryBoth": "{{cards}} and {{configuration}}",
       "title": "Merge into the project"
     },
     "discard": {

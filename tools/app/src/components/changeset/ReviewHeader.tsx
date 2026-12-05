@@ -40,7 +40,6 @@ import {
   reportShown,
 } from '@/lib/slices/changesetUpdate';
 import { noticeText } from '@/lib/changeReview';
-import { isCause, mergeCause } from '@/lib/mergeCheck';
 import { GenericConfirmModal } from '../modals/GenericConfirmModal';
 import { DiscardChangesetModal } from './DiscardChangesetModal';
 import { FileList } from './FileList';
@@ -94,13 +93,19 @@ export function ReviewHeader({
   const canAct = useHasMinRole(UserRole.Editor, { ignoreUpdating: true });
   const open = changeSet.status === 'active';
   const merged = changeSet.status === 'merged' ? changeSet.merged : undefined;
-  const { data: check } = useMergeCheck(
-    open ? changeSet.id : null,
+  // Only those who can merge are told why they cannot.
+  const {
+    data: check,
+    loadError: checkError,
+    mutate: checkAgain,
+  } = useMergeCheck(
+    open && canAct ? changeSet.id : null,
     undefined,
     projectPrefix,
   );
-  const cause = mergeCause(check);
-  const behind = changeSet.behind || isCause(cause, 'changeset-behind');
+  // The first cause that a merge would meet, which the page names.
+  const cause = check?.refusals[0];
+  const behind = changeSet.behind || cause?.code === 'changeset-behind';
   // The merge check is of the changes that the page shows.
   const canMerge =
     !!check?.canMerge &&
@@ -203,6 +208,7 @@ export function ReviewHeader({
               projectPrefix={projectPrefix}
               changeSet={changeSet}
               blocked={!!unrecorded}
+              behind={behind}
             />
             <Button
               size="sm"
@@ -277,12 +283,15 @@ export function ReviewHeader({
           {t('changeset.reviewPage.header.behind')}
         </ReviewAlert>
       )}
-      {open && !changeSet.updating && (
+      {canAct && open && !changeSet.updating && (
         <MergeBlockedAlert
           cause={cause}
+          error={checkError}
+          onCheckAgain={() => void checkAgain()}
           projectPrefix={projectPrefix}
           basePath={basePath}
           changes={changes}
+          titleOf={titleOf}
         />
       )}
       {open && unrecorded && (

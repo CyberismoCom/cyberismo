@@ -4,7 +4,7 @@
 import { useCallback, useMemo } from 'react';
 import { useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import type { ActorRef } from '@cyberismo/model';
+import type { ActorRef, ChangeList } from '@cyberismo/model';
 import { scopeBasePath, scopeFromPath } from '../changesetScope';
 import { formatDay, formatTime } from '../changeReview';
 
@@ -131,6 +131,32 @@ export function useActorName() {
             person: actor.name,
           })
         : actor.name,
+    [t],
+  );
+}
+
+/**
+ * What a changeset changes, such as "3 cards and 1 configuration change",
+ * for a sentence to put it in. Empty when it changes nothing.
+ */
+export function useChangesSummary() {
+  const { t } = useTranslation();
+  return useCallback(
+    (changes: ChangeList): string => {
+      const { cards, configuration } = changes.counts;
+      const cardsText = t('changeset.menu.cards', { count: cards });
+      const configurationText = t('changeset.menu.configurationChanges', {
+        count: configuration,
+      });
+      if (cards > 0 && configuration > 0) {
+        return t('changeset.menu.summaryBoth', {
+          cards: cardsText,
+          configuration: configurationText,
+        });
+      }
+      if (cards > 0) return cardsText;
+      return configuration > 0 ? configurationText : '';
+    },
     [t],
   );
 }

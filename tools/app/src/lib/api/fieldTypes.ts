@@ -8,12 +8,20 @@ import type { SWRConfiguration } from 'swr';
 import { mutate } from 'swr';
 import type { CreateFieldTypeData } from '@/lib/definitions';
 
+/**
+ * The field types.
+ * @param options SWR options.
+ * @param projectPrefix The project; by default, the one the URL is in.
+ * @param changeSetId The changeset; by default, the one the URL is in, and
+ *   null for the project itself.
+ */
 export const useFieldTypes = (
   options?: SWRConfiguration,
   projectPrefix?: string,
+  changeSetId?: string | null,
 ) =>
   useSWRHook<'fieldTypes'>(
-    projectApiPaths(projectPrefix).fieldTypes(),
+    projectApiPaths(projectPrefix, changeSetId).fieldTypes(),
     'fieldTypes',
     null,
     options,

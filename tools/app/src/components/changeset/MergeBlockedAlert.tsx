@@ -14,34 +14,79 @@ import {
   detailLines,
   logicProgramOf,
   problemTarget,
+  type ProblemTarget,
 } from '@/lib/mergeCheck';
 import { LogicProgramModal } from '../modals/LogicProgramModal';
 import { FileList } from './FileList';
 import { ReviewAlert } from './ReviewAlert';
 
+// A validation error leads with the card it is about, by its title, as the
+// page names cards; the key that the text starts with is dropped.
+function problemText(
+  error: string,
+  target: ProblemTarget | undefined,
+  titleOf: (key: string) => string,
+): string {
+  if (target?.kind !== 'card') return error;
+  const rest = error.startsWith(`Card '${target.key}':`)
+    ? error.slice(`Card '${target.key}':`.length).trimStart()
+    : error;
+  return `${titleOf(target.key)}: ${rest}`;
+}
+
 /**
  * Why Merge is not available, under the header of the review page: the one
- * cause that a merge meets first, with its one action. A changeset that is
- * behind, that is being updated, or that has changes not made through
- * Cyberismo has alerts of its own, with Update or Drop, so none is shown
- * for those here.
+ * cause that a merge meets first, with its one action, or that the merge
+ * check could not run. A changeset that is behind, that is being updated,
+ * or that has changes not made through Cyberismo has alerts of its own,
+ * with Update or Drop, so none is shown for those here.
  */
 export function MergeBlockedAlert({
   cause,
+  error,
+  onCheckAgain,
   projectPrefix,
   basePath,
   changes,
+  titleOf,
 }: {
   cause: MergeRefusal | undefined;
+  /** Why the merge check could not be read, if it could not. */
+  error?: unknown;
+  /** Reads the merge check again. */
+  onCheckAgain: () => void;
   projectPrefix: string;
   /** Where the pages of the changeset are, for the links to them. */
   basePath: string;
   changes: ChangeList | undefined;
+  titleOf: (key: string) => string;
 }) {
   const { t } = useTranslation();
   const [program, setProgram] = useState<string>();
 
-  if (!cause) return null;
+  if (!cause) {
+    if (!error) return null;
+    return (
+      <ReviewAlert
+        color="warning"
+        icon={<WarningAmberIcon />}
+        title={t('changeset.merge.blocked.checkFailed')}
+        cy="mergeBlocked"
+        action={
+          <Button
+            size="sm"
+            variant="plain"
+            color="neutral"
+            onClick={onCheckAgain}
+          >
+            {t('changeset.merge.blocked.checkAgain')}
+          </Button>
+        }
+      >
+        {error instanceof Error ? error.message : String(error)}
+      </ReviewAlert>
+    );
+  }
 
   if (cause.code === 'changeset-invalid') {
     const errors = detailLines(cause, 'errors');
@@ -57,15 +102,19 @@ export function MergeBlockedAlert({
           marker="disc"
           sx={{ '--ListItem-paddingY': 0, '--ListItem-minHeight': 0, mt: 0.5 }}
         >
-          {errors.map((error) => {
-            const target = problemTarget(error);
+          {errors.map((problem) => {
+            const target = problemTarget(problem);
             return (
-              <ListItem key={error}>
+              <ListItem key={problem}>
                 <span>
-                  {error}{' '}
+                  {problemText(problem, target, titleOf)}{' '}
                   {target && (
+                    // The link takes the colour of the alert's text, which
+                    // reads on its background, and stays underlined.
                     <JoyLink
                       component={Link}
+                      textColor="inherit"
+                      underline="always"
                       to={
                         target.kind === 'card'
                           ? `${basePath}/cards/${encodeURIComponent(target.key)}`
@@ -90,7 +139,7 @@ export function MergeBlockedAlert({
   if (cause.code === 'changeset-logic-failed') {
     const errors = detailLines(cause, 'errors');
     const resource = errors
-      .map((error) => logicProgramOf(error, projectPrefix, changes))
+      .map((problem) => logicProgramOf(problem, projectPrefix, changes))
       .find((name) => name !== undefined);
     return (
       <>
@@ -141,9 +190,10 @@ export function MergeBlockedAlert({
     );
   }
 
+  // An update or an undo that the changeset says runs shows in the alert
+  // of the update instead, which the page shows without this one.
   const doing = busyWith(cause);
-  // An update or an undo that runs shows in the alert of the update.
-  if (doing === 'merge' || doing === 'discard') {
+  if (doing) {
     return (
       <ReviewAlert
         color="primary"

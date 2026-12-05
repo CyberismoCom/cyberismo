@@ -11,41 +11,16 @@ import type {
   ChangeSetInfo,
   PolicyCheckFailure,
 } from '@cyberismo/model';
-import { mergeChangeSet } from '@/lib/api/changesets';
+import { mergeChangeSet, projectPathFor } from '@/lib/api/changesets';
 import { useAvailableProjects } from '@/lib/api/projects';
 import { authorsOf } from '@/lib/changeReview';
 import { scopeBasePath } from '@/lib/changesetScope';
-import { leaveChangeSet } from '@/lib/leaveChangeSet';
+import { useChangesSummary } from '@/lib/hooks/changeset';
 import { useAppDispatch } from '@/lib/hooks/redux';
-import { notReviewedCount } from '@/lib/mergeCheck';
 import { addNotification } from '@/lib/slices/notifications';
 import { revalidateChangeSetSummary } from '@/lib/swr';
 import { GenericConfirmModal } from '../modals/GenericConfirmModal';
 import { ReviewAlert } from './ReviewAlert';
-
-// What a changeset changes, as "3 cards and 1 configuration change".
-function useChangeSummary() {
-  const { t } = useTranslation();
-  return (changes: ChangeList) => {
-    const { cards, configuration } = changes.counts;
-    const parts = [
-      ...(cards > 0 ? [t('changeset.menu.cards', { count: cards })] : []),
-      ...(configuration > 0
-        ? [
-            t('changeset.menu.configurationChanges', {
-              count: configuration,
-            }),
-          ]
-        : []),
-    ];
-    return parts.length === 2
-      ? t('changeset.merge.summaryBoth', {
-          cards: parts[0],
-          configuration: parts[1],
-        })
-      : (parts[0] ?? '');
-  };
-}
 
 /**
  * Merges the changeset into the project after the user confirms: the
@@ -78,14 +53,14 @@ export function MergeChangesetModal({
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const summary = useChangeSummary();
+  const summary = useChangesSummary();
   const { data } = useAvailableProjects();
   const [merging, setMerging] = useState(false);
 
   const projectName =
     data?.projects.find((project) => project.prefix === projectPrefix)?.name ??
     projectPrefix;
-  const notReviewed = notReviewedCount(changes);
+  const notReviewed = changes.counts.cards - changes.counts.reviewed;
   const title = changeSet.title;
 
   const merge = async () => {
@@ -120,7 +95,8 @@ export function MergeChangesetModal({
         }),
       );
       onClose();
-      await leaveChangeSet(navigate, projectPrefix, cardKey);
+      // The project has the changes now, and the card if the merge kept it.
+      navigate(await projectPathFor(projectPrefix, cardKey));
     } catch (error) {
       // What refused it shows on the page when the check is read again.
       void revalidateChangeSetSummary(projectPrefix, changeSet.id);
@@ -139,6 +115,7 @@ export function MergeChangesetModal({
 
   return (
     <GenericConfirmModal
+      sx={{ width: 560, maxWidth: '100%' }}
       open={open}
       onClose={() => {
         if (!merging) onClose();

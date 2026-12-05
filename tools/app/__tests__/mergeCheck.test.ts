@@ -2,42 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
-import type { ChangeList, MergeCheck } from '@cyberismo/model';
+import type { ChangeList } from '@cyberismo/model';
 import {
   busyWith,
   detailLines,
   logicProgramOf,
-  mergeCause,
-  notReviewedCount,
   problemTarget,
 } from '@/lib/mergeCheck';
 import { card } from './helpers/changes';
-
-const check = (refusals: MergeCheck['refusals']): MergeCheck => ({
-  head: 'h',
-  projectHead: 'p',
-  canMerge: refusals.length === 0,
-  refusals,
-  contentChecked: true,
-  warnings: [],
-});
-
-describe('mergeCause', () => {
-  it('is the first refusal, which a merge meets first', () => {
-    const cause = mergeCause(
-      check([
-        { code: 'changeset-behind', message: 'behind', details: {} },
-        { code: 'changeset-invalid', message: 'invalid', details: {} },
-      ]),
-    );
-    expect(cause?.code).toBe('changeset-behind');
-  });
-
-  it('is undefined when nothing refuses the merge, or before the check', () => {
-    expect(mergeCause(check([]))).toBeUndefined();
-    expect(mergeCause(undefined)).toBeUndefined();
-  });
-});
 
 describe('detailLines', () => {
   it('reads the strings of a list in the details, and nothing else', () => {
@@ -126,15 +98,5 @@ describe('logicProgramOf', () => {
       ),
     ).toBeUndefined();
     expect(logicProgramOf('No total answer', 'tst')).toBeUndefined();
-  });
-});
-
-describe('notReviewedCount', () => {
-  it('counts the cards that are not reviewed as they are now', () => {
-    const changes = {
-      counts: { cards: 5, reviewed: 2 },
-    } as unknown as ChangeList;
-    expect(notReviewedCount(changes)).toBe(3);
-    expect(notReviewedCount(undefined)).toBe(0);
   });
 });

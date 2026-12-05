@@ -28,10 +28,13 @@ const CARD_FIELDS: Record<string, string> = {
  * when it has none; a field by its label.
  * @param projectPrefix The project; by default, the one the URL is in.
  * @param changeSetId The changeset; by default, the one the URL is in.
+ * @param fromProject Whether the tree and the field types are read from the
+ *   project, as for a changeset that is closed, whose own are gone.
  */
 export function useChangeLabels(
   projectPrefix?: string,
   changeSetId?: string,
+  fromProject = false,
 ): {
   titleOf: (key: string) => string;
   fieldLabel: (name: string) => string;
@@ -42,8 +45,9 @@ export function useChangeLabels(
     undefined,
     projectPrefix,
   );
-  const { tree } = useTree(undefined, projectPrefix);
-  const { fieldTypes } = useFieldTypes(undefined, projectPrefix);
+  const scope = fromProject ? null : undefined;
+  const { tree } = useTree(undefined, projectPrefix, scope);
+  const { fieldTypes } = useFieldTypes(undefined, projectPrefix, scope);
 
   const titleOf = useCallback(
     (key: string) =>

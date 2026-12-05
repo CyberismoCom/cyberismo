@@ -3,29 +3,10 @@
 
 import type {
   ChangeList,
-  MergeCheck,
+  ChangeSetActivity,
   MergeRefusal,
-  MergeRefusalCode,
 } from '@cyberismo/model';
-
-/**
- * Why a changeset cannot be merged now: the first cause that a merge would
- * meet, which is the one the page names. Undefined while the check is not
- * known, or when nothing refuses the merge.
- */
-export function mergeCause(
-  check: MergeCheck | undefined,
-): MergeRefusal | undefined {
-  return check?.refusals[0];
-}
-
-/** Whether the cause is of the given kind. */
-export function isCause(
-  cause: MergeRefusal | undefined,
-  code: MergeRefusalCode,
-): boolean {
-  return cause?.code === code;
-}
+import { RESOURCES } from './constants';
 
 /** The lines of a refusal's details, such as its errors or its files. */
 export function detailLines(
@@ -38,38 +19,30 @@ export function detailLines(
     : [];
 }
 
-/** What a changeset that is busy is busy with, as a merge refusal says. */
-export type BusyWith = 'update' | 'revert' | 'merge' | 'discard';
+const ACTIVITIES: ChangeSetActivity[] = [
+  'update',
+  'revert',
+  'merge',
+  'discard',
+];
 
-const BUSY_WITH = new Set<string>(['update', 'revert', 'merge', 'discard']);
-
-/** What holds the changeset, for a busy refusal; undefined for others. */
+/**
+ * What holds the changeset, for a busy refusal; undefined for others. A
+ * refusal that does not say is taken to be from an update.
+ */
 export function busyWith(
   cause: MergeRefusal | undefined,
-): BusyWith | undefined {
+): ChangeSetActivity | undefined {
   if (cause?.code !== 'changeset-busy') return undefined;
   const doing = cause.details.doing;
-  return typeof doing === 'string' && BUSY_WITH.has(doing)
-    ? (doing as BusyWith)
-    : 'update';
+  return ACTIVITIES.find((activity) => activity === doing) ?? 'update';
 }
 
 /** What a problem message is about, so that the page can link to it. */
 export type ProblemTarget =
   { kind: 'card'; key: string } | { kind: 'resource'; name: string };
 
-const RESOURCE_TYPES = [
-  'calculations',
-  'cardTypes',
-  'fieldTypes',
-  'graphModels',
-  'graphViews',
-  'linkTypes',
-  'reports',
-  'skills',
-  'templates',
-  'workflows',
-].join('|');
+const RESOURCE_TYPES = RESOURCES.join('|');
 
 // A card that a message names, as validation names it: Card 'KEY'.
 const CARD = /\bcard '([^'\s/]+)'/i;
@@ -124,9 +97,4 @@ export function logicProgramOf(
     }
   }
   return resourceIn(message);
-}
-
-/** How many cards of a change list are not reviewed as they are now. */
-export function notReviewedCount(changes: ChangeList | undefined): number {
-  return changes ? changes.counts.cards - changes.counts.reviewed : 0;
 }

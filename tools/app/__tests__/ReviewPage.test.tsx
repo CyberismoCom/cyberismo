@@ -15,12 +15,7 @@ import {
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import type {
-  CardChange,
-  CardDiff,
-  ChangeList,
-  ChangeSetInfo,
-} from '@cyberismo/model';
+import type { CardChange, CardDiff, ChangeList } from '@cyberismo/model';
 import type * as ChangeSetsModule from '@/lib/api/changesets';
 import type * as SwrModule from '@/lib/swr';
 import rootReducer from '@/lib/slices';
@@ -31,7 +26,7 @@ import {
 } from '@/lib/slices/changesetUpdate';
 import { ApiCallError } from '@/lib/swr';
 import t from '@/locales/en/translation.json';
-import { card, op } from './helpers/changes';
+import { card, changeSetInfo, me, op } from './helpers/changes';
 
 configure({ testIdAttribute: 'data-cy' });
 
@@ -44,6 +39,9 @@ const state = vi.hoisted(() => ({
   canEdit: true,
   // The role gates give the reader role, as they do while an update runs.
   capped: false,
+  // The changeset each read of the tree and the field types was of:
+  // undefined for the one in the URL, null for the project.
+  scopes: [] as unknown[],
 }));
 const api = vi.hoisted(() => ({
   markCardReviewed: vi.fn<(...args: unknown[]) => Promise<void>>(
@@ -83,11 +81,23 @@ vi.mock('@/lib/swr', async (importOriginal) => ({
   ...(await importOriginal<typeof SwrModule>()),
   revalidateChangeSetSummary: api.revalidateChangeSetSummary,
 }));
-vi.mock('@/lib/api/tree', () => ({ useTree: () => ({ tree: [] }) }));
+vi.mock('@/lib/api/tree', () => ({
+  useTree: (_options: unknown, _prefix: unknown, changeSetId?: unknown) => {
+    state.scopes.push(changeSetId);
+    return { tree: [] };
+  },
+}));
 vi.mock('@/lib/api/fieldTypes', () => ({
-  useFieldTypes: () => ({
-    fieldTypes: [{ name: 'base/fieldTypes/owner', displayName: 'Owner' }],
-  }),
+  useFieldTypes: (
+    _options: unknown,
+    _prefix: unknown,
+    changeSetId?: unknown,
+  ) => {
+    state.scopes.push(changeSetId);
+    return {
+      fieldTypes: [{ name: 'base/fieldTypes/owner', displayName: 'Owner' }],
+    };
+  },
 }));
 vi.mock('@/lib/api/user', () => ({
   useUser: () => ({ user: { id: 'me', name: 'Me', role: 'editor' } }),
@@ -114,21 +124,6 @@ vi.mock('@/components/TwoColumnLayout', () => ({
 }));
 
 const { default: ReviewPage } = await import('@/pages/changesets/review');
-
-const me = { kind: 'user' as const, id: 'me', name: 'Me Myself' };
-const changeSetInfo = (): ChangeSetInfo => ({
-  id: 'cs000001',
-  title: 'Explain changesets',
-  owner: me,
-  created: '2026-12-03T10:00:00.000Z',
-  branch: 'cyberismo/changesets/cs000001',
-  base: 'abc',
-  status: 'active',
-  active: true,
-  behind: false,
-  updating: false,
-  reviewProgress: { reviewed: 1, cards: 12 },
-});
 
 // Card n of the list, which "Me Myself" changed.
 const cardN = (n: number, overrides: Partial<CardChange> = {}): CardChange =>
@@ -677,8 +672,12 @@ describe('a merged changeset', () => {
       active: false,
       merged: { at: '2026-12-04T10:42:00.000Z', by: me, commit: 'm1' },
     };
+    state.scopes = [];
     renderPage();
     expect(screen.getByTestId('reviewMerged')).toBeInTheDocument();
+    // Its own cards and configuration are gone; the project names them.
+    expect(state.scopes.length).toBeGreaterThan(0);
+    expect(state.scopes.every((scope) => scope === null)).toBe(true);
     expect(
       screen.queryByRole('button', { name: review.detail.markReviewed }),
     ).not.toBeInTheDocument();
