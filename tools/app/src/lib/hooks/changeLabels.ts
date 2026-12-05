@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useCallback } from 'react';
+import { useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useChangeList } from '../api/changesets';
 import { useFieldTypes } from '../api/fieldTypes';
@@ -40,8 +41,9 @@ export function useChangeLabels(
   fieldLabel: (name: string) => string;
 } {
   const { t } = useTranslation();
+  const inUrl = useParams().changeSetId;
   const { data: changes } = useChangeList(
-    changeSetId,
+    changeSetId ?? (projectPrefix ? undefined : inUrl),
     undefined,
     projectPrefix,
   );
