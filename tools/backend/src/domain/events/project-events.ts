@@ -173,7 +173,10 @@ export class ProjectEvents {
   }
 
   // Card changes go on the wire, a removed card announced as updated; and,
-  // for the project, that its last commit may have moved.
+  // for the project, that it moved on. Every event of the project is of a
+  // write that changed it: one that committed, or, when the project does
+  // not commit its writes, one that left changes not committed, also to
+  // resources or settings alone, which make its changesets behind too.
   private changed(event: ChangeEvent): void {
     const cardKeys = event.changes.flatMap((change) =>
       change.kind === 'card.updated' || change.kind === 'card.removed'
@@ -181,18 +184,16 @@ export class ProjectEvents {
         : [],
     );
     if (cardKeys.length > 0) this.cardsUpdated(cardKeys, event.actor);
-    const reloaded = event.changes.some(
-      (change) => change.kind === 'project.reloaded',
-    );
-    if (event.workspace === 'main' && (event.commit || reloaded)) {
+    if (event.workspace === 'main') {
       this.projectUpdated(event.commit);
     }
   }
 
   /**
-   * Tells everyone connected that the project's last commit may have
-   * moved: a write committed, a changeset was merged, or the project was
-   * read again. Its changesets may be behind it now.
+   * Tells everyone connected that the project may have moved on: a write
+   * committed, or left changes not committed when the project does not
+   * commit its writes; a changeset was merged; or the project was read
+   * again. Its changesets may be behind it now.
    * @param commit The project's last commit, when the write made it.
    */
   projectUpdated(commit?: string): void {

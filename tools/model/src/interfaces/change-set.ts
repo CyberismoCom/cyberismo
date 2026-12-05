@@ -148,7 +148,12 @@ export interface ChangeSetInfo {
   discarded?: { at: string; by: ActorRef };
   /** Whether it is the asking actor's active changeset. */
   active: boolean;
-  /** Whether the project has moved on from `base`. */
+  /**
+   * Whether the project has moved on from `base`: its last commit is
+   * another, or, when it does not commit its writes, it has changes that
+   * are not committed, which an update or a merge commits first. A merge
+   * check refuses a changeset that is behind as `changeset-behind`.
+   */
   behind: boolean;
   /** Whether an update or a revert is running. */
   updating: boolean;
@@ -313,6 +318,7 @@ export interface ResourceChange {
 export interface ChangeList {
   base: string;
   head: string;
+  /** Whether the project has moved on from `base`, as ChangeSetInfo says. */
   behind: boolean;
   updating: boolean;
   unrecordedEdits?: UnrecordedEdits;

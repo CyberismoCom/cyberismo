@@ -63,6 +63,7 @@ import { Checkout } from '../../state/checkout/checkout.js';
 import {
   asMergeCheck,
   checkMerge,
+  isBehind,
   projectRefusals,
   scanBetweenWrites,
   type ContentCache,
@@ -117,6 +118,15 @@ export interface ChangeSetSettings {
   checkoutOptions?: WorkspaceOptions;
   /** Whether changeset checkouts push their writes, when the project's do. */
   autopush: boolean;
+}
+
+/**
+ * Where a project is, for whether its changesets are behind it: its last
+ * commit, and whether it has changes that are not committed.
+ */
+interface ProjectPosition {
+  head: string;
+  dirty: () => Promise<boolean>;
 }
 
 /** A project's changesets, or why it cannot have them. */
@@ -265,10 +275,11 @@ export class ChangeSetManager {
       return [];
     }
     const active = await this.activeIdOf(actor);
-    const head = await this.history.headCommit();
+    // One for all of them: the project's git status is read once at most
+    const position = await this.projectPosition();
     const infos: ChangeSetInfo[] = [];
     for (const record of records) {
-      infos.push(await this.infoOf(record, active, head));
+      infos.push(await this.infoOf(record, active, position));
     }
     return infos;
   }
@@ -282,7 +293,7 @@ export class ChangeSetManager {
     return this.infoOf(
       record,
       await this.activeIdOf(actor),
-      await this.history.headCommit(),
+      await this.projectPosition(),
     );
   }
 
@@ -301,7 +312,7 @@ export class ChangeSetManager {
   public async active(actor: ActorRef): Promise<ChangeSetInfo | undefined> {
     const record = await this.activeOf(actor);
     return record
-      ? this.infoOf(record, record.id, await this.history.headCommit())
+      ? this.infoOf(record, record.id, await this.projectPosition())
       : undefined;
   }
 
@@ -403,7 +414,11 @@ export class ChangeSetManager {
     if (activate) {
       this.emit('activated', record.id, actor);
     }
-    return this.infoOf(record, activate ? record.id : undefined, record.base);
+    return this.infoOf(
+      record,
+      activate ? record.id : undefined,
+      await this.projectPosition(),
+    );
   }
 
   /**
@@ -625,7 +640,7 @@ export class ChangeSetManager {
   // changes made by hand, which the merge's write would commit in its name.
   // Takes no lock, so that the merge's write can call it at its admission.
   private async checkProjectTakes(record: ChangeSetRecord) {
-    const [refusal] = projectRefusals(
+    const [refusal] = await projectRefusals(
       this.main,
       record,
       await this.history.headCommit(),
@@ -750,11 +765,11 @@ export class ChangeSetManager {
    */
   public async changes(id: string): Promise<ChangeList> {
     const record = await this.recordOf(id);
-    const projectHead = await this.history.headCommit();
+    const position = await this.projectPosition();
     return this.review.changeList(
       record,
-      await this.liveStateOf(record, projectHead),
-      projectHead,
+      await this.liveStateOf(record, position),
+      position.head,
     );
   }
 
@@ -1438,10 +1453,23 @@ export class ChangeSetManager {
     return record;
   }
 
+  // Where the project is now, for whether its changesets are behind it.
+  // Whether it has changes that are not committed is read when first
+  // asked, and once: a project that commits its writes, or that moved on
+  // from every base it is compared with, pays no git status for it.
+  private async projectPosition(): Promise<ProjectPosition> {
+    const head = await this.history.headCommit();
+    let dirty: Promise<boolean> | undefined;
+    return {
+      head,
+      dirty: () => (dirty ??= this.main.git.hasUncommittedChanges()),
+    };
+  }
+
   // What a changeset is doing now, and what git does not tell of it.
   private async liveStateOf(
     record: ChangeSetRecord,
-    projectHead: string,
+    position: ProjectPosition,
   ): Promise<LiveState> {
     const doing = this.settings.pool.peek(this.poolKey(record.id))?.changeSet
       ?.gate?.doing;
@@ -1453,7 +1481,9 @@ export class ChangeSetManager {
         doing === 'revert');
     const unrecorded = updating ? undefined : await this.unrecordedOf(record);
     return {
-      behind: open && record.base !== projectHead,
+      behind:
+        open &&
+        (await isBehind(this.main, record, position.head, position.dirty)),
       updating,
       ...(unrecorded && { unrecordedEdits: unrecorded }),
     };
@@ -1487,9 +1517,9 @@ export class ChangeSetManager {
   private async infoOf(
     record: ChangeSetRecord,
     activeId: string | undefined,
-    projectHead: string,
+    position: ProjectPosition,
   ): Promise<ChangeSetInfo> {
-    const live = await this.liveStateOf(record, projectHead);
+    const live = await this.liveStateOf(record, position);
     const progress = this.running.get(record.id);
     const recovered = await this.recoveredEditsOf(record.id);
     return {

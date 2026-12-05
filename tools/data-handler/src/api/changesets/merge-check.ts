@@ -91,6 +91,29 @@ export interface MergeCheckInput {
 }
 
 /**
+ * Whether a changeset is behind its project: the project moved on from the
+ * changeset's base, or, when it does not commit its writes, it has changes
+ * that are not committed, which an update or a merge commits first, so
+ * that the base is no longer the project's last commit. The one definition
+ * of behind, for the changeset's info, its change list and a merge.
+ * @param main Checkout of the project.
+ * @param record The changeset.
+ * @param projectHead The project's last commit.
+ * @param dirty Whether the project has changes that are not committed,
+ *   staged or not. Asked only when the project does not commit its writes
+ *   and its last commit is the base, so that a project that commits its
+ *   writes pays no git status for it.
+ */
+export async function isBehind(
+  main: Checkout,
+  record: ChangeSetRecord,
+  projectHead: string,
+  dirty: () => Promise<boolean>,
+): Promise<boolean> {
+  return projectHead !== record.base || (!main.autocommits && (await dirty()));
+}
+
+/**
  * The causes on the project's side that refuse a merge: the project moved
  * on from the changeset's base, and, when it commits its writes, it has
  * changes made by hand, which the merge's write would commit in its name.
@@ -99,20 +122,24 @@ export interface MergeCheckInput {
  * @param projectHead The project's last commit.
  * @param status What git status says of the project.
  * @param uncommittedIsBehind Whether changes that a project that does not
- *   commit its writes has not committed count as moving on: a merge commits
- *   them first, before it compares the heads.
+ *   commit its writes has not committed count as moving on, as isBehind
+ *   counts them: a merge commits them first, before it compares the heads.
  */
-export function projectRefusals(
+export async function projectRefusals(
   main: Checkout,
   record: ChangeSetRecord,
   projectHead: string,
   status: { dirty: boolean; files: string[] },
   uncommittedIsBehind: boolean,
-): MergeRefusalError[] {
+): Promise<MergeRefusalError[]> {
   const refusals: MergeRefusalError[] = [];
   if (
-    projectHead !== record.base ||
-    (uncommittedIsBehind && !main.autocommits && status.dirty)
+    await isBehind(
+      main,
+      record,
+      projectHead,
+      async () => uncommittedIsBehind && status.dirty,
+    )
   ) {
     refusals.push(
       new ChangeSetBehindError(record.id, record.base, projectHead),
@@ -194,7 +221,9 @@ export async function checkMerge(
   }
   const projectHead = await input.projectHead();
   const status = await main.git.worktreeStatus();
-  refusals.push(...projectRefusals(main, record, projectHead, status, true));
+  refusals.push(
+    ...(await projectRefusals(main, record, projectHead, status, true)),
+  );
   if (!clean || (!all && refusals.length > 0)) {
     return done(head, projectHead);
   }

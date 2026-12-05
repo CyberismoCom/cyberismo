@@ -57,10 +57,12 @@
  * app sees them when it reads again.
  *
  * The project's stream also sends `project.updated` `{ commit? }` when the
- * project's last commit may have moved: a write committed, a changeset was
- * merged, or the project was read again. The project's changesets may be
- * behind it then; read them again to see. Changes made with plain git are
- * not told.
+ * project may have moved on: a write committed, or, when the project does
+ * not commit its writes, left changes that are not committed (these count
+ * as moving on, since an update or a merge commits them first); a
+ * changeset was merged; or the project was read again. The project's
+ * changesets may be behind it then; read them again to see. Changes made
+ * with plain git, or by hand, are not told.
  */
 
 import { Hono, type Context } from 'hono';

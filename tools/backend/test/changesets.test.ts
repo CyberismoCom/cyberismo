@@ -691,6 +691,37 @@ describe('events of the project moving', () => {
   }, 60_000);
 });
 
+describe('events of the project moving without commits', () => {
+  it('tells the project stream of a write it does not commit, also of settings alone, and changesets are behind', async () => {
+    const path = await gitProject();
+    const { directory, app } = await serve(path);
+    const request = requester(app);
+    const id = await start(request);
+    await edit(request, 'decision_5', 'In the changeset', id);
+    const project = await connect(app, '');
+    const info = async () =>
+      (await (await request(`/changesets/${id}`)).json()) as ChangeSetInfo;
+    expect((await info()).behind).toBe(false);
+
+    const settings = await request('/project', {
+      method: 'PATCH',
+      body: { description: 'Not committed' },
+      user: 'alice',
+    });
+    expect(settings.status).toBe(200);
+
+    expect(await nextEvent(project, 'project.updated')).toEqual({});
+    expect((await info()).behind).toBe(true);
+    const check = (await (
+      await request(`/changesets/${id}/merge-check`)
+    ).json()) as MergeCheck;
+    expect(check.refusals.map(({ code }) => code)).toEqual([
+      'changeset-behind',
+    ]);
+    await directory.dispose?.();
+  }, 60_000);
+});
+
 describe('changeset events of the MCP endpoint', () => {
   it("tells the project's stream of a changeset started through MCP before any other use of changesets", async () => {
     const { directory, app } = await serve(await gitProject());

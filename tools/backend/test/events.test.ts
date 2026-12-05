@@ -658,7 +658,7 @@ describe('change events', () => {
     ).toEqual([{ cardKey: 'decision_5', userId: 'bot', userName: 'Bot' }]);
   });
 
-  test("announce that the project's last commit may have moved", () => {
+  test('announce that the project may have moved on', () => {
     let listener: ((event: ChangeEvent) => void) | undefined;
     const events = new ProjectEvents({
       subscribe: (added) => {
@@ -685,7 +685,8 @@ describe('change events', () => {
     });
 
     listener!(write({ commit: 'c1' }));
-    // Not committed, nor read again: the project did not move
+    // Not committed: the project moved on all the same, since an update or
+    // a merge of a changeset commits it first
     listener!(write({}));
     // A changeset's commit moves the changeset, not the project
     listener!(write({ commit: 'c2', workspace: { changeSet: 'abcd1234' } }));
@@ -698,7 +699,7 @@ describe('change events', () => {
       messages
         .filter((message) => message.event === 'project.updated')
         .map((message) => JSON.parse(String(message.data))),
-    ).toEqual([{ commit: 'c1' }, {}]);
+    ).toEqual([{ commit: 'c1' }, {}, {}]);
   });
 });
 

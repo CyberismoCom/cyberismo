@@ -820,6 +820,55 @@ describe('checking a merge without merging', { timeout: 120_000 }, () => {
     await mergeAsChecked(changeSets, id, check, { commitsFirst: true });
   });
 
+  it('says behind when the changeset, its list and its change list do', async () => {
+    // Behind as each of them says it
+    const said = async (changeSets: ChangeSets, id: string) => ({
+      check: codesOf(await changeSets.mergeCheck(id)).includes(
+        'changeset-behind',
+      ),
+      info: (await changeSets.get(id)).behind,
+      list: (await changeSets.list())[0].behind,
+      changes: (await changeSets.changes(id)).behind,
+    });
+    const all = (behind: boolean) => ({
+      check: behind,
+      info: behind,
+      list: behind,
+      changes: behind,
+    });
+
+    // A project that does not commit its writes
+    const { project, main, cs, id, keys, changeSets } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    expect(await said(changeSets, id)).toEqual(all(false));
+    // A write of settings alone, not committed
+    await main.settings.setDescription('Not committed');
+    expect(await said(changeSets, id)).toEqual(all(true));
+    // Committed by hand: the project's last commit moved
+    await commitAll(project, 'Committed by hand');
+    expect(await said(changeSets, id)).toEqual(all(true));
+    expect((await changeSets.update(id)).status).toBe('updated');
+    expect(await said(changeSets, id)).toEqual(all(false));
+    // Edited by hand, not committed
+    await writeFile(join(project, 'cardRoot', keys.B, 'index.adoc'), 'Hand\n');
+    expect(await said(changeSets, id)).toEqual(all(true));
+
+    // A project that commits its writes: an edit by hand refuses a merge as
+    // made by hand, not as behind
+    const committing = await demo({ autocommit: true });
+    await committing.cs.cards.edit(committing.keys.A, 'Mine\n');
+    await writeFile(
+      join(committing.project, 'cardRoot', committing.keys.B, 'index.adoc'),
+      'Hand\n',
+    );
+    expect(await said(committing.changeSets, committing.id)).toEqual(
+      all(false),
+    );
+    expect(
+      codesOf(await committing.changeSets.mergeCheck(committing.id)),
+    ).toEqual(['project-uncommitted']);
+  });
+
   it('tells of changes made by hand in a project that commits its writes', async () => {
     const { project, cs, id, keys, changeSets } = await demo({
       autocommit: true,
