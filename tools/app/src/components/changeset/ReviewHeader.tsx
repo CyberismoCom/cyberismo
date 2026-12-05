@@ -25,12 +25,7 @@ import type {
   OpSummary,
   UnrecordedEdits,
 } from '@cyberismo/model';
-import {
-  dropRecoveredEdits,
-  dropUnrecordedEdits,
-  useMergeCheck,
-} from '@/lib/api/changesets';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { dropRecoveredEdits, dropUnrecordedEdits } from '@/lib/api/changesets';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks/redux';
 import { useActorName, useDateFormat } from '@/lib/hooks/changeset';
 import { addNotification } from '@/lib/slices/notifications';
@@ -41,11 +36,11 @@ import {
 } from '@/lib/slices/changesetUpdate';
 import { noticeText } from '@/lib/changeReview';
 import { GenericConfirmModal } from '../modals/GenericConfirmModal';
-import { DiscardChangesetModal } from './DiscardChangesetModal';
 import { FileList } from './FileList';
 import { MergeBlockedAlert } from './MergeBlockedAlert';
-import { MergeChangesetModal } from './MergeChangesetModal';
 import { ReviewAlert } from './ReviewAlert';
+import { MergeDiscardModals } from './ChangeSetActions';
+import { useChangeSetMerge } from '@/lib/hooks/changesetMerge';
 import { UpdateChangesetButton } from './UpdateChangesetButton';
 import { UpdateReportAlert } from './UpdateReport';
 
@@ -83,48 +78,12 @@ export function ReviewHeader({
   cardKey?: string;
 }) {
   const { t } = useTranslation();
-  const dispatch = useAppDispatch();
   const actorName = useActorName();
-  const { day, dayTime, parts } = useDateFormat();
-  const [dropping, setDropping] = useState<'unrecorded' | 'recovered'>();
-  const [busy, setBusy] = useState(false);
+  const { day, dayTime } = useDateFormat();
   const [confirming, setConfirming] = useState<'merge' | 'discard'>();
-  // The actions stay while an update runs, and wait for it.
-  const canAct = useHasMinRole(UserRole.Editor, { ignoreUpdating: true });
   const open = changeSet.status === 'active';
-  const merged = changeSet.status === 'merged' ? changeSet.merged : undefined;
-  // Only those who can merge are told why they cannot.
-  const {
-    data: check,
-    loadError: checkError,
-    mutate: checkAgain,
-  } = useMergeCheck(
-    open && canAct ? changeSet.id : null,
-    undefined,
-    projectPrefix,
-  );
-  // The first cause that a merge would meet, which the page names.
-  const cause = check?.refusals[0];
-  const behind = changeSet.behind || cause?.code === 'changeset-behind';
-  // The merge check is of the changes that the page shows.
-  const canMerge =
-    !!check?.canMerge &&
-    !!changes &&
-    check.head === changes.head &&
-    !changeSet.updating;
-  const scope = { projectPrefix, changeSetId: changeSet.id };
-  const report = useAppSelector(
-    (state) =>
-      state.changesetUpdate.reports[reportKey(projectPrefix, changeSet.id)],
-  );
-
-  const recovered = changeSet.recoveredEdits;
-  const notices = changes?.notices ?? [];
-  const ops = new Map<string, OpSummary>();
-  for (const card of changes?.cards ?? []) {
-    for (const op of card.ops) ops.set(op.op, op);
-  }
-
+  const merge = useChangeSetMerge(projectPrefix, changeSet, changes);
+  const { canAct, canMerge, behind } = merge;
   const meta = [
     t('changeset.reviewPage.header.started', {
       date: day(changeSet.created),
@@ -146,38 +105,6 @@ export function ReviewHeader({
         ]
       : []),
   ].join(' · ');
-
-  const drop = async () => {
-    const which = dropping;
-    if (!which) return;
-    setBusy(true);
-    try {
-      if (which === 'unrecorded') {
-        await dropUnrecordedEdits(changeSet.id);
-      } else {
-        // The write reads the changeset again, without its saved edits.
-        await dropRecoveredEdits(changeSet.id);
-      }
-      dispatch(
-        addNotification({
-          message: t(`changeset.reviewPage.${which}.dropped`),
-          type: 'success',
-        }),
-      );
-      setDropping(undefined);
-    } catch (error) {
-      dispatch(
-        addNotification({
-          message: t(`changeset.reviewPage.${which}.failed`, {
-            error: error instanceof Error ? error.message : String(error),
-          }),
-          type: 'error',
-        }),
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <Stack gap={1.5} sx={{ pt: 2 }} component="header">
@@ -240,6 +167,118 @@ export function ReviewHeader({
           </Stack>
         )}
       </Stack>
+      <ChangeSetAlerts
+        projectPrefix={projectPrefix}
+        changeSet={changeSet}
+        changes={changes}
+        unrecorded={unrecorded}
+        canEdit={canEdit}
+        titleOf={titleOf}
+        onShowCard={onShowCard}
+        basePath={basePath}
+        merge={merge}
+      />
+      <Divider />
+      {changes && open && (
+        <MergeDiscardModals
+          confirming={confirming}
+          onClose={() => setConfirming(undefined)}
+          projectPrefix={projectPrefix}
+          changeSet={changeSet}
+          changes={changes}
+          warnings={merge.check?.warnings ?? []}
+          cardKey={cardKey}
+          titleOf={titleOf}
+        />
+      )}
+    </Stack>
+  );
+}
+
+/**
+ * The alerts about a changeset that hold for the whole of it: merged,
+ * updating, the report of its last update, behind the project, what stops
+ * its merge, changes not made through Cyberismo, saved edits and the
+ * notices of its updates. Shown on the review page and in the panel of all
+ * changes.
+ */
+export function ChangeSetAlerts({
+  projectPrefix,
+  changeSet,
+  changes,
+  unrecorded,
+  canEdit,
+  titleOf,
+  onShowCard,
+  basePath,
+  merge,
+}: {
+  projectPrefix: string;
+  changeSet: ChangeSetInfo;
+  changes: ChangeList | undefined;
+  unrecorded: UnrecordedEdits | undefined;
+  canEdit: boolean;
+  titleOf: (key: string) => string;
+  onShowCard: (key: string) => void;
+  basePath: string;
+  merge: ReturnType<typeof useChangeSetMerge>;
+}) {
+  const { t } = useTranslation();
+  const dispatch = useAppDispatch();
+  const actorName = useActorName();
+  const { dayTime, parts } = useDateFormat();
+  const [dropping, setDropping] = useState<'unrecorded' | 'recovered'>();
+  const [busy, setBusy] = useState(false);
+  const open = changeSet.status === 'active';
+  const merged = changeSet.status === 'merged' ? changeSet.merged : undefined;
+  const { canAct, cause, checkError, checkAgain, behind } = merge;
+  const scope = { projectPrefix, changeSetId: changeSet.id };
+  const report = useAppSelector(
+    (state) =>
+      state.changesetUpdate.reports[reportKey(projectPrefix, changeSet.id)],
+  );
+
+  const recovered = changeSet.recoveredEdits;
+  const notices = changes?.notices ?? [];
+  const ops = new Map<string, OpSummary>();
+  for (const card of changes?.cards ?? []) {
+    for (const op of card.ops) ops.set(op.op, op);
+  }
+
+  const drop = async () => {
+    const which = dropping;
+    if (!which) return;
+    setBusy(true);
+    try {
+      if (which === 'unrecorded') {
+        await dropUnrecordedEdits(changeSet.id);
+      } else {
+        // The write reads the changeset again, without its saved edits.
+        await dropRecoveredEdits(changeSet.id);
+      }
+      dispatch(
+        addNotification({
+          message: t(`changeset.reviewPage.${which}.dropped`),
+          type: 'success',
+        }),
+      );
+      setDropping(undefined);
+    } catch (error) {
+      dispatch(
+        addNotification({
+          message: t(`changeset.reviewPage.${which}.failed`, {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+          type: 'error',
+        }),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
       {merged && (
         <ReviewAlert
           color="success"
@@ -388,7 +427,6 @@ export function ReviewHeader({
           </List>
         </ReviewAlert>
       )}
-      <Divider />
       <GenericConfirmModal
         open={dropping !== undefined}
         onClose={() => setDropping(undefined)}
@@ -409,29 +447,7 @@ export function ReviewHeader({
         confirmDisabled={busy}
         onConfirm={() => void drop()}
       />
-      {changes && open && (
-        <>
-          <MergeChangesetModal
-            open={confirming === 'merge'}
-            onClose={() => setConfirming(undefined)}
-            projectPrefix={projectPrefix}
-            changeSet={changeSet}
-            changes={changes}
-            warnings={check?.warnings ?? []}
-            cardKey={cardKey}
-            titleOf={titleOf}
-          />
-          <DiscardChangesetModal
-            open={confirming === 'discard'}
-            onClose={() => setConfirming(undefined)}
-            projectPrefix={projectPrefix}
-            changeSet={changeSet}
-            steps={changes.steps}
-            cardKey={cardKey}
-          />
-        </>
-      )}
-    </Stack>
+    </>
   );
 }
 
