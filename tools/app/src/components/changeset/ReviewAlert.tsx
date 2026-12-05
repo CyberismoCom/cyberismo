@@ -17,7 +17,7 @@ export function ReviewAlert({
   action,
   cy,
 }: {
-  color: 'primary' | 'warning' | 'neutral';
+  color: 'primary' | 'success' | 'warning' | 'neutral';
   icon: ReactNode;
   /** The lead sentence, in bold. */
   title?: string;

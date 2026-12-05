@@ -38,6 +38,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { deriveLastPath, setLastPathForPrefix } from '@/lib/slices/project';
 import { useChangeSet } from '@/lib/api/changesets';
 import { ChangeSetUnavailable } from '@/components/changeset/ChangeSetUnavailable';
+import { UpdateChangesetModal } from '@/components/modals/UpdateChangesetModal';
 
 export type AppLayoutOutletContext = {
   drawerOpen: boolean;
@@ -209,6 +210,7 @@ export default function Layout() {
           open={modalOpen.workflows}
           onClose={closeModal('workflows')}
         />
+        <UpdateChangesetModal />
       </Stack>
     </ProjectEventsProvider>
   );

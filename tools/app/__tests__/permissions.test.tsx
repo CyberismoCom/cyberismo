@@ -17,6 +17,14 @@ vi.mock('@/lib/api', () => ({
   useAvailableProjects: () => projectsMock(),
 }));
 
+const changeSetMock = vi.fn<
+  (id?: string | null) => { data: { updating: boolean } | undefined }
+>(() => ({ data: undefined }));
+
+vi.mock('@/lib/api/changesets', () => ({
+  useChangeSet: (id?: string | null) => changeSetMock(id),
+}));
+
 vi.mock('react-router', () => ({
   useParams: () => paramsMock(),
 }));
@@ -28,6 +36,8 @@ beforeEach(() => {
   projectsMock.mockReturnValue({ data: undefined });
   paramsMock.mockReset();
   paramsMock.mockReturnValue({});
+  changeSetMock.mockReset();
+  changeSetMock.mockReturnValue({ data: undefined });
 });
 
 describe('roleSatisfies', () => {
@@ -176,6 +186,30 @@ describe('useHasMinRole', () => {
       data: { projects: [{ prefix: 'open', readOnly: false }] },
     });
     expect(renderProbe(UserRole.Editor)).toBe(true);
+  });
+});
+
+describe('useHasMinRole in a changeset that updates', () => {
+  it('caps everyone to reader while the update runs', () => {
+    paramsMock.mockReturnValue({ projectPrefix: 'TST', changeSetId: 'cs1' });
+    changeSetMock.mockReturnValue({ data: { updating: true } });
+    useUserMock.mockReturnValue({ user: { role: 'admin' } });
+    expect(renderProbe(UserRole.Editor)).toBe(false);
+    expect(renderProbe(UserRole.Reader)).toBe(true);
+  });
+
+  it('leaves editing alone when no update runs', () => {
+    paramsMock.mockReturnValue({ projectPrefix: 'TST', changeSetId: 'cs1' });
+    changeSetMock.mockReturnValue({ data: { updating: false } });
+    useUserMock.mockReturnValue({ user: { role: 'editor' } });
+    expect(renderProbe(UserRole.Editor)).toBe(true);
+  });
+
+  it('gives no role to a user without one', () => {
+    paramsMock.mockReturnValue({ projectPrefix: 'TST', changeSetId: 'cs1' });
+    changeSetMock.mockReturnValue({ data: { updating: true } });
+    useUserMock.mockReturnValue({ user: { role: 'unknown' } });
+    expect(renderProbe(UserRole.Reader)).toBe(false);
   });
 });
 

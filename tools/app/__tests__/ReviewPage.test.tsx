@@ -24,6 +24,11 @@ import type {
 import type * as ChangeSetsModule from '@/lib/api/changesets';
 import type * as SwrModule from '@/lib/swr';
 import rootReducer from '@/lib/slices';
+import {
+  updateClosed,
+  updateCompleted,
+  updateRunning,
+} from '@/lib/slices/changesetUpdate';
 import { ApiCallError } from '@/lib/swr';
 import t from '@/locales/en/translation.json';
 import { card, op } from './helpers/changes';
@@ -49,6 +54,9 @@ const api = vi.hoisted(() => ({
     async () => {},
   ),
   revalidateChangeSetSummary: vi.fn(async () => {}),
+  runChangeSetUpdate: vi.fn<(...args: unknown[]) => Promise<void>>(
+    async () => {},
+  ),
 }));
 
 vi.mock('@/lib/api/changesets', async (importOriginal) => ({
@@ -64,6 +72,9 @@ vi.mock('@/lib/api/changesets', async (importOriginal) => ({
     mutate: vi.fn(),
   }),
   useRevertPlan: () => ({ data: undefined, loadError: undefined }),
+}));
+vi.mock('@/lib/api/changesetUpdate', () => ({
+  runChangeSetUpdate: api.runChangeSetUpdate,
 }));
 vi.mock('@/lib/swr', async (importOriginal) => ({
   ...(await importOriginal<typeof SwrModule>()),
@@ -219,6 +230,7 @@ beforeEach(() => {
   api.dropUnrecordedEdits.mockReset().mockResolvedValue(undefined);
   api.dropRecoveredEdits.mockReset().mockResolvedValue(undefined);
   api.revalidateChangeSetSummary.mockClear();
+  api.runChangeSetUpdate.mockClear();
 });
 
 describe('the change list', () => {
@@ -567,4 +579,79 @@ describe('edits that are not part of the changeset', () => {
       expect(notCalled).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('the update from the project', () => {
+  it('starts an update from the header', () => {
+    renderPage();
+    const button = screen.getByTestId('updateChangesetButton');
+    expect(button).toHaveTextContent(t.changeset.update.action);
+    fireEvent.click(button);
+    expect(api.runChangeSetUpdate).toHaveBeenCalledWith(
+      expect.any(Function),
+      'TST',
+      'cs000001',
+    );
+  });
+
+  it('waits while changes not made through Cyberismo block it', () => {
+    state.changeSet = {
+      ...changeSetInfo(),
+      unrecordedEdits: { dirty: true, files: ['a'], commits: [] },
+    };
+    renderPage();
+    expect(screen.getByTestId('updateChangesetButton')).toBeDisabled();
+  });
+
+  it('keeps the report of the last update one click away until closed', () => {
+    const { store } = renderPage();
+    act(() => {
+      store.dispatch(
+        updateRunning({ projectPrefix: 'TST', changeSetId: 'cs000001' }),
+      );
+      store.dispatch(
+        updateCompleted({
+          at: '2026-12-04T10:42:00.000Z',
+          report: {
+            status: 'updated',
+            base: 'b',
+            head: 'h',
+            replayed: 120,
+            skipped: [],
+            alreadyInProject: [],
+            notices: [],
+            counts: {
+              replayed: 120,
+              asRecorded: 120,
+              alreadyInProject: 0,
+              applied: 0,
+              skipped: 0,
+            },
+            problems: { validation: [], logic: [] },
+            policyChecks: [{ card: 'tst_1', category: 'c', title: 'Owner' }],
+          },
+        }),
+      );
+      store.dispatch(updateClosed());
+    });
+    const alert = screen.getByTestId('updateReportAlert');
+    expect(alert).toHaveTextContent(
+      /^Updated from the project on .+\. 120 changes replayed, 1 policy check newly fails\. Show report$/,
+    );
+    fireEvent.click(
+      within(alert).getByRole('button', {
+        name: t.changeset.update.report.show,
+      }),
+    );
+    expect(store.getState().changesetUpdate.session?.phase).toBe('report');
+    act(() => {
+      store.dispatch(updateClosed());
+    });
+    fireEvent.click(
+      within(alert).getByRole('button', {
+        name: t.changeset.update.report.closeAlert,
+      }),
+    );
+    expect(screen.queryByTestId('updateReportAlert')).not.toBeInTheDocument();
+  });
 });

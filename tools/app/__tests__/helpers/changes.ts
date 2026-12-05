@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ActorRef, CardChange, OpSummary } from '@cyberismo/model';
+import type {
+  ActorRef,
+  CardChange,
+  OpSummary,
+  StopQuestion,
+} from '@cyberismo/model';
 
 /** The person who made the changes, unless a test says another. */
 export const ann: ActorRef = { kind: 'user', id: 'ann', name: 'Ann Example' };
@@ -41,6 +46,30 @@ export function card(
     review: 'not-reviewed',
     stateChangedInProject: false,
     notices: [],
+    ...overrides,
+  };
+}
+
+/**
+ * A question of an update about one op, at the first of ten steps: the
+ * project transitioned the card, and the change can be applied, unless
+ * `overrides` say otherwise.
+ */
+export function question(
+  id: string,
+  overrides: Partial<StopQuestion> = {},
+): StopQuestion {
+  return {
+    id,
+    reason: 'transitioned',
+    ops: [op(`${id}-op`)],
+    dependents: [],
+    project: { before: null, after: null },
+    details: {},
+    choices: ['apply', 'skip'],
+    canApply: true,
+    position: { step: 1, steps: 10 },
+    message: `Question ${id}`,
     ...overrides,
   };
 }

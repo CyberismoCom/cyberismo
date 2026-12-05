@@ -19,6 +19,7 @@ import CallSplitIcon from '@mui/icons-material/CallSplit';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import PlaylistAddCheckIcon from '@mui/icons-material/PlaylistAddCheck';
+import SyncIcon from '@mui/icons-material/Sync';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
 import type { ChangeList, ChangeSetInfo } from '@cyberismo/model';
@@ -35,9 +36,10 @@ import {
 import { useAvailableProjects } from '@/lib/api/projects';
 import { useUser } from '@/lib/api/user';
 import { UserRole, useHasMinRole } from '@/lib/auth';
-import { useAppDispatch } from '@/lib/hooks/redux';
+import { useAppDispatch, useAppSelector } from '@/lib/hooks/redux';
 import { useActorName, useScope } from '@/lib/hooks/changeset';
 import { addNotification } from '@/lib/slices/notifications';
+import { updateShown } from '@/lib/slices/changesetUpdate';
 import { formatDay } from '@/lib/changeReview';
 import { CountBadge } from './CountBadge';
 import { Eyebrow } from './Eyebrow';
@@ -96,6 +98,8 @@ export function ChangesetScopeButton() {
   const actorName = useActorName();
   const changesSummary = useChangesSummary();
   const [startOpen, setStartOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const session = useAppSelector((state) => state.changesetUpdate.session);
 
   if (!projectPrefix || (!available && !changeSetId)) return null;
   // Until the changeset is known, the button could say the wrong scope.
@@ -138,6 +142,25 @@ export function ChangesetScopeButton() {
     );
   };
 
+  // While an update runs, the button shows its progress. When the user
+  // hid the dialog of that update, the button opens it again.
+  const updating = inChangeSet && changeSet.updating;
+  const progress = changeSet?.progress;
+  const updateText = !updating
+    ? undefined
+    : progress && progress.steps > 0
+      ? t('changeset.update.running.scope', {
+          step: Math.min(progress.step + 1, progress.steps),
+          steps: progress.steps,
+        })
+      : t('changeset.update.running.scopeStarting');
+  const showsUpdate =
+    updating &&
+    session?.phase === 'running' &&
+    session.hidden &&
+    session.projectPrefix === projectPrefix &&
+    session.changeSetId === changeSetId;
+
   const changeSetItem = (each: ChangeSetInfo) => (
     <MenuItem key={each.id} onClick={() => void go(each.id)}>
       <ListItemDecorator>
@@ -154,19 +177,36 @@ export function ChangesetScopeButton() {
 
   return (
     <>
-      <Dropdown>
+      <Dropdown
+        open={menuOpen}
+        onOpenChange={(_event, open) => {
+          if (open && showsUpdate) dispatch(updateShown());
+          else setMenuOpen(open);
+        }}
+      >
         <MenuButton
           size="sm"
           data-cy="changesetScopeButton"
           variant={inChangeSet ? 'soft' : 'plain'}
           color={inChangeSet ? 'primary' : 'neutral'}
           aria-label={
-            inChangeSet
-              ? t('changeset.scope.openMenu', { title: changeSet.title })
-              : undefined
+            inChangeSet && updateText
+              ? t('changeset.scope.updating', {
+                  title: changeSet.title,
+                  progress: updateText,
+                })
+              : inChangeSet
+                ? t('changeset.scope.openMenu', { title: changeSet.title })
+                : undefined
           }
           startDecorator={
-            inChangeSet ? <CallSplitIcon /> : <FolderOutlinedIcon />
+            updating ? (
+              <SyncIcon />
+            ) : inChangeSet ? (
+              <CallSplitIcon />
+            ) : (
+              <FolderOutlinedIcon />
+            )
           }
           endDecorator={
             <ExpandMoreIcon
@@ -205,7 +245,7 @@ export function ChangesetScopeButton() {
                 component="span"
                 sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}
               >
-                {changeSet.title}
+                {updateText ?? changeSet.title}
               </Box>
             </Box>
           ) : (
@@ -236,7 +276,9 @@ export function ChangesetScopeButton() {
                   {changesSummary(changes)}
                 </Typography>
                 <Typography level="body-xs" textColor="text.tertiary">
-                  {t('changeset.menu.editsGoToChangeset')}
+                  {updating
+                    ? t('changeset.update.readOnly')
+                    : t('changeset.menu.editsGoToChangeset')}
                 </Typography>
               </>
             ) : (

@@ -10,6 +10,7 @@ import card from './card';
 import session from './session';
 import project from './project';
 import cleanPrompt from './cleanPrompt';
+import changesetUpdate from './changesetUpdate';
 
 const rootReducer = combineReducers({
   recentlyViewed,
@@ -20,6 +21,7 @@ const rootReducer = combineReducers({
   session,
   project,
   cleanPrompt,
+  changesetUpdate,
 });
 
 export default rootReducer;

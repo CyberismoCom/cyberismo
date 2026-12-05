@@ -3,6 +3,7 @@
 
 import { useParams } from 'react-router';
 import { useAvailableProjects, useUser } from '@/lib/api';
+import { useChangeSet } from '@/lib/api/changesets';
 import { getConfig } from '@/lib/utils';
 import { UserRole, parseRole, roleSatisfies } from './roles';
 
@@ -22,13 +23,27 @@ function useCurrentProjectReadOnly(): boolean {
   );
 }
 
+/**
+ * Whether the changeset being viewed is read-only now: an update from the
+ * project runs in it, and the backend refuses its writes as busy until the
+ * update ends.
+ */
+export function useChangeSetUpdating(): boolean {
+  const { changeSetId } = useParams();
+  const { data } = useChangeSet(changeSetId);
+  return data?.updating === true;
+}
+
 export function useHasMinRole(minRole: UserRole): boolean {
   const { user } = useUser();
   const readOnly = useCurrentProjectReadOnly();
+  const updating = useChangeSetUpdating();
   if (!user) return false;
   const role = parseRole(user.role);
-  // Administrators keep editing: they are how a freeze gets lifted.
+  // Administrators keep editing: they are how a freeze gets lifted. A
+  // changeset that updates refuses every write, also an administrator's.
+  const capped = updating || (readOnly && role !== UserRole.Admin);
   const effective =
-    readOnly && role !== UserRole.Admin ? UserRole.Reader : role;
+    capped && role !== null ? Math.min(role, UserRole.Reader) : role;
   return roleSatisfies(effective, minRole);
 }

@@ -24,12 +24,19 @@ import type {
   UnrecordedEdits,
 } from '@cyberismo/model';
 import { dropRecoveredEdits, dropUnrecordedEdits } from '@/lib/api/changesets';
-import { useAppDispatch } from '@/lib/hooks/redux';
+import { useAppDispatch, useAppSelector } from '@/lib/hooks/redux';
 import { useActorName, useDateFormat } from '@/lib/hooks/changeset';
 import { addNotification } from '@/lib/slices/notifications';
+import {
+  reportDismissed,
+  reportKey,
+  reportShown,
+} from '@/lib/slices/changesetUpdate';
 import { noticeText } from '@/lib/changeReview';
 import { GenericConfirmModal } from '../modals/GenericConfirmModal';
 import { ReviewAlert } from './ReviewAlert';
+import { UpdateChangesetButton } from './UpdateChangesetButton';
+import { UpdateReportAlert } from './UpdateReport';
 
 // How many files an alert names before it says how many more there are.
 const FILES_SHOWN = 5;
@@ -61,6 +68,7 @@ function FileList({ files }: { files: string[] }) {
  * hold for the whole changeset.
  */
 export function ReviewHeader({
+  projectPrefix,
   changeSet,
   changes,
   unrecorded,
@@ -68,6 +76,7 @@ export function ReviewHeader({
   titleOf,
   onShowCard,
 }: {
+  projectPrefix: string;
   changeSet: ChangeSetInfo;
   changes: ChangeList | undefined;
   /** Changes to the changeset not made through Cyberismo, if it has any. */
@@ -83,6 +92,11 @@ export function ReviewHeader({
   const { day, dayTime, parts } = useDateFormat();
   const [dropping, setDropping] = useState<'unrecorded' | 'recovered'>();
   const [busy, setBusy] = useState(false);
+  const scope = { projectPrefix, changeSetId: changeSet.id };
+  const report = useAppSelector(
+    (state) =>
+      state.changesetUpdate.reports[reportKey(projectPrefix, changeSet.id)],
+  );
 
   const recovered = changeSet.recoveredEdits;
   const notices = changes?.notices ?? [];
@@ -147,25 +161,37 @@ export function ReviewHeader({
 
   return (
     <Stack gap={1.5} sx={{ pt: 2 }} component="header">
-      <Box>
-        <Typography
-          level="body-sm"
-          textColor="text.tertiary"
-          startDecorator={<CallSplitIcon sx={{ fontSize: 16 }} />}
-        >
-          {t('changeset.reviewPage.header.eyebrow')}
-        </Typography>
-        <Typography level="h3" component="h1" sx={{ mt: 0.25, mb: 0.5 }}>
-          {changeSet.title}
-        </Typography>
-        <Typography
-          level="body-sm"
-          textColor="text.tertiary"
-          data-cy="reviewMeta"
-        >
-          {meta}
-        </Typography>
-      </Box>
+      <Stack direction="row" alignItems="flex-start" gap={2} flexWrap="wrap">
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            level="body-sm"
+            textColor="text.tertiary"
+            startDecorator={<CallSplitIcon sx={{ fontSize: 16 }} />}
+          >
+            {t('changeset.reviewPage.header.eyebrow')}
+          </Typography>
+          <Typography level="h3" component="h1" sx={{ mt: 0.25, mb: 0.5 }}>
+            {changeSet.title}
+          </Typography>
+          <Typography
+            level="body-sm"
+            textColor="text.tertiary"
+            data-cy="reviewMeta"
+          >
+            {meta}
+          </Typography>
+        </Box>
+        {canEdit && (
+          // Level with the title, below the eyebrow.
+          <Stack direction="row" gap={1} sx={{ pt: 2.5 }}>
+            <UpdateChangesetButton
+              projectPrefix={projectPrefix}
+              changeSet={changeSet}
+              blocked={!!unrecorded}
+            />
+          </Stack>
+        )}
+      </Stack>
       {changeSet.updating && (
         <ReviewAlert
           color="primary"
@@ -175,6 +201,13 @@ export function ReviewHeader({
         >
           {t('changeset.reviewPage.header.updating')}
         </ReviewAlert>
+      )}
+      {report && !changeSet.updating && (
+        <UpdateReportAlert
+          entry={report}
+          onShow={() => dispatch(reportShown(scope))}
+          onDismiss={() => dispatch(reportDismissed(scope))}
+        />
       )}
       {changeSet.behind && !changeSet.updating && (
         <ReviewAlert

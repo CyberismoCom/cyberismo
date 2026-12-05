@@ -358,7 +358,8 @@
     "scope": {
       "changesetLabel": "Changeset:",
       "openMenu": "Changeset: {{title}}. Open changeset menu",
-      "project": "Project"
+      "project": "Project",
+      "updating": "Changeset: {{title}}. {{progress}}"
     },
     "start": {
       "confirm": "Start changeset",
@@ -379,6 +380,112 @@
       "mergedTitle": "This changeset was merged",
       "notFound": "The project has no changeset with this link.",
       "notFoundTitle": "This changeset does not exist"
+    },
+    "update": {
+      "action": "Update from the project",
+      "busy": "Something else is changing the changeset now. Try again in a moment.",
+      "cancelFailed": "Could not cancel the update: {{error}}",
+      "cancelled": "Update cancelled. The changeset is as it was before the update.",
+      "change": "{{summary}} in {{title}}",
+      "failed": "The update failed, and the changeset is as it was before the update: {{error}}",
+      "failedToStart": "Could not update the changeset: {{error}}",
+      "readOnly": "The changeset is read-only until the update ends.",
+      "upToDate": "The changeset is up to date with the project.",
+      "report": {
+        "alert": "Updated from the project on {{date}} at {{time}}. {{summary}}",
+        "alertChecks_one": "{{replayed}}, {{count}} policy check newly fails.",
+        "alertChecks_other": "{{replayed}}, {{count}} policy checks newly fail.",
+        "alertReplayed_one": "{{count}} change replayed",
+        "alertReplayed_other": "{{count}} changes replayed",
+        "alertNoChecks": "{{replayed}}.",
+        "alreadyInProject_one": "{{count}} change was already in the project, so the update left it out.",
+        "alreadyInProject_other": "{{count}} changes were already in the project, so the update left them out.",
+        "checkFails": "{{card}}: {{title}}.",
+        "checks_one": "{{count}} policy check fails that passed before.",
+        "checks_other": "{{count}} policy checks fail that passed before.",
+        "close": "Close",
+        "closeAlert": "Close the report",
+        "decided_one": "You decided on {{count}} change: {{applied}} applied, {{skipped}} skipped.",
+        "decided_other": "You decided on {{count}} changes: {{applied}} applied, {{skipped}} skipped.",
+        "goToCard": "Go to card",
+        "intro": "The changeset now holds the project as it is now, plus your changes.",
+        "replayed_one": "{{count}} change replayed. {{asRecorded}} applied as recorded.",
+        "replayed_other": "{{count}} changes replayed. {{asRecorded}} applied as recorded.",
+        "review": "Review changes",
+        "show": "Show report",
+        "title": "Update complete"
+      },
+      "running": {
+        "applied": "{{count}} applied",
+        "by": "{{change}}, by {{name}}",
+        "change": "Change {{step}} of {{steps}}",
+        "hide": "Hide",
+        "intro": "The changes of the changeset are replayed one by one on the project as it is now.",
+        "note": "The changeset is read-only until the update ends. You can hide this dialog; the app bar shows the progress.",
+        "preparing": "Preparing the update",
+        "scope": "Updating, change {{step}} of {{steps}}",
+        "scopeStarting": "Updating",
+        "title": "Updating from the project"
+      },
+      "stop": {
+        "after_one": "{{count}} change after this one",
+        "after_other": "{{count}} changes after this one",
+        "apply": "Apply my change",
+        "applyRefused": "Apply is not available: {{reason}}",
+        "by": "{{name}}, {{date}} at {{time}}",
+        "cancel": "Cancel update",
+        "covers_one": "Your choice also covers the {{count}} later change to this card: {{changes}}. The update does not ask again for this card.",
+        "covers_other": "Your choice also covers the {{count}} later changes to this card: {{changes}}. The update does not ask again for this card.",
+        "dependentMany": "{{change}} ({{count}} changes)",
+        "dependents_one": "{{count}} later change depends on this one",
+        "dependents_other": "{{count}} later changes depend on this one",
+        "inCard": "in {{title}}",
+        "paused": "Update paused at change {{step}} of {{steps}} for your decision",
+        "skip": "Skip my change",
+        "skipWithDependents_one": "Skip this and {{count}} dependent change",
+        "skipWithDependents_other": "Skip this and {{count}} dependent changes",
+        "theChange": "The change",
+        "title": "Decide on change {{step}} of {{steps}}",
+        "why": "Why the update stopped",
+        "changedInProject": {
+          "base": "Base",
+          "content": "The same lines of the content were also changed in the project.",
+          "contentNote": "The three columns show the lines of the part that both sides changed.",
+          "field": "The same field was also changed in the project.",
+          "has": "Yes",
+          "hasNot": "No",
+          "label": "Label {{name}}",
+          "link": "Link {{linkType}} to {{card}}",
+          "mine": "Your changeset",
+          "missing": "Does not exist",
+          "parent": "Parent",
+          "project": "Project",
+          "setting": "Setting {{name}}",
+          "topLevel": "Top level"
+        },
+        "missing": {
+          "attachment": "The attachment {{name}} no longer exists in the project.",
+          "card": "The card no longer exists in the project.",
+          "linkTarget": "The card that the link goes to no longer exists in the project.",
+          "otherCard": "A card that this change needs no longer exists in the project.",
+          "parent": "The parent card no longer exists in the project.",
+          "removed": "{{name}} deleted <title>{{title}}</title> <key>{{key}}</key> on {{date}} at {{time}}.",
+          "resource": "The resource {{name}} no longer exists in the project."
+        },
+        "notAllowed": {
+          "headline": "A workflow rule of the project does not allow this change now.",
+          "message": "Message of the rule: {{message}}",
+          "note": "A rule cannot be overridden, so Apply is not available. Skip it, or cancel and change the card first."
+        },
+        "transitioned": {
+          "by": "Changed in the project by {{name}}, {{date}} at {{time}}",
+          "headline": "The card moved to another workflow state in the project after the changeset started.",
+          "mine": "In your changeset: {{state}}",
+          "noState": "No card",
+          "note": "Apply makes your change on the card in the state that it has in the project. Skip leaves the card as the project has it.",
+          "states": "From {{from}} to {{to}}"
+        }
+      }
     },
     "write": {
       "add": "Add to changeset",

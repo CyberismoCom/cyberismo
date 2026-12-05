@@ -251,7 +251,7 @@ export default function ReviewPage() {
     listRef.current?.focusSelected();
   };
 
-  if (!changeSetId || !changeSet) return null;
+  if (!projectPrefix || !changeSetId || !changeSet) return null;
 
   const detail = () => {
     if (!selected) return null;
@@ -347,6 +347,7 @@ export default function ReviewPage() {
           sx={{ height: '100%', overflowY: 'auto', px: 3 }}
         >
           <ReviewHeader
+            projectPrefix={projectPrefix}
             changeSet={changeSet}
             changes={changes}
             unrecorded={unrecorded}
