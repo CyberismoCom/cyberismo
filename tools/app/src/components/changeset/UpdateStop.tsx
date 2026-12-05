@@ -25,12 +25,10 @@ import LinkIcon from '@mui/icons-material/Link';
 import { Trans, useTranslation } from 'react-i18next';
 import type {
   CardPlace,
-  JsonValue,
   OpKind,
   StopChoice,
   StopQuestion,
 } from '@cyberismo/model';
-import { fieldValueText } from '@/lib/changeReview';
 import {
   applyChoice,
   groupDependents,
@@ -41,6 +39,8 @@ import { useActorName, useDateFormat } from '@/lib/hooks/changeset';
 import { getStateColor } from '@/lib/utils';
 import { Eyebrow } from '../Eyebrow';
 import { ActorMark } from './ActorMark';
+import { diffTableSx } from './diffTableSx';
+import { FieldValue } from './FieldDiffTable';
 
 const STOP = 'changeset.update.stop';
 
@@ -162,20 +162,7 @@ function SidesTable({
       borderAxis="xBetween"
       data-cy="stopValues"
       sx={{
-        tableLayout: 'fixed',
-        '--TableCell-paddingX': (theme) => theme.spacing(1),
-        '& thead th': {
-          typography: 'body-xs',
-          fontWeight: 'md',
-          color: 'text.tertiary',
-          verticalAlign: 'bottom',
-        },
-        '& tbody td, & tbody th': {
-          typography: 'body-sm',
-          verticalAlign: 'top',
-          overflowWrap: 'anywhere',
-        },
-        '& tbody th': { color: 'text.tertiary', fontWeight: 'inherit' },
+        ...diffTableSx,
         // The base is where both sides started; the two sides stand out.
         '& tbody td:nth-of-type(1)': { color: 'text.tertiary' },
         '& tbody td:nth-of-type(n+2)': {
@@ -242,18 +229,6 @@ function ContentSides({
   );
 }
 
-function Value({ value }: { value: JsonValue }) {
-  const { t } = useTranslation();
-  const text = fieldValueText(value);
-  return text === null ? (
-    <Typography component="span" level="body-sm" textColor="text.tertiary">
-      {t('changeset.reviewPage.detail.empty')}
-    </Typography>
-  ) : (
-    <>{text}</>
-  );
-}
-
 // Why the update stopped at a change that the project changed too: the
 // values of each side.
 function ChangedInProject({
@@ -290,9 +265,9 @@ function ChangedInProject({
         rows={[
           {
             label: lookups.fieldLabel(field.name),
-            base: <Value value={field.base} />,
-            mine: <Value value={field.mine} />,
-            project: <Value value={field.project} />,
+            base: <FieldValue value={field.base} />,
+            mine: <FieldValue value={field.mine} />,
+            project: <FieldValue value={field.project} />,
           },
         ]}
       />
@@ -355,9 +330,9 @@ function ChangedInProject({
             label: t(`${STOP}.changedInProject.setting`, {
               name: setting.name,
             }),
-            base: <Value value={setting.base} />,
-            mine: <Value value={setting.mine} />,
-            project: <Value value={setting.project} />,
+            base: <FieldValue value={setting.base} />,
+            mine: <FieldValue value={setting.mine} />,
+            project: <FieldValue value={setting.project} />,
           },
         ]}
       />
@@ -626,7 +601,7 @@ export function UpdateStop({
               borderColor: 'neutral.outlinedBorder',
               borderRadius: 'sm',
               p: 1.5,
-              bgcolor: 'background.surface',
+              bgcolor: 'background.body',
             }}
           >
             <Eyebrow>{t(`${STOP}.theChange`)}</Eyebrow>
@@ -673,6 +648,38 @@ export function UpdateStop({
         >
           <Eyebrow>{t(`${STOP}.why`)}</Eyebrow>
           <Reason question={question} lookups={lookups} />
+          {dependents.length > 0 && (
+            <Box
+              component="details"
+              open
+              data-cy="stopDependents"
+              sx={{ typography: 'body-sm', color: 'text.secondary' }}
+            >
+              <Box
+                component="summary"
+                sx={(theme) => ({
+                  cursor: 'pointer',
+                  color: 'primary.plainColor',
+                  borderRadius: 'sm',
+                  outline: 'none',
+                  [theme.focus.selector]: theme.focus.default,
+                })}
+              >
+                {t(`${STOP}.dependents`, { count: question.dependents.length })}
+              </Box>
+              <List
+                size="sm"
+                marker="disc"
+                sx={{ '--ListItem-paddingY': 0, mt: 0.5 }}
+              >
+                {dependents.map((group) => (
+                  <ListItem key={`${group.card?.key ?? ''}-${group.summary}`}>
+                    {groupText(group)}
+                  </ListItem>
+                ))}
+              </List>
+            </Box>
+          )}
         </Stack>
 
         {covered.length > 0 && (
@@ -685,33 +692,6 @@ export function UpdateStop({
               })}
             </Typography>
           </Stack>
-        )}
-
-        {dependents.length > 0 && (
-          <Box
-            component="details"
-            open
-            data-cy="stopDependents"
-            sx={{ typography: 'body-sm', color: 'text.secondary' }}
-          >
-            <Box
-              component="summary"
-              sx={{ cursor: 'pointer', color: 'primary.plainColor' }}
-            >
-              {t(`${STOP}.dependents`, { count: question.dependents.length })}
-            </Box>
-            <List
-              size="sm"
-              marker="disc"
-              sx={{ '--ListItem-paddingY': 0, mt: 0.5 }}
-            >
-              {dependents.map((group) => (
-                <ListItem key={`${group.card?.key ?? ''}-${group.summary}`}>
-                  {groupText(group)}
-                </ListItem>
-              ))}
-            </List>
-          </Box>
         )}
 
         {apply === 'refused' && (

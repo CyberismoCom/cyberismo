@@ -24,6 +24,7 @@ import type {
   UnrecordedEdits,
 } from '@cyberismo/model';
 import { dropRecoveredEdits, dropUnrecordedEdits } from '@/lib/api/changesets';
+import { UserRole, useHasMinRole } from '@/lib/auth';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks/redux';
 import { useActorName, useDateFormat } from '@/lib/hooks/changeset';
 import { addNotification } from '@/lib/slices/notifications';
@@ -92,6 +93,8 @@ export function ReviewHeader({
   const { day, dayTime, parts } = useDateFormat();
   const [dropping, setDropping] = useState<'unrecorded' | 'recovered'>();
   const [busy, setBusy] = useState(false);
+  // The update button stays while an update runs, and waits for it.
+  const canUpdate = useHasMinRole(UserRole.Editor, { ignoreUpdating: true });
   const scope = { projectPrefix, changeSetId: changeSet.id };
   const report = useAppSelector(
     (state) =>
@@ -181,7 +184,7 @@ export function ReviewHeader({
             {meta}
           </Typography>
         </Box>
-        {canEdit && (
+        {canUpdate && (
           // Level with the title, below the eyebrow.
           <Stack direction="row" gap={1} sx={{ pt: 2.5 }}>
             <UpdateChangesetButton

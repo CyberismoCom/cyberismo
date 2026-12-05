@@ -17,15 +17,15 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import type { StopChoice, UpdateProgress } from '@cyberismo/model';
-import { useChangeList, useChangeSet } from '@/lib/api/changesets';
+import { useChangeSet } from '@/lib/api/changesets';
 import {
   cancelChangeSetUpdateRound,
   runChangeSetUpdate,
 } from '@/lib/api/changesetUpdate';
-import { useFieldTypes } from '@/lib/api/fieldTypes';
 import { useProject } from '@/lib/api/project';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks/redux';
 import { useActorName } from '@/lib/hooks/changeset';
+import { useChangeLabels } from '@/lib/hooks/changeLabels';
 import {
   updateClosed,
   updateHidden,
@@ -33,12 +33,12 @@ import {
   type UpdateSession,
 } from '@/lib/slices/changesetUpdate';
 import {
+  currentStep,
   nextQuestion,
   opText,
   percentOf,
   roundDecisions,
 } from '@/lib/changesetUpdate';
-import { shortFieldName } from '@/lib/changeReview';
 import { scopeBasePath } from '@/lib/changesetScope';
 import { UpdateStop, type StopLookups } from '../changeset/UpdateStop';
 import { UpdateReport } from '../changeset/UpdateReport';
@@ -55,6 +55,7 @@ function UpdateRunning({
 }) {
   const { t } = useTranslation();
   const actorName = useActorName();
+  const current = currentStep(progress);
   return (
     <>
       <DialogTitle id="update-running-title" component="h2">
@@ -72,14 +73,11 @@ function UpdateRunning({
               fontWeight="lg"
               textColor="text.primary"
             >
-              {progress && progress.steps > 0
-                ? t(`${RUNNING}.change`, {
-                    step: Math.min(progress.step + 1, progress.steps),
-                    steps: progress.steps,
-                  })
+              {current
+                ? t(`${RUNNING}.change`, current)
                 : t(`${RUNNING}.preparing`)}
             </Typography>
-            {progress && progress.steps > 0 && (
+            {progress && current && (
               <Typography level="body-sm" textColor="text.tertiary">
                 {t(`${RUNNING}.applied`, { count: progress.step })}
               </Typography>
@@ -116,25 +114,12 @@ function UpdateRunning({
 // What the stop dialog names by key: the titles of the changeset's cards,
 // the labels of fields and the categories of workflow states.
 function useStopLookups(session: UpdateSession): StopLookups {
-  const { t } = useTranslation();
   const { projectPrefix, changeSetId } = session;
-  const { data: changes } = useChangeList(
-    changeSetId,
-    undefined,
-    projectPrefix,
-  );
-  const { fieldTypes } = useFieldTypes(undefined, projectPrefix);
+  const { titleOf, fieldLabel } = useChangeLabels(projectPrefix, changeSetId);
   const { project } = useProject(undefined, projectPrefix);
   return {
-    titleOf: (key) =>
-      changes?.cards.find((card) => card.key === key)?.title || key,
-    fieldLabel: (name) =>
-      name === 'workflowState'
-        ? t('workflowState')
-        : name === 'title'
-          ? t('title')
-          : (fieldTypes?.find((type) => type.name === name)?.displayName ??
-            shortFieldName(name)),
+    titleOf,
+    fieldLabel,
     stateCategory: (state) =>
       project?.workflows
         .flatMap((workflow) => workflow.states)
@@ -191,11 +176,7 @@ function UpdateReportStep({ session }: { session: UpdateSession }) {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { projectPrefix, changeSetId, report } = session;
-  const { data: changes } = useChangeList(
-    changeSetId,
-    undefined,
-    projectPrefix,
-  );
+  const { titleOf } = useChangeLabels(projectPrefix, changeSetId);
   if (!report) return null;
   const basePath = scopeBasePath({ projectPrefix, changeSetId });
   const close = () => dispatch(updateClosed());
@@ -203,9 +184,7 @@ function UpdateReportStep({ session }: { session: UpdateSession }) {
     <UpdateReport
       entry={report}
       basePath={basePath}
-      titleOf={(key) =>
-        changes?.cards.find((card) => card.key === key)?.title || key
-      }
+      titleOf={titleOf}
       onClose={close}
       onReview={() => {
         close();
@@ -249,7 +228,9 @@ export function UpdateChangesetModal() {
               : 'update-running-title'
         }
         sx={{
-          width: session?.phase === 'stopped' ? 760 : 560,
+          // A stop names the change and why the update stopped, and its
+          // tables of values need more room than progress or a report.
+          width: session?.phase === 'stopped' ? 616 : 560,
           maxWidth: '100%',
           overflowY: 'auto',
         }}

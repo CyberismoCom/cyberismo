@@ -99,13 +99,21 @@ describe('parseRole', () => {
   });
 });
 
-function Probe({ role }: { role: UserRole }) {
-  const allowed = useHasMinRole(role);
+function Probe({
+  role,
+  ignoreUpdating,
+}: {
+  role: UserRole;
+  ignoreUpdating?: boolean;
+}) {
+  const allowed = useHasMinRole(role, { ignoreUpdating });
   return <span>{allowed ? 'yes' : 'no'}</span>;
 }
 
-function renderProbe(role: UserRole) {
-  const { unmount } = render(<Probe role={role} />);
+function renderProbe(role: UserRole, ignoreUpdating?: boolean) {
+  const { unmount } = render(
+    <Probe role={role} ignoreUpdating={ignoreUpdating} />,
+  );
   const text = screen.getByText(/^(yes|no)$/).textContent;
   unmount();
   return text === 'yes';
@@ -179,6 +187,16 @@ describe('useHasMinRole', () => {
     expect(renderProbe(UserRole.Editor)).toBe(true);
   });
 
+  it('gives a user with a role it does not know the reader role in a read-only project', () => {
+    useUserMock.mockReturnValue({ user: { role: 'connector' } });
+    paramsMock.mockReturnValue({ projectPrefix: 'frozen' });
+    projectsMock.mockReturnValue({
+      data: { projects: [{ prefix: 'frozen', readOnly: true }] },
+    });
+    expect(renderProbe(UserRole.Reader)).toBe(true);
+    expect(renderProbe(UserRole.Editor)).toBe(false);
+  });
+
   it('does not cap in a project that is not read-only', () => {
     useUserMock.mockReturnValue({ user: { role: 'editor' } });
     paramsMock.mockReturnValue({ projectPrefix: 'open' });
@@ -203,6 +221,23 @@ describe('useHasMinRole in a changeset that updates', () => {
     changeSetMock.mockReturnValue({ data: { updating: false } });
     useUserMock.mockReturnValue({ user: { role: 'editor' } });
     expect(renderProbe(UserRole.Editor)).toBe(true);
+  });
+
+  it('leaves the role alone for what does not write to the changeset', () => {
+    paramsMock.mockReturnValue({ projectPrefix: 'TST', changeSetId: 'cs1' });
+    changeSetMock.mockReturnValue({ data: { updating: true } });
+    useUserMock.mockReturnValue({ user: { role: 'editor' } });
+    expect(renderProbe(UserRole.Editor, true)).toBe(true);
+  });
+
+  it('keeps the cap of a read-only project for what does not write to the changeset', () => {
+    paramsMock.mockReturnValue({ projectPrefix: 'frozen', changeSetId: 'cs1' });
+    projectsMock.mockReturnValue({
+      data: { projects: [{ prefix: 'frozen', readOnly: true }] },
+    });
+    changeSetMock.mockReturnValue({ data: { updating: true } });
+    useUserMock.mockReturnValue({ user: { role: 'editor' } });
+    expect(renderProbe(UserRole.Editor, true)).toBe(false);
   });
 
   it('gives no role to a user without one', () => {

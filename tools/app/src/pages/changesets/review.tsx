@@ -25,15 +25,15 @@ import {
   useChangeSet,
 } from '@/lib/api/changesets';
 import { useTree } from '@/lib/api/tree';
-import { useFieldTypes } from '@/lib/api/fieldTypes';
 import { useUser } from '@/lib/api/user';
 import { UserRole, useHasMinRole } from '@/lib/auth';
 import { useDocumentTitle } from '@/lib/hooks';
 import { useAppDispatch } from '@/lib/hooks/redux';
 import { useScope } from '@/lib/hooks/changeset';
+import { useChangeLabels } from '@/lib/hooks/changeLabels';
 import { addNotification } from '@/lib/slices/notifications';
 import { isConflict, revalidateChangeSetSummary } from '@/lib/swr';
-import { findCard, findParentCard } from '@/lib/utils';
+import { findParentCard } from '@/lib/utils';
 import {
   authorsOf,
   byAuthor,
@@ -42,22 +42,8 @@ import {
   nextToReview,
   reviewItemId,
   reviewSections,
-  shortFieldName,
   type ReviewItem,
 } from '@/lib/changeReview';
-
-// The fields that every card has, by their translation key: the labels
-// that the metadata of a card uses.
-const CARD_FIELDS: Record<string, string> = {
-  title: 'title',
-  cardType: 'cardType',
-  workflowState: 'workflowState',
-  labels: 'labels',
-  templateCardKey: 'templateCard',
-  lastTransitioned: 'lastTransitioned',
-  createdAt: 'createdAt',
-  externalLinks: 'changeset.reviewPage.externalLinks',
-};
 
 // Keys that a text field takes for itself, not the page.
 const isTyping = (target: EventTarget) =>
@@ -83,7 +69,7 @@ export default function ReviewPage() {
   const { data: changeSet } = useChangeSet(changeSetId);
   const { data: changes, loadError } = useChangeList(changeSetId);
   const { tree } = useTree();
-  const { fieldTypes } = useFieldTypes();
+  const { titleOf, fieldLabel } = useChangeLabels(undefined, changeSetId);
   const { user } = useUser();
   const canEdit = useHasMinRole(UserRole.Editor);
   const [query, setQuery] = useState<ChangeListQuery>({
@@ -134,17 +120,6 @@ export default function ReviewPage() {
       },
       { replace: true },
     );
-
-  const titleOf = (key: string) =>
-    changes?.cards.find((card) => card.key === key)?.title ||
-    (tree ? findCard(tree, key)?.title : undefined) ||
-    key;
-
-  const fieldLabel = (name: string) =>
-    CARD_FIELDS[name]
-      ? t(CARD_FIELDS[name])
-      : (fieldTypes?.find((type) => type.name === name)?.displayName ??
-        shortFieldName(name));
 
   const describe = (item: ReviewItem): string => {
     if (item.type === 'settings')

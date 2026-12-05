@@ -5,8 +5,8 @@ import { mutate } from 'swr';
 import i18n from 'i18next';
 import type { ChangeSetInfo } from '@cyberismo/model';
 import {
-  ApiCallError,
   changeSetApiPaths,
+  isChangeSetBusy,
   revalidateChangeSetSummary,
 } from '../swr';
 import type { AppDispatch } from '../store';
@@ -17,20 +17,11 @@ import {
   updateRunning,
   updateStopped,
 } from '../slices/changesetUpdate';
-import type { StopAnswers } from '../changesetUpdate';
-import { cancelChangeSetUpdate, updateChangeSet } from './changesets';
-
-/**
- * Whether an error says that something else holds the changeset now, such
- * as an update or a merge (409 `changeset-busy`).
- */
-export function isChangeSetBusy(error: unknown): boolean {
-  return (
-    error instanceof ApiCallError &&
-    error.response.status === 409 &&
-    error.code === 'changeset-busy'
-  );
-}
+import {
+  cancelChangeSetUpdate,
+  updateChangeSet,
+  type StopDecisions,
+} from './changesets';
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -69,7 +60,7 @@ export async function runChangeSetUpdate(
   dispatch: AppDispatch,
   projectPrefix: string,
   changeSetId: string,
-  decisions?: StopAnswers,
+  decisions?: StopDecisions,
 ): Promise<void> {
   dispatch(updateRunning({ projectPrefix, changeSetId }));
   // The changeset is read-only from now on: say so at once, before the

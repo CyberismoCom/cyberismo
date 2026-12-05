@@ -39,7 +39,11 @@ export function ReviewAlert({
         px: 2,
         // Joy sets the whole message in medium weight; only the lead is bold.
         fontWeight: 'normal',
-        ...(color === 'warning' && { color: 'warning.plainColor' }),
+        // Warning and success text takes the colour of their plain
+        // variant, not the darker soft text colour of Joy.
+        ...((color === 'warning' || color === 'success') && {
+          color: `${color}.plainColor`,
+        }),
       }}
     >
       <div>

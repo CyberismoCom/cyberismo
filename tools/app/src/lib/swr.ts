@@ -265,6 +265,18 @@ export function isConflict(error: unknown): boolean {
 }
 
 /**
+ * Whether an error says that something else holds the changeset now, such
+ * as an update or a merge (409 `changeset-busy`).
+ */
+export function isChangeSetBusy(error: unknown): boolean {
+  return (
+    error instanceof ApiCallError &&
+    error.response.status === 409 &&
+    error.code === 'changeset-busy'
+  );
+}
+
+/**
  * The failure a view should show in its place: the first load failed, or the
  * resource is gone (404). A failed refresh leaves the last data on screen,
  * along with any unsaved edits over it; SWR retries on its own.

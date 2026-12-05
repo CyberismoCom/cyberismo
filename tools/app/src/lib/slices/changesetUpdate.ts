@@ -4,6 +4,7 @@
 import { createSlice } from '@reduxjs/toolkit';
 import type { PayloadAction } from '@reduxjs/toolkit';
 import type { StopChoice, StopQuestion, UpdateResult } from '@cyberismo/model';
+import type { StopDecisions } from '../api/changesets';
 
 /** What an update that completed reports. */
 export type UpdateReport = Extract<UpdateResult, { status: 'updated' }>;
@@ -28,7 +29,7 @@ export interface UpdateSession {
   /** The questions of the round the update stopped at. */
   questions: StopQuestion[];
   /** The answers given in the round so far, by question id. */
-  answers: Record<string, StopChoice>;
+  answers: StopDecisions;
   report?: ReportEntry;
 }
 

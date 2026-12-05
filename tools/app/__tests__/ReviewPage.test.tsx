@@ -42,6 +42,8 @@ const state = vi.hoisted(() => ({
   changes: undefined as unknown,
   diffs: {} as Record<string, unknown>,
   canEdit: true,
+  // The role gates give the reader role, as they do while an update runs.
+  capped: false,
 }));
 const api = vi.hoisted(() => ({
   markCardReviewed: vi.fn<(...args: unknown[]) => Promise<void>>(
@@ -91,7 +93,8 @@ vi.mock('@/lib/api/user', () => ({
 }));
 vi.mock('@/lib/auth', () => ({
   UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => state.canEdit,
+  useHasMinRole: (_role: number, options?: { ignoreUpdating?: boolean }) =>
+    state.canEdit && (!state.capped || !!options?.ignoreUpdating),
 }));
 // The panels measure the window, which a test has not got.
 vi.mock('@/components/TwoColumnLayout', () => ({
@@ -222,6 +225,7 @@ beforeEach(() => {
   const list = changeList();
   state.changeSet = changeSetInfo();
   state.canEdit = true;
+  state.capped = false;
   state.changes = list;
   state.diffs = Object.fromEntries(
     list.cards.map((change) => [change.key, diffOf(change)]),
@@ -601,6 +605,14 @@ describe('the update from the project', () => {
     };
     renderPage();
     expect(screen.getByTestId('updateChangesetButton')).toBeDisabled();
+  });
+
+  it('keeps the button, disabled, while an update runs', () => {
+    state.changeSet = { ...changeSetInfo(), updating: true };
+    state.capped = true;
+    renderPage();
+    expect(screen.getByTestId('updateChangesetButton')).toBeDisabled();
+    expect(screen.queryByTestId('undoChangesButton')).not.toBeInTheDocument();
   });
 
   it('keeps the report of the last update one click away until closed', () => {

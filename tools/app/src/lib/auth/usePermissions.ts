@@ -23,27 +23,37 @@ function useCurrentProjectReadOnly(): boolean {
   );
 }
 
-/**
- * Whether the changeset being viewed is read-only now: an update from the
- * project runs in it, and the backend refuses its writes as busy until the
- * update ends.
- */
-export function useChangeSetUpdating(): boolean {
+// Whether the changeset being viewed is read-only now: an update from the
+// project runs in it, and the backend refuses its writes as busy until the
+// update ends.
+function useChangeSetUpdating(): boolean {
   const { changeSetId } = useParams();
   const { data } = useChangeSet(changeSetId);
   return data?.updating === true;
 }
 
-export function useHasMinRole(minRole: UserRole): boolean {
+/**
+ * Whether the user has at least `minRole` here. In a read-only project
+ * everyone but an administrator is a reader, and so is everyone in a
+ * changeset that updates now.
+ * @param options.ignoreUpdating Leave out the update of the changeset: for
+ *   what does not write to it, such as choosing the changeset that agents
+ *   follow, starting another changeset, or a control that waits for the
+ *   update itself.
+ */
+export function useHasMinRole(
+  minRole: UserRole,
+  options: { ignoreUpdating?: boolean } = {},
+): boolean {
   const { user } = useUser();
   const readOnly = useCurrentProjectReadOnly();
-  const updating = useChangeSetUpdating();
+  const updating = useChangeSetUpdating() && !options.ignoreUpdating;
   if (!user) return false;
-  const role = parseRole(user.role);
-  // Administrators keep editing: they are how a freeze gets lifted. A
-  // changeset that updates refuses every write, also an administrator's.
-  const capped = updating || (readOnly && role !== UserRole.Admin);
-  const effective =
-    capped && role !== null ? Math.min(role, UserRole.Reader) : role;
-  return roleSatisfies(effective, minRole);
+  let role = parseRole(user.role);
+  // Administrators keep editing: they are how a freeze gets lifted.
+  if (readOnly && role !== UserRole.Admin) role = UserRole.Reader;
+  // A changeset that updates refuses every write, also an administrator's.
+  // A user without a known role gets no role from it.
+  if (updating && role !== null) role = UserRole.Reader;
+  return roleSatisfies(role, minRole);
 }

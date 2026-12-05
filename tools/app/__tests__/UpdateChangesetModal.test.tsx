@@ -18,6 +18,12 @@ import type { UpdateProgress, UpdateResult } from '@cyberismo/model';
 import type * as ChangeSetsModule from '@/lib/api/changesets';
 import rootReducer from '@/lib/slices';
 import { runChangeSetUpdate } from '@/lib/api/changesetUpdate';
+import {
+  updateCompleted,
+  updateRunning,
+  updateStopped,
+} from '@/lib/slices/changesetUpdate';
+import { ApiCallError } from '@/lib/swr';
 import t from '@/locales/en/translation.json';
 import { op, question } from './helpers/changes';
 
@@ -27,7 +33,9 @@ const update = t.changeset.update;
 
 const api = vi.hoisted(() => ({
   updateChangeSet: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-  cancelChangeSetUpdate: vi.fn(async () => {}),
+  cancelChangeSetUpdate: vi.fn<(...args: unknown[]) => Promise<void>>(
+    async () => {},
+  ),
   progress: undefined as UpdateProgress | undefined,
 }));
 
@@ -45,6 +53,7 @@ vi.mock('@/lib/api/changesets', async (importOriginal) => ({
 vi.mock('@/lib/api/fieldTypes', () => ({
   useFieldTypes: () => ({ fieldTypes: [] }),
 }));
+vi.mock('@/lib/api/tree', () => ({ useTree: () => ({ tree: [] }) }));
 vi.mock('@/lib/api/project', () => ({
   useProject: () => ({ project: { workflows: [] } }),
 }));
@@ -275,5 +284,94 @@ describe('the update dialog', () => {
     expect(messages()[1]).toBe(
       'The update failed, and the changeset is as it was before the update: A hook threw',
     );
+  });
+
+  it('keeps the stop open, and says why, when the cancel fails', async () => {
+    api.updateChangeSet.mockResolvedValueOnce({
+      status: 'stopped',
+      progress: { steps: 2, ops: 2 },
+      questions: [question('transitioned:card:tst_1')],
+    });
+    api.cancelChangeSetUpdate.mockRejectedValueOnce(new Error('Server down'));
+    const { store, start, messages } = renderModal();
+    await start();
+    click(update.stop.cancel);
+    await waitFor(() =>
+      expect(messages()).toEqual(['Could not cancel the update: Server down']),
+    );
+    expect(
+      within(dialog()).getByRole('button', { name: update.stop.cancel }),
+    ).toBeEnabled();
+    expect(store.getState().changesetUpdate.session?.phase).toBe('stopped');
+  });
+
+  it.each([
+    {
+      what: 'another update or a merge holds the changeset',
+      error: new ApiCallError(
+        new Response(null, { status: 409 }),
+        'The changeset is busy',
+        undefined,
+        'changeset-busy',
+      ),
+      message: update.busy,
+    },
+    {
+      what: 'the update call fails',
+      error: new Error('Network down'),
+      message: 'Could not update the changeset: Network down',
+    },
+  ])(
+    'closes the dialog and tells why when $what',
+    async ({ error, message }) => {
+      api.updateChangeSet.mockRejectedValueOnce(error);
+      const { store, start, messages } = renderModal();
+      await start();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(store.getState().changesetUpdate.session).toBeNull();
+      expect(messages()).toEqual([message]);
+    },
+  );
+});
+
+describe('Escape and the backdrop', () => {
+  const scope = { projectPrefix: 'TST', changeSetId: 'cs000001' };
+  const report = updated() as Extract<UpdateResult, { status: 'updated' }>;
+
+  it.each([
+    {
+      phase: 'running',
+      to: [updateRunning(scope)],
+      check: (session: unknown) =>
+        expect(session).toMatchObject({ phase: 'running', hidden: true }),
+    },
+    {
+      phase: 'stopped',
+      to: [
+        updateRunning(scope),
+        updateStopped([question('transitioned:card:tst_1')]),
+      ],
+      check: (session: unknown) => {
+        expect(session).toMatchObject({ phase: 'stopped' });
+        expect(
+          within(dialog()).getByRole('heading', {
+            name: 'Decide on change 1 of 10',
+          }),
+        ).toBeInTheDocument();
+      },
+    },
+    {
+      phase: 'report',
+      to: [
+        updateRunning(scope),
+        updateCompleted({ report, at: '2026-12-04T10:42:00.000Z' }),
+      ],
+      check: (session: unknown) => expect(session).toBeNull(),
+    },
+  ])('act on the $phase dialog as it allows', ({ to, check }) => {
+    const { store } = renderModal();
+    act(() => to.forEach((action) => store.dispatch(action)));
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    check(store.getState().changesetUpdate.session);
   });
 });

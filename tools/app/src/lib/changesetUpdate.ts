@@ -4,13 +4,11 @@
 import type { TFunction } from 'i18next';
 import type {
   OpSummary,
-  StopChoice,
   StopQuestion,
   StopReason,
+  UpdateProgress,
 } from '@cyberismo/model';
-
-/** Answers to the questions of an update, by question id. */
-export type StopAnswers = Record<string, StopChoice>;
+import type { StopDecisions } from './api/changesets';
 
 /**
  * The questions of a round in the order of the changeset's history: by the
@@ -30,7 +28,7 @@ export function inLogOrder(questions: StopQuestion[]): StopQuestion[] {
 // The ops that the questions answered with skip skip with them.
 function skippedWith(
   questions: StopQuestion[],
-  answers: StopAnswers,
+  answers: StopDecisions,
 ): Set<string> {
   const skipped = new Set<string>();
   for (const question of questions) {
@@ -47,7 +45,7 @@ function skippedWith(
  */
 export function nextQuestion(
   questions: StopQuestion[],
-  answers: StopAnswers,
+  answers: StopDecisions,
 ): StopQuestion | undefined {
   const skipped = skippedWith(questions, answers);
   return inLogOrder(questions).find(
@@ -63,8 +61,8 @@ export function nextQuestion(
  */
 export function roundDecisions(
   questions: StopQuestion[],
-  answers: StopAnswers,
-): StopAnswers {
+  answers: StopDecisions,
+): StopDecisions {
   return Object.fromEntries(
     questions
       .filter((question) => answers[question.id] !== undefined)
@@ -89,9 +87,7 @@ export function applyChoice(
   question: StopQuestion,
 ): 'offered' | 'refused' | 'none' {
   if (!APPLY_REASONS.has(question.reason)) return 'none';
-  return question.canApply && question.choices.includes('apply')
-    ? 'offered'
-    : 'refused';
+  return question.canApply ? 'offered' : 'refused';
 }
 
 /** Later changes that a skip skips too, grouped by what they do. */
@@ -139,4 +135,19 @@ export function opText(
 export function percentOf(step: number, steps: number): number {
   if (steps <= 0) return 0;
   return Math.min(100, Math.max(0, (step / steps) * 100));
+}
+
+/**
+ * The change that a running update makes now, as "change N of M": one past
+ * the changes it has made, and never past the last. Undefined until the
+ * update knows how many changes it makes.
+ */
+export function currentStep(
+  progress: UpdateProgress | undefined,
+): { step: number; steps: number } | undefined {
+  if (!progress || progress.steps <= 0) return undefined;
+  return {
+    step: Math.min(progress.step + 1, progress.steps),
+    steps: progress.steps,
+  };
 }

@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyChoice,
+  currentStep,
   groupDependents,
   inLogOrder,
   nextQuestion,
@@ -123,6 +124,21 @@ describe('the decisions of a round', () => {
     expect(percentOf(34, 120)).toBeCloseTo(28.33, 1);
     expect(percentOf(0, 0)).toBe(0);
     expect(percentOf(12, 10)).toBe(100);
+  });
+
+  it('names the change that a running update makes now', () => {
+    expect(currentStep({ step: 33, steps: 120 })).toEqual({
+      step: 34,
+      steps: 120,
+    });
+    // The last change, and the moment after it.
+    expect(currentStep({ step: 120, steps: 120 })).toEqual({
+      step: 120,
+      steps: 120,
+    });
+    // Before the update knows how many changes it makes.
+    expect(currentStep({ step: 0, steps: 0 })).toBeUndefined();
+    expect(currentStep(undefined)).toBeUndefined();
   });
 });
 

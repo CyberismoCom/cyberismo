@@ -5,6 +5,7 @@ import { Table, Typography } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
 import type { JsonValue } from '@cyberismo/model';
 import { fieldValueText } from '@/lib/changeReview';
+import { diffTableSx } from './diffTableSx';
 
 /** One row of the table: a field, its value before and its value after. */
 export interface FieldDiffRow {
@@ -14,7 +15,8 @@ export interface FieldDiffRow {
   after: JsonValue;
 }
 
-function Value({ value }: { value: JsonValue }) {
+/** A value of a field as text, or "empty" when it has none. */
+export function FieldValue({ value }: { value: JsonValue }) {
   const { t } = useTranslation();
   const text = fieldValueText(value);
   return text === null ? (
@@ -33,33 +35,7 @@ function Value({ value }: { value: JsonValue }) {
 export function FieldDiffTable({ rows }: { rows: FieldDiffRow[] }) {
   const { t } = useTranslation();
   return (
-    <Table
-      size="sm"
-      borderAxis="xBetween"
-      data-cy="fieldDiff"
-      sx={{
-        tableLayout: 'fixed',
-        '--TableCell-paddingX': (theme) => theme.spacing(1),
-        '& thead th': {
-          typography: 'body-xs',
-          fontWeight: 'md',
-          color: 'text.tertiary',
-          verticalAlign: 'bottom',
-        },
-        '& tbody td': {
-          typography: 'body-sm',
-          color: 'text.primary',
-          verticalAlign: 'top',
-          overflowWrap: 'anywhere',
-        },
-        '& tbody th': {
-          typography: 'body-sm',
-          color: 'text.tertiary',
-          fontWeight: 'inherit',
-          verticalAlign: 'top',
-        },
-      }}
-    >
+    <Table size="sm" borderAxis="xBetween" data-cy="fieldDiff" sx={diffTableSx}>
       <thead>
         <tr>
           <th scope="col" style={{ width: '28%' }}>
@@ -74,10 +50,10 @@ export function FieldDiffTable({ rows }: { rows: FieldDiffRow[] }) {
           <tr key={row.name}>
             <th scope="row">{row.label}</th>
             <td>
-              <Value value={row.before} />
+              <FieldValue value={row.before} />
             </td>
             <td>
-              <Value value={row.after} />
+              <FieldValue value={row.after} />
             </td>
           </tr>
         ))}

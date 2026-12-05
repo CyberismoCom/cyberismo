@@ -41,6 +41,7 @@ import { useActorName, useScope } from '@/lib/hooks/changeset';
 import { addNotification } from '@/lib/slices/notifications';
 import { updateShown } from '@/lib/slices/changesetUpdate';
 import { formatDay } from '@/lib/changeReview';
+import { currentStep } from '@/lib/changesetUpdate';
 import { CountBadge } from './CountBadge';
 import { Eyebrow } from './Eyebrow';
 import { StartChangesetModal } from './modals/StartChangesetModal';
@@ -94,7 +95,10 @@ export function ChangesetScopeButton() {
   );
   const { data: projects } = useAvailableProjects();
   const { user } = useUser();
-  const canEdit = useHasMinRole(UserRole.Editor);
+  // Choosing the changeset that agents follow and starting another one do
+  // not write to the changeset in the URL: an update of it does not stop
+  // them.
+  const canEdit = useHasMinRole(UserRole.Editor, { ignoreUpdating: true });
   const actorName = useActorName();
   const changesSummary = useChangesSummary();
   const [startOpen, setStartOpen] = useState(false);
@@ -118,13 +122,20 @@ export function ChangesetScopeButton() {
   );
 
   const go = async (target: string | null) => {
-    try {
-      // Agents follow the changeset that the user works in.
-      if (canEdit) {
-        if (target) await activateChangeSet(target, projectPrefix);
-        else await deactivateChangeSet(projectPrefix);
-      }
-    } catch (error) {
+    navigate(
+      await pathForScope(pathname, {
+        projectPrefix,
+        ...(target && { changeSetId: target }),
+      }),
+    );
+    // Agents follow the changeset that the user works in. The page does
+    // not wait for it, as the backend changes it only after an update that
+    // runs now ends.
+    if (!canEdit) return;
+    const follow = target
+      ? activateChangeSet(target, projectPrefix)
+      : deactivateChangeSet(projectPrefix);
+    follow.catch((error: unknown) =>
       dispatch(
         addNotification({
           message: t('changeset.switchFailed', {
@@ -132,27 +143,18 @@ export function ChangesetScopeButton() {
           }),
           type: 'error',
         }),
-      );
-    }
-    navigate(
-      await pathForScope(pathname, {
-        projectPrefix,
-        ...(target && { changeSetId: target }),
-      }),
+      ),
     );
   };
 
   // While an update runs, the button shows its progress. When the user
   // hid the dialog of that update, the button opens it again.
   const updating = inChangeSet && changeSet.updating;
-  const progress = changeSet?.progress;
+  const current = currentStep(changeSet?.progress);
   const updateText = !updating
     ? undefined
-    : progress && progress.steps > 0
-      ? t('changeset.update.running.scope', {
-          step: Math.min(progress.step + 1, progress.steps),
-          steps: progress.steps,
-        })
+    : current
+      ? t('changeset.update.running.scope', current)
       : t('changeset.update.running.scopeStarting');
   const showsUpdate =
     updating &&
@@ -187,6 +189,9 @@ export function ChangesetScopeButton() {
         <MenuButton
           size="sm"
           data-cy="changesetScopeButton"
+          // When the dialog of an update is hidden, the button opens it
+          // rather than the menu.
+          aria-haspopup={showsUpdate ? 'dialog' : 'menu'}
           variant={inChangeSet ? 'soft' : 'plain'}
           color={inChangeSet ? 'primary' : 'neutral'}
           aria-label={
