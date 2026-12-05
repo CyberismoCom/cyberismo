@@ -69,6 +69,7 @@ export {
   ChangeSetMergeUndoError,
   ChangeSetNotFoundError,
   ChangeSetProjectEditedError,
+  ChangeSetsDirError,
   ChangeSetsOpenError,
   ChangeSetsUnavailableError,
   ChangeSetUnrecordedError,

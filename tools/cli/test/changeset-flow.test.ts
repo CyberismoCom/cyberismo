@@ -116,6 +116,19 @@ describe('changeset', { timeout: 180_000 }, () => {
     await rm(home, { recursive: true, force: true, maxRetries: 5 });
   });
 
+  it('fails with a changeset folder set that cannot be used', async () => {
+    const dir = join(project.path, 'changesets');
+
+    const run = await spawn(project.path, ['changeset', 'list'], {
+      CYBERISMO_CHANGESETS_DIR: dir,
+    });
+
+    expect(run.code).not.toBe(0);
+    expect(run.stderr).toContain(
+      `The changeset folder must not be inside the folder of the projects: '${dir}'`,
+    );
+  });
+
   it('updates past a question, reviews, reverts a card and merges', async () => {
     const [alpha, beta] = project.keys;
     const { id, path } = await start('Labels');

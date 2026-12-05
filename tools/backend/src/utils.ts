@@ -66,6 +66,8 @@ export function gitOptionsFromEnv(): {
  * their writes are pushed, from the environment:
  * - CYBERISMO_CHANGESETS_DIR: the folder for worktrees; the data handler's
  *   default when unset. A relative path is taken from the working folder.
+ *   A folder set here that cannot be used stops the projects from opening,
+ *   where the default only turns changesets off.
  * - CYBERISMO_CHANGESETS_MAX_OPEN: a positive integer; 3 when unset.
  * - CYBERISMO_CHANGESETS_AUTOPUSH: 'true' or 'false'; off when unset.
  * An empty value counts as unset.

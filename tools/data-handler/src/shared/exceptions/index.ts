@@ -438,6 +438,25 @@ export class ChangeSetsUnavailableError extends DomainError {
 }
 
 /**
+ * Thrown when a local folder opens with a changeset folder set that cannot
+ * be used. Unlike the built-in default, which only turns changesets off, a
+ * folder that was set stops the open.
+ */
+export class ChangeSetsDirError extends Error {
+  /**
+   * @param dir The folder, as it was set.
+   * @param reason Why it cannot be used.
+   */
+  constructor(
+    readonly dir: string,
+    readonly reason: string,
+  ) {
+    super(`${reason}: '${dir}'`);
+    this.name = 'ChangeSetsDirError';
+  }
+}
+
+/**
  * Thrown when a merge would add validation errors to the project.
  * @param id The changeset.
  * @param errors The validation errors that the project does not have, one

@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
 import {
   afterEach,
   beforeAll,
@@ -97,6 +100,7 @@ describe('createServer', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     labels.length = 0;
     localFolder.mockClear();
+    listen.mockClear();
     stopPolling.mockClear();
   });
 
@@ -141,6 +145,18 @@ describe('createServer', () => {
       projectPath,
       expect.objectContaining({ changeSets }),
     );
+  });
+
+  it('fails to start with a changeset folder set that cannot be used', async () => {
+    const dir = join(projectPath, 'changesets');
+
+    await expect(
+      createServer({ projectPath, changeSets: { dir } }, { auth }),
+    ).rejects.toThrow(
+      `The changeset folder must not be inside the folder of the projects: '${dir}'`,
+    );
+    expect(listen).not.toHaveBeenCalled();
+    expect(existsSync(dir)).toBe(false);
   });
 
   it('closes the projects it opened as it stops, and not a given directory', async () => {

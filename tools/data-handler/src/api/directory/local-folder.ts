@@ -17,6 +17,7 @@ import { Checkout } from '../../state/checkout/checkout.js';
 import type { ChangeSetBinding } from '../../state/checkout/change-set-binding.js';
 import {
   ChangeSetNotFoundError,
+  ChangeSetsDirError,
   ChangeSetsUnavailableError,
   ProjectExistsError,
   ProjectNotFoundError,
@@ -57,7 +58,10 @@ export interface ChangeSetOptions {
    * Folder for changeset worktrees; `$XDG_STATE_HOME/cyberismo/changesets`,
    * else `~/.local/state/cyberismo/changesets`, by default, and
    * `%LOCALAPPDATA%\cyberismo\changesets` on Windows. It must be outside
-   * the folder of the projects and their repositories.
+   * the folder of the projects and their repositories. A folder set here is
+   * created as the local folder opens, and one that cannot be used fails
+   * the open; the default is created with the first worktree, and one that
+   * cannot be used only turns changesets off, with a warning.
    */
   dir?: string;
   /** How many changesets the directory keeps open; 3 by default. */
@@ -159,6 +163,8 @@ async function changeSetIdAt(
  * Every project is opened here; one that fails to load is left out and
  * reported in `failed`.
  * @throws if `root` cannot be scanned.
+ * @throws ChangeSetsDirError if the options set a changeset folder that
+ *   cannot be used.
  */
 export async function localFolder(
   root: string,
@@ -186,6 +192,12 @@ export async function localFolder(
         ],
       });
     }
+  }
+  try {
+    await directory.prepareSetChangeSetsDir();
+  } catch (error) {
+    await directory.dispose();
+    throw error;
   }
   await directory.cleanUpChangeSets();
   return { directory, failed };
@@ -247,10 +259,12 @@ class LocalFolder implements ProjectDirectory {
   private queue: Promise<unknown> = Promise.resolve();
   private readonly pool: ChangeSetPool;
   // The folder for changeset worktrees, checked once without creating it;
-  // or why changesets are off for the whole folder.
+  // or why changesets are off for the whole folder. A folder set in the
+  // options is created and checked as the folder opens.
   private changeSetsDir?: Promise<{ dir: string } | { reason: string }>;
   // The folder for changeset worktrees, created when the first worktree is
-  // checked out; or why it cannot be.
+  // checked out, or as the folder opens when it was set; or why it cannot
+  // be.
   private madeDir?: Promise<{ dir: string } | { reason: string }>;
   // The changesets of each project, by its main checkout, or why it has
   // none. A project that has none is asked again once it is reopened or
@@ -430,6 +444,24 @@ class LocalFolder implements ProjectDirectory {
   }
 
   /**
+   * Creates the changeset folder set in the options, and checks that it can
+   * be used. The built-in default is left to be checked when changesets are
+   * first used, and created with the first worktree.
+   * @throws ChangeSetsDirError if the folder set cannot be used.
+   */
+  async prepareSetChangeSetsDir(): Promise<void> {
+    const dir = (this.options?.changeSets || {}).dir;
+    if (dir === undefined) {
+      return;
+    }
+    const prepared = await prepareChangeSetsDir(dir, this.root);
+    if ('reason' in prepared) {
+      throw new ChangeSetsDirError(dir, prepared.reason);
+    }
+    this.changeSetsDir = this.madeDir = Promise.resolve(prepared);
+  }
+
+  /**
    * Finishes closing the changesets that the folder's projects left half
    * closed. Only projects that have had a changeset are looked at. Failures
    * are logged.
@@ -463,8 +495,9 @@ class LocalFolder implements ProjectDirectory {
   }
 
   // The changesets of the project `prefix`, or why it has none. The first
-  // time, half-closed changesets are cleaned up. The folder for worktrees
-  // is checked, but created only when the first worktree is checked out.
+  // time, half-closed changesets are cleaned up. The default folder for
+  // worktrees is checked, but created only when the first worktree is
+  // checked out.
   private async changeSetsOf(prefix: string): Promise<ChangeSetAvailability> {
     const main = await this.lookup(prefix);
     const changeSets = this.options?.changeSets;
@@ -492,26 +525,24 @@ class LocalFolder implements ProjectDirectory {
     return (this.options?.changeSets || {}).dir ?? defaultChangeSetsDir();
   }
 
-  // Logs that changesets are off for the whole folder, when the folder for
-  // their worktrees cannot be used.
+  // Logs that changesets are off for the whole folder, when the default
+  // folder for their worktrees cannot be used.
   private turnedOffIf(
     dir: { dir: string } | { reason: string },
   ): { dir: string } | { reason: string } {
     if ('reason' in dir) {
       logger.warn(
-        {
-          reason: dir.reason,
-          dir: (this.options?.changeSets || {}).dir,
-        },
+        { reason: dir.reason, dir: this.configuredDir() },
         'Changesets are turned off for the folder',
       );
     }
     return dir;
   }
 
-  // Creates the folder for changeset worktrees once, and checks it again;
-  // returns why it cannot be used, if it cannot. A folder that cannot be
-  // used turns changesets off for the whole folder from then on.
+  // Creates the default folder for changeset worktrees once, and checks it
+  // again; returns why it cannot be used, if it cannot. A folder that
+  // cannot be used turns changesets off for the whole folder from then on.
+  // A folder set in the options was made as the folder opened.
   private async makeChangeSetsDir(): Promise<string | undefined> {
     this.madeDir ??= prepareChangeSetsDir(this.configuredDir(), this.root).then(
       (prepared) => {

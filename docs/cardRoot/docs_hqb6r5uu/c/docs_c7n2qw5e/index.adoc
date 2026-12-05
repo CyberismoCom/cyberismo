@@ -44,13 +44,17 @@ Each changeset has a working copy of its project: a git worktree on the branch `
 | `/var/lib/cyberismo/changesets`. The image sets `CYBERISMO_CHANGESETS_DIR` to this folder, and any user can write to it.
 |===
 
-To use another folder, set `CYBERISMO_CHANGESETS_DIR`. Cyberismo creates the folder when the first changeset starts. The folder must meet these rules:
+To use another folder, set `CYBERISMO_CHANGESETS_DIR`. Cyberismo creates a folder that you set when it starts, and the default folder when the first changeset starts. The folder must meet these rules:
 
 * It must be outside the folder of the projects and outside the git repository of each project.
 * It must not be inside a `.git`, `node_modules`, or `modules` folder.
 * The user that runs Cyberismo must be able to create it and write to it.
 
-If the folder is inside the git repository of a project, changesets cannot be used in that project. If the folder breaks another rule, changesets cannot be used in any project, and Cyberismo tells why in its log or error output.
+If the folder is inside the git repository of a project, changesets cannot be used in that project.
+
+If a folder that you set with `CYBERISMO_CHANGESETS_DIR` breaks another rule, Cyberismo does not start. The error message tells which rule the folder breaks and names the folder. This applies to the Cyberismo app, the MCP server, the backend server, and the `cyberismo changeset` command.
+
+If the default folder breaks another rule, Cyberismo starts, but changesets cannot be used in any project. Cyberismo writes a warning that tells why in its log, and a changeset command or request gives the same reason in its error.
 
 The changeset folder needs no backup. Cyberismo commits each change in a changeset to the branch of the changeset at once, so the working copies hold no work of their own. If a working copy is missing, Cyberismo checks it out again from its branch the next time the changeset is used. Edits that a user makes by hand in a working copy are not part of the changeset.
 
@@ -60,7 +64,7 @@ Keep the changeset folder on a disk, not on a file system in memory such as `tmp
 
 In a container, the changeset folder is in the file system of the container. When the container is removed, the working copies are removed with it, and Cyberismo checks them out again when the changesets are next used. Nothing is lost, because the branches and records of the changesets are in the git repository of the project.
 
-To keep the working copies when you update the container, or to run the container with a read-only root file system, mount a disk-backed volume at `/var/lib/cyberismo/changesets`.
+To keep the working copies when you update the container, or to run the container with a read-only root file system, mount a disk-backed volume at `/var/lib/cyberismo/changesets`. The user that runs Cyberismo in the container must be able to write to the volume. Because the image sets `CYBERISMO_CHANGESETS_DIR`, Cyberismo does not start if it cannot write to the folder, for example with a read-only root file system and no volume.
 
 The `cyberismo` alias and the PowerShell function on the Docker and Podman installation pages start a new container for each command and remove it when the command ends. With them, Cyberismo checks out the working copies again each time that a command uses a changeset, which makes these commands slower in a large project. To keep the working copies between the commands, add a mount of a folder on the host to the alias or the function. For example, on Linux and macOS, add `-v $HOME/cyberismo-changesets:/var/lib/cyberismo/changesets:Z` before the name of the image. Make the folder before you run the command, so that it belongs to your user, and keep it outside the folder of the project.
 

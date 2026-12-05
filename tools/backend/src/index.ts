@@ -133,8 +133,8 @@ export interface Server {
  * Starts the server. It listens on PORT (or the next free port after it)
  * and HOST, or on a port the system assigns with CYBERISMO_E2E_OSPORT=true.
  * @throws if a directory is given with git, changeset or logic backend
- *   options, if the projects cannot be scanned, or if the server cannot
- *   listen.
+ *   options, if the projects cannot be scanned, if the changeset folder
+ *   set in the options cannot be used, or if the server cannot listen.
  */
 export async function createServer(
   config: ServerConfig,

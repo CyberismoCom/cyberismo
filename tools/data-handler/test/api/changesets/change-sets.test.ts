@@ -31,6 +31,7 @@ import {
   ChangeSetBusyError,
   ChangeSetClosedError,
   ChangeSetNotFoundError,
+  ChangeSetsDirError,
   ChangeSetsOpenError,
   ChangeSetsUnavailableError,
   ChangeSetUnrecordedError,
@@ -63,6 +64,7 @@ const PROJECT = {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   await removeTempDirs();
 });
@@ -70,6 +72,14 @@ afterEach(async () => {
 // A folder for changeset worktrees, outside the projects.
 function worktreeFolder(): Promise<string> {
   return tempDir('cyberismo-changesets-');
+}
+
+// Makes the built-in default folder for changeset worktrees
+// `<state>/cyberismo/changesets`, and returns it.
+function defaultFolder(state: string): string {
+  vi.stubEnv('XDG_STATE_HOME', state);
+  vi.stubEnv('LOCALAPPDATA', state);
+  return join(state, 'cyberismo', 'changesets');
 }
 
 // Makes `path` a repository with its files committed.
@@ -267,10 +277,10 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     expect(await directory.changeSets!('demo', ann)).toBeDefined();
   });
 
-  it('creates the changeset folder when the first changeset starts', async () => {
+  it('creates the default changeset folder when the first changeset starts', async () => {
     const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
-    const dir = join(await worktreeFolder(), 'not', 'yet');
-    const { directory } = await localFolder(root, { changeSets: { dir } });
+    const dir = defaultFolder(join(await worktreeFolder(), 'state'));
+    const { directory } = await localFolder(root);
     const changeSets = (await directory.changeSets!('demo', ann, identity))!;
 
     expect(await changeSets.list()).toEqual([]);
@@ -287,14 +297,26 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     expect(main.changeSet).toBeUndefined();
   });
 
+  it('creates a changeset folder that was set as the folder opens', async () => {
+    const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
+    const dir = join(await worktreeFolder(), 'not', 'yet');
+
+    const { directory } = await localFolder(root, { changeSets: { dir } });
+
+    expect(existsSync(dir)).toBe(true);
+    const changeSets = (await directory.changeSets!('demo', ann, identity))!;
+    const { id } = await changeSets.start('First');
+    const ws = await directory.open('demo', ann, identity, { target: id });
+    expect(ws.path.startsWith(dir)).toBe(true);
+  });
+
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
-    'turns changesets off when the folder cannot be created as the first changeset starts',
+    'turns changesets off when the default folder cannot be created as the first changeset starts',
     async () => {
       const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
       const locked = await worktreeFolder();
-      const { directory } = await localFolder(root, {
-        changeSets: { dir: join(locked, 'changesets') },
-      });
+      defaultFolder(locked);
+      const { directory } = await localFolder(root);
       const changeSets = (await directory.changeSets!('demo', ann, identity))!;
       await chmod(locked, 0o555);
       try {
@@ -311,22 +333,20 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
   );
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
-    'turns changesets off when the folder cannot be created as a missing worktree is checked out again',
+    'turns changesets off when the default folder cannot be created as a missing worktree is checked out again',
     async () => {
       const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
       const locked = await worktreeFolder();
-      const dir = join(locked, 'changesets');
-      const { directory } = await localFolder(root, { changeSets: { dir } });
+      const dir = defaultFolder(locked);
+      const { directory } = await localFolder(root);
       const changeSets = (await directory.changeSets!('demo', ann, identity))!;
       const { id } = await changeSets.start('First');
       await directory.dispose!();
-      await rm(dir, { recursive: true, force: true });
+      await rm(join(locked, 'cyberismo'), { recursive: true, force: true });
       await chmod(locked, 0o555);
       try {
         // Another server over the same folders
-        const { directory: later } = await localFolder(root, {
-          changeSets: { dir },
-        });
+        const { directory: later } = await localFolder(root);
         await expect(
           later.open('demo', ann, identity, { target: id }),
         ).rejects.toThrow(
@@ -339,6 +359,104 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
       }
     },
   );
+
+  it('turns changesets off when the default folder is inside the projects', async () => {
+    const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
+    defaultFolder(join(root, 'state'));
+
+    const { directory } = await localFolder(root);
+
+    expect(await directory.changeSets!('demo', ann)).toBeUndefined();
+    await expect(
+      directory.open('demo', ann, identity, { target: 'abcd1234' }),
+    ).rejects.toThrow('must not be inside the folder of the projects');
+    expect(existsSync(join(root, 'state'))).toBe(false);
+  });
+
+  describe('a changeset folder that was set and cannot be used', () => {
+    // That opening the folder of projects at `root` with the changeset
+    // folder `dir` fails, naming `reason` and the folder.
+    async function failsToOpen(root: string, dir: string, reason: string) {
+      const opening = localFolder(root, { changeSets: { dir } });
+      await expect(opening).rejects.toThrow(ChangeSetsDirError);
+      await expect(opening).rejects.toThrow(`${reason}: '${dir}'`);
+    }
+
+    it('fails the open when it is inside the projects', async () => {
+      const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
+      const dir = join(root, 'changesets');
+
+      await failsToOpen(
+        root,
+        dir,
+        'The changeset folder must not be inside the folder of the projects',
+      );
+      expect(existsSync(dir)).toBe(false);
+    });
+
+    it.each(['.git', 'node_modules', 'modules'])(
+      "fails the open when it is inside a '%s' folder",
+      async (segment) => {
+        const { root } = await folder({
+          prefix: 'demo',
+          git: true,
+          ...PROJECT,
+        });
+        const dir = join(await worktreeFolder(), segment, 'changesets');
+
+        await failsToOpen(
+          root,
+          dir,
+          "The changeset folder must not be inside a '.git', 'node_modules' or 'modules' folder",
+        );
+        expect(existsSync(dir)).toBe(false);
+      },
+    );
+
+    it('fails the open when it is not absolute', async () => {
+      const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
+
+      await failsToOpen(
+        root,
+        'changesets',
+        'The changeset folder must be an absolute path',
+      );
+    });
+
+    it('fails the open when it cannot be created', async () => {
+      const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
+      const file = join(await worktreeFolder(), 'file');
+      await writeFile(file, 'Not a folder');
+
+      await failsToOpen(
+        root,
+        join(file, 'changesets'),
+        'The changeset folder cannot be created or written',
+      );
+    });
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'fails the open when it cannot be written',
+      async () => {
+        const { root } = await folder({
+          prefix: 'demo',
+          git: true,
+          ...PROJECT,
+        });
+        const dir = await worktreeFolder();
+        await chmod(dir, 0o555);
+        try {
+          await failsToOpen(
+            root,
+            dir,
+            'The changeset folder cannot be created or written',
+          );
+        } finally {
+          await chmod(dir, 0o755);
+        }
+      },
+    );
+  });
 
   it('starts from main, committing its uncommitted changes first', async () => {
     const { project, key, directory, changeSets } = await demo();
@@ -1276,19 +1394,6 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
       }, 'Edit and rename'),
     ).rejects.toThrow(ChangeSetsOpenError);
     expect((await main.cards.details(key)).content).not.toBe('In the write');
-  });
-
-  it('turns changesets off for a folder inside the projects', async () => {
-    const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
-    const { directory } = await localFolder(root, {
-      changeSets: { dir: join(root, 'changesets') },
-    });
-
-    expect(await directory.changeSets!('demo', ann)).toBeUndefined();
-    await expect(
-      directory.open('demo', ann, identity, { target: 'abcd1234' }),
-    ).rejects.toThrow('must not be inside the folder of the projects');
-    expect(existsSync(join(root, 'changesets'))).toBe(false);
   });
 
   it('turns changesets off for a project whose repository holds the folder', async () => {

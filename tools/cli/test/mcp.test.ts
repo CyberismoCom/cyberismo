@@ -238,6 +238,20 @@ describe('mcp', () => {
     });
   }, 60_000);
 
+  it('fails to start with a changeset folder set that cannot be used', async () => {
+    const dir = join(project.path, 'changesets');
+    await expect(
+      run(process.execPath, [bin, 'mcp'], {
+        cwd: project.path,
+        env: { ...env, CYBERISMO_CHANGESETS_DIR: dir },
+      }),
+    ).rejects.toMatchObject({
+      stderr: expect.stringContaining(
+        `The changeset folder must not be inside the folder of the projects: '${dir}'`,
+      ),
+    });
+  }, 60_000);
+
   it('answers on stdout with one JSON message on each line, and exits when stdin closes', async () => {
     // Without the SDK client: it skips lines that are not JSON, and it also
     // signals the process on close. -w keeps file watchers open. Nothing on

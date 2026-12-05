@@ -98,6 +98,26 @@ describe('app', () => {
     expect(createServer).not.toHaveBeenCalled();
   });
 
+  it('fails to start with a changeset folder set that cannot be used', async () => {
+    let thrown: unknown;
+    const dir = join(root, 'changesets');
+    vi.stubEnv('CYBERISMO_CHANGESETS_DIR', dir);
+    program.exitOverride().configureOutput({ writeErr: () => {} });
+    try {
+      await app(root);
+    } catch (error) {
+      thrown = error;
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    expect(thrown).toBeInstanceOf(CommanderError);
+    expect((thrown as CommanderError).message).toBe(
+      `The changeset folder must not be inside the folder of the projects: '${dir}'`,
+    );
+    expect(createServer).not.toHaveBeenCalled();
+  });
+
   it('reports a project whose folder name is invalid by that alone', async () => {
     cpSync(minimal, join(root, 'con'), { recursive: true });
     writeFileSync(
