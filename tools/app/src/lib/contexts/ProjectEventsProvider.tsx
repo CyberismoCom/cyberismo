@@ -50,6 +50,7 @@ const cardUpdatedSchema = z.object({
   cardKey: z.string(),
   userId: z.string().optional(),
   userName: z.string().optional(),
+  agentName: z.string().optional(),
 });
 const changeSetUpdatedSchema = z.object({
   id: z.string(),

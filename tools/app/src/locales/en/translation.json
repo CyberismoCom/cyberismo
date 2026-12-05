@@ -157,6 +157,13 @@
   },
   "category": "Category",
   "changeset": {
+    "agent": {
+      "changed": "{{agent}}, an agent for {{person}}, changed this card at {{time}}.",
+      "changedInChangeset": "{{agent}}, an agent for {{person}}, changed this card in the changeset at {{time}}.",
+      "mark": "Agent",
+      "showChanges": "Show changes",
+      "what": "{{summary}}."
+    },
     "agentFor": "{{agent}}, agent for {{person}}",
     "menu": {
       "backToProject": "Back to the project",
@@ -181,7 +188,6 @@
     "reviewLabel_one": "Review {{count}} change",
     "reviewLabel_other": "Review {{count}} changes",
     "reviewPage": {
-      "agent": "Agent",
       "allAuthors": "All authors",
       "atTopLevel": "at the top level",
       "authorLabel": "Author",

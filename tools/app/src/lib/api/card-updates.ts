@@ -21,7 +21,8 @@ const REFRESH_DELAY_MS = 50;
 /** Refetches every mounted card's data, content and source after a remote
  * write, since any card's calculated values and the content that shows them
  * can depend on the written card, plus the tree when the write was to the
- * open card. Only editors of the open card are told who made it. */
+ * open card. Only editors of the open card are told who made it; of an
+ * agent's write, only while they edit, as the card shows it otherwise. */
 export function useCardUpdates(
   cardKey: string | null,
   mode: PresenceEntry['mode'],
@@ -56,13 +57,21 @@ export function useCardUpdates(
       if (!cardKey || event.cardKey !== cardKey) return;
       void mutate(apiPaths.tree());
       if (event.userId === user?.id || !canEdit || !event.userName) return;
+      // The card tells of an agent's write itself, above its metadata.
+      if (event.agentName && mode !== 'editing') return;
+      const name = event.agentName
+        ? t('changeset.agentFor', {
+            agent: event.agentName,
+            person: event.userName,
+          })
+        : event.userName;
       dispatch(
         addNotification({
           message: t(
             mode === 'editing'
               ? 'cardUpdated.whileEditing'
               : 'cardUpdated.byOther',
-            { name: event.userName },
+            { name },
           ),
           type: mode === 'editing' ? 'warning' : 'info',
         }),

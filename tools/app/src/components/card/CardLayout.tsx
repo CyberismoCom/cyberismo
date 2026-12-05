@@ -53,6 +53,8 @@ type CardLayoutProps = {
   onEditingChange?: (editing: boolean) => void;
   /** Optional content rendered at the top of the content column (e.g. an Edit/Preview toggle). */
   header?: ReactNode;
+  /** Optional alert about the card, rendered between its title and its metadata. */
+  notice?: ReactNode;
   /** When true, the linked cards section is not rendered (e.g. for template cards, which have no links). */
   hideLinks?: boolean;
 };
@@ -77,6 +79,7 @@ export const CardLayout = forwardRef<CardLayoutHandle, CardLayoutProps>(
       onDeleteLink,
       onEditingChange,
       header,
+      notice,
       hideLinks,
     },
     ref,
@@ -243,6 +246,7 @@ export const CardLayout = forwardRef<CardLayoutHandle, CardLayoutProps>(
                 .includes('title')}
               onSave={onMetadataUpdate}
             />
+            {notice}
             <MetadataView
               initialExpanded={false}
               card={card}

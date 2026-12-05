@@ -23,6 +23,7 @@ import { addNotification } from '../../lib/slices/notifications';
 import BaseToolbar from './BaseToolbar';
 import { CardContextMenu } from '@/components/context-menus';
 import PresenceIndicator from '@/components/PresenceIndicator';
+import type { AgentWrite } from '@/lib/api/agent-activity';
 import SvgViewerModal from '@/components/modals/svgViewerModal';
 import { UserRole, useHasMinRole } from '@/lib/auth';
 
@@ -33,6 +34,8 @@ interface CardToolbarProps {
   afterDelete?: () => void;
   onAttachmentAdded?: () => void;
   presenceMode?: 'viewing' | 'editing';
+  /** The agents that wrote to the card lately, which show as editing it. */
+  agents?: AgentWrite[];
 }
 
 export function CardToolbar({
@@ -42,6 +45,7 @@ export function CardToolbar({
   linkButtonDisabled,
   onAttachmentAdded,
   presenceMode = 'viewing',
+  agents,
 }: CardToolbarProps) {
   const { t } = useTranslation();
 
@@ -133,7 +137,11 @@ export function CardToolbar({
       contextMenu={
         canEdit && (
           <>
-            <PresenceIndicator presence={presence} currentUserId={user?.id} />
+            <PresenceIndicator
+              presence={presence}
+              agents={agents}
+              currentUserId={user?.id}
+            />
             <CardContextMenu
               cardKey={cardKey}
               afterDelete={afterDelete}

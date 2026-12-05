@@ -10,10 +10,16 @@ export interface PresenceEntry {
   mode: 'viewing' | 'editing';
 }
 
+/**
+ * A write to a card. Who made it is told only to those who may see
+ * identities: the person, and the agent that wrote for them, if one did.
+ */
 export interface CardUpdatedEvent {
   cardKey: string;
   userId?: string;
   userName?: string;
+  /** The agent, such as an MCP client, that made the write for the user. */
+  agentName?: string;
 }
 
 export const ProjectEventsContext = createContext<{

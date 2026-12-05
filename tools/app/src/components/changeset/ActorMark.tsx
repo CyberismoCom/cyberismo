@@ -35,7 +35,7 @@ export function ActorMark({
       >
         <SmartToyOutlinedIcon
           role="img"
-          aria-label={t('changeset.reviewPage.agent')}
+          aria-label={t('changeset.agent.mark')}
           aria-hidden={false}
           sx={{ fontSize: icon }}
         />

@@ -7,6 +7,7 @@ import {
   type CardLayoutHandle,
 } from '@/components/card/CardLayout';
 import CardToolbar from '@/components/toolbar/CardToolbar';
+import { AgentChangeAlert } from '@/components/card/AgentChangeAlert';
 import LoadingGate from '@/components/LoadingGate';
 import { cardViewed } from '@/lib/actions';
 import {
@@ -18,6 +19,7 @@ import {
   useTree,
   toCardView,
 } from '@/lib/api';
+import { useAgentActivity } from '@/lib/api/agent-activity';
 import {
   useAppDispatch,
   useListCard,
@@ -84,6 +86,9 @@ export default function Page() {
 
   const layoutRef = useRef<CardLayoutHandle>(null);
 
+  // What agents write to the card while it is open.
+  const agentActivity = useAgentActivity(key);
+
   // The card editors drop their drafts when the card changes, so the
   // unsaved-changes navigation guard must be cleared with them.
   useEffect(() => {
@@ -136,6 +141,7 @@ export default function Page() {
         linkButtonDisabled={expandedLinkTypes.length === 0}
         onAttachmentAdded={() => layoutRef.current?.enterBodyEdit()}
         presenceMode={isEditing ? 'editing' : 'viewing'}
+        agents={agentActivity.present}
       />
       <Box flexGrow={1} minHeight={0}>
         <LoadingGate values={[card, tree]}>
@@ -145,6 +151,11 @@ export default function Page() {
             card={card!}
             connectors={connectors ?? []}
             onEditingChange={setIsEditing}
+            notice={
+              agentActivity.latest && (
+                <AgentChangeAlert cardKey={key} write={agentActivity.latest} />
+              )
+            }
             onMetadataUpdate={async (update) => {
               await updateCard(update);
             }}
