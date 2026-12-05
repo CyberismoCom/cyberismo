@@ -307,22 +307,26 @@ export function isChangeSetBusy(error: unknown): boolean {
 }
 
 /**
- * Whether an error says that the resource is gone: it does not exist (404),
- * or it is in a changeset that was merged or discarded (410).
+ * Whether an error says that the changeset of the resource was merged or
+ * discarded (410 `changeset-closed`). Reading it again cannot bring it back.
  */
-export function isGone(error: unknown): boolean {
+function isChangeSetClosed(error: unknown): boolean {
   return (
     error instanceof ApiCallError &&
-    (error.response.status === 404 || error.response.status === 410)
+    error.response.status === 410 &&
+    error.code === 'changeset-closed'
   );
 }
 
 /**
- * Whether an error says that the changeset of the resource was merged or
- * discarded (410). Reading it again cannot bring it back.
+ * Whether an error says that the resource is gone: it does not exist (404),
+ * or its changeset was merged or discarded (see isChangeSetClosed).
  */
-function isChangeSetClosed(error: unknown): boolean {
-  return error instanceof ApiCallError && error.response.status === 410;
+function isGone(error: unknown): boolean {
+  return (
+    isChangeSetClosed(error) ||
+    (error instanceof ApiCallError && error.response.status === 404)
+  );
 }
 
 /**

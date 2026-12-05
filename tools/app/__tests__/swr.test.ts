@@ -142,6 +142,13 @@ describe('refresh failure notice', () => {
     onError!(error, key, config);
   const succeed = (key = '/loaded') => onSuccess!(undefined, key, config);
   const notices = () => store.getState().notifications.notifications;
+  const closed = () =>
+    new ApiCallError(
+      new Response(null, { status: 410 }),
+      undefined,
+      undefined,
+      'changeset-closed',
+    );
 
   beforeEach(() => succeed());
 
@@ -165,11 +172,7 @@ describe('refresh failure notice', () => {
       '/loaded',
       new ApiCallError(new Response(null, { status: 404 })),
     ],
-    [
-      'the changeset of a loaded resource is closed',
-      '/loaded',
-      new ApiCallError(new Response(null, { status: 410 })),
-    ],
+    ['the changeset of a loaded resource is closed', '/loaded', closed()],
   ])('shows nothing when %s, since the view shows it', (_, key, error) => {
     fail(key, error);
     expect(notices()).toHaveLength(0);
@@ -177,9 +180,7 @@ describe('refresh failure notice', () => {
 
   it('does not read again what a closed changeset had', () => {
     const retries = shouldRetryOnError as (error: Error) => boolean;
-    expect(retries(new ApiCallError(new Response(null, { status: 410 })))).toBe(
-      false,
-    );
+    expect(retries(closed())).toBe(false);
     expect(retries(new ApiCallError(new Response(null, { status: 503 })))).toBe(
       true,
     );
