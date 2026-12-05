@@ -42,6 +42,9 @@ function gitDate(date: Date, timeZone: string): string {
 
 export class GitManager {
   private git: ReturnType<typeof createGit>;
+  // Git for a status that changes nothing: it takes no lock on the index,
+  // so that a commit that runs meanwhile does not fail on that lock
+  private reader?: ReturnType<typeof createGit>;
   private logger = getChildLogger({ module: 'GitManager' });
 
   constructor(private readonly projectPath: string) {
@@ -423,7 +426,13 @@ export class GitManager {
     dirty: boolean;
     files: string[];
   }> {
-    const status = await this.git.status(['--', ...CONTENT_PATHS]);
+    this.reader ??= createGit({
+      baseDir: this.projectPath,
+      timeout: gitTimeout(),
+      config: BOT_IDENTITY,
+      env: { GIT_OPTIONAL_LOCKS: '0' },
+    });
+    const status = await this.reader.status(['--', ...CONTENT_PATHS]);
     // Git gives the paths from the repository root
     const prefix = await pathInRepo(this.git);
     const files = status.files

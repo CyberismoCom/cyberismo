@@ -9,6 +9,7 @@ import {
   readFile,
   rename,
   rm,
+  utimes,
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -810,6 +811,19 @@ describe('GitManager', () => {
 
       const dirty = await gm.hasUncommittedChanges();
       expect(dirty).toBe(false);
+    });
+
+    it('should leave the index as it is, so that it takes no lock on it', async () => {
+      // A file whose time changed and its content did not: a git status
+      // that may write the index would refresh it there
+      const file = join(dir, '.cards', 'local', 'cardsConfig.json');
+      const later = new Date(Date.now() + 60_000);
+      await utimes(file, later, later);
+      const index = join(dir, '.git', 'index');
+      const before = await readFile(index);
+
+      expect(await gm.hasUncommittedChanges()).toBe(false);
+      expect(await readFile(index)).toEqual(before);
     });
   });
   describe('push()', () => {

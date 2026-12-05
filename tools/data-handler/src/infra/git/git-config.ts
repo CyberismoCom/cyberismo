@@ -24,7 +24,8 @@ let nonInteractiveApplied = false;
  * anyway. Inherited environment is the only route that carries them.
  *
  * simple-git strips inherited GIT_* variables it is not told to allow, so the
- * whole inherited environment is allowed through.
+ * whole inherited environment is allowed through. Variables given in `env`
+ * are added to a copy of it, taken when the client is built.
  */
 export function createGit(options?: {
   /**
@@ -34,6 +35,8 @@ export function createGit(options?: {
   baseDir?: string;
   timeout?: number;
   config?: string[];
+  /** Variables each command gets on top of the inherited environment. */
+  env?: Record<string, string>;
 }): SimpleGit {
   if (!nonInteractiveApplied) {
     process.env.GIT_TERMINAL_PROMPT ??= '0';
@@ -41,7 +44,10 @@ export function createGit(options?: {
     nonInteractiveApplied = true;
   }
   const settings = {
-    allowEnvironment: Object.keys(process.env),
+    allowEnvironment: [
+      ...Object.keys(process.env),
+      ...Object.keys(options?.env ?? {}),
+    ],
     ...(options?.timeout ? { timeout: { block: options.timeout } } : {}),
     // Git for Windows refuses paths over 260 characters unless told
     // otherwise, and nested cards in a module checked out under a project's
@@ -51,9 +57,10 @@ export function createGit(options?: {
     // list of known-safe keys.
     allowConfig: ['core.symlinks'],
   };
-  return options?.baseDir
+  const git = options?.baseDir
     ? simpleGit(options.baseDir, settings)
     : simpleGit(settings);
+  return options?.env ? git.env({ ...process.env, ...options.env }) : git;
 }
 
 /**
