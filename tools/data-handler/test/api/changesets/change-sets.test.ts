@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -187,10 +187,89 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
       "Project 'demo' cannot have changesets: Changesets need git 2.36.0 or newer; this system has 2.30.1",
     );
 
-    // A no is not remembered
+    // A no is remembered until the project is reopened
     version.mockRestore();
+    expect(await directory.changeSets!('demo', ann)).toBeUndefined();
+    await directory.replace('demo');
     expect(await directory.changeSets!('demo', ann)).toBeDefined();
   });
+
+  it('asks a project without git once, and again once it is reopened or read again', async () => {
+    const { root } = await folder({ prefix: 'demo', ...PROJECT });
+    const { directory } = await localFolder(root, {
+      changeSets: { dir: await worktreeFolder() },
+    });
+    const asked = vi.spyOn(GitRepository, 'gitVersion');
+
+    expect(await directory.changeSets!('demo', ann)).toBeUndefined();
+    const ws = await directory.open('demo', ann, identity, {
+      target: 'active',
+    });
+    expect(checkoutOf(ws).changeSet).toBeUndefined();
+    expect(await directory.changeSets!('demo', ann)).toBeUndefined();
+    expect(asked).toHaveBeenCalledOnce();
+
+    // It comes to be in a repository of its own
+    await makeRepository(join(root, 'demo'));
+    expect(await directory.changeSets!('demo', ann)).toBeUndefined();
+    await directory.replace('demo');
+    expect(await directory.changeSets!('demo', ann)).toBeDefined();
+    expect(asked).toHaveBeenCalledTimes(2);
+
+    // A write that reads the project again has it asked again too
+    const { root: other } = await folder({ prefix: 'other', ...PROJECT });
+    const { directory: later } = await localFolder(other, {
+      changeSets: { dir: await worktreeFolder() },
+    });
+    expect(await later.changeSets!('other', ann)).toBeUndefined();
+    await makeRepository(join(other, 'other'));
+    expect(await later.changeSets!('other', ann)).toBeUndefined();
+    await later.rename('other', 'renamed', ann, identity);
+    expect(await later.changeSets!('renamed', ann)).toBeDefined();
+  });
+
+  it('creates the changeset folder when the first changeset starts', async () => {
+    const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
+    const dir = join(await worktreeFolder(), 'not', 'yet');
+    const { directory } = await localFolder(root, { changeSets: { dir } });
+    const changeSets = (await directory.changeSets!('demo', ann, identity))!;
+
+    expect(await changeSets.list()).toEqual([]);
+    const main = await directory.open('demo', ann, identity, {
+      target: 'active',
+    });
+    expect(existsSync(dir)).toBe(false);
+
+    const { id } = await changeSets.start('First');
+    expect(existsSync(dir)).toBe(true);
+    const ws = await directory.open('demo', ann, identity, { target: id });
+    expect(ws.path.startsWith(dir)).toBe(true);
+    expect(ws.changeSet).toBe(id);
+    expect(main.changeSet).toBeUndefined();
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'turns changesets off when the folder cannot be created as the first changeset starts',
+    async () => {
+      const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
+      const locked = await worktreeFolder();
+      const { directory } = await localFolder(root, {
+        changeSets: { dir: join(locked, 'changesets') },
+      });
+      const changeSets = (await directory.changeSets!('demo', ann, identity))!;
+      await chmod(locked, 0o555);
+      try {
+        await expect(changeSets.start('First')).rejects.toThrow(
+          "Project 'demo' cannot have changesets: The changeset folder cannot be created or written",
+        );
+        expect(await directory.changeSets!('demo', ann)).toBeUndefined();
+        expect(await changeSets.list()).toEqual([]);
+        expect(await branches(join(root, 'demo'))).toBe('');
+      } finally {
+        await chmod(locked, 0o755);
+      }
+    },
+  );
 
   it('starts from main, committing its uncommitted changes first', async () => {
     const { project, key, directory, changeSets } = await demo();
@@ -550,6 +629,73 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
     expect(await contentOf(later, key, id)).toBe('Kept');
     await again.cards.edit(key, 'Written');
     expect(await contentOf(later, key, id)).toBe('Written');
+    // What the worktree had is kept, as it cannot be told from a hand edit
+    const { recoveredEdits } = await (await later.changeSets!(
+      'demo',
+      ann,
+    ))!.get(id);
+    expect(recoveredEdits?.files).toEqual([`cardRoot/${key}/index.adoc`]);
+    expect(
+      await git(
+        again.path,
+        'show',
+        `${recoveredEdits!.ref}:cardRoot/${key}/index.adoc`,
+      ),
+    ).toBe('Half rebuilt');
+  });
+
+  it('keeps what was edited in a worktree after a crash under a ref until it is dropped', async () => {
+    const { project, key, directory, changeSets } = await demo();
+    const { id, branch, base } = await changeSets.start('Crashed');
+    const worktree = (await new GitRepository(project).listWorktrees())[1].path;
+    await git(worktree, 'checkout', '--quiet', '--detach');
+    const store = (await ChangeSetStore.forProject(project))!;
+    await store.saveRebuild(id, {
+      v: 1,
+      oldHead: base,
+      base,
+      onto: base,
+      mode: 'update',
+      startedAt: new Date().toISOString(),
+    });
+    // Edited by hand after the crash, before anything recovered it
+    const card = join(worktree, 'cardRoot', key);
+    await writeFile(join(card, 'index.adoc'), 'Edited after the crash');
+    await writeFile(join(card, 'notes.txt'), 'A new file');
+
+    const ws = await directory.open('demo', ann, identity, { target: id });
+
+    expect(await new GitRepository(ws.path).currentBranch()).toBe(branch);
+    expect(await git(ws.path, 'status', '--porcelain')).toBe('');
+    const { recoveredEdits } = await changeSets.get(id);
+    const ref = `refs/cyberismo/changesets/${id}/recovered`;
+    expect(recoveredEdits).toEqual({
+      ref,
+      commit: (await git(project, 'rev-parse', ref)).trim(),
+      at: expect.any(String),
+      files: [`cardRoot/${key}/index.adoc`, `cardRoot/${key}/notes.txt`],
+    });
+    expect(
+      await git(project, 'show', `${ref}:cardRoot/${key}/index.adoc`),
+    ).toBe('Edited after the crash');
+    expect(await git(project, 'show', `${ref}:cardRoot/${key}/notes.txt`)).toBe(
+      'A new file',
+    );
+    expect((await git(project, 'rev-parse', `${ref}^`)).trim()).toBe(base);
+    expect(await git(project, 'reflog', 'show', '--format=%gs', ref)).toBe(
+      'Recover the worktree\n',
+    );
+    expect((await changeSets.list())[0].recoveredEdits).toEqual(recoveredEdits);
+
+    await changeSets.dropRecoveredEdits(id);
+
+    expect((await changeSets.get(id)).recoveredEdits).toBeUndefined();
+    await expect(git(project, 'rev-parse', '--verify', ref)).rejects.toThrow();
+    // Dropping again does nothing
+    await changeSets.dropRecoveredEdits(id);
+    await expect(changeSets.dropRecoveredEdits('abcd1234')).rejects.toThrow(
+      ChangeSetNotFoundError,
+    );
   });
 
   it('closes a failed start again', async () => {

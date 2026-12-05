@@ -166,6 +166,14 @@ export class Workspace {
   }
 
   /**
+   * The id of the changeset the handle works in; undefined when it works
+   * in the project itself.
+   */
+  get changeSet(): string | undefined {
+    return this.#checkout.changeSet?.id;
+  }
+
+  /**
    * Checks the schema version compatibility.
    * @returns
    *    isCompatible - true if compatible; false otherwise

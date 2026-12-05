@@ -164,5 +164,6 @@ Commands:
   merge [options] <id>                           Merge a changeset into the project, with the authors and times of its changes, and close it
   discard [options] <id>                         Close a changeset without merging it. Its work stays recoverable in git
   drop-unrecorded [options] <id>                 Drop the changes of a changeset not made through Cyberismo: edits in its folder, and commits made with git
+  drop-recovered [options] <id>                  Drop the edits that were saved from the folder of a changeset after a crash. "list" shows the ref that keeps them; read them with git first if you need them
   help [options] [command]                       display help for command
 

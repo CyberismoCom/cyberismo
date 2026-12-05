@@ -21,6 +21,7 @@ function changeSetOf(info: ChangeSetInfo) {
     updating: info.updating,
     reviewProgress: info.reviewProgress,
     ...(info.unrecordedEdits && { unrecordedEdits: info.unrecordedEdits }),
+    ...(info.recoveredEdits && { recoveredEdits: info.recoveredEdits }),
   };
 }
 

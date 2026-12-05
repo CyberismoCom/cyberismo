@@ -657,6 +657,49 @@ describe('change events', () => {
         .map((message) => JSON.parse(String(message.data))),
     ).toEqual([{ cardKey: 'decision_5', userId: 'bot', userName: 'Bot' }]);
   });
+
+  test("announce that the project's last commit may have moved", () => {
+    let listener: ((event: ChangeEvent) => void) | undefined;
+    const events = new ProjectEvents({
+      subscribe: (added) => {
+        listener = added;
+        return () => (listener = undefined);
+      },
+    });
+    const messages: SSEMessage[] = [];
+    events.connect(
+      { id: 'reader', name: 'Reader' },
+      readerCapabilities,
+      testDelivery(messages),
+    );
+    const write = (over: Partial<ChangeEvent>): ChangeEvent => ({
+      project: 'decision',
+      workspace: 'main',
+      epoch: 'epoch',
+      revision: 1,
+      actor: { kind: 'user', id: 'ann', name: 'Ann' },
+      cause: 'direct',
+      at: '2026-12-05T00:00:00.000Z',
+      changes: [{ kind: 'settings.changed' }],
+      ...over,
+    });
+
+    listener!(write({ commit: 'c1' }));
+    // Not committed, nor read again: the project did not move
+    listener!(write({}));
+    // A changeset's commit moves the changeset, not the project
+    listener!(write({ commit: 'c2', workspace: { changeSet: 'abcd1234' } }));
+    listener!(
+      write({ cause: 'failed-write', changes: [{ kind: 'project.reloaded' }] }),
+    );
+    events.dispose();
+
+    expect(
+      messages
+        .filter((message) => message.event === 'project.updated')
+        .map((message) => JSON.parse(String(message.data))),
+    ).toEqual([{ commit: 'c1' }, {}]);
+  });
 });
 
 describe('changeset events', () => {
@@ -736,7 +779,7 @@ describe('changeset events', () => {
     expect(late).toHaveBeenCalledOnce();
   });
 
-  test("follow a project's changesets once asked, and drop a changeset's events as it closes", async () => {
+  test("follow a project's changesets from its first use, and drop a changeset's events as it closes", async () => {
     const changes = { subscribe: () => () => {} };
     let lifecycle: ((event: ChangeSetLifecycleEvent) => void) | undefined;
     const unsubscribe = vi.fn();
@@ -747,6 +790,7 @@ describe('changeset events', () => {
       },
     }));
     // Not yet a project that can have changesets
+    changeSets.mockResolvedValueOnce(undefined);
     changeSets.mockResolvedValueOnce(undefined);
     changeSets.mockResolvedValueOnce(undefined);
     const opened: unknown[] = [];
@@ -765,19 +809,21 @@ describe('changeset events', () => {
     const projects = new EventsByProject(directory);
 
     const project = await projects.for('decision');
-    expect(changeSets).not.toHaveBeenCalled();
+    // Followed from the first use of the project, and asked again later
+    expect(changeSets).toHaveBeenCalledOnce();
     await projects.followChangeSets('decision');
+    expect(changeSets).toHaveBeenCalledTimes(2);
     await expect(
       projects.forChangeSet('decision', 'abcd1234'),
     ).rejects.toBeInstanceOf(ChangeSetsUnavailableError);
     // Tried again once it can
     await projects.followChangeSets('decision');
     await projects.followChangeSets('decision');
-    expect(changeSets).toHaveBeenCalledTimes(3);
+    expect(changeSets).toHaveBeenCalledTimes(4);
 
     const first = await projects.forChangeSet('decision', 'abcd1234');
     expect(await projects.forChangeSet('decision', 'abcd1234')).toBe(first);
-    expect(changeSets).toHaveBeenCalledTimes(3);
+    expect(changeSets).toHaveBeenCalledTimes(4);
     expect(opened).toEqual(['main', 'abcd1234']);
     const onProject: SSEMessage[] = [];
     const onChangeSet: SSEMessage[] = [];

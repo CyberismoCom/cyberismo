@@ -241,7 +241,7 @@ describe('writableProjects', () => {
     await expect(changeSets.start('Title')).resolves.toBe('start frozen');
   });
 
-  it('forwards what to open, and the changesets', async () => {
+  it('forwards what to open, the changesets, and their closing', async () => {
     setPolicy({ readOnly: false, projects: {} });
     const wrapped = writableProjects(directory);
     expect(
@@ -257,6 +257,12 @@ describe('writableProjects', () => {
     await writableProjects({ ...directory, dispose }).dispose!();
     expect(dispose).toHaveBeenCalledOnce();
     expect(writableProjects(directory).dispose).toBeUndefined();
+    const closeChangeSets = vi.fn(async () => {});
+    await writableProjects({ ...directory, closeChangeSets }).closeChangeSets!(
+      'open',
+    );
+    expect(closeChangeSets).toHaveBeenCalledWith('open');
+    expect(writableProjects(directory).closeChangeSets).toBeUndefined();
   });
 
   it('hides everything when the whole instance is read-only', async () => {

@@ -324,4 +324,15 @@ export function registerChangeSet(program: Command) {
         `Dropped any changes of changeset ${id} not made through Cyberismo`,
       );
     });
+
+  changeSetCmd
+    .command('drop-recovered')
+    .description(
+      'Drop the edits that were saved from the folder of a changeset after a crash. "list" shows the ref that keeps them; read them with git first if you need them',
+    )
+    .argument('<id>', 'Changeset id')
+    .action(async (id: string, options: ChangeSetCommandOptions) => {
+      await run(options, ({ changeSets }) => changeSets.dropRecoveredEdits(id));
+      printResult(`Dropped the edits saved after a crash of changeset ${id}`);
+    });
 }

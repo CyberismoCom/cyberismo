@@ -209,6 +209,13 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
     undefined,
     `Dropped any changes of changeset ${ID} not made through Cyberismo`,
   ],
+  [
+    `drop-recovered ${ID}`,
+    'dropRecoveredEdits',
+    [ID],
+    undefined,
+    `Dropped the edits saved after a crash of changeset ${ID}`,
+  ],
 ];
 
 let stdout: string;

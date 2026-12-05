@@ -16,6 +16,7 @@ import type {
   MergeCheck,
   MergeResult,
   QuestionId,
+  RecoveredEdits,
   RevertPlan,
   StopChoice,
   UnrecordedEdits,
@@ -49,6 +50,7 @@ import {
   ChangeSetClosedError,
   ChangeSetMergeUndoError,
   ChangeSetNotFoundError,
+  ChangeSetsUnavailableError,
   DHValidationError,
   RevertPlanStaleError,
   WorkspaceDisposedError,
@@ -77,7 +79,9 @@ import {
 } from './rebuild.js';
 import {
   ensureWorktree,
+  recoveredRef,
   recoverRebuild,
+  saveWorktreeEdits,
   type RecoveryContext,
 } from './recovery.js';
 import { finishClosing, retire, type RetireContext } from './retire.js';
@@ -97,8 +101,18 @@ const PROGRESS_MS = 250;
 export interface ChangeSetSettings {
   /** The directory's open changeset checkouts. */
   pool: ChangeSetPool;
-  /** Folder for changeset worktrees, checked and real. */
+  /**
+   * Folder for changeset worktrees, checked and real; it is created only
+   * when the first worktree is checked out in it.
+   */
   dir: string;
+  /**
+   * Creates the folder for changeset worktrees, if it is not there yet,
+   * and checks it again. Called before a worktree is checked out.
+   * @returns why the folder cannot be used, in words that hold no paths;
+   *   undefined when it can.
+   */
+  makeDir(): Promise<string | undefined>;
   /** Options of the directory's checkouts. */
   checkoutOptions?: WorkspaceOptions;
   /** Whether changeset checkouts push their writes, when the project's do. */
@@ -338,6 +352,7 @@ export class ChangeSetManager {
     if (trimmed === '') {
       throw new DHValidationError('A changeset needs a title');
     }
+    await this.makeDir();
     const record = await this.store.serially(async () => {
       const id = await this.unusedId();
       const branch = changeSetBranch(id);
@@ -1040,6 +1055,19 @@ export class ChangeSetManager {
     }
   }
 
+  /**
+   * Drops what a recovery saved of the worktree of a changeset, open or
+   * closed, by removing the recovered ref and its reflog. Dropping what is
+   * not there does nothing.
+   * @throws ChangeSetNotFoundError
+   */
+  public async dropRecoveredEdits(id: string): Promise<void> {
+    await this.store.serially(async () => {
+      await this.recordOf(id);
+      await this.repository.deleteRef(recoveredRef(id));
+    });
+  }
+
   // Puts the worktree back on the branch without its edits, and the branch
   // back on its last commit that a step records.
   private async dropUnrecordedIn(record: ChangeSetRecord, path: string) {
@@ -1152,6 +1180,7 @@ export class ChangeSetManager {
       repository: this.repository,
       pathInRepo: this.pathInRepo,
       worktree: await this.worktreeOf(id),
+      makeDir: () => this.makeDir(),
       ...(checkout && { checkout }),
     };
   }
@@ -1462,6 +1491,7 @@ export class ChangeSetManager {
   ): Promise<ChangeSetInfo> {
     const live = await this.liveStateOf(record, projectHead);
     const progress = this.running.get(record.id);
+    const recovered = await this.recoveredEditsOf(record.id);
     return {
       id: record.id,
       title: record.title,
@@ -1476,7 +1506,29 @@ export class ChangeSetManager {
       active: record.id === activeId,
       ...live,
       ...(live.updating && progress && { progress }),
+      ...(recovered && { recoveredEdits: recovered }),
       reviewProgress: await this.reviewProgressOf(record),
+    };
+  }
+
+  // What a recovery saved of the worktree of a changeset, while it is kept.
+  private async recoveredEditsOf(
+    id: string,
+  ): Promise<RecoveredEdits | undefined> {
+    const ref = recoveredRef(id);
+    const found = (await this.repository.listRefs(ref)).find(
+      (each) => each.ref === ref,
+    );
+    if (!found) {
+      return undefined;
+    }
+    const commit = found.oid;
+    const [saved] = await this.history.log(`${commit}^`, commit);
+    return {
+      ref,
+      commit,
+      at: saved?.date ?? (await this.history.parentAndDate(commit)).date,
+      files: (saved?.files ?? []).toSorted(),
     };
   }
 
@@ -1575,6 +1627,7 @@ export class ChangeSetManager {
         repository: this.repository,
         pathInRepo: this.pathInRepo,
         worktree: await this.worktreeOf(record.id),
+        makeDir: () => this.makeDir(),
       },
       record,
     );
@@ -1590,10 +1643,19 @@ export class ChangeSetManager {
     });
   }
 
+  // Makes the folder for worktrees ready before one is checked out in it.
+  private async makeDir() {
+    const reason = await this.settings.makeDir();
+    if (reason !== undefined) {
+      throw new ChangeSetsUnavailableError(this.main.projectPrefix, reason);
+    }
+  }
+
   // Puts a worktree that a rebuild cut short left on a detached HEAD back
   // on the changeset's branch, which never moved, dropping what the
-  // rebuild made, as a stopped rebuild does. A rebuild with its journal is
-  // left to its recovery; until then, writes are refused.
+  // rebuild made, as a stopped rebuild does. What the worktree had that its
+  // HEAD did not is saved under the recovered ref first. A rebuild with its
+  // journal is left to its recovery; until then, writes are refused.
   private async reattach(record: ChangeSetRecord, worktree: string) {
     if (
       this.store.hasRebuild(record.id) ||
@@ -1605,9 +1667,9 @@ export class ChangeSetManager {
       { id: record.id },
       'The worktree of a changeset is off its branch; putting it back',
     );
-    await new GitManager(join(worktree, this.pathInRepo)).forceCheckout(
-      record.branch,
-    );
+    const path = join(worktree, this.pathInRepo);
+    await saveWorktreeEdits(path, record.id);
+    await new GitManager(path).forceCheckout(record.branch);
   }
 
   // Removes the step files of commits that are not on the changeset's

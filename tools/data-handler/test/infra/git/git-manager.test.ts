@@ -631,6 +631,45 @@ describe('GitManager', () => {
     });
   });
 
+  describe('saveEdits()', () => {
+    it('saves the edits of the project in a commit, touching neither the files nor the index', async () => {
+      await writeFile(join(dir, 'cardRoot', 'kept.txt'), 'committed');
+      await writeFile(join(dir, 'cardRoot', 'gone.txt'), 'committed');
+      await gm.commit('Base');
+      const git = testGit(dir);
+      const head = (await git.revparse(['HEAD'])).trim();
+      await writeFile(join(dir, 'cardRoot', 'kept.txt'), 'edited');
+      await rm(join(dir, 'cardRoot', 'gone.txt'));
+      await writeFile(join(dir, 'cardRoot', 'new.txt'), 'new');
+      await writeFile(join(dir, 'cardRoot', 'staged.txt'), 'staged');
+      await git.add('cardRoot/staged.txt');
+      await writeFile(join(dir, 'outside.txt'), 'not the project');
+      const status = await git.raw(['status', '--porcelain']);
+
+      const commit = await gm.saveEdits('Saved');
+
+      expect(commit).toMatch(/^[0-9a-f]{40}$/);
+      expect(await git.raw(['status', '--porcelain'])).toBe(status);
+      expect((await git.revparse(['HEAD'])).trim()).toBe(head);
+      expect(await git.raw(['log', '-1', '--format=%P %s', commit!])).toBe(
+        `${head} Saved\n`,
+      );
+      expect(
+        await git.raw(['ls-tree', '-r', '--name-only', commit!, 'cardRoot']),
+      ).toBe('cardRoot/kept.txt\ncardRoot/new.txt\ncardRoot/staged.txt\n');
+      expect(await git.show([`${commit}:cardRoot/kept.txt`])).toBe('edited');
+      expect(
+        await git.raw(['ls-tree', '--name-only', commit!, 'outside.txt']),
+      ).toBe('');
+    });
+
+    it('saves nothing when the project has no edits', async () => {
+      await writeFile(join(dir, 'outside.txt'), 'not the project');
+
+      expect(await gm.saveEdits('Saved')).toBeUndefined();
+    });
+  });
+
   describe('tagVersion()', () => {
     it('should create an annotated tag with v prefix', async () => {
       await gm.tagVersion('1.0.0', 'Release v1.0.0');

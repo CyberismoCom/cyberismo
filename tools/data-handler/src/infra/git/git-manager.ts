@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import semver from 'semver';
@@ -11,6 +12,7 @@ import {
   CONTENT_PATHS,
   createGit,
   gitTimeout,
+  gitWithInput,
   pathInRepo,
 } from './git-config.js';
 import { GitRepository } from './git-repository.js';
@@ -337,6 +339,46 @@ export class GitManager {
     }
     if (files.length > 0) {
       this.logger.warn({ branch, files }, 'Kept changes made by hand');
+    }
+  }
+
+  /**
+   * Saves the project's files that differ from HEAD, or that git does not
+   * track, in a commit whose parent is HEAD, as the worktree has them.
+   * Neither the files nor the index change, and no ref points at the
+   * commit: the caller keeps it. Files that git ignores are left out.
+   * @param message Message of the commit.
+   * @returns the commit; undefined when the project has no such files.
+   */
+  async saveEdits(message: string): Promise<string | undefined> {
+    if (!(await this.hasUncommittedChanges())) {
+      return undefined;
+    }
+    // An index of its own, so that the worktree's index is not touched
+    const folder = await mkdtemp(join(tmpdir(), 'cyberismo-index-'));
+    const env = { ...process.env, GIT_INDEX_FILE: join(folder, 'index') };
+    const git = async (...args: string[]) =>
+      (await gitWithInput(this.projectPath, args, '', env))
+        .toString('utf-8')
+        .trim();
+    try {
+      await git('read-tree', 'HEAD');
+      await git('add', '--all', '--', ...CONTENT_PATHS);
+      const tree = await git('write-tree');
+      const commit = await git(
+        ...BOT_IDENTITY.flatMap((setting) => ['-c', setting]),
+        'commit-tree',
+        '--no-gpg-sign',
+        '-p',
+        'HEAD',
+        '-m',
+        message,
+        tree,
+      );
+      this.logger.info({ commit }, 'Saved the edits of the project');
+      return commit;
+    } finally {
+      await rm(folder, { recursive: true, force: true });
     }
   }
 

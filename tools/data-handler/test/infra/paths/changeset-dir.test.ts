@@ -16,6 +16,7 @@ import { join } from 'node:path';
 
 import {
   changeSetWorktreeFolder,
+  checkChangeSetsDir,
   defaultChangeSetsDir,
   prepareChangeSetsDir,
 } from '../../../src/infra/paths/changeset-dir.js';
@@ -62,6 +63,20 @@ describe('changeset folder', () => {
 
     expect(await prepareChangeSetsDir(wanted, root)).toEqual({ dir: wanted });
     expect(existsSync(wanted)).toBe(true);
+  });
+
+  it('checks a folder without creating it', async () => {
+    const wanted = join(dir, 'state', 'changesets');
+
+    expect(await checkChangeSetsDir(wanted, root)).toEqual({ dir: wanted });
+    expect(existsSync(wanted)).toBe(false);
+    expect(await checkChangeSetsDir(join(root, 'changesets'), root)).toEqual({
+      reason:
+        'The changeset folder must not be inside the folder of the projects',
+    });
+    expect(await checkChangeSetsDir('changesets', root)).toEqual({
+      reason: 'The changeset folder must be an absolute path',
+    });
   });
 
   it('refuses a folder inside the projects without creating it', async () => {

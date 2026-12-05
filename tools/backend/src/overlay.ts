@@ -224,6 +224,9 @@ export function writableProjects(
       return directory.rename(prefix, newPrefix, actor, identity, options);
     },
     replace: (prefix) => directory.replace(prefix),
+    ...(directory.closeChangeSets && {
+      closeChangeSets: (prefix) => directory.closeChangeSets!(prefix),
+    }),
     ...(directory.dispose && { dispose: () => directory.dispose!() }),
   };
 }

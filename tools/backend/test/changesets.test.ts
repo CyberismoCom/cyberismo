@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { cp, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -71,8 +72,9 @@ async function gitProject(): Promise<string> {
 
 // The project at `path`, served with changesets whose worktrees go to a
 // folder of their own.
-async function serve(path: string) {
+async function serve(path: string, { autocommit = false } = {}) {
   const { directory } = await localFolder(path, {
+    autocommit,
     changeSets: { dir: await tempDir('cyberismo-changesets-') },
   });
   const app = createApp(new MockAuthProvider({ roster: true }), directory);
@@ -284,6 +286,21 @@ describe('changeset routes', () => {
     expect(await statusOf('/changesets/zzzzzzzz/cards/decision_5')).toBe(404);
     expect(await statusOf('/changesets/main/cards/decision_5')).toBe(404);
     expect(await statusOf('/changesets/active/cards/decision_5')).toBe(404);
+    expect(
+      await statusOf(`/changesets/${id}/recovered-edits`, {
+        method: 'DELETE',
+        user: 'carol',
+      }),
+    ).toBe(403);
+    // Nothing to drop is no error
+    expect(
+      await statusOf(`/changesets/${id}/recovered-edits`, { method: 'DELETE' }),
+    ).toBe(204);
+    expect(
+      await statusOf('/changesets/zzzzzzzz/recovered-edits', {
+        method: 'DELETE',
+      }),
+    ).toBe(404);
   }, 30_000);
 
   it('serves the routes of the project inside a changeset', async () => {
@@ -300,6 +317,19 @@ describe('changeset routes', () => {
     });
     expect(hub.status).toBe(409);
     expect(await hub.json()).toMatchObject({ code: 'changeset-blocked' });
+    // A changeset cannot rename its project, nor change what else was asked
+    const rename = await request(`/changesets/${id}/project`, {
+      method: 'PATCH',
+      body: { cardKeyPrefix: 'renamed', name: 'Renamed' },
+      user: 'alice',
+    });
+    expect(rename.status).toBe(409);
+    expect(await rename.json()).toMatchObject({ code: 'changeset-blocked' });
+    const settings = (await (
+      await request(`/changesets/${id}/project`)
+    ).json()) as { cardKeyPrefix: string; name: string };
+    expect(settings.cardKeyPrefix).toBe('decision');
+    expect(settings.name).not.toBe('Renamed');
   }, 30_000);
 
   it('renders an image from an attachment that only the changeset has', async () => {
@@ -626,6 +656,96 @@ describe('changeset events', () => {
   }, 60_000);
 });
 
+describe('events of the project moving', () => {
+  it('tells the project stream when its last commit moves, and changesets are behind', async () => {
+    const path = await gitProject();
+    const { directory, app } = await serve(path, { autocommit: true });
+    const request = requester(app);
+    const id = await start(request);
+    const project = await connect(app, '');
+    const inChangeSet = await connect(app, `/changesets/${id}`);
+
+    await edit(request, 'decision_6', 'In the project');
+
+    const head = async () => (await git(path, 'rev-parse', 'HEAD')).trim();
+    expect(await nextEvent(project, 'project.updated')).toEqual({
+      commit: await head(),
+    });
+    expect(
+      ((await (await request(`/changesets/${id}`)).json()) as ChangeSetInfo)
+        .behind,
+    ).toBe(true);
+
+    // A write in a changeset does not move the project
+    await edit(request, 'decision_5', 'In the changeset', id);
+    await nextEvent(inChangeSet, 'card.updated');
+    await request(`/changesets/${id}/update`, { method: 'POST', body: {} });
+    const merge = await request(`/changesets/${id}/merge`, { method: 'POST' });
+    expect(merge.status).toBe(200);
+    // The next one is the merge's
+    expect(await nextEvent(project, 'project.updated')).toEqual({
+      commit: await head(),
+    });
+    expect(await contentOf(request, 'decision_5')).toBe('In the changeset');
+    await directory.dispose?.();
+  }, 60_000);
+});
+
+describe('changeset events of the MCP endpoint', () => {
+  it("tells the project's stream of a changeset started through MCP before any other use of changesets", async () => {
+    const { directory, app } = await serve(await gitProject());
+    const project = await connect(app, '');
+    const post = (body: object, sessionId?: string) =>
+      app.request('/mcp', {
+        method: 'POST',
+        headers: {
+          cookie: 'mock-user=bob',
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          ...(sessionId && { 'mcp-session-id': sessionId }),
+        },
+        body: JSON.stringify(body),
+      });
+    const init = await post({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2024-11-05',
+        capabilities: {},
+        clientInfo: { name: 'test-client', version: '1.0.0' },
+      },
+    });
+    const sessionId = init.headers.get('mcp-session-id')!;
+    await post(
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      sessionId,
+    );
+
+    const call = await post(
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'start_changeset',
+          arguments: { projectPrefix: 'decision', title: 'From an agent' },
+        },
+      },
+      sessionId,
+    );
+    expect(await call.text()).not.toContain('"isError":true');
+
+    const started = await nextEvent(project, 'changeset.updated');
+    expect(started).toMatchObject({ action: 'started', userName: 'Bob' });
+    expect(await nextEvent(project, 'changeset.updated')).toMatchObject({
+      id: started.id,
+      action: 'activated',
+    });
+    await directory.dispose?.();
+  }, 60_000);
+});
+
 describe('changesets of a project without git', () => {
   it('are refused as unavailable', async () => {
     const path = await createTempTestData('decision-records');
@@ -642,7 +762,7 @@ describe('changesets of a project without git', () => {
 });
 
 describe('the test reset', () => {
-  it('closes the changesets of the projects it reopens', async () => {
+  it('closes the changesets of the projects before it replaces their files', async () => {
     const project = await gitProject();
     const golden = `${project}.golden`;
     removals.push(golden);
@@ -655,10 +775,19 @@ describe('the test reset', () => {
       const request = requester(app);
       const id = await start(request);
       const inChangeSet = await connect(app, `/changesets/${id}`);
+      // Whether the files of the project were still there when each
+      // changeset was closed: the reset removes this one for good
+      const marker = join(project, 'not-in-golden');
+      await writeFile(marker, '');
+      const there: boolean[] = [];
+      (await directory.changeSets!('decision', SYSTEM_ACTOR))!.subscribe(
+        (event) => event.action === 'closed' && there.push(existsSync(marker)),
+      );
 
       const reset = await app.request('/api/test/reset', { method: 'POST' });
 
       expect(reset.status).toBe(204);
+      expect(there).toEqual([true]);
       expect(await nextEvent(inChangeSet, 'changeset.updated')).toMatchObject({
         id,
         action: 'closed',

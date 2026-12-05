@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { type ProjectDirectory, type Workspace } from '@cyberismo/data-handler';
+import {
+  renameProject,
+  type ProjectDirectory,
+  type Workspace,
+} from '@cyberismo/data-handler';
 import {
   type CleanResult,
   type HubFetchFailure,
@@ -90,6 +94,11 @@ export async function updateProject(
 ): Promise<ProjectInfo> {
   const { name, cardKeyPrefix, description, category, gitRemoteUrl } = updates;
 
+  if (cardKeyPrefix && ws.changeSet !== undefined) {
+    // A changeset cannot rename its project: the rename on its handle is
+    // refused as blocked before anything else runs
+    await renameProject(ws, cardKeyPrefix);
+  }
   await ws.atomic(async () => {
     if (cardKeyPrefix) {
       await directory.rename(

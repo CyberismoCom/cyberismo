@@ -392,10 +392,16 @@ describe('the other changeset output', () => {
           behind: true,
           updating: true,
           unrecordedEdits: { dirty: true, files: [], commits: [] },
+          recoveredEdits: {
+            ref: 'refs/cyberismo/changesets/abcd1234/recovered',
+            commit: 'c0ffee',
+            at: AT,
+            files: ['cardRoot/t_a/index.adoc'],
+          },
         }),
       ),
     ).toBe(
-      '  abcd1234  Work  (merged, 1 of 3 reviewed, behind the project, updating, has changes not made through Cyberismo)',
+      '  abcd1234  Work  (merged, 1 of 3 reviewed, behind the project, updating, has changes not made through Cyberismo, edits saved after a crash under refs/cyberismo/changesets/abcd1234/recovered)',
     );
   });
 

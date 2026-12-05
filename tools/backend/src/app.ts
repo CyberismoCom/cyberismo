@@ -171,6 +171,11 @@ export function createApp(
           400,
         );
       }
+      // The changesets' checkouts are closed first, while the repositories
+      // they were opened from are still there.
+      for (const project of await directory.list()) {
+        await directory.closeChangeSets?.(project.prefix);
+      }
       // Windows holds transient locks on files the server has just touched,
       // which surface as EBUSY on the final rmdir. Retry rather than fail the reset.
       await fs.rm(resolvedProject, {

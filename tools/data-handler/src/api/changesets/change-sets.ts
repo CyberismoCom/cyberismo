@@ -255,6 +255,17 @@ export class ChangeSets {
   }
 
   /**
+   * Drops what a recovery after a crash saved of the worktree of a
+   * changeset, open or closed: the `recoveredEdits` of its info. Read them
+   * from git first if they are needed. Dropping what is not there does
+   * nothing.
+   * @throws ChangeSetNotFoundError
+   */
+  public dropRecoveredEdits(id: string): Promise<void> {
+    return this.manager.dropRecoveredEdits(id);
+  }
+
+  /**
    * Merges a changeset into the project, as the actor: the project gets the
    * changeset's commits, with their original authors and times, and no
    * merge commit. Writes under way on the changeset are merged; later ones

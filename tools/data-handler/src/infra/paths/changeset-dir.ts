@@ -48,10 +48,51 @@ async function realpathOfNew(path: string): Promise<string> {
   }
 }
 
+// Why the folder at the real path `path` must not hold changeset
+// worktrees, if it must not.
+async function refusal(path: string, root: string) {
+  if (path.split(sep).some((segment) => REFUSED_SEGMENTS.has(segment))) {
+    return "The changeset folder must not be inside a '.git', 'node_modules' or 'modules' folder";
+  }
+  if (isInside(path, await realpath(root))) {
+    return 'The changeset folder must not be inside the folder of the projects';
+  }
+  return undefined;
+}
+
+const UNUSABLE = 'The changeset folder cannot be created or written';
+
 /**
- * Checks the folder for changeset worktrees, and creates it. It must not be
- * inside the folder of the projects, nor inside a `.git`, `node_modules` or
- * `modules` folder, and it must be writable.
+ * Checks the folder for changeset worktrees without creating it. It must
+ * not be inside the folder of the projects, nor inside a `.git`,
+ * `node_modules` or `modules` folder. Whether it can be created and
+ * written is known only once prepareChangeSetsDir creates it.
+ * @param dir The folder, absolute.
+ * @param root Folder of the projects.
+ * @returns the real path the folder has, or will have once it is created;
+ *   or, if it cannot be used, why, in words that hold no paths.
+ */
+export async function checkChangeSetsDir(
+  dir: string,
+  root: string,
+): Promise<{ dir: string } | { reason: string }> {
+  if (!isAbsolute(dir)) {
+    return { reason: 'The changeset folder must be an absolute path' };
+  }
+  let resolved: string;
+  try {
+    // Fails when a parent is a file or cannot be read
+    resolved = await realpathOfNew(dir);
+  } catch {
+    return { reason: UNUSABLE };
+  }
+  const refused = await refusal(resolved, root);
+  return refused ? { reason: refused } : { dir: resolved };
+}
+
+/**
+ * Checks the folder for changeset worktrees as checkChangeSetsDir does,
+ * then creates it and checks it again. It must be writable.
  * @param dir The folder, absolute.
  * @param root Folder of the projects.
  * @returns the real path of the folder; or, if it cannot be used, why, in
@@ -61,33 +102,11 @@ export async function prepareChangeSetsDir(
   dir: string,
   root: string,
 ): Promise<{ dir: string } | { reason: string }> {
-  if (!isAbsolute(dir)) {
-    return { reason: 'The changeset folder must be an absolute path' };
-  }
   // Checked before the folder is created, so that none is made where it
   // must not be.
-  const refusal = async (path: string) => {
-    if (path.split(sep).some((segment) => REFUSED_SEGMENTS.has(segment))) {
-      return "The changeset folder must not be inside a '.git', 'node_modules' or 'modules' folder";
-    }
-    if (isInside(path, await realpath(root))) {
-      return 'The changeset folder must not be inside the folder of the projects';
-    }
-    return undefined;
-  };
-  const unusable = {
-    reason: 'The changeset folder cannot be created or written',
-  };
-  let resolved: string;
-  try {
-    // Fails when a parent is a file or cannot be read
-    resolved = await realpathOfNew(dir);
-  } catch {
-    return unusable;
-  }
-  const before = await refusal(resolved);
-  if (before) {
-    return { reason: before };
+  const checked = await checkChangeSetsDir(dir, root);
+  if ('reason' in checked) {
+    return checked;
   }
   let real: string;
   try {
@@ -95,10 +114,10 @@ export async function prepareChangeSetsDir(
     await access(dir, constants.W_OK);
     real = await realpath(dir);
   } catch {
-    return unusable;
+    return { reason: UNUSABLE };
   }
-  const after = await refusal(real);
-  return after ? { reason: after } : { dir: real };
+  const refused = await refusal(real, root);
+  return refused ? { reason: refused } : { dir: real };
 }
 
 /**

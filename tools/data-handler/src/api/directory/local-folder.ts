@@ -30,6 +30,7 @@ import {
 } from '../../infra/changesets/store.js';
 import { GitRepository } from '../../infra/git/git-repository.js';
 import {
+  checkChangeSetsDir,
   defaultChangeSetsDir,
   prepareChangeSetsDir,
 } from '../../infra/paths/changeset-dir.js';
@@ -244,15 +245,22 @@ class LocalFolder implements ProjectDirectory {
   private readonly failed = new Map<string, { path: string; error: unknown }>();
   private queue: Promise<unknown> = Promise.resolve();
   private readonly pool: ChangeSetPool;
-  // The folder for changeset worktrees, checked once; or why changesets are
-  // off for the whole folder.
+  // The folder for changeset worktrees, checked once without creating it;
+  // or why changesets are off for the whole folder.
   private changeSetsDir?: Promise<{ dir: string } | { reason: string }>;
-  // The changesets of each project, by its main checkout. Only a project
-  // that can have them is remembered: the others are asked again.
+  // The folder for changeset worktrees, created when the first worktree is
+  // checked out; or why it cannot be.
+  private madeDir?: Promise<{ dir: string } | { reason: string }>;
+  // The changesets of each project, by its main checkout, or why it has
+  // none. A project that has none is asked again once it is reopened or
+  // read again, as it may have come to be in a git repository; one whose
+  // changesets failed to be set up is asked again each time.
   private readonly managers = new WeakMap<
     Checkout,
     Promise<ChangeSetAvailability>
   >();
+  // The main checkouts of the projects found to have no changesets.
+  private readonly withoutChangeSets = new WeakSet<Checkout>();
 
   constructor(
     private readonly root: string,
@@ -275,9 +283,19 @@ class LocalFolder implements ProjectDirectory {
     this.checkouts.set(prefix, checkout);
     // A write's event names the project's prefix once the write is done, so
     // a rename is followed only if it stands.
-    checkout.changeFeed.subscribe(({ project }) =>
-      this.follow(checkout, project),
-    );
+    checkout.changeFeed.subscribe(({ project, changes }) => {
+      this.follow(checkout, project);
+      if (changes.some((change) => change.kind === 'project.reloaded')) {
+        this.forgetNoChangeSets(checkout);
+      }
+    });
+  }
+
+  // Has a project that was found to have no changesets asked again.
+  private forgetNoChangeSets(checkout: Checkout) {
+    if (this.withoutChangeSets.delete(checkout)) {
+      this.managers.delete(checkout);
+    }
   }
 
   // Runs `fn` after the renames, creates and clones started before it, so
@@ -426,26 +444,32 @@ class LocalFolder implements ProjectDirectory {
     }
   }
 
+  /**
+   * Closes the checkouts of the open changesets of the project with
+   * `prefix`, once their reads and writes have ended. The next use opens
+   * them again.
+   * @throws ProjectNotFoundError if the directory has no such project.
+   */
+  async closeChangeSets(prefix: string): Promise<void> {
+    const found = await this.managers.get(await this.lookup(prefix));
+    if (found && 'manager' in found) {
+      await this.pool.evictProject(found.manager.key);
+    }
+  }
+
   // The changesets of the project `prefix`, or why it has none. The first
-  // time, half-closed changesets are cleaned up.
+  // time, half-closed changesets are cleaned up. The folder for worktrees
+  // is checked, but created only when the first worktree is checked out.
   private async changeSetsOf(prefix: string): Promise<ChangeSetAvailability> {
     const main = await this.lookup(prefix);
     const changeSets = this.options?.changeSets;
     if (changeSets === false) {
       return { reason: 'Changesets are turned off' };
     }
-    this.changeSetsDir ??= prepareChangeSetsDir(
-      changeSets?.dir ?? defaultChangeSetsDir(),
+    this.changeSetsDir ??= checkChangeSetsDir(
+      this.configuredDir(),
       this.root,
-    ).then((prepared) => {
-      if ('reason' in prepared) {
-        logger.warn(
-          { reason: prepared.reason, dir: changeSets?.dir },
-          'Changesets are turned off for the folder',
-        );
-      }
-      return prepared;
-    });
+    ).then((checked) => this.turnedOffIf(checked));
     const dir = await this.changeSetsDir;
     if ('reason' in dir) {
       return dir;
@@ -456,6 +480,44 @@ class LocalFolder implements ProjectDirectory {
       this.managers.set(main, found);
     }
     return found;
+  }
+
+  // The folder for changeset worktrees, as configured.
+  private configuredDir(): string {
+    return (this.options?.changeSets || {}).dir ?? defaultChangeSetsDir();
+  }
+
+  // Logs that changesets are off for the whole folder, when the folder for
+  // their worktrees cannot be used.
+  private turnedOffIf(
+    dir: { dir: string } | { reason: string },
+  ): { dir: string } | { reason: string } {
+    if ('reason' in dir) {
+      logger.warn(
+        {
+          reason: dir.reason,
+          dir: (this.options?.changeSets || {}).dir,
+        },
+        'Changesets are turned off for the folder',
+      );
+    }
+    return dir;
+  }
+
+  // Creates the folder for changeset worktrees once, and checks it again;
+  // returns why it cannot be used, if it cannot. A folder that cannot be
+  // used turns changesets off for the whole folder from then on.
+  private async makeChangeSetsDir(): Promise<string | undefined> {
+    this.madeDir ??= prepareChangeSetsDir(this.configuredDir(), this.root).then(
+      (prepared) => {
+        if ('reason' in prepared) {
+          this.changeSetsDir = Promise.resolve(this.turnedOffIf(prepared));
+        }
+        return prepared;
+      },
+    );
+    const made = await this.madeDir;
+    return 'reason' in made ? made.reason : undefined;
   }
 
   private async createChangeSets(
@@ -472,15 +534,17 @@ class LocalFolder implements ProjectDirectory {
         : await ChangeSetManager.create(main, {
             pool: this.pool,
             dir,
+            makeDir: () => this.makeChangeSetsDir(),
             checkoutOptions: this.options,
             autopush: (this.options?.changeSets || {}).autopush ?? false,
           });
     } catch (error) {
       logger.error({ error, prefix }, 'Setting up changesets failed');
-      found = { reason: 'Changesets could not be set up for the project' };
+      this.managers.delete(main);
+      return { reason: 'Changesets could not be set up for the project' };
     }
     if ('reason' in found) {
-      this.managers.delete(main);
+      this.withoutChangeSets.add(main);
       logger.debug({ prefix, reason: found.reason }, 'No changesets');
       return found;
     }

@@ -107,16 +107,19 @@ export function toGitPath(path: string, separator: string = sep): string {
  * @param cwd Folder to run git in.
  * @param args Arguments after 'git'.
  * @param input What to write to git's stdin.
+ * @param env Environment of git; that of the process by default.
  */
 export function gitWithInput(
   cwd: string,
   args: string[],
   input: string | Buffer,
+  env?: NodeJS.ProcessEnv,
 ): Promise<Buffer> {
   return new Promise<Buffer>((resolve, reject) => {
     const child = spawn('git', ['-c', 'core.longpaths=true', ...args], {
       cwd,
       timeout: gitTimeout(),
+      ...(env && { env }),
     });
     const chunks: Buffer[] = [];
     const errors: Buffer[] = [];

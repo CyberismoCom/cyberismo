@@ -18,6 +18,48 @@ import { announceReload, finishRebuild } from './rebuild.js';
 
 const logger = () => getChildLogger({ module: 'recovery' });
 
+/**
+ * Ref that keeps what the worktree of a changeset had that its HEAD did
+ * not, when a recovery put the worktree back on its branch: edits made by
+ * hand, and files a rebuild cut short had half made. Its reflog keeps
+ * those of earlier recoveries.
+ * @param id The changeset.
+ */
+export function recoveredRef(id: string): string {
+  return `refs/cyberismo/changesets/${id}/recovered`;
+}
+
+/**
+ * Saves what the project in the worktree of a changeset has that its HEAD
+ * does not under the recovered ref, before a recovery drops it. Files a
+ * rebuild half made cannot be told apart from edits made by hand, so both
+ * are kept; where they are is logged.
+ * @param path The project's folder in the worktree.
+ * @param id The changeset.
+ */
+export async function saveWorktreeEdits(
+  path: string,
+  id: string,
+): Promise<void> {
+  const commit = await new GitManager(path).saveEdits(
+    `Edits in the worktree of changeset ${id}, saved when it was recovered`,
+  );
+  if (!commit) {
+    return;
+  }
+  const ref = recoveredRef(id);
+  await new GitRepository(path).updateRef(
+    ref,
+    commit,
+    undefined,
+    'Recover the worktree',
+  );
+  logger().warn(
+    { id, ref, commit },
+    'Saved the edits in the worktree of a changeset before putting it back on its branch',
+  );
+}
+
 /** What a recovery of a changeset works on. */
 export interface RecoveryContext {
   store: ChangeSetStore;
@@ -29,6 +71,12 @@ export interface RecoveryContext {
   worktree: string;
   /** The changeset's checkout, if it is open. */
   checkout?: Checkout;
+  /**
+   * Makes the folder for worktrees ready before a worktree is checked out
+   * in it.
+   * @throws ChangeSetsUnavailableError if the folder cannot be used.
+   */
+  makeDir(): Promise<void>;
 }
 
 /**
@@ -37,11 +85,15 @@ export interface RecoveryContext {
  * @returns the worktree's folder.
  */
 export async function ensureWorktree(
-  context: Pick<RecoveryContext, 'repository' | 'pathInRepo' | 'worktree'>,
+  context: Pick<
+    RecoveryContext,
+    'repository' | 'pathInRepo' | 'worktree' | 'makeDir'
+  >,
   record: ChangeSetRecord,
 ): Promise<string> {
   const { repository, pathInRepo, worktree } = context;
   if (!pathExists(worktree)) {
+    await context.makeDir();
     await repository.pruneWorktrees();
     await repository.addWorktree(
       worktree,
@@ -59,9 +111,11 @@ export async function ensureWorktree(
  * first. When the branch moved to the rebuilt head (every commit after the
  * commit rebuilt onto has its step), the rebuild is finished. Otherwise the
  * worktree is put back on the branch, which never moved, and the step files
- * of the commits the rebuild made are removed. An open checkout is read
- * again, its listeners are told so, and writes to it are let in. Call
- * holding the store's turn, while no rebuild of the changeset runs.
+ * of the commits the rebuild made are removed. What the worktree had that
+ * its HEAD did not is saved under the recovered ref before the worktree is
+ * put back on the branch. An open checkout is read again, its listeners
+ * are told so, and writes to it are let in. Call holding the store's turn,
+ * while no rebuild of the changeset runs.
  * @param record The changeset's record.
  * @returns 'updated' when the rebuild was finished, 'stopped' when it was
  *   undone; undefined when no rebuild was cut short.
@@ -92,10 +146,12 @@ export async function recoverRebuild(
   const recover = async () => {
     if (moved) {
       if ((await new GitRepository(path).currentBranch()) !== record.branch) {
+        await saveWorktreeEdits(path, record.id);
         await git.forceCheckout(record.branch);
       }
       await finishRebuild(store, path, record.id, journal);
     } else {
+      await saveWorktreeEdits(path, record.id);
       await git.forceCheckout(record.branch);
       await store
         .journal(record.id)

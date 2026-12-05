@@ -23,11 +23,12 @@ interface Held {
 /**
  * The events of each project of a directory, by prefix, and of each of its
  * changesets, by prefix and id. A project's events follow its changes,
- * read through a system handle, from first use. Its changesets' lifecycle
- * is followed from their first use through the server, or once a
- * changeset's events are asked for, so that a project that has none sets
- * none up: each lifecycle event goes to the project's events and to the
- * changeset's.
+ * read through a system handle, and the lifecycle of its changesets, from
+ * the first use of the project through the server: a lifecycle event
+ * caused through this server's directory, by a route or by its MCP
+ * endpoint, goes to the project's events and to the changeset's. Following
+ * them creates nothing on disk. A project that cannot have changesets is
+ * asked again on the next use of a changeset route.
  * A changeset's events follow the changes of its checkout, and are dropped
  * when the pool closes that checkout; the next use follows the checkout
  * opened then.
@@ -105,6 +106,9 @@ export class EventsByProject {
       // An event names the project's prefix once its write is done, so a
       // rename is followed as the directory follows it.
       ws.changes.subscribe(({ project }) => this.rename(made, project));
+      // Before the first changeset is used, so that its start is heard,
+      // also when it is started through MCP
+      void this.follow(made);
       held = made;
     }
     return held;

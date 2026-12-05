@@ -29,9 +29,9 @@ export interface OpenOptions {
  * A set of projects, each opened by its prefix. Handles it gives are the
  * actor's; the directory holds what they work on and disposes it.
  *
- * A wrapper of a directory must forward `options` of `open`, `changeSets`
- * and `dispose`: they are optional, so the compiler does not say when one
- * is dropped.
+ * A wrapper of a directory must forward `options` of `open`, `changeSets`,
+ * `closeChangeSets` and `dispose`: they are optional, so the compiler does
+ * not say when one is dropped.
  */
 export interface ProjectDirectory {
   /** The projects in the directory. */
@@ -62,7 +62,9 @@ export interface ProjectDirectory {
    * Absent: this directory has no changesets.
    * @returns undefined when this project cannot have them: it failed to
    *   load, it is not in a git repository of its own with a commit, or git
-   *   is too old.
+   *   is too old. The answer is kept until the project is reopened or read
+   *   again. The folder for changeset worktrees is created only when the
+   *   first one is checked out.
    * @throws ProjectNotFoundError if the directory has no such project.
    */
   changeSets?(
@@ -70,6 +72,15 @@ export interface ProjectDirectory {
     actor: ActorRef,
     identity?: CommitIdentity,
   ): Promise<ChangeSets | undefined>;
+
+  /**
+   * Closes the checkouts of the open changesets of the project with
+   * `prefix`, once their reads and writes have ended; the next use opens
+   * them again. Call it before the project's files are replaced from
+   * outside, then `replace`. Absent: this directory has no changesets.
+   * @throws ProjectNotFoundError if the directory has no such project.
+   */
+  closeChangeSets?(prefix: string): Promise<void>;
 
   /**
    * Creates a project in the directory as the actor, as `createProject` does.

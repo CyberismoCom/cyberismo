@@ -22,6 +22,7 @@
  * | `POST /:id/update` `{ decisions? }`                | editor | Updates it with the project: an UpdateResult; a stop is 200 too |
  * | `POST /:id/update/cancel`                          | editor | Cancels an update that stopped, forgetting its answers (204) |
  * | `POST /:id/drop-unrecorded`                        | editor | Drops the changes not made through Cyberismo (204) |
+ * | `DELETE /:id/recovered-edits`                      | editor | Drops the edits a recovery after a crash saved, its `recoveredEdits` (204) |
  * | `POST /:id/merge`                                  | editor | Merges it into the project as the user: a MergeResult |
  * | `GET /:id/merge-check`                             | reader | What a merge would meet now, without merging: a MergeCheck |
  * | `GET /:id/changes`                                 | reader | What it changes: a ChangeList |
@@ -49,9 +50,17 @@
  * or a discard does first, or because it was unused: the changeset's stream
  * ends with it, and a client connects again if the changeset is still
  * open. Only those who may see identities are told who acted. The server
- * follows a project's changesets from their first use through these
- * routes or a changeset's own routes, so that a project whose changesets
- * are never used does not set them up.
+ * follows a project's changesets from the first use of the project
+ * through it, so every lifecycle event caused in this server process is
+ * told, also one caused through its MCP endpoint. Changes made by another
+ * process, such as the CLI or an MCP server over stdio, are not told: the
+ * app sees them when it reads again.
+ *
+ * The project's stream also sends `project.updated` `{ commit? }` when the
+ * project's last commit may have moved: a write committed, a changeset was
+ * merged, or the project was read again. The project's changesets may be
+ * behind it then; read them again to see. Changes made with plain git are
+ * not told.
  */
 
 import { Hono, type Context } from 'hono';
@@ -77,7 +86,8 @@ router.use('*', disableSSG());
 
 // The user's changesets of the project in the path. The router is mounted
 // only where the path has the prefix: a static export has no changesets.
-// From their first use on, the event streams are told of their lifecycle.
+// The event streams are told of their lifecycle; a project that could not
+// have changesets before is followed once it can.
 const changeSets = async (c: Context) => {
   const prefix = c.req.param('projectPrefix')!;
   await c.get('eventsByProject').followChangeSets(prefix);
@@ -175,6 +185,16 @@ router.post(
   zValidator('param', changeSetParamSchema),
   async (c) => {
     await (await changeSets(c)).dropUnrecorded(c.req.valid('param').id);
+    return c.body(null, 204);
+  },
+);
+
+router.delete(
+  '/:id/recovered-edits',
+  requireRole(UserRole.Editor),
+  zValidator('param', changeSetParamSchema),
+  async (c) => {
+    await (await changeSets(c)).dropRecoveredEdits(c.req.valid('param').id);
     return c.body(null, 204);
   },
 );

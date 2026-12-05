@@ -156,7 +156,33 @@ export interface ChangeSetInfo {
   progress?: UpdateProgress;
   /** Changes made outside the API, which block update, merge and revert. */
   unrecordedEdits?: UnrecordedEdits;
+  /**
+   * What the worktree had when a recovery after a crash put it back on its
+   * branch, saved in git; set until it is dropped.
+   */
+  recoveredEdits?: RecoveredEdits;
   reviewProgress: { reviewed: number; cards: number };
+}
+
+/**
+ * The files that the worktree of a changeset had different from its HEAD
+ * when a recovery after a crash put the worktree back on its branch,
+ * saved in git: edits made by hand, and files that a rebuild cut short
+ * had half made, which cannot be told apart. They are not part of the
+ * changeset. Read them with git, and drop them when they are not needed.
+ */
+export interface RecoveredEdits {
+  /** The ref that keeps them: `refs/cyberismo/changesets/<id>/recovered`. */
+  ref: string;
+  /** The commit that holds the project's files as the worktree had them. */
+  commit: string;
+  /** ISO 8601 time they were saved. */
+  at: string;
+  /**
+   * The files that differ from the commit's parent, relative to the
+   * project, sorted.
+   */
+  files: string[];
 }
 
 /** How far a running update or revert is. */
