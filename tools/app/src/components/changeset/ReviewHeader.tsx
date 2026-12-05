@@ -13,7 +13,9 @@ import {
   Typography,
 } from '@mui/joy';
 import CallSplitIcon from '@mui/icons-material/CallSplit';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlined';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
+import MergeIcon from '@mui/icons-material/Merge';
 import SyncIcon from '@mui/icons-material/Sync';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { useTranslation } from 'react-i18next';
@@ -23,7 +25,11 @@ import type {
   OpSummary,
   UnrecordedEdits,
 } from '@cyberismo/model';
-import { dropRecoveredEdits, dropUnrecordedEdits } from '@/lib/api/changesets';
+import {
+  dropRecoveredEdits,
+  dropUnrecordedEdits,
+  useMergeCheck,
+} from '@/lib/api/changesets';
 import { UserRole, useHasMinRole } from '@/lib/auth';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks/redux';
 import { useActorName, useDateFormat } from '@/lib/hooks/changeset';
@@ -34,39 +40,23 @@ import {
   reportShown,
 } from '@/lib/slices/changesetUpdate';
 import { noticeText } from '@/lib/changeReview';
+import { isCause, mergeCause } from '@/lib/mergeCheck';
 import { GenericConfirmModal } from '../modals/GenericConfirmModal';
+import { DiscardChangesetModal } from './DiscardChangesetModal';
+import { FileList } from './FileList';
+import { MergeBlockedAlert } from './MergeBlockedAlert';
+import { MergeChangesetModal } from './MergeChangesetModal';
 import { ReviewAlert } from './ReviewAlert';
 import { UpdateChangesetButton } from './UpdateChangesetButton';
 import { UpdateReportAlert } from './UpdateReport';
 
-// How many files an alert names before it says how many more there are.
-const FILES_SHOWN = 5;
-
-function FileList({ files }: { files: string[] }) {
-  const { t } = useTranslation();
-  const more = files.length - FILES_SHOWN;
-  return (
-    <List size="sm" marker="disc" sx={{ '--ListItem-paddingY': 0, mt: 0.5 }}>
-      {files.slice(0, FILES_SHOWN).map((file) => (
-        <ListItem key={file}>
-          <Typography level="body-sm" fontFamily="code" textColor="inherit">
-            {file}
-          </Typography>
-        </ListItem>
-      ))}
-      {more > 0 && (
-        <ListItem>
-          {t('changeset.reviewPage.header.moreFiles', { count: more })}
-        </ListItem>
-      )}
-    </List>
-  );
-}
-
 /**
  * The header of the review page: the changeset, when it started and was
- * last updated, how much of it is reviewed, and the alerts about it that
- * hold for the whole changeset.
+ * last updated, how much of it is reviewed, its actions (update, merge and
+ * discard), and the alerts about it that hold for the whole changeset. The
+ * merge check says whether Merge is available; when it is not, an alert
+ * names the cause. A merged changeset is shown as it was merged, without
+ * actions.
  */
 export function ReviewHeader({
   projectPrefix,
@@ -76,6 +66,8 @@ export function ReviewHeader({
   canEdit,
   titleOf,
   onShowCard,
+  basePath,
+  cardKey,
 }: {
   projectPrefix: string;
   changeSet: ChangeSetInfo;
@@ -86,6 +78,10 @@ export function ReviewHeader({
   titleOf: (key: string) => string;
   /** Selects a card that an alert names. */
   onShowCard: (key: string) => void;
+  /** Where the pages of the changeset are, for the links of the alerts. */
+  basePath: string;
+  /** The card that the page shows, which the project shows after a merge. */
+  cardKey?: string;
 }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -93,8 +89,24 @@ export function ReviewHeader({
   const { day, dayTime, parts } = useDateFormat();
   const [dropping, setDropping] = useState<'unrecorded' | 'recovered'>();
   const [busy, setBusy] = useState(false);
-  // The update button stays while an update runs, and waits for it.
-  const canUpdate = useHasMinRole(UserRole.Editor, { ignoreUpdating: true });
+  const [confirming, setConfirming] = useState<'merge' | 'discard'>();
+  // The actions stay while an update runs, and wait for it.
+  const canAct = useHasMinRole(UserRole.Editor, { ignoreUpdating: true });
+  const open = changeSet.status === 'active';
+  const merged = changeSet.status === 'merged' ? changeSet.merged : undefined;
+  const { data: check } = useMergeCheck(
+    open ? changeSet.id : null,
+    undefined,
+    projectPrefix,
+  );
+  const cause = mergeCause(check);
+  const behind = changeSet.behind || isCause(cause, 'changeset-behind');
+  // The merge check is of the changes that the page shows.
+  const canMerge =
+    !!check?.canMerge &&
+    !!changes &&
+    check.head === changes.head &&
+    !changeSet.updating;
   const scope = { projectPrefix, changeSetId: changeSet.id };
   const report = useAppSelector(
     (state) =>
@@ -184,7 +196,7 @@ export function ReviewHeader({
             {meta}
           </Typography>
         </Box>
-        {canUpdate && (
+        {canAct && open && (
           // Level with the title, below the eyebrow.
           <Stack direction="row" gap={1} sx={{ pt: 2.5 }}>
             <UpdateChangesetButton
@@ -192,9 +204,42 @@ export function ReviewHeader({
               changeSet={changeSet}
               blocked={!!unrecorded}
             />
+            <Button
+              size="sm"
+              variant={canMerge ? 'solid' : 'outlined'}
+              startDecorator={<MergeIcon />}
+              disabled={!canMerge}
+              data-cy="mergeChangesetButton"
+              onClick={() => setConfirming('merge')}
+            >
+              {t('changeset.merge.action')}
+            </Button>
+            <Button
+              size="sm"
+              variant="plain"
+              color="danger"
+              disabled={changeSet.updating || !changes}
+              data-cy="discardChangesetButton"
+              onClick={() => setConfirming('discard')}
+            >
+              {t('changeset.discard.action')}
+            </Button>
           </Stack>
         )}
       </Stack>
+      {merged && (
+        <ReviewAlert
+          color="success"
+          icon={<CheckCircleOutlineIcon />}
+          title={t('changeset.merge.mergedOn', {
+            ...parts(merged.at),
+            name: actorName(merged.by),
+          })}
+          cy="reviewMerged"
+        >
+          {t('changeset.merge.mergedBody')}
+        </ReviewAlert>
+      )}
       {changeSet.updating && (
         <ReviewAlert
           color="primary"
@@ -212,7 +257,7 @@ export function ReviewHeader({
           onDismiss={() => dispatch(reportDismissed(scope))}
         />
       )}
-      {changeSet.behind && !changeSet.updating && (
+      {open && behind && !changeSet.updating && (
         <ReviewAlert
           color="primary"
           icon={<InfoOutlinedIcon />}
@@ -232,7 +277,15 @@ export function ReviewHeader({
           {t('changeset.reviewPage.header.behind')}
         </ReviewAlert>
       )}
-      {unrecorded && (
+      {open && !changeSet.updating && (
+        <MergeBlockedAlert
+          cause={cause}
+          projectPrefix={projectPrefix}
+          basePath={basePath}
+          changes={changes}
+        />
+      )}
+      {open && unrecorded && (
         <ReviewAlert
           color="warning"
           icon={<WarningAmberIcon />}
@@ -340,6 +393,28 @@ export function ReviewHeader({
         confirmDisabled={busy}
         onConfirm={() => void drop()}
       />
+      {changes && open && (
+        <>
+          <MergeChangesetModal
+            open={confirming === 'merge'}
+            onClose={() => setConfirming(undefined)}
+            projectPrefix={projectPrefix}
+            changeSet={changeSet}
+            changes={changes}
+            warnings={check?.warnings ?? []}
+            cardKey={cardKey}
+            titleOf={titleOf}
+          />
+          <DiscardChangesetModal
+            open={confirming === 'discard'}
+            onClose={() => setConfirming(undefined)}
+            projectPrefix={projectPrefix}
+            changeSet={changeSet}
+            steps={changes.steps}
+            cardKey={cardKey}
+          />
+        </>
+      )}
     </Stack>
   );
 }

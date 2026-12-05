@@ -31,6 +31,7 @@ import { useDocumentTitle } from '@/lib/hooks';
 import { useAppDispatch } from '@/lib/hooks/redux';
 import { useScope } from '@/lib/hooks/changeset';
 import { useChangeLabels } from '@/lib/hooks/changeLabels';
+import { scopeBasePath } from '@/lib/changesetScope';
 import { addNotification } from '@/lib/slices/notifications';
 import { isConflict, revalidateChangeSetSummary } from '@/lib/swr';
 import { findParentCard } from '@/lib/utils';
@@ -59,7 +60,8 @@ function firstItem(sections: ReturnType<typeof reviewSections>) {
 /**
  * The review page of a changeset: what it changes, configuration first,
  * in the sidebar, and the selected change in the main column, with its
- * review mark and a way to undo it.
+ * review mark and a way to undo it. A merged changeset shows what it
+ * merged, as it was merged, and cannot be changed.
  */
 export default function ReviewPage() {
   const { t } = useTranslation();
@@ -71,7 +73,8 @@ export default function ReviewPage() {
   const { tree } = useTree();
   const { titleOf, fieldLabel } = useChangeLabels(undefined, changeSetId);
   const { user } = useUser();
-  const canEdit = useHasMinRole(UserRole.Editor);
+  const closed = !!changeSet && changeSet.status !== 'active';
+  const canEdit = useHasMinRole(UserRole.Editor) && !closed;
   const [query, setQuery] = useState<ChangeListQuery>({
     search: '',
     filter: 'all',
@@ -228,6 +231,10 @@ export default function ReviewPage() {
 
   if (!projectPrefix || !changeSetId || !changeSet) return null;
 
+  // The links of a merged changeset go to the project, which has its
+  // changes now.
+  const linkBase = closed ? scopeBasePath({ projectPrefix }) : basePath;
+
   const detail = () => {
     if (!selected) return null;
     if (selected.type === 'card') {
@@ -248,7 +255,7 @@ export default function ReviewPage() {
           undoBlocked={!!unrecorded}
           marking={marking}
           userId={user?.id}
-          basePath={basePath}
+          basePath={linkBase}
           fieldLabel={fieldLabel}
           titleOf={titleOf}
           onToggleReviewed={() => void toggleReviewed(selected)}
@@ -263,7 +270,7 @@ export default function ReviewPage() {
           headingRef={headingRef}
           title={settingsTitle}
           status={t('changeset.reviewPage.kind.modified')}
-          openTo={`${basePath}/configuration/general`}
+          openTo={`${linkBase}/configuration/general`}
         />
       );
     }
@@ -279,7 +286,7 @@ export default function ReviewPage() {
         previousPath={change.previousPath}
         openTo={
           name && change.status !== 'D'
-            ? `${basePath}/configuration/${name}`
+            ? `${linkBase}/configuration/${name}`
             : undefined
         }
       />
@@ -308,7 +315,7 @@ export default function ReviewPage() {
             onToggleReviewed={(item) => void toggleReviewed(item)}
             nextToReview={next}
             describe={describe}
-            backTo={`${basePath}/cards`}
+            backTo={`${linkBase}/cards`}
             settingsTitle={settingsTitle}
           />
         ) : (
@@ -329,6 +336,10 @@ export default function ReviewPage() {
             canEdit={canEdit}
             titleOf={titleOf}
             onShowCard={(key) => select(reviewItemId.card(key))}
+            basePath={basePath}
+            cardKey={
+              selectedCard?.kind === 'deleted' ? undefined : selectedCard?.key
+            }
           />
           {!changes ? (
             loadError ? (

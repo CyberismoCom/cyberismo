@@ -17,7 +17,7 @@ export function ReviewAlert({
   action,
   cy,
 }: {
-  color: 'primary' | 'success' | 'warning' | 'neutral';
+  color: 'primary' | 'success' | 'warning' | 'danger' | 'neutral';
   icon: ReactNode;
   /** The lead sentence, in bold. */
   title?: string;
@@ -39,9 +39,11 @@ export function ReviewAlert({
         px: 2,
         // Joy sets the whole message in medium weight; only the lead is bold.
         fontWeight: 'normal',
-        // Warning and success text takes the colour of their plain
+        // Warning, success and danger text takes the colour of their plain
         // variant, not the darker soft text colour of Joy.
-        ...((color === 'warning' || color === 'success') && {
+        ...((color === 'warning' ||
+          color === 'success' ||
+          color === 'danger') && {
           color: `${color}.plainColor`,
         }),
       }}

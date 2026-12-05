@@ -74,6 +74,7 @@ vi.mock('@/lib/api/changesets', async (importOriginal) => ({
     mutate: vi.fn(),
   }),
   useRevertPlan: () => ({ data: undefined, loadError: undefined }),
+  useMergeCheck: () => ({ data: undefined, loadError: undefined }),
 }));
 vi.mock('@/lib/api/changesetUpdate', () => ({
   runChangeSetUpdate: api.runChangeSetUpdate,
@@ -665,5 +666,24 @@ describe('the update from the project', () => {
       }),
     );
     expect(screen.queryByTestId('updateReportAlert')).not.toBeInTheDocument();
+  });
+});
+
+describe('a merged changeset', () => {
+  it('shows its changes as merged, without marks, and links to the project', () => {
+    state.changeSet = {
+      ...changeSetInfo(),
+      status: 'merged',
+      active: false,
+      merged: { at: '2026-12-04T10:42:00.000Z', by: me, commit: 'm1' },
+    };
+    renderPage();
+    expect(screen.getByTestId('reviewMerged')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: review.detail.markReviewed }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: review.backToCards }),
+    ).toHaveAttribute('href', '/projects/TST/cards');
   });
 });

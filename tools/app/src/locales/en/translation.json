@@ -497,6 +497,58 @@
       "remove": "Remove in changeset",
       "save": "Save to changeset",
       "update": "Update in changeset"
+    },
+    "merge": {
+      "action": "Merge",
+      "authors_one": "{{count}} author",
+      "authors_other": "{{count}} authors",
+      "blocked": {
+        "busy": {
+          "discard": "Merge is not available: the changeset is being discarded.",
+          "merge": "Merge is not available: the changeset is being merged."
+        },
+        "busyBody": "Wait for it to end.",
+        "goToCard": "Go to card",
+        "goToResource": "Go to resource",
+        "invalid_one": "Merge is not available: {{count}} new validation error.",
+        "invalid_other": "Merge is not available: {{count}} new validation errors.",
+        "logic": "Merge is not available: a logic program fails.",
+        "projectEdited": "Merge is not available: the project has changes not made through Cyberismo.",
+        "projectEditedBody": "Commit or undo them in the project folder, then merge.",
+        "viewLogicProgram": "View logic program"
+      },
+      "body_one": "The {{count}} change of <b>{{title}}</b> goes into {{project}} in one step: {{summary}}.",
+      "body_other": "The {{count}} changes of <b>{{title}}</b> go into {{project}} in one step: {{summary}}.",
+      "bodyEmpty": "<b>{{title}}</b> has no changes. A merge closes it, and {{project}} does not change.",
+      "changes_one": "{{count}} change",
+      "changes_other": "{{count}} changes",
+      "confirm": "Merge",
+      "failed": "Could not merge the changeset: {{error}}",
+      "history": "Each change keeps its own entry in the project history, with its author and time.",
+      "merged": "Merged {{title}} into the project: {{changes}} by {{authors}}.",
+      "mergedBody": "The changes below are as they were merged.",
+      "mergedNoAuthors": "Merged {{title}} into the project: {{changes}}.",
+      "mergedOn": "Merged into the project on {{date}} at {{time}} by {{name}}.",
+      "notReviewed_one": "{{count}} card is not reviewed. You can merge it anyway.",
+      "notReviewed_other": "{{count}} cards are not reviewed. You can merge them anyway.",
+      "policyCheck": "{{card}}: {{title}}",
+      "policyChecks_one": "{{count}} policy check fails that passes in the project. It does not stop the merge.",
+      "policyChecks_other": "{{count}} policy checks fail that pass in the project. They do not stop the merge.",
+      "showHistory": "Show history",
+      "summaryBoth": "{{cards}} and {{configuration}}",
+      "title": "Merge into the project"
+    },
+    "discard": {
+      "acknowledge_one": "I acknowledge I want to discard {{count}} change",
+      "acknowledge_other": "I acknowledge I want to discard {{count}} changes",
+      "action": "Discard",
+      "body_one": "The {{count}} change of <b>{{title}}</b> is lost. The project does not change. This cannot be undone.",
+      "body_other": "All {{count}} changes of <b>{{title}}</b> are lost. The project does not change. This cannot be undone.",
+      "bodyEmpty": "<b>{{title}}</b> has no changes. The project does not change. This cannot be undone.",
+      "confirm": "Discard",
+      "discarded": "Discarded {{title}}. Edits go to the project again.",
+      "failed": "Could not discard the changeset: {{error}}",
+      "title": "Discard changeset"
     }
   },
   "cleanConfirm": "Remove",

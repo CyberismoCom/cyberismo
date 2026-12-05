@@ -37,6 +37,7 @@ import { PROJECT_NOT_FOUND_ROUTE_ID, type ResourceName } from '@/lib/constants';
 import { useCallback, useEffect, useState } from 'react';
 import { deriveLastPath, setLastPathForPrefix } from '@/lib/slices/project';
 import { useChangeSet } from '@/lib/api/changesets';
+import { pageOfPath } from '@/lib/changesetScope';
 import { ChangeSetUnavailable } from '@/components/changeset/ChangeSetUnavailable';
 import { UpdateChangesetModal } from '@/components/modals/UpdateChangesetModal';
 
@@ -75,12 +76,17 @@ export default function Layout() {
   const key = useOptionalKeyParam();
   const location = useLocation();
   const { projectPrefix, changeSetId } = useParams();
-  // In a changeset, its pages show only while it is open.
+  // In a changeset, its pages show only while it is open. Its review page
+  // shows after a merge too: what it merged, read from its merge commit.
   const { data: changeSet, loadError: changeSetError } =
     useChangeSet(changeSetId);
   const changeSetOpen = !changeSetId || changeSet?.status === 'active';
+  const mergedReview =
+    changeSet?.status === 'merged' &&
+    pageOfPath(location.pathname).split('/')[1] === 'review';
   const changeSetClosed =
     !!changeSetId &&
+    !mergedReview &&
     (!!changeSetError || (!!changeSet && changeSet.status !== 'active'));
   const dispatch = useAppDispatch();
   const notFound = useMatches().some(
@@ -149,7 +155,7 @@ export default function Layout() {
                 changeSet={changeSet}
                 error={changeSetError}
               />
-            ) : changeSetOpen ? (
+            ) : changeSetOpen || mergedReview ? (
               <Outlet
                 context={
                   { drawerOpen, setDrawerOpen } satisfies AppLayoutOutletContext
