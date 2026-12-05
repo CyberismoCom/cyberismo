@@ -8,11 +8,13 @@ import { Link, useLocation, useParams } from 'react-router';
 import type { ChangeSetInfo } from '@cyberismo/model';
 import { ApiCallError } from '@/lib/swr';
 import { pathForScope } from '@/lib/api/changesets';
-import { pathInScope } from '@/lib/changesetScope';
+import { pathInScope, scopeBasePath } from '@/lib/changesetScope';
 
 /**
  * Shown in place of the pages of a changeset that is closed or that the
  * project does not have, with a way back to the same page in the project.
+ * A merged changeset also links to its review page, which shows what it
+ * merged.
  */
 export function ChangeSetUnavailable({
   changeSet,
@@ -78,17 +80,30 @@ export function ChangeSetUnavailable({
         </Typography>
       )}
       {projectPrefix && (
-        <Button
-          size="sm"
-          component={Link}
-          to={
-            back?.from === pathname
-              ? back.to
-              : pathInScope(pathname, { projectPrefix })
-          }
-        >
-          {t('changeset.unavailable.backToProject')}
-        </Button>
+        <Stack direction="row" gap={1} flexWrap="wrap" justifyContent="center">
+          <Button
+            size="sm"
+            component={Link}
+            to={
+              back?.from === pathname
+                ? back.to
+                : pathInScope(pathname, { projectPrefix })
+            }
+          >
+            {t('changeset.unavailable.backToProject')}
+          </Button>
+          {changeSet?.status === 'merged' && (
+            <Button
+              size="sm"
+              variant="outlined"
+              color="neutral"
+              component={Link}
+              to={`${scopeBasePath({ projectPrefix, changeSetId: changeSet.id })}/review`}
+            >
+              {t('changeset.merge.showHistory')}
+            </Button>
+          )}
+        </Stack>
       )}
     </Stack>
   );

@@ -108,9 +108,14 @@ test('a merge takes the change into the project with its author', async ({
   await expect(page.getByTestId('reviewDetail')).toContainText('Bob');
   await expect(page.getByTestId('mergeChangesetButton')).toHaveCount(0);
 
-  // Its other pages are closed with it.
+  // Its other pages are closed with it, and link to what it merged.
   await page.goto(`/projects/${prefix}/changesets/${id}/cards/${cardKey}`);
-  await expect(page.getByTestId('changesetUnavailable')).toBeVisible();
+  const closed = page.getByTestId('changesetUnavailable');
+  await expect(closed).toBeVisible();
+  await closed.getByRole('link', { name: merge.showHistory }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/projects/${prefix}/changesets/${id}/review$`),
+  );
 });
 
 test('a changeset behind the project is updated before a merge', async ({

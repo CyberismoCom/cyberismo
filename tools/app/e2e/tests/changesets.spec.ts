@@ -146,8 +146,12 @@ test('a link to a discarded changeset says so', async ({ page }) => {
       name: t.changeset.unavailable.discardedTitle,
     }),
   ).toBeVisible();
-  // No page of the changeset is shown, such as its card tree.
+  // No page of the changeset is shown, such as its card tree, and nothing
+  // of it is left to look at.
   await expect(page.locator('[role="tree"]')).toHaveCount(0);
+  await expect(
+    page.getByRole('link', { name: t.changeset.merge.showHistory }),
+  ).toHaveCount(0);
   await page
     .getByRole('link', { name: t.changeset.unavailable.backToProject })
     .click();
