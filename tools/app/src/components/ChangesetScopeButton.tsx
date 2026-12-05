@@ -50,9 +50,9 @@ import { CountBadge } from './CountBadge';
 import { Eyebrow } from './Eyebrow';
 import { StartChangesetModal } from './modals/StartChangesetModal';
 
-// The scope button sits on the app bar, which is dark in both themes. Joy
-// has no token for a light tint over it; this is the tint of the bar's
-// other plain buttons when their menu is open.
+// The app bar is dark in both themes, and no Joy token gives a light tint
+// over it. This is the hover and open tint that the design draws for plain
+// buttons on the bar.
 const BAR_TINT = 'rgba(255 255 255 / 0.12)';
 
 /**
@@ -107,14 +107,17 @@ export function ChangesetScopeButton() {
         ...(target && { changeSetId: target }),
       }),
     );
-    // Agents follow the changeset that the user works in. The page does
-    // not wait for it, as the backend changes it only after an update that
-    // runs now ends.
+    // Agents follow the changeset that the user works in. Leaving a
+    // changeset that is not the active one, such as one opened from a
+    // link, leaves the active one as it is. The page does not wait for it,
+    // as the backend changes it only after an update that runs now ends.
     if (!canEdit) return;
     const follow = target
       ? activateChangeSet(target, projectPrefix)
-      : deactivateChangeSet(projectPrefix);
-    follow.catch((error: unknown) =>
+      : changeSet?.active
+        ? deactivateChangeSet(projectPrefix)
+        : undefined;
+    follow?.catch((error: unknown) =>
       dispatch(
         addNotification({
           message: t('changeset.switchFailed', {
@@ -244,6 +247,7 @@ export function ChangesetScopeButton() {
             maxWidth: `calc(100vw - ${theme.spacing(4)})`,
             '--ListItem-paddingX': theme.spacing(2),
             '--ListItemDecorator-size': theme.spacing(4),
+            boxShadow: 'sm',
             zIndex: 'calc(var(--joy-zIndex-modal) + 1)',
           })}
         >
@@ -251,7 +255,9 @@ export function ChangesetScopeButton() {
             {inChangeSet ? (
               <>
                 <Eyebrow>{t('changeset.menu.changesetHeading')}</Eyebrow>
-                <Typography level="title-sm">{changeSet.title}</Typography>
+                <Typography level="title-sm" fontWeight="lg">
+                  {changeSet.title}
+                </Typography>
                 <Typography level="body-xs" textColor="text.tertiary">
                   {t('changeset.menu.started', {
                     date: formatDay(changeSet.created, i18n.language),
@@ -273,7 +279,9 @@ export function ChangesetScopeButton() {
             ) : (
               <>
                 <Eyebrow>{t('changeset.menu.projectHeading')}</Eyebrow>
-                <Typography level="title-sm">{projectName}</Typography>
+                <Typography level="title-sm" fontWeight="lg">
+                  {projectName}
+                </Typography>
                 <Typography level="body-xs" textColor="text.tertiary">
                   {t('changeset.menu.editsGoToProject')}
                 </Typography>

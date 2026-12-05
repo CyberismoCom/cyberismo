@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { z } from 'zod';
+import type { ChangeSetLifecycleAction, OpSummary } from '@cyberismo/model';
 import { getConfig } from '../utils';
 import {
   callApi,
@@ -20,11 +21,11 @@ import { store } from '../store';
 import {
   refreshOnChangeSetEvent,
   refreshOnProjectUpdated,
-  type ChangeSetEvent,
 } from '../api/changesets';
 import {
   ProjectEventsContext,
   type CardUpdatedEvent,
+  type ChangeSetEvent,
   type PresenceEntry,
 } from './ProjectEventsContext';
 
@@ -52,32 +53,40 @@ const cardUpdatedSchema = z.object({
   userName: z.string().optional(),
   agentName: z.string().optional(),
 });
+// Every action of the model: one it gains and this does not list fails
+// the build, rather than its events being dropped.
+const ACTIONS = {
+  started: true,
+  activated: true,
+  deactivated: true,
+  updating: true,
+  updated: true,
+  stopped: true,
+  reviewed: true,
+  reverted: true,
+  merged: true,
+  discarded: true,
+  closed: true,
+} satisfies Record<ChangeSetLifecycleAction, true>;
 const changeSetUpdatedSchema = z.object({
   id: z.string(),
-  action: z.enum([
-    'started',
-    'activated',
-    'deactivated',
-    'updating',
-    'updated',
-    'stopped',
-    'reviewed',
-    'reverted',
-    'merged',
-    'discarded',
-    'closed',
-  ]),
+  action: z.enum(
+    Object.keys(ACTIONS) as [
+      ChangeSetLifecycleAction,
+      ...ChangeSetLifecycleAction[],
+    ],
+  ),
   at: z.string(),
   progress: z
     .object({
       step: z.number(),
       steps: z.number(),
-      op: z.any().optional(),
+      op: z.custom<OpSummary>().optional(),
     })
     .optional(),
   userId: z.string().optional(),
   userName: z.string().optional(),
-});
+}) satisfies z.ZodType<ChangeSetEvent>;
 // A bulk write in a changeset sends one event per card; its burst becomes
 // one read of the changeset's summary.
 const SUMMARY_DELAY_MS = 50;
@@ -88,6 +97,17 @@ function parseData(event: MessageEvent): unknown {
   } catch {
     return undefined;
   }
+}
+
+// The changesets' lifecycle and the moves of the project, which the
+// project's stream tells.
+function onChangeSetUpdated(projectPrefix: string, event: MessageEvent) {
+  const parsed = changeSetUpdatedSchema.safeParse(parseData(event));
+  if (parsed.success) refreshOnChangeSetEvent(projectPrefix, parsed.data);
+}
+
+function onProjectUpdated(projectPrefix: string) {
+  void refreshOnProjectUpdated(projectPrefix);
 }
 
 /**
@@ -112,22 +132,12 @@ export function ProjectEventsProvider({
   const [presence, setPresence] = useState<Record<string, PresenceEntry[]>>({});
   const [disconnected, setDisconnected] = useState(false);
   const cardListeners = useRef(new Set<(event: CardUpdatedEvent) => void>());
-  const changeSetListeners = useRef(new Set<(event: ChangeSetEvent) => void>());
   const desired = useRef({
     cardKey: null as string | null,
     mode: 'viewing' as PresenceEntry['mode'],
     token: {},
   });
   const sendRef = useRef<() => void>(() => {});
-  // What the project's stream does with lifecycle events, while the
-  // workspace stream is the project's own.
-  const lifecycleRef = useRef<
-    | {
-        onChangeSet: (event: MessageEvent) => void;
-        onProjectUpdated: () => void;
-      }
-    | undefined
-  >(undefined);
   const { staticMode } = getConfig();
 
   const subscribeToCardUpdates = useCallback(
@@ -140,35 +150,11 @@ export function ProjectEventsProvider({
     [],
   );
 
-  const subscribeToChangeSetEvents = useCallback(
-    (listener: (event: ChangeSetEvent) => void) => {
-      changeSetListeners.current.add(listener);
-      return () => {
-        changeSetListeners.current.delete(listener);
-      };
-    },
-    [],
-  );
-
-  // The changesets' lifecycle and the moves of the project, which the
-  // project's stream tells.
+  // In a changeset, the main stream below is the changeset's: the
+  // project's is followed as well, for the lifecycle of the changesets and
+  // the moves of the project.
   useEffect(() => {
-    if (staticMode || !projectPrefix || !enabled) return;
-    const onChangeSet = (event: MessageEvent) => {
-      const parsed = changeSetUpdatedSchema.safeParse(parseData(event));
-      if (!parsed.success) return;
-      refreshOnChangeSetEvent(projectPrefix, parsed.data);
-      for (const listener of changeSetListeners.current) listener(parsed.data);
-    };
-    const onProjectUpdated = () => void refreshOnProjectUpdated(projectPrefix);
-    // In the project, its stream is the one below; in a changeset, the
-    // project's stream is followed for these alone.
-    if (!changeSetId) {
-      lifecycleRef.current = { onChangeSet, onProjectUpdated };
-      return () => {
-        lifecycleRef.current = undefined;
-      };
-    }
+    if (staticMode || !projectPrefix || !changeSetId || !enabled) return;
     let source: EventSource | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
@@ -177,8 +163,12 @@ export function ProjectEventsProvider({
         projectApiPaths(projectPrefix, null).events(),
       );
       source = current;
-      current.addEventListener('changeset.updated', onChangeSet);
-      current.addEventListener('project.updated', onProjectUpdated);
+      current.addEventListener('changeset.updated', (event) =>
+        onChangeSetUpdated(projectPrefix, event),
+      );
+      current.addEventListener('project.updated', () =>
+        onProjectUpdated(projectPrefix),
+      );
       current.addEventListener('error', () => {
         // The browser retries a dropped stream itself, but not one that
         // ended with an error status.
@@ -195,8 +185,9 @@ export function ProjectEventsProvider({
     };
   }, [projectPrefix, changeSetId, enabled, staticMode]);
 
-  // In a changeset, a write by anyone, also by an agent, changes what the
-  // review counts.
+  // In a changeset, a write to its cards by anyone, the user or an agent,
+  // changes what the review counts. This alone reads the summary again
+  // after a card write: the write itself does not.
   useEffect(() => {
     if (!projectPrefix || !changeSetId || !enabled) return;
     let refresh: ReturnType<typeof setTimeout> | undefined;
@@ -318,14 +309,18 @@ export function ProjectEventsProvider({
         if (!parsed.success) return;
         for (const listener of cardListeners.current) listener(parsed.data);
       });
-      current.addEventListener('changeset.updated', (event) => {
-        if (stale()) return;
-        lifecycleRef.current?.onChangeSet(event);
-      });
-      current.addEventListener('project.updated', () => {
-        if (stale()) return;
-        lifecycleRef.current?.onProjectUpdated();
-      });
+      // In the project, its own stream tells the lifecycle of its
+      // changesets and its moves.
+      if (!changeSetId) {
+        current.addEventListener('changeset.updated', (event) => {
+          if (stale()) return;
+          onChangeSetUpdated(projectPrefix, event);
+        });
+        current.addEventListener('project.updated', () => {
+          if (stale()) return;
+          onProjectUpdated(projectPrefix);
+        });
+      }
       current.addEventListener('error', () => {
         if (stale()) return;
         connectionId = undefined;
@@ -388,7 +383,6 @@ export function ProjectEventsProvider({
         disconnected,
         reportPresence,
         subscribeToCardUpdates,
-        subscribeToChangeSetEvents,
       }}
     >
       {children}

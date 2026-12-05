@@ -798,8 +798,9 @@ test.describe('Navigation', () => {
     await page.getByTestId('contentSaveButton').click();
     await dismissSaveToast(page);
 
+    // A link in the content names the scope it is in, here the project.
     await expect(
-      page.locator(`.doc [href="/cards/${cardKey}"]`, {
+      page.locator(`.doc [href="/projects/bat/cards/${cardKey}"]`, {
         hasText: 'Create cards page',
       }),
     ).toBeVisible();

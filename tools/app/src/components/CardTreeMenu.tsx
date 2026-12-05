@@ -31,7 +31,10 @@ export const CardTreeMenu = () => {
         />
         <Menu
           placement="bottom-end"
-          sx={{ zIndex: 'calc(var(--joy-zIndex-modal) + 1)' }}
+          sx={{
+            boxShadow: 'sm',
+            zIndex: 'calc(var(--joy-zIndex-modal) + 1)',
+          }}
         >
           {canStart && (
             <>

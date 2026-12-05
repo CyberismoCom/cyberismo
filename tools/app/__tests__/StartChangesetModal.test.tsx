@@ -22,10 +22,18 @@ const state = vi.hoisted(() => ({ available: true, canEdit: true }));
 const startChangeSet = vi.hoisted(() =>
   vi.fn(async (title: string) => ({ id: 'cs000001', title })),
 );
+// The new changeset has the card the user is on unless a test says not.
+const pathForScope = vi.hoisted(() =>
+  vi.fn(
+    async (_pathname: string, target: { changeSetId?: string }) =>
+      `/projects/TST/changesets/${target.changeSetId}/cards/TST_1`,
+  ),
+);
 
 vi.mock('@/lib/api/changesets', async (importOriginal) => ({
   ...(await importOriginal<typeof ChangeSetsModule>()),
   startChangeSet,
+  pathForScope,
   useChangeSetsAvailable: () => state.available,
 }));
 vi.mock('@/lib/api/projects', () => ({
@@ -51,7 +59,7 @@ function Where() {
 
 function renderAt(path: string, ui: React.ReactNode) {
   const store = configureStore({ reducer: rootReducer });
-  return render(
+  render(
     <Provider store={store}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
@@ -68,12 +76,14 @@ function renderAt(path: string, ui: React.ReactNode) {
       </MemoryRouter>
     </Provider>,
   );
+  return { store };
 }
 
 beforeEach(() => {
   state.available = true;
   state.canEdit = true;
   startChangeSet.mockClear();
+  pathForScope.mockClear();
 });
 
 describe('StartChangesetModal', () => {
@@ -90,9 +100,16 @@ describe('StartChangesetModal', () => {
     expect(
       screen.getByText('The changeset starts from Test project as it is now.'),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: t.changeset.start.confirm }),
-    ).toBeDisabled();
+    const confirm = screen.getByRole('button', {
+      name: t.changeset.start.confirm,
+    });
+    expect(confirm).toBeDisabled();
+    // A title of spaces alone is no title.
+    fireEvent.change(
+      screen.getByRole('textbox', { name: t.changeset.start.titleLabel }),
+      { target: { value: '   ' } },
+    );
+    expect(confirm).toBeDisabled();
   });
 
   it('starts the changeset and goes to the same page in it', async () => {
@@ -119,12 +136,38 @@ describe('StartChangesetModal', () => {
       'TST',
     );
     expect(onClose).toHaveBeenCalled();
+    expect(pathForScope).toHaveBeenCalledWith('/projects/TST/cards/TST_1', {
+      projectPrefix: 'TST',
+      changeSetId: 'cs000001',
+    });
+  });
+
+  it('goes to the cards when the new changeset does not have the card', async () => {
+    pathForScope.mockResolvedValueOnce(
+      '/projects/TST/changesets/cs000001/cards',
+    );
+    renderAt(
+      '/projects/TST/changesets/cs000009/cards/TST_9',
+      <StartChangesetModal open onClose={vi.fn()} />,
+    );
+    fireEvent.change(
+      screen.getByRole('textbox', { name: t.changeset.start.titleLabel }),
+      { target: { value: 'Explain changesets' } },
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: t.changeset.start.confirm }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(
+        /^\/projects\/TST\/changesets\/cs000001\/cards$/,
+      ),
+    );
   });
 
   it('stays open and tells why when the start fails', async () => {
     startChangeSet.mockRejectedValueOnce(new Error('No git'));
     const onClose = vi.fn();
-    renderAt(
+    const { store } = renderAt(
       '/projects/TST/cards/TST_1',
       <StartChangesetModal open onClose={onClose} />,
     );
@@ -135,7 +178,14 @@ describe('StartChangesetModal', () => {
     fireEvent.click(
       screen.getByRole('button', { name: t.changeset.start.confirm }),
     );
-    await waitFor(() => expect(startChangeSet).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(store.getState().notifications.notifications).toContainEqual(
+        expect.objectContaining({
+          type: 'error',
+          message: expect.stringContaining('No git'),
+        }),
+      ),
+    );
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByTestId('where')).toHaveTextContent(
       '/projects/TST/cards/TST_1',

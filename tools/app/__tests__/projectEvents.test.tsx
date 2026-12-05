@@ -4,17 +4,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { Provider } from 'react-redux';
-import { configureStore } from '@reduxjs/toolkit';
-import useSWR, { SWRConfig, mutate } from 'swr';
-import { initConfig } from '@/lib/utils';
+import useSWR, { mutate } from 'swr';
 import { ProjectEventsProvider } from '@/lib/contexts/ProjectEventsProvider';
 import { useCardUpdates } from '@/lib/api/card-updates';
 import { usePresence } from '@/lib/api/presence';
 import { useConnectionStatus } from '@/lib/api/connectionStatus';
 import { useSavedDraft } from '@/lib/hooks/savedDraft';
 import { projectApiPaths } from '@/lib/swr';
-import rootReducer from '@/lib/slices';
+import {
+  FakeEventSource,
+  eventsWrapper,
+  loadConfig as loadConfigWith,
+} from './helpers/events';
 
 const currentUser = vi.hoisted(() => ({
   id: 'me',
@@ -23,42 +24,12 @@ const currentUser = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/api/user', () => ({ useUser: () => ({ user: currentUser }) }));
 
-class FakeEventSource {
-  static instances: FakeEventSource[] = [];
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static readonly CLOSED = 2;
-  listeners = new Map<string, ((event: MessageEvent) => void)[]>();
-  readyState: number = FakeEventSource.OPEN;
-  close = vi.fn(() => {
-    this.readyState = FakeEventSource.CLOSED;
-  });
-  constructor(public url: string) {
-    FakeEventSource.instances.push(this);
-  }
-  addEventListener(type: string, listener: (event: MessageEvent) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-  }
-  emit(type: string, data: unknown = {}) {
-    for (const listener of this.listeners.get(type) ?? []) {
-      listener({ data: JSON.stringify(data) } as MessageEvent);
-    }
-  }
-}
-
 const alice = { userId: 'alice', userName: 'Alice', mode: 'editing' } as const;
 const bob = { userId: 'bob', userName: 'Bob', mode: 'viewing' } as const;
 const fetchMock = vi.fn();
 
-// Loads the app config through the real initConfig, then restores fetchMock.
-async function loadConfig(staticMode: boolean) {
-  vi.stubGlobal(
-    'fetch',
-    async () => new Response(JSON.stringify({ staticMode })),
-  );
-  await initConfig();
-  vi.stubGlobal('fetch', fetchMock);
-}
+const loadConfig = (staticMode: boolean) =>
+  loadConfigWith(staticMode, fetchMock);
 
 beforeEach(async () => {
   FakeEventSource.instances = [];
@@ -76,18 +47,9 @@ afterEach(async () => {
 });
 
 function setup() {
-  const store = configureStore({ reducer: rootReducer });
   let saved = 'Saved';
   const fetcher = vi.fn<(key: string) => Promise<string>>(async () => saved);
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <Provider store={store}>
-      <SWRConfig value={{ fetcher, dedupingInterval: 0 }}>
-        <ProjectEventsProvider projectPrefix="TST">
-          {children}
-        </ProjectEventsProvider>
-      </SWRConfig>
-    </Provider>
-  );
+  const { store, wrapper } = eventsWrapper(fetcher);
   const hook = renderHook(
     ({ card, mode }: { card: string; mode: 'viewing' | 'editing' }) => {
       const presence = usePresence(card, mode);

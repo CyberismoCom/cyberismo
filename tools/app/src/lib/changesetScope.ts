@@ -11,7 +11,8 @@ export interface Scope {
   changeSetId?: string;
 }
 
-const SCOPE_PATH = /^\/projects\/([^/]+)(?:\/changesets\/([^/]+))?/;
+// A query or a fragment can follow the scope in an API path or a link.
+const SCOPE_PATH = /^\/projects\/([^/?#]+)(?:\/changesets\/([^/?#]+))?/;
 
 function decode(part: string): string {
   try {
@@ -21,14 +22,28 @@ function decode(part: string): string {
   }
 }
 
-/** The scope that an app URL is in, or undefined outside every project. */
-export function scopeFromPath(pathname: string): Scope | undefined {
-  const match = pathname.match(SCOPE_PATH);
+/**
+ * Splits a path under `/projects/` into its scope and the rest of the path
+ * after it, such as `/cards/KEY`; undefined for a path outside every
+ * project. The path of an API route works too, without its `/api`.
+ */
+export function splitScopePath(
+  path: string,
+): { scope: Scope; rest: string } | undefined {
+  const match = path.match(SCOPE_PATH);
   if (!match) return undefined;
   return {
-    projectPrefix: decode(match[1]),
-    ...(match[2] && { changeSetId: decode(match[2]) }),
+    scope: {
+      projectPrefix: decode(match[1]),
+      ...(match[2] && { changeSetId: decode(match[2]) }),
+    },
+    rest: path.slice(match[0].length),
   };
+}
+
+/** The scope that an app URL is in, or undefined outside every project. */
+export function scopeFromPath(pathname: string): Scope | undefined {
+  return splitScopePath(pathname)?.scope;
 }
 
 /** The app URL that the pages of a scope are under, without a trailing slash. */
@@ -52,9 +67,24 @@ const CHANGESET_ONLY_SECTIONS = new Set(['review']);
  * `/cards` when the URL names no page of a scope.
  */
 export function pageOfPath(pathname: string): string {
-  const match = pathname.match(SCOPE_PATH);
-  const page = match ? pathname.slice(match[0].length) : '';
+  const page = splitScopePath(pathname)?.rest ?? '';
   return page && page !== '/' ? page : '/cards';
+}
+
+// The sections of the pages of a scope.
+const SCOPE_SECTIONS = new Set(['cards', 'configuration', 'review']);
+
+/**
+ * The URL of a page of the scope under `basePath`, for a page given as the
+ * app's links name it, such as `/cards/KEY`. Any other path is returned as
+ * it is. A link with it names its scope itself, so that a link in a
+ * changeset opened in a new tab or copied stays in the changeset.
+ */
+export function scopedPath(basePath: string, page: string): string {
+  const section = page.split(/[/?#]/)[1];
+  return basePath && page.startsWith('/') && SCOPE_SECTIONS.has(section)
+    ? `${basePath}${page}`
+    : page;
 }
 
 /** The card that a page shows, if it is the page of a card. */

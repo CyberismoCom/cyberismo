@@ -7,6 +7,7 @@ import type { QueryResult } from '@cyberismo/model';
 import { Stack } from '@mui/joy';
 import { BaseTreeComponent } from './BaseTreeComponent';
 import { CardTreeNode } from './tree-nodes';
+import { useScopedPath } from '../lib/hooks/changeset';
 
 type TreeMenuProps = {
   title?: string;
@@ -27,6 +28,7 @@ export const TreeMenu = ({
   openByDefault = false,
   titleRightSlot,
 }: TreeMenuProps) => {
+  const scoped = useScopedPath();
   // react-arborist remounts rows when this ref changes, aborting in-progress drags.
   const handleMove = useCallback(
     (dragIds: string[], parentId: string | null, index: number) => {
@@ -42,7 +44,7 @@ export const TreeMenu = ({
       <BaseTreeComponent
         title={title}
         titleRightSlot={titleRightSlot}
-        linkTo={title ? '/cards' : ''}
+        linkTo={title ? scoped('/cards') : ''}
         data={tree}
         selectedId={selectedCardKey}
         nodeRenderer={CardTreeNode}

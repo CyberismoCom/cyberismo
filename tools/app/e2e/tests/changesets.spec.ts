@@ -69,6 +69,12 @@ test('an edit in a changeset leaves the project as it was', async ({
   await expect(scope).toHaveText(/^Changeset:\s*Explain changesets$/);
   expect(await activeChangeSet(page)).toBe(id);
 
+  // Links name the changeset, so that one opened in a new tab stays in it.
+  await expect(page.locator('.breadcrumbs a').first()).toHaveAttribute(
+    'href',
+    `/projects/${prefix}/changesets/${id}/cards/${cardKey}`,
+  );
+
   // The button that writes says where the edit goes.
   await editPage(page);
   await page.locator('.cm-content').fill(EDIT);
@@ -119,5 +125,33 @@ test('a link to a changeset that does not exist says so', async ({ page }) => {
   );
   await expect(page.getByTestId('changesetScopeButton')).toHaveText(
     t.changeset.scope.project,
+  );
+});
+
+test('a link to a discarded changeset says so', async ({ page }) => {
+  const started = await page.request.post(
+    `/api/projects/${prefix}/changesets`,
+    { data: { title: 'Thrown away', activate: false } },
+  );
+  expect(started.ok()).toBeTruthy();
+  const { id } = (await started.json()) as { id: string };
+  const discarded = await page.request.delete(
+    `/api/projects/${prefix}/changesets/${id}`,
+  );
+  expect(discarded.ok()).toBeTruthy();
+
+  await page.goto(`/projects/${prefix}/changesets/${id}/cards/${cardKey}`);
+  await expect(
+    page.getByRole('heading', {
+      name: t.changeset.unavailable.discardedTitle,
+    }),
+  ).toBeVisible();
+  // No page of the changeset is shown, such as its card tree.
+  await expect(page.locator('[role="tree"]')).toHaveCount(0);
+  await page
+    .getByRole('link', { name: t.changeset.unavailable.backToProject })
+    .click();
+  await expect(page).toHaveURL(
+    new RegExp(`/projects/${prefix}/cards/${cardKey}$`),
   );
 });

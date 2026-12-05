@@ -5,7 +5,7 @@ import { useCallback, useMemo } from 'react';
 import { useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { ActorRef, ChangeList } from '@cyberismo/model';
-import { scopeBasePath, scopeFromPath } from '../changesetScope';
+import { scopeBasePath, scopedPath, scopeFromPath } from '../changesetScope';
 import { formatDay, formatTime } from '../changeReview';
 
 /** The scope of the current route: the project, or one of its changesets. */
@@ -23,6 +23,16 @@ export function useScope(): {
       ? scopeBasePath({ projectPrefix, changeSetId })
       : '',
   };
+}
+
+/**
+ * Makes the URL of a page of the current scope from the page as the app's
+ * links name it, such as `/cards/KEY`. Links with it name the changeset
+ * they are in, so that one opened in a new tab or copied stays in it.
+ */
+export function useScopedPath(): (page: string) => string {
+  const { basePath } = useScope();
+  return useCallback((page: string) => scopedPath(basePath, page), [basePath]);
 }
 
 /**

@@ -3,13 +3,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
-import { Provider } from 'react-redux';
-import { configureStore } from '@reduxjs/toolkit';
-import useSWR, { SWRConfig, mutate } from 'swr';
+import useSWR, { mutate } from 'swr';
 import type { ChangeSetInfo } from '@cyberismo/model';
-import { initConfig } from '@/lib/utils';
-import { ProjectEventsProvider } from '@/lib/contexts/ProjectEventsProvider';
 import {
   activateChangeSet,
   deactivateChangeSet,
@@ -20,34 +15,11 @@ import {
   useChangeSets,
 } from '@/lib/api/changesets';
 import { callApi } from '@/lib/swr';
-import rootReducer from '@/lib/slices';
+import { FakeEventSource, eventsWrapper, loadConfig } from './helpers/events';
 
 vi.mock('@/lib/api/user', () => ({
   useUser: () => ({ user: { id: 'me', name: 'Me', role: 'editor' } }),
 }));
-
-class FakeEventSource {
-  static instances: FakeEventSource[] = [];
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static readonly CLOSED = 2;
-  listeners = new Map<string, ((event: MessageEvent) => void)[]>();
-  readyState: number = FakeEventSource.OPEN;
-  close = vi.fn(() => {
-    this.readyState = FakeEventSource.CLOSED;
-  });
-  constructor(public url: string) {
-    FakeEventSource.instances.push(this);
-  }
-  addEventListener(type: string, listener: (event: MessageEvent) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-  }
-  emit(type: string, data: unknown = {}) {
-    for (const listener of this.listeners.get(type) ?? []) {
-      listener({ data: JSON.stringify(data) } as MessageEvent);
-    }
-  }
-}
 
 const PROJECT = '/api/projects/TST';
 const CHANGESET = `${PROJECT}/changesets/cs000001`;
@@ -70,13 +42,8 @@ const info = (overrides: Partial<ChangeSetInfo> = {}): ChangeSetInfo => ({
 
 beforeEach(async () => {
   FakeEventSource.instances = [];
-  vi.stubGlobal(
-    'fetch',
-    async () => new Response(JSON.stringify({ staticMode: false })),
-  );
-  await initConfig();
   fetchMock.mockReset().mockResolvedValue(new Response(null, { status: 204 }));
-  vi.stubGlobal('fetch', fetchMock);
+  await loadConfig(false, fetchMock);
   vi.stubGlobal('EventSource', FakeEventSource);
   window.history.replaceState(null, '', '/projects/TST/cards/TST_1');
 });
@@ -89,20 +56,15 @@ afterEach(async () => {
 });
 
 /** Renders `hook` with the events of the scope, counting each key read. */
-function setup<T>(hook: () => T, changeSetId?: string) {
-  const store = configureStore({ reducer: rootReducer });
+function setup<T>(hook: () => T, changeSetId?: string, enabled = true) {
   const fetcher = vi.fn(async (key: string) =>
     key === CHANGESET ? info() : `${key} read`,
   );
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <Provider store={store}>
-      <SWRConfig value={{ fetcher, dedupingInterval: 0 }}>
-        <ProjectEventsProvider projectPrefix="TST" changeSetId={changeSetId}>
-          {children}
-        </ProjectEventsProvider>
-      </SWRConfig>
-    </Provider>
-  );
+  const { wrapper } = eventsWrapper(fetcher, {
+    projectPrefix: 'TST',
+    changeSetId,
+    enabled,
+  });
   const rendered = renderHook(hook, { wrapper });
   const reads = (key: string) =>
     fetcher.mock.calls.filter(([read]) => read === key).length;
@@ -233,6 +195,53 @@ describe('changeset events', () => {
     );
     await waitFor(() => expect(reads(`${CHANGESET}/changes`)).toBe(2));
   });
+
+  it('reads the project again after a merge, and not the changeset', async () => {
+    const { reads } = setup(() => {
+      useSWR(`${CHANGESET}/cards/TST_1`);
+      useSWR(`${PROJECT}/cards/TST_1`);
+    });
+    await waitFor(() => expect(reads(`${PROJECT}/cards/TST_1`)).toBe(1));
+
+    act(() =>
+      streamOf(`${PROJECT}/events`).emit('changeset.updated', {
+        id: 'cs000001',
+        action: 'merged',
+        at: '2026-12-05T10:00:00.000Z',
+      }),
+    );
+    await waitFor(() => expect(reads(`${PROJECT}/cards/TST_1`)).toBe(2));
+    expect(reads(`${CHANGESET}/cards/TST_1`)).toBe(1);
+  });
+
+  it('opens the project stream again after it ends with an error', () => {
+    vi.useFakeTimers();
+    try {
+      window.history.replaceState(
+        null,
+        '',
+        '/projects/TST/changesets/cs000001/cards/TST_1',
+      );
+      setup(() => null, 'cs000001');
+      const project = streamOf(`${PROJECT}/events`);
+      project.readyState = FakeEventSource.CLOSED;
+      act(() => project.emit('error'));
+      expect(project.close).toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(
+        FakeEventSource.instances.filter(
+          (source) => source.url === `${PROJECT}/events`,
+        ),
+      ).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('opens no stream for a changeset that is not known to be open', () => {
+    setup(() => null, 'cs000001', false);
+    expect(FakeEventSource.instances).toHaveLength(0);
+  });
 });
 
 describe('changeset API', () => {
@@ -274,16 +283,24 @@ describe('changeset API', () => {
     await waitFor(() => expect(reads(`${CHANGESET}/changes`)).toBe(1));
 
     await act(() =>
-      callApi(`${CHANGESET}/cards/TST_1`, 'PATCH', { content: 'New' }),
+      callApi(`${CHANGESET}/resources/base%2FcardTypes%2Fpage`, 'PUT', {}),
     );
     await waitFor(() => expect(reads(`${CHANGESET}/changes`)).toBe(2));
     expect(reads(`${PROJECT}/cards/TST_1`)).toBe(1);
   });
 
-  it('lists the changesets of the project', async () => {
-    const { rendered, reads } = setup(() => useChangeSets().data);
-    await waitFor(() => expect(reads(`${PROJECT}/changesets`)).toBe(1));
-    expect(rendered.result.current).toBe(`${PROJECT}/changesets read`);
+  // The stream tells the writes to cards, also the user's own; presence is
+  // not a change.
+  it('leaves card writes and presence to the event stream', async () => {
+    const { reads } = setup(() => useChangeList('cs000001'));
+    await waitFor(() => expect(reads(`${CHANGESET}/changes`)).toBe(1));
+
+    await act(() =>
+      callApi(`${CHANGESET}/cards/TST_1`, 'PATCH', { content: 'New' }),
+    );
+    await act(() => callApi(`${CHANGESET}/events/presence`, 'PUT', {}));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(reads(`${CHANGESET}/changes`)).toBe(1);
   });
 });
 

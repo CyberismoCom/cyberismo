@@ -7,10 +7,12 @@ import {
   pageOfPath,
   pathInScope,
   scopeBasePath,
+  scopedPath,
   scopeFromPath,
 } from '@/lib/changesetScope';
 import {
   changeSetApiPaths,
+  changeSetOfKey,
   isChangeSetListKey,
   isChangeSetSummaryKey,
   projectApiPaths,
@@ -163,5 +165,52 @@ describe('API paths in a changeset', () => {
       ),
     ).toBe(true);
     expect(isChangeSetListKey(one, 'dec')).toBe(false);
+  });
+});
+
+describe('scopedPath', () => {
+  const base = '/projects/dec/changesets/ab12cd34';
+
+  it('puts a page of the app under its scope', () => {
+    expect(scopedPath(base, '/cards/dec_1')).toBe(`${base}/cards/dec_1`);
+    expect(scopedPath(base, '/configuration?modules=x')).toBe(
+      `${base}/configuration?modules=x`,
+    );
+  });
+
+  it('leaves other paths, and every path outside a scope, as they are', () => {
+    expect(scopedPath(base, '/projects/dec/cards/dec_1')).toBe(
+      '/projects/dec/cards/dec_1',
+    );
+    expect(scopedPath(base, '/api/projects/dec/tree')).toBe(
+      '/api/projects/dec/tree',
+    );
+    expect(scopedPath(base, 'cards/dec_1')).toBe('cards/dec_1');
+    expect(scopedPath('', '/cards/dec_1')).toBe('/cards/dec_1');
+  });
+});
+
+describe('changeSetOfKey', () => {
+  it('reads the changeset of a key and the rest after its id', () => {
+    expect(
+      changeSetOfKey('/api/projects/dec/changesets/ab12cd34/merge-check'),
+    ).toEqual({ projectPrefix: 'dec', id: 'ab12cd34', rest: 'merge-check' });
+    expect(changeSetOfKey('/api/projects/dec/changesets/ab12cd34')).toEqual({
+      projectPrefix: 'dec',
+      id: 'ab12cd34',
+      rest: '',
+    });
+  });
+
+  it('is undefined for the list, the active one and other keys', () => {
+    expect(changeSetOfKey('/api/projects/dec/changesets')).toBeUndefined();
+    expect(
+      changeSetOfKey('/api/projects/dec/changesets?includeClosed=true'),
+    ).toBeUndefined();
+    expect(
+      changeSetOfKey('/api/projects/dec/changesets/active'),
+    ).toBeUndefined();
+    expect(changeSetOfKey('/api/projects/dec/cards/dec_1')).toBeUndefined();
+    expect(changeSetOfKey(['/api/projects/dec/changesets/x'])).toBeUndefined();
   });
 });

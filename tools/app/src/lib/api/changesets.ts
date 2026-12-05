@@ -12,12 +12,12 @@ import type {
   MergeResult,
   RevertPlan,
   StopChoice,
-  UpdateProgress,
   UpdateResult,
 } from '@cyberismo/model';
 import {
   callApi,
   changeSetApiPaths,
+  changeSetOfKey,
   isChangeSetListKey,
   isConflict,
   loadError,
@@ -30,23 +30,14 @@ import {
   cardKeyOfPage,
   pageOfPath,
   pathInScope,
-  scopeApiBase,
   scopeBasePath,
+  splitScopePath,
   type Scope,
 } from '../changesetScope';
+import type { ChangeSetEvent } from '../contexts/ProjectEventsContext';
 
 /** Answers to the questions of an update or a revert, by question id. */
 export type StopDecisions = Record<string, StopChoice>;
-
-/** A changeset lifecycle event as the event stream tells it. */
-export interface ChangeSetEvent {
-  id: string;
-  action: ChangeSetLifecycleAction;
-  at: string;
-  progress?: UpdateProgress;
-  userId?: string;
-  userName?: string;
-}
 
 // Changesets are not in a static export.
 const keyOf = (key: string | null) => (getConfig().staticMode ? null : key);
@@ -95,8 +86,8 @@ export const useChangeSets = (
  * that is known.
  */
 export function useChangeSetsAvailable(projectPrefix?: string): boolean {
-  const { data } = useChangeSets(undefined, projectPrefix);
-  return !getConfig().staticMode && data !== undefined;
+  // In a static export the list is not read, so it stays undefined.
+  return useChangeSets(undefined, projectPrefix).data !== undefined;
 }
 
 /** One changeset, open or closed; null `id` reads nothing. */
@@ -196,6 +187,18 @@ function revalidateList(projectPrefix?: string) {
   return mutate((key) => isChangeSetListKey(key, prefix));
 }
 
+// After the user's active changeset changed: which one it is, and each
+// changeset that says whether it is the active one.
+function revalidateActive(projectPrefix?: string) {
+  const prefix = prefixOf(projectPrefix);
+  return mutate((key) => {
+    if (isChangeSetListKey(key, prefix)) return true;
+    if (key === changeSetApiPaths(prefix).active()) return true;
+    const of = changeSetOfKey(key);
+    return of?.projectPrefix === prefix && of.rest === '';
+  });
+}
+
 /**
  * Starts a changeset from the project as it is now.
  * @param activate Also make it the user's active changeset, which agents
@@ -219,18 +222,14 @@ export async function startChangeSet(
 
 /** Makes the changeset the user's active one, which agents follow. */
 export async function activateChangeSet(id: string, projectPrefix?: string) {
-  const paths = changeSetApiPaths(projectPrefix);
-  await callApi(paths.active(), 'PUT', { id });
-  void mutate(paths.active());
-  void revalidateList(projectPrefix);
+  await callApi(changeSetApiPaths(projectPrefix).active(), 'PUT', { id });
+  void revalidateActive(projectPrefix);
 }
 
 /** The user works in the project again: agents follow the project. */
 export async function deactivateChangeSet(projectPrefix?: string) {
-  const paths = changeSetApiPaths(projectPrefix);
-  await callApi(paths.active(), 'DELETE');
-  void mutate(paths.active());
-  void revalidateList(projectPrefix);
+  await callApi(changeSetApiPaths(projectPrefix).active(), 'DELETE');
+  void revalidateActive(projectPrefix);
 }
 
 /**
@@ -331,28 +330,25 @@ export async function discardChangeSet(id: string, projectPrefix?: string) {
  * the project routes served in it.
  */
 export function revalidateWorkspace(projectPrefix: string, id: string) {
-  const one = changeSetApiPaths(projectPrefix).one(id);
-  return mutate(
-    (key) =>
-      typeof key === 'string' &&
-      (key === one ||
-        key.startsWith(`${one}/`) ||
-        isChangeSetListKey(key, projectPrefix)),
-  );
+  return mutate((key) => {
+    if (isChangeSetListKey(key, projectPrefix)) return true;
+    const of = changeSetOfKey(key);
+    return of?.projectPrefix === projectPrefix && of.id === id;
+  });
 }
 
 /** Reads again the project's own cached data, none of its changesets'. */
 function revalidateProject(projectPrefix: string) {
-  const root = scopeApiBase({ projectPrefix });
-  const changeSets = changeSetApiPaths(projectPrefix).list();
-  return mutate(
-    (key) =>
-      typeof key === 'string' &&
-      key.startsWith(`${root}/`) &&
-      key !== changeSets &&
-      !key.startsWith(`${changeSets}/`) &&
-      !key.startsWith(`${changeSets}?`),
-  );
+  return mutate((key) => {
+    if (typeof key !== 'string' || !key.startsWith('/api/')) return false;
+    const split = splitScopePath(key.slice('/api'.length));
+    return (
+      split?.scope.projectPrefix === projectPrefix &&
+      // The changesets and the active one are the project's changesets.
+      split.scope.changeSetId === undefined &&
+      !isChangeSetListKey(key, projectPrefix)
+    );
+  });
 }
 
 // Actions after which what a changeset holds is different.
@@ -402,23 +398,17 @@ export function refreshOnChangeSetEvent(
  * changesets may be behind it now, and what a merge would meet changes.
  */
 export function refreshOnProjectUpdated(projectPrefix: string) {
-  const paths = changeSetApiPaths(projectPrefix);
-  const root = paths.list();
   return mutate((key) => {
-    if (typeof key !== 'string') return false;
     if (isChangeSetListKey(key, projectPrefix)) return true;
-    const id = key.startsWith(`${root}/`)
-      ? decodeURIComponent(key.slice(root.length + 1).split(/[/?]/)[0])
-      : undefined;
+    const of = changeSetOfKey(key);
     // The change list and the card diffs say which cards changed state in
     // the project, as it is now.
     return (
-      id !== undefined &&
-      id !== 'active' &&
-      (key === paths.one(id) ||
-        key === paths.mergeCheck(id) ||
-        key === paths.changes(id) ||
-        key.startsWith(`${paths.changes(id)}/`))
+      of?.projectPrefix === projectPrefix &&
+      (of.rest === '' ||
+        of.rest === 'merge-check' ||
+        of.rest === 'changes' ||
+        of.rest.startsWith('changes/'))
     );
   });
 }

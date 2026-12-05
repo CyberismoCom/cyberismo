@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useEffect, useState } from 'react';
 import { Button, Stack, Typography } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams } from 'react-router';
 import type { ChangeSetInfo } from '@cyberismo/model';
 import { ApiCallError } from '@/lib/swr';
+import { pathForScope } from '@/lib/api/changesets';
 import { pathInScope } from '@/lib/changesetScope';
 
 /**
@@ -22,6 +24,19 @@ export function ChangeSetUnavailable({
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const { projectPrefix } = useParams();
+  // The same page in the project, or its cards when the page is of a card
+  // that only the changeset had.
+  const [back, setBack] = useState<{ from: string; to: string }>();
+  useEffect(() => {
+    if (!projectPrefix) return;
+    let live = true;
+    void pathForScope(pathname, { projectPrefix }).then((to) => {
+      if (live) setBack({ from: pathname, to });
+    });
+    return () => {
+      live = false;
+    };
+  }, [pathname, projectPrefix]);
 
   const [title, description] =
     changeSet?.status === 'merged'
@@ -66,7 +81,11 @@ export function ChangeSetUnavailable({
         <Button
           size="sm"
           component={Link}
-          to={pathInScope(pathname, { projectPrefix })}
+          to={
+            back?.from === pathname
+              ? back.to
+              : pathInScope(pathname, { projectPrefix })
+          }
         >
           {t('changeset.unavailable.backToProject')}
         </Button>

@@ -4,6 +4,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import type { ReactNode } from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import t from '@/locales/en/translation.json';
 
 // The Playwright suite picks templates with `.locator('.templateCard')` in six
 // places, and those tests cannot run in this environment. This pins the class
@@ -55,5 +58,37 @@ describe('NewCardModal template picker', () => {
 
     expect(screen.getByText('Pages')).toBeInTheDocument();
     expect(screen.getByText('Records')).toBeInTheDocument();
+  });
+});
+
+describe('NewCardModal create button', () => {
+  const inScope =
+    (path: string) =>
+    ({ children }: { children: ReactNode }) => (
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route
+            path="/projects/:projectPrefix/changesets/:changeSetId/*"
+            element={children}
+          />
+          <Route path="/projects/:projectPrefix/*" element={children} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+  it('says where the new card goes', () => {
+    const { unmount } = render(
+      <NewCardModal open onClose={vi.fn()} cardKey="base_1" />,
+      { wrapper: inScope('/projects/base/cards/base_1') },
+    );
+    expect(screen.getByRole('button', { name: t.create })).toBeInTheDocument();
+    unmount();
+
+    render(<NewCardModal open onClose={vi.fn()} cardKey="base_1" />, {
+      wrapper: inScope('/projects/base/changesets/cs000001/cards/base_1'),
+    });
+    expect(
+      screen.getByRole('button', { name: t.changeset.write.create }),
+    ).toBeInTheDocument();
   });
 });

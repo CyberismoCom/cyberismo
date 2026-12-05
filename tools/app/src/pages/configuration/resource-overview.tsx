@@ -19,6 +19,7 @@ import {
   ResourceOverviewCard,
 } from '@/components/resource-overview';
 import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useScopedPath } from '@/lib/hooks/changeset';
 
 function identifier(name: string) {
   const parts = name.split('/');
@@ -66,6 +67,7 @@ function ResourceOverviewContent({
 }) {
   const { t } = useTranslation();
   const { openCreateResourceModal } = useAppModals();
+  const scoped = useScopedPath();
   const isAdmin = useHasMinRole(UserRole.Admin);
   const [expandedModules, setExpandedModules] = useState<
     Record<string, boolean>
@@ -153,7 +155,7 @@ function ResourceOverviewContent({
                     key={r.key}
                     title={r.title}
                     description={r.description}
-                    to={r.to}
+                    to={scoped(r.to)}
                   />
                 ))}
                 {resources.length === 0 && !(isProject && isAdmin) && (

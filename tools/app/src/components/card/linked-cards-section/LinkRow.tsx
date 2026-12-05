@@ -6,6 +6,7 @@ import { Link as RouterLink } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import LockOutlined from '@mui/icons-material/LockOutlined';
 import type { CalculationLink } from '@cyberismo/model';
+import { useScopedPath } from '@/lib/hooks/changeset';
 
 type LinkRowProps = {
   link: CalculationLink;
@@ -20,6 +21,7 @@ export function LinkRow({
   exported = true,
 }: LinkRowProps) {
   const { t } = useTranslation();
+  const scoped = useScopedPath();
   const keyText = (
     <Typography
       data-cy="cardLink"
@@ -87,7 +89,7 @@ export function LinkRow({
           ) : !exported ? (
             keyText
           ) : (
-            <RouterLink data-cy="cardLink" to={`/cards/${link.key}`}>
+            <RouterLink data-cy="cardLink" to={scoped(`/cards/${link.key}`)}>
               <Link
                 component="span"
                 fontSize="xs"

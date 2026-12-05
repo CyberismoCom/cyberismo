@@ -10,11 +10,11 @@ import {
 } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom';
+import { MemoryRouter, Route, Routes } from 'react-router';
 
 const dispatch = vi.fn();
 const runAction = vi.fn();
 let canEdit = true;
-let prefix: string | null = 'p';
 
 // useCardMutations, with its 'action' loading state kept in the component.
 vi.mock('@/lib/api', async () => {
@@ -58,7 +58,6 @@ vi.mock('@/lib/auth', () => ({
 }));
 vi.mock('@/lib/hooks', () => ({
   useAppDispatch: () => dispatch,
-  useAppSelector: () => prefix,
 }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -77,13 +76,22 @@ const PROGRAMS = ['transition(p_1, "Approve").', 'a.'];
 
 const renderButton = (preview = false) =>
   render(
-    <Action
-      buttonLabel="Approve"
-      cardKey="p_1"
-      programs={PROGRAMS}
-      macroKey="p_1"
-      preview={preview}
-    />,
+    <MemoryRouter initialEntries={['/projects/p/cards/p_1']}>
+      <Routes>
+        <Route
+          path="/projects/:projectPrefix/*"
+          element={
+            <Action
+              buttonLabel="Approve"
+              cardKey="p_1"
+              programs={PROGRAMS}
+              macroKey="p_1"
+              preview={preview}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
   );
 const button = () => screen.getByRole('button', { name: 'Approve' });
 // The notifications dispatched, without the other actions.
@@ -100,7 +108,6 @@ const notifications = () =>
 
 beforeEach(() => {
   canEdit = true;
-  prefix = 'p';
   dispatch.mockReset();
   runAction.mockReset();
 });

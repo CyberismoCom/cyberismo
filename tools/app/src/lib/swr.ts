@@ -8,7 +8,13 @@ import { getConfig } from './utils';
 import { store } from './store';
 import { setSessionExpired } from './slices/session';
 import { addNotification, removeNotification } from './slices/notifications';
-import { scopeApiBase, scopeFromPath, type Scope } from './changesetScope';
+import { ERROR_CODES, type ErrorCode } from '@cyberismo/model';
+import {
+  scopeApiBase,
+  scopeFromPath,
+  splitScopePath,
+  type Scope,
+} from './changesetScope';
 
 /**
  * Resolves the scope to read and write in. The project prefix comes from
@@ -170,6 +176,30 @@ export function changeSetApiPaths(projectPrefix?: string) {
   };
 }
 
+/**
+ * The changeset that an API path or cache key is below, with the rest of
+ * the path after its id, without the leading slash, such as
+ * `merge-check` or `cards/KEY`. Undefined for any other key, and for the
+ * user's active changeset, which is not one changeset.
+ */
+export function changeSetOfKey(
+  key: unknown,
+): { projectPrefix: string; id: string; rest: string } | undefined {
+  if (typeof key !== 'string' || !key.startsWith('/api/')) return undefined;
+  const split = splitScopePath(key.slice('/api'.length));
+  const id = split?.scope.changeSetId;
+  if (!split || !id || id === 'active') return undefined;
+  return {
+    projectPrefix: split.scope.projectPrefix,
+    id,
+    rest: split.rest.replace(/^\//, ''),
+  };
+}
+
+// The first part of the rest of a changeset's key: '' for the changeset
+// itself.
+const sectionOf = (rest: string) => rest.split(/[/?]/)[0];
+
 // The paths below a changeset's id that manage it; every other path below
 // it is a project route served in the changeset.
 const CHANGESET_ROUTES = new Set([
@@ -191,11 +221,10 @@ export function isChangeSetSummaryKey(
   projectPrefix: string,
   id: string,
 ): boolean {
-  if (typeof key !== 'string') return false;
-  const one = changeSetApiPaths(projectPrefix).one(id);
-  if (key === one) return true;
-  if (!key.startsWith(`${one}/`)) return false;
-  return CHANGESET_ROUTES.has(key.slice(one.length + 1).split(/[/?]/)[0]);
+  const of = changeSetOfKey(key);
+  if (!of || of.projectPrefix !== projectPrefix || of.id !== id) return false;
+  const section = sectionOf(of.rest);
+  return section === '' || CHANGESET_ROUTES.has(section);
 }
 
 /** Whether `key` is a cache key of the list of a project's changesets. */
@@ -220,15 +249,16 @@ export function revalidateChangeSetSummary(projectPrefix: string, id: string) {
   );
 }
 
+// Writes below a changeset that its summary does not follow here: the
+// events of its stream, and its cards, whose changes the stream tells.
+const NOT_FOLLOWED_WRITES = new Set(['events', 'cards']);
+
 // A write that a changeset's mount or one of its routes answered changed
 // what the changeset holds, or its review: its summary is read again.
 function afterWrite(url: string) {
-  const match = url.match(/^\/api\/projects\/([^/]+)\/changesets\/([^/?]+)/);
-  if (!match || match[2] === 'active') return;
-  void revalidateChangeSetSummary(
-    decodeURIComponent(match[1]),
-    decodeURIComponent(match[2]),
-  );
+  const of = changeSetOfKey(url);
+  if (!of || NOT_FOLLOWED_WRITES.has(sectionOf(of.rest))) return;
+  void revalidateChangeSetSummary(of.projectPrefix, of.id);
 }
 
 export class ApiCallError extends Error {
@@ -243,7 +273,7 @@ export class ApiCallError extends Error {
     public response: Response,
     reason?: string,
     public details?: Record<string, unknown>,
-    public code?: string,
+    public code?: ErrorCode,
   ) {
     super(
       reason ?? `Api call failed: ${response.status} ${response.statusText}`,
@@ -296,7 +326,10 @@ export async function createApiCallError(
   const text = await response.text();
   try {
     const json = JSON.parse(text);
-    return new ApiCallError(response, json.error, json.details, json.code);
+    const code = (ERROR_CODES as readonly unknown[]).includes(json.code)
+      ? (json.code as ErrorCode)
+      : undefined;
+    return new ApiCallError(response, json.error, json.details, code);
   } catch {
     return new ApiCallError(response, text);
   }

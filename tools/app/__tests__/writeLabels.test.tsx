@@ -1,37 +1,12 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, renderHook, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { useWriteLabel, type WriteLabel } from '@/lib/hooks/changeset';
-import { CountBadge } from '@/components/CountBadge';
 import t from '@/locales/en/translation.json';
-
-vi.mock('@/lib/api', () => ({
-  useTemplates: () => ({
-    templates: [
-      {
-        name: 'base/templates/page',
-        displayName: 'Page',
-        category: 'Pages',
-        description: 'An empty page',
-      },
-    ],
-  }),
-  useCard: () => ({
-    createCard: vi.fn(),
-    card: null,
-    isUpdating: () => false,
-  }),
-}));
-vi.mock('@/lib/hooks', () => ({
-  useAppDispatch: () => vi.fn(),
-  useAppRouter: () => ({ push: vi.fn() }),
-}));
-
-const { NewCardModal } = await import('@/components/modals/NewCardModal');
 
 const inScope =
   (path: string) =>
@@ -91,37 +66,5 @@ describe('useWriteLabel', () => {
     window.history.replaceState(null, '', CHANGESET);
     const { result } = renderHook(() => useWriteLabel()('save'));
     expect(result.current).toBe('Save to changeset');
-  });
-});
-
-describe('write labels in dialogs', () => {
-  it('says where the new card goes', () => {
-    const { unmount } = render(
-      <NewCardModal open onClose={vi.fn()} cardKey="TST_1" />,
-      { wrapper: inScope(PROJECT) },
-    );
-    expect(screen.getByRole('button', { name: t.create })).toBeInTheDocument();
-    unmount();
-
-    render(<NewCardModal open onClose={vi.fn()} cardKey="TST_1" />, {
-      wrapper: inScope(CHANGESET),
-    });
-    expect(
-      screen.getByRole('button', { name: 'Create in changeset' }),
-    ).toBeInTheDocument();
-  });
-});
-
-describe('CountBadge', () => {
-  it('is a circle up to two digits and a pill from three', () => {
-    const { container, rerender } = render(<CountBadge count={42} />);
-    const badge = () => container.firstElementChild as HTMLElement;
-    expect(badge()).toHaveTextContent('42');
-    expect(getComputedStyle(badge()).borderRadius).toBe('50%');
-
-    rerender(<CountBadge count={302} />);
-    expect(badge()).toHaveTextContent('302');
-    expect(getComputedStyle(badge()).borderRadius).not.toBe('50%');
-    expect(getComputedStyle(badge()).width).toBe('auto');
   });
 });

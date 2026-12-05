@@ -4,9 +4,11 @@
 import { Stack, Button, Typography } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
+import { useScopedPath } from '@/lib/hooks/changeset';
 
 export default function NotFoundPage() {
   const { t } = useTranslation();
+  const scoped = useScopedPath();
 
   return (
     <Stack
@@ -20,7 +22,7 @@ export default function NotFoundPage() {
       <Typography level="title-lg" sx={{ textAlign: 'center' }}>
         {t('notFound.description')}
       </Typography>
-      <Button size="sm" component={Link} to="/cards" sx={{ mt: 2 }}>
+      <Button size="sm" component={Link} to={scoped('/cards')} sx={{ mt: 2 }}>
         {t('notFound.goHome')}
       </Button>
       <img

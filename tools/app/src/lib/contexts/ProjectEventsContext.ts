@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { createContext } from 'react';
-import type { ChangeSetEvent } from '../api/changesets';
+import type { ChangeSetLifecycleEvent } from '@cyberismo/model';
 
 export interface PresenceEntry {
   userId: string;
@@ -22,6 +22,18 @@ export interface CardUpdatedEvent {
   agentName?: string;
 }
 
+/**
+ * A lifecycle event of a changeset as the event stream tells it: who did it
+ * only to those who may see identities.
+ */
+export type ChangeSetEvent = Omit<
+  ChangeSetLifecycleEvent,
+  'project' | 'actor'
+> & {
+  userId?: string;
+  userName?: string;
+};
+
 export const ProjectEventsContext = createContext<{
   presence: Record<string, PresenceEntry[]>;
   disconnected: boolean;
@@ -32,14 +44,9 @@ export const ProjectEventsContext = createContext<{
   subscribeToCardUpdates: (
     listener: (event: CardUpdatedEvent) => void,
   ) => () => void;
-  /** Lifecycle events of the project's changesets. */
-  subscribeToChangeSetEvents: (
-    listener: (event: ChangeSetEvent) => void,
-  ) => () => void;
 }>({
   presence: {},
   disconnected: false,
   reportPresence: () => () => {},
   subscribeToCardUpdates: () => () => {},
-  subscribeToChangeSetEvents: () => () => {},
 });

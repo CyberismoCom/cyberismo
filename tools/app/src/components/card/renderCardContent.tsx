@@ -10,7 +10,6 @@ import CheckBoxOutlineBlank from '@mui/icons-material/CheckBoxOutlineBlank';
 import createDOMPurify from 'dompurify';
 import parseReact, { attributesToProps, domToReact } from 'html-react-parser';
 import type { DOMNode } from 'html-react-parser';
-import { Link } from 'react-router';
 
 import { PART_REFERENCE, type RenderedParts } from '@cyberismo/model';
 
@@ -20,6 +19,7 @@ import Mermaid from '@/components/macros/Mermaid';
 import SvgWrapper from '@/components/SvgWrapper';
 import { PART_ID_ATTRIBUTE } from '@/lib/constants';
 import { appRoutePath } from '@/lib/utils';
+import { ScopedLink } from '@/components/ScopedLink';
 
 const contentPurify = createDOMPurify(window);
 contentPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -142,7 +142,9 @@ export function renderCardHtml(html: string, options: RenderCardHtmlOptions) {
       const routePath = href ? appRoutePath(href) : null;
       if (routePath) {
         return (
-          <Link to={routePath}>{domToReact(node.children as DOMNode[])}</Link>
+          <ScopedLink to={routePath}>
+            {domToReact(node.children as DOMNode[])}
+          </ScopedLink>
         );
       }
     }

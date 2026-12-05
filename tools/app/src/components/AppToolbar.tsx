@@ -25,6 +25,7 @@ import {
   useConfigTemplateCreationContext,
 } from '@/lib/hooks';
 import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useScopedPath } from '@/lib/hooks/changeset';
 import type { ResourceName } from '@/lib/constants';
 import { RESOURCES } from '@/lib/constants';
 import { ThemeModeToggle } from './ThemeModeToggle';
@@ -119,6 +120,7 @@ export function CreateButton({
 }
 
 export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
+  const scoped = useScopedPath();
   const { t } = useTranslation();
   const inCards = useIsInCards();
   const canEdit = useHasMinRole(UserRole.Editor);
@@ -158,7 +160,7 @@ export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
         </IconButton>
       )}
       <Box marginLeft={2} height="19px">
-        <Link to="/cards">
+        <Link to={scoped('/cards')}>
           <img
             src="/images/cyberismo.png"
             alt="Cyberismo"

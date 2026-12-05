@@ -22,8 +22,8 @@ import { useLocation, useNavigate } from 'react-router';
 import { useAppDispatch } from '@/lib/hooks/redux';
 import { addNotification } from '@/lib/slices/notifications';
 import { useAvailableProjects } from '@/lib/api/projects';
-import { startChangeSet } from '@/lib/api/changesets';
-import { pathInScope, scopeFromPath } from '@/lib/changesetScope';
+import { pathForScope, startChangeSet } from '@/lib/api/changesets';
+import { scopeFromPath } from '@/lib/changesetScope';
 
 export interface StartChangesetModalProps {
   open: boolean;
@@ -63,14 +63,16 @@ export function StartChangesetModal({
     if (!projectPrefix || !title.trim() || starting) return;
     setStarting(true);
     try {
-      // A changeset starts with what the project has, so the page the
-      // user is on is there too.
       const changeSet = await startChangeSet(title.trim(), true, projectPrefix);
+      // A changeset starts with what the project has: a card that the user
+      // made in another changeset is not there.
+      const path = await pathForScope(pathname, {
+        projectPrefix,
+        changeSetId: changeSet.id,
+      });
       setTitle('');
       onClose();
-      navigate(
-        pathInScope(pathname, { projectPrefix, changeSetId: changeSet.id }),
-      );
+      navigate(path);
     } catch (error) {
       dispatch(
         addNotification({

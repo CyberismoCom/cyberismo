@@ -102,7 +102,7 @@ function renderAt(path: string) {
       <Where />
     </>
   );
-  return render(
+  render(
     <Provider store={store}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
@@ -115,6 +115,7 @@ function renderAt(path: string) {
       </MemoryRouter>
     </Provider>,
   );
+  return { store };
 }
 
 beforeEach(() => {
@@ -126,6 +127,7 @@ beforeEach(() => {
     changeSet('cs000003', 'Someone else', {
       owner: { kind: 'user', id: 'other', name: 'Other' },
     }),
+    changeSet('cs000004', 'Merged one', { status: 'merged' }),
   ];
   state.changes = changes(3, 1);
   vi.clearAllMocks();
@@ -178,6 +180,26 @@ describe('ChangesetScopeButton in the project', () => {
       ),
     );
     expect(api.activateChangeSet).toHaveBeenCalledWith('cs000002', 'TST');
+  });
+
+  it('still switches, and tells why, when the active changeset is not set', async () => {
+    api.activateChangeSet.mockRejectedValueOnce(new Error('Server down'));
+    const { store } = renderAt('/projects/TST/cards/TST_1');
+    fireEvent.click(screen.getByTestId('changesetScopeButton'));
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: /Update the ISMS module page/ }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(
+        '/projects/TST/changesets/cs000002/cards/TST_1',
+      ),
+    );
+    expect(store.getState().notifications.notifications).toContainEqual(
+      expect.objectContaining({
+        type: 'error',
+        message: expect.stringContaining('Server down'),
+      }),
+    );
   });
 
   it('switches without setting the active changeset for a reader', async () => {
@@ -269,6 +291,20 @@ describe('ChangesetScopeButton in a changeset', () => {
       ),
     );
     expect(api.deactivateChangeSet).toHaveBeenCalledWith('TST');
+  });
+
+  it('leaves the active changeset as it is when leaving another one', async () => {
+    renderAt('/projects/TST/changesets/cs000002/cards/TST_1');
+    fireEvent.click(screen.getByTestId('changesetScopeButton'));
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: t.changeset.menu.backToProject }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(
+        /^\/projects\/TST\/cards\/TST_1$/,
+      ),
+    );
+    expect(api.deactivateChangeSet).not.toHaveBeenCalled();
   });
 
   it('shows the project for a changeset that is closed', () => {

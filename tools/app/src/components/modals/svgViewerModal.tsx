@@ -13,6 +13,7 @@ import { Modal, Box, Stack, IconButton, Typography } from '@mui/joy';
 import { Add, Remove, Autorenew, Close } from '@mui/icons-material';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import { useScopedPath } from '@/lib/hooks/changeset';
 
 export interface SvgViewerModalProps {
   open: boolean;
@@ -258,6 +259,7 @@ const SvgViewerModal: React.FC<SvgViewerModalProps> = ({
   onClose,
   padding = 32,
 }) => {
+  const scoped = useScopedPath();
   useBackButtonModal(open, onClose);
   const { t } = useTranslation();
 
@@ -543,7 +545,7 @@ const SvgViewerModal: React.FC<SvgViewerModalProps> = ({
           }}
         >
           <Box sx={{ marginLeft: 2, height: '19px' }}>
-            <Link to="/cards">
+            <Link to={scoped('/cards')}>
               <img
                 src="/images/cyberismo.png"
                 alt="Cyberismo"

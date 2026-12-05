@@ -6,6 +6,7 @@ import { Breadcrumbs, Link, styled } from '@mui/joy';
 import { Link as RouterLink } from 'react-router';
 import HomeIcon from '@mui/icons-material/Home';
 import { findPathTo } from '../lib/utils';
+import { useScopedPath } from '../lib/hooks/changeset';
 import type { QueryResult } from '@cyberismo/model';
 
 type ProjectBreadcrumbsProps = {
@@ -23,6 +24,7 @@ export const ProjectBreadcrumbs: React.FC<ProjectBreadcrumbsProps> = ({
   cardKey,
   tree,
 }) => {
+  const scoped = useScopedPath();
   if (tree == null) return <div></div>;
 
   const pathComponents = findPathTo(cardKey, tree);
@@ -34,7 +36,7 @@ export const ProjectBreadcrumbs: React.FC<ProjectBreadcrumbsProps> = ({
         <Link
           key={node.key}
           component={RouterLink}
-          to={`/cards/${node.key}`}
+          to={scoped(`/cards/${node.key}`)}
           style={{
             textDecorationColor: 'grey',
             color: 'grey',
