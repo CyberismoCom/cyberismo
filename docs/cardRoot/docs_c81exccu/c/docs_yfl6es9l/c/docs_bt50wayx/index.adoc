@@ -93,6 +93,19 @@ The MCP server exposes the following tools, grouped by category.
 | `run_logic_program` | Execute a custom Clingo/ASP logic program | `query`
 |===
 
+== Changesets
+
+[cols="1,3,2", options="header"]
+|===
+| Tool | Description | Required parameters
+| `start_changeset` | Start a changeset in a project and make it the active changeset of the user | `title`
+| `get_changeset` | Show the active changeset of the user, or one changeset by its `id`, and what it changes, card by card | —
+|===
+
+A changeset keeps changes apart from the project until the user merges it. When the user has an active changeset in a project, every tool, resource, and prompt of that project reads and writes the changeset, not the project. The user, the app, and the AI assistants of the user share the active changeset. The user reviews, merges, and discards changesets with the `cyberismo changeset` command, as described in {{#xref}}"cardKey":"docs_3"{{/xref}}.
+
+A connector always works in the project itself, so `start_changeset` refuses it. A project that is not in a git repository, or a server with changesets turned off, has no changesets, and both tools refuse such a project.
+
 == Skills
 
 [cols="1,3,2", options="header"]

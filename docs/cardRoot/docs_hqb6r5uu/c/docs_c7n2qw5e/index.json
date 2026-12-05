@@ -1,0 +1,11 @@
+{
+    "title": "Configuring changesets",
+    "cardType": "base/cardTypes/page",
+    "workflowState": "Ready",
+    "rank": "0|c",
+    "lastUpdated": "2026-12-05T00:00:00.000Z",
+    "lastTransitioned": "2026-12-05T00:00:00.000Z",
+    "base/fieldTypes/owner": null,
+    "base/fieldTypes/informationClassification": "public",
+    "links": []
+}

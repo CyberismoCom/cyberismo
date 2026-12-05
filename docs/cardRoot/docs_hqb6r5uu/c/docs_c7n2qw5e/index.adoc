@@ -1,0 +1,81 @@
+A changeset keeps changes apart from a project until a user merges them. For how to work in a changeset, see {{#xref}}"cardKey":"docs_3"{{/xref}}. This page tells how to set up changesets on the computer or server that runs Cyberismo.
+
+Changesets need a project in a git repository that has at least one commit, and git version 2.36 or newer.
+
+== Environment variables
+
+The following environment variables set how changesets work. The Cyberismo app (`cyberismo app`), the stdio MCP server (`cyberismo mcp`), the `cyberismo changeset` command, and the backend server read them when they start. An empty value counts as unset.
+
+[cols="2,4,2", options="header"]
+|===
+| Variable | What it sets | Default
+
+| `CYBERISMO_CHANGESETS_DIR`
+| The folder for the working copies of the changesets. A relative path is taken from the folder where Cyberismo starts.
+| Depends on the platform. See <<changeset-folder>>.
+
+| `CYBERISMO_CHANGESETS_MAX_OPEN`
+| How many changesets the server keeps open at the same time. The value must be a positive integer. See <<open-changesets>>.
+| `3`
+
+| `CYBERISMO_CHANGESETS_AUTOPUSH`
+| If `true`, Cyberismo pushes the branch of a changeset to the remote after each change in the changeset. This happens only when Cyberismo also pushes the changes of the project, that is, with the `--autopush` option or the `CYBERISMO_AUTOPUSH` variable. The value must be `true` or `false`. See <<autopush>>.
+| `false`
+|===
+
+If `CYBERISMO_CHANGESETS_MAX_OPEN` or `CYBERISMO_CHANGESETS_AUTOPUSH` has another value, Cyberismo does not start, and the error message names the variable.
+
+[[changeset-folder]]
+== Changeset folder
+
+Each changeset has a working copy of its project: a git worktree on the branch `cyberismo/changesets/<id>`. The working copies are in the changeset folder. By default, the changeset folder is:
+
+[cols="1,3", options="header"]
+|===
+| Where Cyberismo runs | Default changeset folder
+
+| Linux and macOS
+| `$XDG_STATE_HOME/cyberismo/changesets`, or `~/.local/state/cyberismo/changesets` if `XDG_STATE_HOME` is not set
+
+| Windows
+| `%LOCALAPPDATA%\cyberismo\changesets`, or `AppData\Local\cyberismo\changesets` in the home folder of the user if `LOCALAPPDATA` is not set
+
+| The Cyberismo container image
+| `/var/lib/cyberismo/changesets`. The image sets `CYBERISMO_CHANGESETS_DIR` to this folder, and any user can write to it.
+|===
+
+To use another folder, set `CYBERISMO_CHANGESETS_DIR`. Cyberismo creates the folder when the first changeset starts. The folder must meet these rules:
+
+* It must be outside the folder of the projects and outside the git repository of each project.
+* It must not be inside a `.git`, `node_modules`, or `modules` folder.
+* The user that runs Cyberismo must be able to create it and write to it.
+
+If the folder is inside the git repository of a project, changesets cannot be used in that project. If the folder breaks another rule, changesets cannot be used in any project, and Cyberismo tells why in its log or error output.
+
+The changeset folder needs no backup. Cyberismo commits each change in a changeset to the branch of the changeset at once, so the working copies hold no work of their own. If a working copy is missing, Cyberismo checks it out again from its branch the next time the changeset is used. Edits that a user makes by hand in a working copy are not part of the changeset.
+
+Keep the changeset folder on a disk, not on a file system in memory such as `tmpfs`. Each working copy is a full copy of the files of its project. In memory, the copies use the memory that the server needs, and Cyberismo must check them out again after each restart.
+
+=== Containers
+
+In a container, the changeset folder is in the file system of the container. When the container is removed, the working copies are removed with it, and Cyberismo checks them out again when the changesets are next used. Nothing is lost, because the branches and records of the changesets are in the git repository of the project.
+
+To keep the working copies when you update the container, or to run the container with a read-only root file system, mount a disk-backed volume at `/var/lib/cyberismo/changesets`.
+
+[[open-changesets]]
+== Open changesets and memory
+
+Each open changeset has its own copy of the project in the memory of the server. One open changeset takes about 76 MB for a project with 5,000 cards, and about 260 MB for a project with 20,000 cards. This is in addition to the memory that the project itself takes.
+
+`CYBERISMO_CHANGESETS_MAX_OPEN` limits how many changesets one server keeps open, for all its projects together. When more changesets are open than the limit allows, the server closes the changeset that was used longest ago, as soon as nothing uses it. A changeset that is in use stays open, also beyond the limit. The server also closes a changeset that nothing has used for 15 minutes. A closed changeset opens again when it is next used, and nothing in it is lost.
+
+On a server with little memory, or with large projects, set a lower limit. A lower limit makes the server open changesets more often, which makes the first request to a changeset slower.
+
+[[autopush]]
+== Changesets and the remote repository
+
+Cyberismo keeps the records of the changesets, with the steps that it recorded for each change, in the `.git` folder of the repository of the project, under `.git/cyberismo`. It keeps the archived changesets under the git refs `refs/cyberismo/changesets/`. Git does not push these, and autopush does not push them either.
+
+With `CYBERISMO_CHANGESETS_AUTOPUSH` set to `true`, the remote gets only the branch `cyberismo/changesets/<id>` of each changeset, with its commits. When an update rewrites the branch, Cyberismo pushes it again with `--force-with-lease`. Another clone of the repository can read the commits of the branch, but it cannot update, review, or merge the changeset. When a changeset is merged, the project gets its commits, and autopush pushes them as it pushes any change of the project.
+
+To keep the changesets that are not merged yet, back up the `.git` folder of the repository, as for any work in a git repository that is not pushed.
