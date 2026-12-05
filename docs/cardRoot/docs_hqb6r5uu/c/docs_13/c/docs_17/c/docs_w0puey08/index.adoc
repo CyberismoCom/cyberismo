@@ -56,3 +56,5 @@ For the same convenience that the alias gives on Linux and macOS, add a function
 Afterward, you can run the application from any directory:
 
   > cyberismo --help
+
+Each command runs in a new container. If you use changesets, the working copies of the changesets are removed with the container, and Cyberismo checks them out again for the next command. To keep them between commands, see {{#xref}}"cardKey":"docs_c7n2qw5e"{{/xref}}.

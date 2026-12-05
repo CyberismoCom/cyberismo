@@ -62,6 +62,8 @@ In a container, the changeset folder is in the file system of the container. Whe
 
 To keep the working copies when you update the container, or to run the container with a read-only root file system, mount a disk-backed volume at `/var/lib/cyberismo/changesets`.
 
+The `cyberismo` alias and the PowerShell function on the Docker and Podman installation pages start a new container for each command and remove it when the command ends. With them, Cyberismo checks out the working copies again each time that a command uses a changeset, which makes these commands slower in a large project. To keep the working copies between the commands, add a mount of a folder on the host to the alias or the function. For example, on Linux and macOS, add `-v $HOME/cyberismo-changesets:/var/lib/cyberismo/changesets:Z` before the name of the image. Make the folder before you run the command, so that it belongs to your user, and keep it outside the folder of the project.
+
 [[open-changesets]]
 == Open changesets and memory
 
