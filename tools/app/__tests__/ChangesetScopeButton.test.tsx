@@ -3,6 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  act,
   configure,
   fireEvent,
   render,
@@ -15,6 +16,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import type { ChangeList, ChangeSetInfo } from '@cyberismo/model';
 import type * as ChangeSetsModule from '@/lib/api/changesets';
 import rootReducer from '@/lib/slices';
+import { updateHidden, updateRunning } from '@/lib/slices/changesetUpdate';
 import t from '@/locales/en/translation.json';
 
 configure({ testIdAttribute: 'data-cy' });
@@ -22,6 +24,8 @@ configure({ testIdAttribute: 'data-cy' });
 const state = vi.hoisted(() => ({
   available: true,
   canEdit: true,
+  // An update of the changeset makes an editor a reader of it.
+  updating: false,
   changeSets: [] as unknown[],
   changes: undefined as unknown,
 }));
@@ -61,7 +65,8 @@ vi.mock('@/lib/api/user', () => ({
 }));
 vi.mock('@/lib/auth', () => ({
   UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => state.canEdit,
+  useHasMinRole: (_role: number, options?: { ignoreUpdating?: boolean }) =>
+    state.canEdit && (!state.updating || !!options?.ignoreUpdating),
 }));
 
 const { ChangesetScopeButton, ChangesetReviewLink } =
@@ -121,6 +126,7 @@ function renderAt(path: string) {
 beforeEach(() => {
   state.available = true;
   state.canEdit = true;
+  state.updating = false;
   state.changeSets = [
     changeSet('cs000001', 'Explain changesets in the docs', { active: true }),
     changeSet('cs000002', 'Update the ISMS module page'),
@@ -316,5 +322,70 @@ describe('ChangesetScopeButton in a changeset', () => {
       t.changeset.scope.project,
     );
     expect(screen.queryByTestId('changesetReviewLink')).toBeNull();
+  });
+});
+
+describe('ChangesetScopeButton while the changeset updates', () => {
+  beforeEach(() => {
+    state.updating = true;
+    state.changeSets = [
+      changeSet('cs000001', 'Explain changesets in the docs', {
+        active: true,
+        updating: true,
+        progress: { step: 33, steps: 120 },
+      }),
+    ];
+    state.changes = undefined;
+  });
+
+  it('shows the progress of the update', () => {
+    renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
+    const button = screen.getByTestId('changesetScopeButton');
+    expect(button).toHaveTextContent('Changeset:Updating, change 34 of 120');
+    expect(button).toHaveAccessibleName(
+      'Changeset: Explain changesets in the docs. Updating, change 34 of 120',
+    );
+  });
+
+  it('opens the hidden dialog of the update again', () => {
+    const { store } = renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
+    act(() => {
+      store.dispatch(
+        updateRunning({ projectPrefix: 'TST', changeSetId: 'cs000001' }),
+      );
+      store.dispatch(updateHidden());
+    });
+    const button = screen.getByTestId('changesetScopeButton');
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    fireEvent.click(button);
+    expect(store.getState().changesetUpdate.session?.hidden).toBe(false);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('says in its menu why the changeset is read-only', () => {
+    renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
+    const button = screen.getByTestId('changesetScopeButton');
+    expect(button).toHaveAttribute('aria-haspopup', 'menu');
+    fireEvent.click(button);
+    expect(screen.getByRole('menu')).toHaveTextContent(
+      t.changeset.update.readOnly,
+    );
+  });
+
+  it('clears the active changeset when the user goes back to the project', async () => {
+    renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
+    fireEvent.click(screen.getByTestId('changesetScopeButton'));
+    expect(
+      screen.getByRole('menuitem', { name: t.changeset.menu.start }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('menuitem', { name: t.changeset.menu.backToProject }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(
+        /^\/projects\/TST\/cards\/TST_1$/,
+      ),
+    );
+    expect(api.deactivateChangeSet).toHaveBeenCalledWith('TST');
   });
 });
