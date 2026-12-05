@@ -22,7 +22,7 @@
  * | `POST /:id/update` `{ decisions? }`                | editor | Updates it with the project: an UpdateResult; a stop is 200 too |
  * | `POST /:id/update/cancel`                          | editor | Cancels an update that stopped, forgetting its answers (204) |
  * | `POST /:id/drop-unrecorded`                        | editor | Drops the changes not made through Cyberismo (204) |
- * | `DELETE /:id/recovered-edits`                      | editor | Drops the edits a recovery after a crash saved, its `recoveredEdits` (204) |
+ * | `DELETE /:id/recovered-edits`                      | editor | Drops the edits saved when an update or revert stopped, its `recoveredEdits` (204) |
  * | `POST /:id/merge`                                  | editor | Merges it into the project as the user: a MergeResult |
  * | `GET /:id/merge-check`                             | reader | What a merge would meet now, without merging: a MergeCheck |
  * | `GET /:id/changes`                                 | reader | What it changes: a ChangeList |

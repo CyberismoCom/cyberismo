@@ -401,7 +401,7 @@ describe('the other changeset output', () => {
         }),
       ),
     ).toBe(
-      '  abcd1234  Work  (merged, 1 of 3 reviewed, behind the project, updating, has changes not made through Cyberismo, edits saved after a crash under refs/cyberismo/changesets/abcd1234/recovered)',
+      '  abcd1234  Work  (merged, 1 of 3 reviewed, behind the project, updating, has changes not made through Cyberismo, edits saved under refs/cyberismo/changesets/abcd1234/recovered when an update or revert stopped)',
     );
   });
 

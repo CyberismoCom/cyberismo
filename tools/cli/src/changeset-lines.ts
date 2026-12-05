@@ -291,7 +291,7 @@ export function changeSetLine(info: ChangeSetInfo): string {
     info.updating ? 'updating' : '',
     info.unrecordedEdits ? 'has changes not made through Cyberismo' : '',
     info.recoveredEdits
-      ? `edits saved after a crash under ${info.recoveredEdits.ref}`
+      ? `edits saved under ${info.recoveredEdits.ref} when an update or revert stopped`
       : '',
   ].filter(Boolean);
   return `${info.active ? '*' : ' '} ${info.id}  ${info.title}  (${notes.join(', ')})`;

@@ -328,11 +328,11 @@ export function registerChangeSet(program: Command) {
   changeSetCmd
     .command('drop-recovered')
     .description(
-      'Drop the edits that were saved from the folder of a changeset after a crash. "list" shows the ref that keeps them; read them with git first if you need them',
+      'Drop the edits that were saved from the folder of a changeset when an update or revert stopped. "list" shows the ref that keeps them; read them with git first if you need them',
     )
     .argument('<id>', 'Changeset id')
     .action(async (id: string, options: ChangeSetCommandOptions) => {
       await run(options, ({ changeSets }) => changeSets.dropRecoveredEdits(id));
-      printResult(`Dropped the edits saved after a crash of changeset ${id}`);
+      printResult(`Dropped the saved edits of changeset ${id}`);
     });
 }

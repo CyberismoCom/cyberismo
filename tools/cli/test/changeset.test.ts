@@ -214,7 +214,7 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
     'dropRecoveredEdits',
     [ID],
     undefined,
-    `Dropped the edits saved after a crash of changeset ${ID}`,
+    `Dropped the saved edits of changeset ${ID}`,
   ],
 ];
 
