@@ -42,6 +42,20 @@ The card toolbar shows the current workflow state as a coloured dropdown button.
 
 Click the *"New Card"* button in the application bar or press *C* to open the card creation dialog. Templates are displayed as visual cards organised by category. Select a template and click *Create*. The new card is created as a child of the currently selected card.
 
+== Working in a changeset
+
+A changeset keeps your edits apart from the project until you merge them. For what a project needs to have changesets, and for the changeset commands of the command line, see {{#xref}}"cardKey":"docs_3"{{/xref}}.
+
+To start a changeset, select *Start a changeset…* in the project menu above the navigation tree, or in the menu of the scope button in the application bar. Give the changeset a title and click *Start changeset*. The app opens the same page in the changeset. Your AI agents also work in it.
+
+The scope button, after the logo in the application bar, shows where your edits go. *Project* means that your edits go straight to the project. *Changeset:* and a title mean that your edits go to that changeset. In a changeset, every edit that you make in the app goes to the changeset, also the edits that the buttons of macros make. The buttons that save say so, for example *Save to changeset*. The menu of the scope button lists your open changesets, so that you can switch between them. To work in the project again, select *Back to the project*. A link that you copy in a changeset opens the same changeset.
+
+To review the changes, click *Review* in the application bar. The review page lists the changed configuration and cards. Select a card to see how it changed, and mark it as reviewed. If the card changes again, the mark lapses. To undo the changes that the changeset made to a card, click *Undo changes*.
+
+When the project changes after the changeset started, click *Update from the project* on the review page. The update makes the changes of the changeset again on the project as it is now. While the update runs, the changeset is read-only. If the project changed something that a change of the changeset also changes, the update stops and shows why. Depending on the reason, you can apply your change, skip it, or cancel the update. When you cancel, the changeset stays as it was before the update.
+
+To bring the changes into the project, click *Merge* on the review page. Each change keeps its own author and time in the project history. Merge is not available when the project changed after the last update, or when the changeset adds validation errors or makes a logic program fail. The review page tells why, and what to do. Cards that are not reviewed do not stop a merge. To close a changeset without changing the project, click *Discard*. You cannot undo a discard in the app.
+
 == Keyboard shortcuts
 
 [cols="1,2"]

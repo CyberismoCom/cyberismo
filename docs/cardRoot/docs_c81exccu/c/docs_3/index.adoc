@@ -124,6 +124,8 @@ Run the `cyberismo changeset` commands in the project directory, not in the fold
 
 To list the changesets of the project, use `cyberismo changeset list`. To work in another changeset, use `cyberismo changeset use <id>`. To work in the project again, use `cyberismo changeset use main`.
 
+You can also start, review, update, merge, and discard changesets in the app, as described in {{#xref}}"cardKey":"docs_4"{{/xref}}.
+
 === Reviewing the changes
 
 To see what a changeset changes, card by card, enter:
