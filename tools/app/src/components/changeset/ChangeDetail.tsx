@@ -3,7 +3,6 @@
 
 import type { ReactNode, Ref } from 'react';
 import {
-  Alert,
   Box,
   Button,
   CircularProgress,
@@ -26,17 +25,14 @@ import type {
   LinkRef,
 } from '@cyberismo/model';
 import { changeSetApiPaths } from '@/lib/swr';
-import {
-  formatDay,
-  formatTime,
-  lineCounts,
-  noticeText,
-} from '@/lib/changeReview';
-import { useActorName } from '@/lib/hooks/changeset';
+import { lineCounts, noticeText } from '@/lib/changeReview';
+import { useDateFormat } from '@/lib/hooks/changeset';
 import { ChangeHistory } from './ChangeHistory';
 import { ContentDiff } from './ContentDiff';
 import { DIFF_COLOURS } from './diffColours';
+import { DiffSign } from './DiffSign';
 import { FieldDiffTable, type FieldDiffRow } from './FieldDiffTable';
+import { ReviewAlert } from './ReviewAlert';
 
 // Attachments that the browser shows as images.
 const IMAGE = /\.(png|jpe?g|gif|svg|webp|bmp|avif)$/i;
@@ -77,32 +73,27 @@ function Section({
   );
 }
 
-/** A line of a list of additions and removals, with its sign in a column. */
+/** An item of a list of additions and removals, with its sign in a column. */
 function DiffItem({
   kind,
   children,
 }: {
-  kind: 'added' | 'removed' | 'same';
+  kind: 'added' | 'removed' | 'changed';
   children: ReactNode;
 }) {
-  const { t } = useTranslation();
-  const colours = DIFF_COLOURS[kind];
   return (
     <Stack
       direction="row"
       alignItems="flex-start"
       gap={0.5}
-      sx={{ bgcolor: colours.bg, px: 1, py: 0.5, borderRadius: 'sm' }}
+      sx={{
+        bgcolor: DIFF_COLOURS[kind].bg,
+        px: 1,
+        py: 0.5,
+        borderRadius: 'sm',
+      }}
     >
-      <Box
-        component="span"
-        aria-label={t(
-          `changeset.reviewPage.detail.${kind === 'same' ? 'changed' : kind}`,
-        )}
-        sx={{ width: 16, flex: 'none', color: colours.sign, fontWeight: 'lg' }}
-      >
-        {kind === 'added' ? '+' : kind === 'removed' ? '−' : '~'}
-      </Box>
+      <DiffSign kind={kind} />
       <Box sx={{ flex: 1, minWidth: 0 }}>{children}</Box>
     </Stack>
   );
@@ -165,16 +156,12 @@ export function CardChangeDetail({
   onToggleReviewed: () => void;
   onUndo: () => void;
 }) {
-  const { t, i18n } = useTranslation();
-  const actorName = useActorName();
+  const { t } = useTranslation();
+  const { parts: at } = useDateFormat();
   // What is shown is the change that the backend sent with the diff, so
   // that a mark is set on what the user saw.
   const shown = diff?.change ?? change;
   const reviewed = shown.review === 'reviewed';
-  const at = (iso: string) => ({
-    date: formatDay(iso, i18n.language),
-    time: formatTime(iso, i18n.language),
-  });
 
   const lapse =
     shown.review === 'changed-after-review' && diff
@@ -241,7 +228,7 @@ export function CardChangeDetail({
               <Typography
                 level="body-sm"
                 fontFamily="code"
-                fontWeight="sm"
+                fontWeight="normal"
                 textColor="text.tertiary"
                 letterSpacing={0}
               >
@@ -294,59 +281,53 @@ export function CardChangeDetail({
         </Stack>
 
         {shown.review === 'changed-after-review' && (
-          <Alert
-            role="status"
-            variant="soft"
+          <ReviewAlert
             color="warning"
-            startDecorator={<HistoryIcon />}
-            data-cy="changedAfterReview"
-            sx={{ alignItems: 'flex-start', color: 'warning.plainColor' }}
+            icon={<HistoryIcon />}
+            title={t('changeset.reviewPage.detail.changedAfterReview')}
+            cy="changedAfterReview"
           >
-            <div>
-              <b>{t('changeset.reviewPage.detail.changedAfterReview')}</b>{' '}
-              {lapse?.lapse.cause === 'update'
+            {lapse?.lapse.cause === 'update'
+              ? t(
+                  'changeset.reviewPage.detail.lapsedByUpdate',
+                  at(lapse.lapse.at),
+                )
+              : lapse?.lapse.cause === 'revert'
                 ? t(
-                    'changeset.reviewPage.detail.lapsedByUpdate',
+                    'changeset.reviewPage.detail.lapsedByRevert',
                     at(lapse.lapse.at),
                   )
-                : lapse?.lapse.cause === 'revert'
-                  ? t(
-                      'changeset.reviewPage.detail.lapsedByRevert',
-                      at(lapse.lapse.at),
-                    )
+                : lapse?.op?.actor.agent
+                  ? t('changeset.reviewPage.detail.lapsedByAgent', {
+                      agent: lapse.op.actor.agent.name,
+                      person: lapse.op.actor.name,
+                      summary: lapse.op.summary,
+                      ...at(lapse.op.at),
+                    })
                   : lapse?.op
-                    ? t('changeset.reviewPage.detail.lapsedByChange', {
-                        name: actorName(lapse.op.actor),
+                    ? t('changeset.reviewPage.detail.lapsedByPerson', {
+                        name: lapse.op.actor.name,
                         summary: lapse.op.summary,
                         ...at(lapse.op.at),
                       })
                     : t('changeset.reviewPage.detail.reviewAgain')}
-            </div>
-          </Alert>
+          </ReviewAlert>
         )}
         {shown.stateChangedInProject && (
-          <Alert
-            role="status"
-            variant="soft"
+          <ReviewAlert
             color="primary"
-            startDecorator={<AltRouteIcon />}
-            data-cy="stateChangedInProject"
-            sx={{ alignItems: 'flex-start' }}
+            icon={<AltRouteIcon />}
+            title={t('changeset.reviewPage.detail.stateChanged')}
+            cy="stateChangedInProject"
           >
-            <div>
-              <b>{t('changeset.reviewPage.detail.stateChanged')}</b>{' '}
-              {t('changeset.reviewPage.detail.stateChangedBody')}
-            </div>
-          </Alert>
+            {t('changeset.reviewPage.detail.stateChangedBody')}
+          </ReviewAlert>
         )}
         {shown.notices.map((notice) => (
-          <Alert
+          <ReviewAlert
             key={`${notice.kind}-${notice.opId}`}
-            role="status"
-            variant="soft"
             color="neutral"
-            startDecorator={<InfoOutlinedIcon />}
-            sx={{ alignItems: 'flex-start' }}
+            icon={<InfoOutlinedIcon />}
           >
             {noticeText(
               t,
@@ -354,7 +335,7 @@ export function CardChangeDetail({
               ops.find((op) => op.op === notice.opId),
               titleOf,
             )}
-          </Alert>
+          </ReviewAlert>
         ))}
 
         {!diff ? (
@@ -437,7 +418,7 @@ export function CardChangeDetail({
                   {attachments.map((attachment) => {
                     const kind =
                       attachment.before && attachment.after
-                        ? 'same'
+                        ? 'changed'
                         : attachment.after
                           ? 'added'
                           : 'removed';

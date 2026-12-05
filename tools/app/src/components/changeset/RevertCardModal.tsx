@@ -6,16 +6,16 @@ import { CircularProgress, List, ListItem, Stack, Typography } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
 import type { OpSummary, StopQuestion } from '@cyberismo/model';
 import { revertCard, useRevertPlan } from '@/lib/api/changesets';
-import { ApiCallError } from '@/lib/swr';
+import { isConflict } from '@/lib/swr';
 import { useAppDispatch } from '@/lib/hooks/redux';
-import { useActorName } from '@/lib/hooks/changeset';
+import { useActorName, useDateFormat } from '@/lib/hooks/changeset';
 import { addNotification } from '@/lib/slices/notifications';
-import { formatDay, formatTime } from '@/lib/changeReview';
 import { GenericConfirmModal } from '../modals/GenericConfirmModal';
 
 function Changes({ ops }: { ops: OpSummary[] }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const actorName = useActorName();
+  const { parts } = useDateFormat();
   return (
     <List size="sm" marker="disc" sx={{ '--ListItem-paddingY': 0 }}>
       {ops.map((op) => (
@@ -24,8 +24,7 @@ function Changes({ ops }: { ops: OpSummary[] }) {
             {t('changeset.reviewPage.revert.change', {
               summary: op.summary,
               name: actorName(op.actor),
-              date: formatDay(op.at, i18n.language),
-              time: formatTime(op.at, i18n.language),
+              ...parts(op.at),
             })}
           </Typography>
         </ListItem>
@@ -102,15 +101,16 @@ export function RevertCardModal({
         close();
       }
     } catch (error) {
-      if (
-        error instanceof ApiCallError &&
-        error.response.status === 409 &&
-        error.code === 'conflict'
-      ) {
+      if (isConflict(error)) {
         // The changeset changed after the plan: show the plan as it is now.
         setQuestions(undefined);
         void plan.mutate();
-        fail(t('changeset.reviewPage.revert.stale'));
+        dispatch(
+          addNotification({
+            message: t('changeset.reviewPage.revert.stale'),
+            type: 'warning',
+          }),
+        );
       } else {
         fail(
           t('changeset.reviewPage.revert.failed', {

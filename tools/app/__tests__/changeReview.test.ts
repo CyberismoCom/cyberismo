@@ -2,13 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
-import type {
-  ActorRef,
-  CardChange,
-  ChangeList,
-  ContentLine,
-  OpSummary,
-} from '@cyberismo/model';
+import type { ActorRef, ChangeList, ContentLine } from '@cyberismo/model';
 import {
   REVIEW_FILTERS,
   authorsOf,
@@ -24,41 +18,10 @@ import {
   nextToReview,
   reviewSections,
 } from '@/lib/changeReview';
+import { ann, card, op } from './helpers/changes';
 
-const ann: ActorRef = { kind: 'user', id: 'ann', name: 'Ann Example' };
 const agent: ActorRef = { ...ann, agent: { name: 'Claude Code' } };
 const bob: ActorRef = { kind: 'user', id: 'bob', name: 'Bob Example' };
-
-const op = (id: string, actor: ActorRef = ann): OpSummary => ({
-  op: id,
-  step: `s-${id}`,
-  commit: 'c',
-  kind: 'cards.edit',
-  summary: `Change ${id}`,
-  actor,
-  at: '2026-12-03T14:02:00.000Z',
-});
-
-function card(key: string, overrides: Partial<CardChange> = {}): CardChange {
-  return {
-    key,
-    kind: 'modified',
-    title: `Card ${key}`,
-    path: `cardRoot/${key}`,
-    fields: [],
-    contentChanged: true,
-    reordered: false,
-    links: { added: [], removed: [] },
-    attachments: { added: [], removed: [], changed: [] },
-    ops: [op(`${key}-1`)],
-    fingerprint: `f-${key}`,
-    reviewed: false,
-    review: 'not-reviewed',
-    stateChangedInProject: false,
-    notices: [],
-    ...overrides,
-  };
-}
 
 const cards = [
   card('a', { review: 'reviewed', reviewed: true }),

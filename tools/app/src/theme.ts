@@ -56,6 +56,15 @@ const theme = extendTheme({
         }),
       },
     },
+    JoyAlert: {
+      styleOverrides: {
+        // Joy shrinks buttons in an alert to the alert's nested radius (3px).
+        root: ({ theme }) => ({
+          '--Button-radius': theme.vars.radius.sm,
+          '--IconButton-radius': theme.vars.radius.sm,
+        }),
+      },
+    },
   },
 });
 

@@ -38,7 +38,9 @@ import { UserRole, useHasMinRole } from '@/lib/auth';
 import { useAppDispatch } from '@/lib/hooks/redux';
 import { useActorName, useScope } from '@/lib/hooks/changeset';
 import { addNotification } from '@/lib/slices/notifications';
+import { formatDay } from '@/lib/changeReview';
 import { CountBadge } from './CountBadge';
+import { Eyebrow } from './Eyebrow';
 import { StartChangesetModal } from './modals/StartChangesetModal';
 
 // The scope button sits on the app bar, which is dark in both themes. Joy
@@ -69,31 +71,6 @@ function useChangesSummary() {
     }
     return t('changeset.menu.noChanges');
   };
-}
-
-function formatDay(iso: string, language: string): string {
-  const date = new Date(iso);
-  return new Intl.DateTimeFormat(language, {
-    day: 'numeric',
-    month: 'short',
-    ...(date.getFullYear() !== new Date().getFullYear() && {
-      year: 'numeric',
-    }),
-  }).format(date);
-}
-
-function Eyebrow({ children }: { children: React.ReactNode }) {
-  return (
-    <Typography
-      level="body-xs"
-      textTransform="uppercase"
-      fontWeight="md"
-      textColor="text.tertiary"
-      component="div"
-    >
-      {children}
-    </Typography>
-  );
 }
 
 /**

@@ -6,7 +6,6 @@ import {
   useImperativeHandle,
   useRef,
   type KeyboardEvent,
-  type ReactNode,
   type Ref,
 } from 'react';
 import {
@@ -43,7 +42,9 @@ import {
   type ReviewItem,
 } from '@/lib/changeReview';
 import { useActorName } from '@/lib/hooks/changeset';
+import { Eyebrow } from '../Eyebrow';
 import { ActorMark } from './ActorMark';
+import { StatusIcon } from './StatusIcon';
 
 /** What the review page can ask of the change list. */
 export interface ChangeListHandle {
@@ -59,7 +60,9 @@ export interface ChangeListQuery {
   author: string | null;
 }
 
-// A list this long gets its filters; a short one is read at a glance.
+// A list this long gets its filters; a short one is read at a glance. The
+// cut-off is provisional: the design shows a list of three changes without
+// filters and one of three hundred with them, and no rule between.
 const FILTERS_FROM = 10;
 
 const KIND_ICONS: Record<CardChange['kind'], typeof EditIcon> = {
@@ -71,50 +74,30 @@ const KIND_ICONS: Record<CardChange['kind'], typeof EditIcon> = {
 
 const LIST_KEYS = new Set<string>(['ArrowUp', 'ArrowDown', 'Home', 'End']);
 
-function Eyebrow({ children }: { children: ReactNode }) {
-  return (
-    <Typography
-      level="body-xs"
-      textTransform="uppercase"
-      fontWeight="md"
-      textColor="text.tertiary"
-      // The eyebrows of the app are spaced out a little, as the design draws.
-      letterSpacing="0.02em"
-      component="div"
-    >
-      {children}
-    </Typography>
-  );
-}
-
 /** The marks of a card's review, and whether the project changed its state. */
 export function ReviewMarks({ change }: { change: CardChange }) {
   const { t } = useTranslation();
-  const icon = { fontSize: 16, flexShrink: 0 };
   return (
     <>
       {change.stateChangedInProject && (
-        <AltRouteIcon
-          role="img"
-          aria-hidden={false}
-          aria-label={t('changeset.reviewPage.mark.stateChangedInProject')}
-          sx={{ ...icon, color: 'primary.plainColor' }}
+        <StatusIcon
+          icon={AltRouteIcon}
+          color="primary.plainColor"
+          label={t('changeset.reviewPage.mark.stateChangedInProject')}
         />
       )}
       {change.review === 'reviewed' && (
-        <CheckCircleOutlineIcon
-          role="img"
-          aria-hidden={false}
-          aria-label={t('changeset.reviewPage.mark.reviewed')}
-          sx={{ ...icon, color: 'success.plainColor' }}
+        <StatusIcon
+          icon={CheckCircleOutlineIcon}
+          color="success.plainColor"
+          label={t('changeset.reviewPage.mark.reviewed')}
         />
       )}
       {change.review === 'changed-after-review' && (
-        <HistoryIcon
-          role="img"
-          aria-hidden={false}
-          aria-label={t('changeset.reviewPage.mark.changedAfterReview')}
-          sx={{ ...icon, color: 'warning.plainColor' }}
+        <StatusIcon
+          icon={HistoryIcon}
+          color="warning.plainColor"
+          label={t('changeset.reviewPage.mark.changedAfterReview')}
         />
       )}
     </>
@@ -217,8 +200,11 @@ export function ChangeList({
       onOpen();
     } else if (event.key === ' ') {
       event.preventDefault();
+      // Space marks the card that the detail shows. On a row that is not
+      // selected, it selects the row first.
       const item = visible.find((each) => each.id === tabStop);
-      if (item) onToggleReviewed(item);
+      if (item && item.id !== selectedId) select(item.id);
+      else if (item) onToggleReviewed(item);
     } else if (event.key === 'n' || event.key === 'N') {
       event.preventDefault();
       select(nextToReview());
@@ -275,7 +261,7 @@ export function ChangeList({
         }}
       >
         <Stack direction="row" alignItems="center" gap={0.75}>
-          <Icon sx={{ fontSize: 16, color: 'text.icon', flexShrink: 0 }} />
+          <StatusIcon icon={Icon} color="text.icon" />
           <Typography
             level="body-sm"
             fontWeight="md"
@@ -304,7 +290,11 @@ export function ChangeList({
             {describe(item)}
           </Typography>
           {actor && (
-            <Box aria-label={actorName(actor)} sx={{ display: 'flex' }}>
+            <Box
+              role="img"
+              aria-label={actorName(actor)}
+              sx={{ display: 'flex' }}
+            >
               <ActorMark actor={actor} size="sm" />
             </Box>
           )}

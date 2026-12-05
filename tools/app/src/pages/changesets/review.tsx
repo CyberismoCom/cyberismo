@@ -5,7 +5,7 @@ import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Box, CircularProgress, Typography } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
-import type { CardChange, ChangeList } from '@cyberismo/model';
+import type { CardChange } from '@cyberismo/model';
 import TwoColumnLayout from '@/components/TwoColumnLayout';
 import {
   ChangeList as ChangeListPanel,
@@ -32,7 +32,7 @@ import { useDocumentTitle } from '@/lib/hooks';
 import { useAppDispatch } from '@/lib/hooks/redux';
 import { useScope } from '@/lib/hooks/changeset';
 import { addNotification } from '@/lib/slices/notifications';
-import { ApiCallError, revalidateChangeSetSummary } from '@/lib/swr';
+import { isConflict, revalidateChangeSetSummary } from '@/lib/swr';
 import { findCard, findParentCard } from '@/lib/utils';
 import {
   authorsOf,
@@ -46,16 +46,17 @@ import {
   type ReviewItem,
 } from '@/lib/changeReview';
 
-// The fields that every card has, by their translation key.
+// The fields that every card has, by their translation key: the labels
+// that the metadata of a card uses.
 const CARD_FIELDS: Record<string, string> = {
-  title: 'changeset.reviewPage.field.title',
-  cardType: 'changeset.reviewPage.field.cardType',
-  workflowState: 'changeset.reviewPage.field.workflowState',
-  labels: 'changeset.reviewPage.field.labels',
-  templateCardKey: 'changeset.reviewPage.field.templateCardKey',
-  lastTransitioned: 'changeset.reviewPage.field.lastTransitioned',
-  createdAt: 'changeset.reviewPage.field.createdAt',
-  externalLinks: 'changeset.reviewPage.field.externalLinks',
+  title: 'title',
+  cardType: 'cardType',
+  workflowState: 'workflowState',
+  labels: 'labels',
+  templateCardKey: 'templateCard',
+  lastTransitioned: 'lastTransitioned',
+  createdAt: 'createdAt',
+  externalLinks: 'changeset.reviewPage.externalLinks',
 };
 
 // Keys that a text field takes for itself, not the page.
@@ -107,18 +108,20 @@ export default function ReviewPage() {
     [changes],
   );
   const settingsTitle = t('changeset.reviewPage.settings');
-  const shows = (item: ReviewItem) =>
-    inFilter(item, query.filter) &&
-    byAuthor(item, query.author) &&
-    matchesSearch(item, query.search, settingsTitle);
-  const configuration = sections.configuration.filter(shows);
-  const cards = sections.cards.filter(shows);
-  const visible = [...configuration, ...cards];
   const all = [...sections.configuration, ...sections.cards];
   const authors = useMemo(() => (changes ? authorsOf(changes) : []), [changes]);
 
   const asked = params.get('change');
   const selected = all.find((item) => item.id === asked) ?? firstItem(sections);
+  // The selected row stays in the review filter until the selection moves,
+  // so that marking it does not take it, and the focus, out of the list.
+  const shows = (item: ReviewItem) =>
+    (item.id === selected?.id || inFilter(item, query.filter)) &&
+    byAuthor(item, query.author) &&
+    matchesSearch(item, query.search, settingsTitle);
+  const configuration = sections.configuration.filter(shows);
+  const cards = sections.cards.filter(shows);
+  const visible = [...configuration, ...cards];
   const selectedCard = selected?.type === 'card' ? selected.change : undefined;
   const diff = useCardDiff(changeSetId, selectedCard?.key);
 
@@ -150,23 +153,17 @@ export default function ReviewPage() {
       const file = item.change.path.split('/').pop() ?? item.change.path;
       return `${t(`changeset.reviewPage.resourceStatus.${item.change.status}`)} · ${file}`;
     }
-    return describeCard(item.change, changes);
+    return describeCard(item.change);
   };
 
-  function describeCard(change: CardChange, list?: ChangeList): string {
+  function describeCard(change: CardChange): string {
     const kind = t(`changeset.reviewPage.kind.${change.kind}`);
     const under = (parent: string | undefined) =>
       parent === undefined
         ? undefined
         : parent === 'root'
           ? t('changeset.reviewPage.atTopLevel')
-          : t('changeset.reviewPage.under', {
-              title: list?.cards.find((card) => card.key === parent)
-                ? titleOf(parent)
-                : tree && findCard(tree, parent)
-                  ? titleOf(parent)
-                  : parent,
-            });
+          : t('changeset.reviewPage.under', { title: titleOf(parent) });
     let detail: string | undefined;
     if (change.kind === 'created') {
       const parent = tree ? findParentCard(tree, change.key) : null;
@@ -198,9 +195,8 @@ export default function ReviewPage() {
   }
 
   const readOnly = !!changeSet?.updating;
+  // Set only when the changeset has such changes.
   const unrecorded = changes?.unrecordedEdits ?? changeSet?.unrecordedEdits;
-  const blockedByUnrecorded =
-    !!unrecorded && (unrecorded.dirty || unrecorded.commits.length > 0);
 
   const toggleReviewed = async (item: ReviewItem) => {
     if (item.type !== 'card' || !changeSetId || !projectPrefix) return;
@@ -219,11 +215,7 @@ export default function ReviewPage() {
           : { reviewed: true, fingerprint: change.fingerprint },
       );
     } catch (error) {
-      if (
-        error instanceof ApiCallError &&
-        error.response.status === 409 &&
-        error.code === 'conflict'
-      ) {
+      if (isConflict(error)) {
         // The card changed after it was shown: show it as it is now.
         void revalidateChangeSetSummary(projectPrefix, changeSetId);
         dispatch(
@@ -278,7 +270,7 @@ export default function ReviewPage() {
           loadError={diff.loadError}
           canEdit={canEdit}
           readOnly={readOnly}
-          undoBlocked={blockedByUnrecorded}
+          undoBlocked={!!unrecorded}
           marking={marking}
           userId={user?.id}
           basePath={basePath}
@@ -357,6 +349,7 @@ export default function ReviewPage() {
           <ReviewHeader
             changeSet={changeSet}
             changes={changes}
+            unrecorded={unrecorded}
             canEdit={canEdit}
             titleOf={titleOf}
             onShowCard={(key) => select(reviewItemId.card(key))}

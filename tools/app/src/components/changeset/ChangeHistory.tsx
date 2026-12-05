@@ -9,8 +9,10 @@ import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutlined';
 import UndoIcon from '@mui/icons-material/Undo';
 import { useTranslation } from 'react-i18next';
 import type { ActorRef, CardHistoryEntry } from '@cyberismo/model';
-import { formatDay, formatTime, historyEntries } from '@/lib/changeReview';
+import { historyEntries } from '@/lib/changeReview';
+import { useDateFormat } from '@/lib/hooks/changeset';
 import { ActorMark } from './ActorMark';
+import { StatusIcon } from './StatusIcon';
 
 function Entry({ mark, children }: { mark: ReactNode; children: ReactNode }) {
   return (
@@ -57,21 +59,16 @@ export function ChangeHistory({
   /** The title of a card, for a change made through another card. */
   titleOf: (key: string) => string;
 }) {
-  const { t, i18n } = useTranslation();
-  const when = (iso: string) =>
-    t('changeset.reviewPage.history.at', {
-      date: formatDay(iso, i18n.language),
-      time: formatTime(iso, i18n.language),
-    });
+  const { t } = useTranslation();
+  const { dayTime } = useDateFormat();
   const time = (iso: string) => (
     <Typography level="body-xs" textColor="text.tertiary" component="div">
-      {when(iso)}
+      {dayTime(iso)}
     </Typography>
   );
   const byWhom = (by: ActorRef, mine: string, theirs: string) =>
     by.id === userId && !by.agent ? t(mine) : t(theirs, { name: by.name });
   const entries = historyEntries(history);
-  const icon = { fontSize: 20 };
 
   return (
     <Box component="aside" aria-label={t('changeset.reviewPage.history.title')}>
@@ -139,12 +136,16 @@ export function ChangeHistory({
                   key={`${entry.kind}-${index}`}
                   mark={
                     entry.kind === 'reviewed' ? (
-                      <CheckCircleOutlineIcon
-                        sx={{ ...icon, color: 'success.plainColor' }}
+                      <StatusIcon
+                        icon={CheckCircleOutlineIcon}
+                        color="success.plainColor"
+                        size={20}
                       />
                     ) : (
-                      <RemoveCircleOutlineIcon
-                        sx={{ ...icon, color: 'text.icon' }}
+                      <StatusIcon
+                        icon={RemoveCircleOutlineIcon}
+                        color="text.icon"
+                        size={20}
                       />
                     )
                   }
@@ -168,8 +169,10 @@ export function ChangeHistory({
                 <Entry
                   key={`lapsed-${index}`}
                   mark={
-                    <HistoryIcon
-                      sx={{ ...icon, color: 'warning.plainColor' }}
+                    <StatusIcon
+                      icon={HistoryIcon}
+                      color="warning.plainColor"
+                      size={20}
                     />
                   }
                 >
@@ -177,7 +180,7 @@ export function ChangeHistory({
                     ? t('changeset.reviewPage.history.lapsedUpdate')
                     : entry.cause === 'revert'
                       ? t('changeset.reviewPage.history.lapsedRevert')
-                      : t('changeset.reviewPage.history.lapsedChange')}
+                      : t('changeset.reviewPage.history.lapsed')}
                   {time(entry.at)}
                 </Entry>
               );
@@ -185,7 +188,9 @@ export function ChangeHistory({
               return (
                 <Entry
                   key={`cleared-${index}`}
-                  mark={<UndoIcon sx={{ ...icon, color: 'text.icon' }} />}
+                  mark={
+                    <StatusIcon icon={UndoIcon} color="text.icon" size={20} />
+                  }
                 >
                   {byWhom(
                     entry.by,

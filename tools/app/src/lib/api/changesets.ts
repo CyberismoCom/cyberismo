@@ -16,10 +16,10 @@ import type {
   UpdateResult,
 } from '@cyberismo/model';
 import {
-  ApiCallError,
   callApi,
   changeSetApiPaths,
   isChangeSetListKey,
+  isConflict,
   loadError,
   projectApiPaths,
   resolveScope,
@@ -69,11 +69,7 @@ const prefixOf = (projectPrefix?: string) =>
  * project that is not in a git repository.
  */
 export function isChangeSetsUnavailable(error: unknown): boolean {
-  return (
-    error instanceof ApiCallError &&
-    error.response.status === 409 &&
-    error.code === 'conflict'
-  );
+  return isConflict(error);
 }
 
 /** The changesets of the project, oldest first; open ones unless asked. */
@@ -414,10 +410,15 @@ export function refreshOnProjectUpdated(projectPrefix: string) {
     const id = key.startsWith(`${root}/`)
       ? decodeURIComponent(key.slice(root.length + 1).split(/[/?]/)[0])
       : undefined;
+    // The change list and the card diffs say which cards changed state in
+    // the project, as it is now.
     return (
       id !== undefined &&
       id !== 'active' &&
-      (key === paths.one(id) || key === paths.mergeCheck(id))
+      (key === paths.one(id) ||
+        key === paths.mergeCheck(id) ||
+        key === paths.changes(id) ||
+        key.startsWith(`${paths.changes(id)}/`))
     );
   });
 }

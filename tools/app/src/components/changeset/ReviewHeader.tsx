@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import {
-  Alert,
   Box,
   Button,
   Divider,
@@ -18,13 +17,19 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import SyncIcon from '@mui/icons-material/Sync';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { useTranslation } from 'react-i18next';
-import type { ChangeList, ChangeSetInfo, OpSummary } from '@cyberismo/model';
+import type {
+  ChangeList,
+  ChangeSetInfo,
+  OpSummary,
+  UnrecordedEdits,
+} from '@cyberismo/model';
 import { dropRecoveredEdits, dropUnrecordedEdits } from '@/lib/api/changesets';
 import { useAppDispatch } from '@/lib/hooks/redux';
-import { useActorName } from '@/lib/hooks/changeset';
+import { useActorName, useDateFormat } from '@/lib/hooks/changeset';
 import { addNotification } from '@/lib/slices/notifications';
-import { formatDay, formatTime, noticeText } from '@/lib/changeReview';
+import { noticeText } from '@/lib/changeReview';
 import { GenericConfirmModal } from '../modals/GenericConfirmModal';
+import { ReviewAlert } from './ReviewAlert';
 
 // How many files an alert names before it says how many more there are.
 const FILES_SHOWN = 5;
@@ -50,78 +55,35 @@ function FileList({ files }: { files: string[] }) {
   );
 }
 
-/** An alert under the page header, with its one action at the end. */
-function HeaderAlert({
-  color,
-  icon,
-  title,
-  children,
-  action,
-  cy,
-}: {
-  color: 'primary' | 'warning' | 'neutral';
-  icon: ReactNode;
-  title: string;
-  children?: ReactNode;
-  action?: ReactNode;
-  cy?: string;
-}) {
-  return (
-    <Alert
-      role="status"
-      variant="soft"
-      color={color}
-      startDecorator={icon}
-      endDecorator={action}
-      data-cy={cy}
-      sx={{
-        alignItems: 'flex-start',
-        ...(color === 'warning' && { color: 'warning.plainColor' }),
-      }}
-    >
-      <div>
-        <b>{title}</b> {children}
-      </div>
-    </Alert>
-  );
-}
-
 /**
  * The header of the review page: the changeset, when it started and was
  * last updated, how much of it is reviewed, and the alerts about it that
- * hold for the whole changeset. `actions` go to the right of the title.
+ * hold for the whole changeset.
  */
 export function ReviewHeader({
   changeSet,
   changes,
+  unrecorded,
   canEdit,
-  actions,
   titleOf,
   onShowCard,
 }: {
   changeSet: ChangeSetInfo;
   changes: ChangeList | undefined;
+  /** Changes to the changeset not made through Cyberismo, if it has any. */
+  unrecorded: UnrecordedEdits | undefined;
   canEdit: boolean;
-  actions?: ReactNode;
   titleOf: (key: string) => string;
   /** Selects a card that an alert names. */
   onShowCard: (key: string) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const actorName = useActorName();
+  const { day, dayTime, parts } = useDateFormat();
   const [dropping, setDropping] = useState<'unrecorded' | 'recovered'>();
   const [busy, setBusy] = useState(false);
-  const day = (iso: string) => formatDay(iso, i18n.language);
-  const dayTime = (iso: string) =>
-    t('changeset.reviewPage.history.at', {
-      date: day(iso),
-      time: formatTime(iso, i18n.language),
-    });
 
-  const unrecorded = changes?.unrecordedEdits ?? changeSet.unrecordedEdits;
-  const hasUnrecorded =
-    !!unrecorded && (unrecorded.dirty || unrecorded.commits.length > 0);
   const recovered = changeSet.recoveredEdits;
   const notices = changes?.notices ?? [];
   const ops = new Map<string, OpSummary>();
@@ -143,7 +105,7 @@ export function ReviewHeader({
       : []),
     ...(changes
       ? [
-          t('changeset.reviewPage.header.reviewed', {
+          t('changeset.reviewPage.progress', {
             reviewed: changes.counts.reviewed,
             count: changes.counts.cards,
           }),
@@ -185,63 +147,57 @@ export function ReviewHeader({
 
   return (
     <Stack gap={1.5} sx={{ pt: 2 }} component="header">
-      <Stack direction="row" alignItems="flex-start" gap={2}>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography
-            level="body-sm"
-            textColor="text.tertiary"
-            startDecorator={<CallSplitIcon sx={{ fontSize: 16 }} />}
-          >
-            {t('changeset.reviewPage.header.eyebrow')}
-          </Typography>
-          <Typography level="h3" component="h1" sx={{ mt: 0.25, mb: 0.5 }}>
-            {changeSet.title}
-          </Typography>
-          <Typography
-            level="body-sm"
-            textColor="text.tertiary"
-            data-cy="reviewMeta"
-          >
-            {meta}
-          </Typography>
-        </Box>
-        {actions && (
-          // Level with the title, under the eyebrow.
-          <Stack direction="row" gap={1} sx={{ pt: 2.5 }}>
-            {actions}
-          </Stack>
-        )}
-      </Stack>
+      <Box>
+        <Typography
+          level="body-sm"
+          textColor="text.tertiary"
+          startDecorator={<CallSplitIcon sx={{ fontSize: 16 }} />}
+        >
+          {t('changeset.reviewPage.header.eyebrow')}
+        </Typography>
+        <Typography level="h3" component="h1" sx={{ mt: 0.25, mb: 0.5 }}>
+          {changeSet.title}
+        </Typography>
+        <Typography
+          level="body-sm"
+          textColor="text.tertiary"
+          data-cy="reviewMeta"
+        >
+          {meta}
+        </Typography>
+      </Box>
       {changeSet.updating && (
-        <HeaderAlert
+        <ReviewAlert
           color="primary"
           icon={<SyncIcon />}
           title={t('changeset.reviewPage.header.updatingTitle')}
           cy="reviewUpdating"
         >
           {t('changeset.reviewPage.header.updating')}
-        </HeaderAlert>
+        </ReviewAlert>
       )}
       {changeSet.behind && !changeSet.updating && (
-        <HeaderAlert
+        <ReviewAlert
           color="primary"
           icon={<InfoOutlinedIcon />}
           title={
             changeSet.updatedAt
-              ? t('changeset.reviewPage.header.behindSinceUpdate', {
-                  date: dayTime(changeSet.updatedAt),
-                })
-              : t('changeset.reviewPage.header.behindSinceStart', {
-                  date: dayTime(changeSet.created),
-                })
+              ? t(
+                  'changeset.reviewPage.header.behindSinceUpdate',
+                  parts(changeSet.updatedAt),
+                )
+              : t(
+                  'changeset.reviewPage.header.behindSinceStart',
+                  parts(changeSet.created),
+                )
           }
           cy="reviewBehind"
         >
           {t('changeset.reviewPage.header.behind')}
-        </HeaderAlert>
+        </ReviewAlert>
       )}
-      {hasUnrecorded && unrecorded && (
-        <HeaderAlert
+      {unrecorded && (
+        <ReviewAlert
           color="warning"
           icon={<WarningAmberIcon />}
           title={t('changeset.reviewPage.unrecorded.title')}
@@ -268,10 +224,10 @@ export function ReviewHeader({
               })}
             </div>
           )}
-        </HeaderAlert>
+        </ReviewAlert>
       )}
       {recovered && (
-        <HeaderAlert
+        <ReviewAlert
           color="neutral"
           icon={<InfoOutlinedIcon />}
           title={t('changeset.reviewPage.recovered.title', {
@@ -293,10 +249,10 @@ export function ReviewHeader({
         >
           {t('changeset.reviewPage.recovered.body', { ref: recovered.ref })}
           <FileList files={recovered.files} />
-        </HeaderAlert>
+        </ReviewAlert>
       )}
       {notices.length > 0 && (
-        <HeaderAlert
+        <ReviewAlert
           color="neutral"
           icon={<InfoOutlinedIcon />}
           title={t('changeset.reviewPage.notices.title')}
@@ -325,7 +281,7 @@ export function ReviewHeader({
               </ListItem>
             ))}
           </List>
-        </HeaderAlert>
+        </ReviewAlert>
       )}
       <Divider />
       <GenericConfirmModal

@@ -77,9 +77,21 @@ test('a card is reviewed from the list with the keyboard', async ({ page }) => {
   await expect(row).toBeFocused();
   await page.keyboard.press(' ');
 
-  await expect(
-    row.getByRole('img', { name: review.mark.reviewed }),
-  ).toBeVisible();
+  const mark = row.getByRole('img', { name: review.mark.reviewed });
+  await expect(mark).toBeVisible();
+  // The mark has the colour of success, not that of the text around it.
+  const [markColour, successColour] = await mark.evaluate((element) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--joy-palette-success-plainColor)';
+    document.body.append(probe);
+    const colours = [
+      getComputedStyle(element).color,
+      getComputedStyle(probe).color,
+    ];
+    probe.remove();
+    return colours;
+  });
+  expect(markColour).toBe(successColour);
   await expect(page.getByTestId('reviewMeta')).toContainText(
     '1 of 1 card reviewed',
   );

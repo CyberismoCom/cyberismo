@@ -7,12 +7,7 @@ import { useTranslation } from 'react-i18next';
 import type { ContentLine } from '@cyberismo/model';
 import { foldUnchanged } from '@/lib/changeReview';
 import { DIFF_COLOURS } from './diffColours';
-
-const SIGNS: Record<ContentLine['kind'], string> = {
-  added: '+',
-  removed: '−',
-  same: ' ',
-};
+import { DiffSign } from './DiffSign';
 
 const NUMBER_SX = {
   width: 36,
@@ -24,19 +19,11 @@ const NUMBER_SX = {
 } as const;
 
 function Line({ line }: { line: ContentLine }) {
-  const { t } = useTranslation();
-  const colours = DIFF_COLOURS[line.kind];
-  const label =
-    line.kind === 'added'
-      ? t('changeset.reviewPage.detail.added')
-      : line.kind === 'removed'
-        ? t('changeset.reviewPage.detail.removed')
-        : t('changeset.reviewPage.detail.unchanged');
   return (
     <Box
       data-cy="diffLine"
       data-kind={line.kind}
-      sx={{ display: 'flex', bgcolor: colours.bg }}
+      sx={{ display: 'flex', bgcolor: DIFF_COLOURS[line.kind].bg }}
     >
       <Box component="span" sx={NUMBER_SX}>
         {line.before ?? ''}
@@ -44,19 +31,7 @@ function Line({ line }: { line: ContentLine }) {
       <Box component="span" sx={NUMBER_SX}>
         {line.after ?? ''}
       </Box>
-      <Box
-        component="span"
-        aria-label={label}
-        sx={{
-          width: 16,
-          flex: 'none',
-          color: colours.sign,
-          fontWeight: 'lg',
-          userSelect: 'none',
-        }}
-      >
-        {SIGNS[line.kind]}
-      </Box>
+      <DiffSign kind={line.kind} />
       <Box
         component="span"
         sx={{

@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { ActorRef } from '@cyberismo/model';
 import { scopeBasePath, scopeFromPath } from '../changesetScope';
+import { formatDay, formatTime } from '../changeReview';
 
 /** The scope of the current route: the project, or one of its changesets. */
 export function useScope(): {
@@ -22,6 +23,28 @@ export function useScope(): {
       ? scopeBasePath({ projectPrefix, changeSetId })
       : '',
   };
+}
+
+/**
+ * Dates and times of changesets in the app's language: a day, such as
+ * "3 Dec"; its day and time apart, for strings that say "on {{date}} at
+ * {{time}}"; and both together, such as "3 Dec, 14:02".
+ */
+export function useDateFormat() {
+  const { t, i18n } = useTranslation();
+  const language = i18n.language;
+  return useMemo(() => {
+    const day = (iso: string) => formatDay(iso, language);
+    const parts = (iso: string) => ({
+      date: day(iso),
+      time: formatTime(iso, language),
+    });
+    return {
+      day,
+      parts,
+      dayTime: (iso: string) => t('changeset.reviewPage.dateTime', parts(iso)),
+    };
+  }, [t, language]);
 }
 
 /**

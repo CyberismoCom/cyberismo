@@ -253,6 +253,18 @@ export class ApiCallError extends Error {
 }
 
 /**
+ * Whether a write was refused because what it was based on changed, or
+ * because the state does not allow it (409 with the code `conflict`).
+ */
+export function isConflict(error: unknown): boolean {
+  return (
+    error instanceof ApiCallError &&
+    error.response.status === 409 &&
+    error.code === 'conflict'
+  );
+}
+
+/**
  * The failure a view should show in its place: the first load failed, or the
  * resource is gone (404). A failed refresh leaves the last data on screen,
  * along with any unsaved edits over it; SWR retries on its own.

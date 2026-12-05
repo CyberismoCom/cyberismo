@@ -20,31 +20,43 @@ import type {
   CardDiff,
   ChangeList,
   ChangeSetInfo,
-  OpSummary,
 } from '@cyberismo/model';
 import type * as ChangeSetsModule from '@/lib/api/changesets';
 import type * as SwrModule from '@/lib/swr';
 import rootReducer from '@/lib/slices';
 import { ApiCallError } from '@/lib/swr';
 import t from '@/locales/en/translation.json';
+import { card, op } from './helpers/changes';
 
 configure({ testIdAttribute: 'data-cy' });
 
 const review = t.changeset.reviewPage;
 
 const state = vi.hoisted(() => ({
+  changeSet: undefined as unknown,
   changes: undefined as unknown,
   diffs: {} as Record<string, unknown>,
+  canEdit: true,
 }));
 const api = vi.hoisted(() => ({
-  markCardReviewed: vi.fn(async () => {}),
+  markCardReviewed: vi.fn<(...args: unknown[]) => Promise<void>>(
+    async () => {},
+  ),
+  dropUnrecordedEdits: vi.fn<(...args: unknown[]) => Promise<void>>(
+    async () => {},
+  ),
+  dropRecoveredEdits: vi.fn<(...args: unknown[]) => Promise<void>>(
+    async () => {},
+  ),
   revalidateChangeSetSummary: vi.fn(async () => {}),
 }));
 
 vi.mock('@/lib/api/changesets', async (importOriginal) => ({
   ...(await importOriginal<typeof ChangeSetsModule>()),
   markCardReviewed: api.markCardReviewed,
-  useChangeSet: () => ({ data: changeSet }),
+  dropUnrecordedEdits: api.dropUnrecordedEdits,
+  dropRecoveredEdits: api.dropRecoveredEdits,
+  useChangeSet: () => ({ data: state.changeSet }),
   useChangeList: () => ({ data: state.changes, loadError: undefined }),
   useCardDiff: (_id: string, key?: string | null) => ({
     data: key ? state.diffs[key] : undefined,
@@ -68,7 +80,7 @@ vi.mock('@/lib/api/user', () => ({
 }));
 vi.mock('@/lib/auth', () => ({
   UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => true,
+  useHasMinRole: () => state.canEdit,
 }));
 // The panels measure the window, which a test has not got.
 vi.mock('@/components/TwoColumnLayout', () => ({
@@ -89,7 +101,7 @@ vi.mock('@/components/TwoColumnLayout', () => ({
 const { default: ReviewPage } = await import('@/pages/changesets/review');
 
 const me = { kind: 'user' as const, id: 'me', name: 'Me Myself' };
-const changeSet: ChangeSetInfo = {
+const changeSetInfo = (): ChangeSetInfo => ({
   id: 'cs000001',
   title: 'Explain changesets',
   owner: me,
@@ -101,45 +113,25 @@ const changeSet: ChangeSetInfo = {
   behind: false,
   updating: false,
   reviewProgress: { reviewed: 1, cards: 12 },
-};
-
-const op = (id: string): OpSummary => ({
-  op: id,
-  step: `s-${id}`,
-  commit: 'c',
-  kind: 'cards.edit',
-  summary: `Edited content of ${id}`,
-  actor: me,
-  at: '2026-12-03T14:02:00.000Z',
 });
 
-const card = (n: number, overrides: Partial<CardChange> = {}): CardChange => ({
-  key: `tst_${n}`,
-  kind: 'modified',
-  title: `Card ${n}`,
-  path: `cardRoot/tst_${n}`,
-  fields: [],
-  contentChanged: true,
-  reordered: false,
-  links: { added: [], removed: [] },
-  attachments: { added: [], removed: [], changed: [] },
-  ops: [op(`op${n}`)],
-  fingerprint: `listed-${n}`,
-  reviewed: false,
-  review: 'not-reviewed',
-  stateChangedInProject: false,
-  notices: [],
-  ...overrides,
-});
+// Card n of the list, which "Me Myself" changed.
+const cardN = (n: number, overrides: Partial<CardChange> = {}): CardChange =>
+  card(`tst_${n}`, {
+    title: `Card ${n}`,
+    ops: [op(`op${n}`, me)],
+    fingerprint: `listed-${n}`,
+    ...overrides,
+  });
 
 function changeList(): ChangeList {
-  const cards = Array.from({ length: 12 }, (_, index) => card(index + 1));
-  cards[0] = card(1, {
+  const cards = Array.from({ length: 12 }, (_, index) => cardN(index + 1));
+  cards[0] = cardN(1, {
     fields: [{ name: 'base/fieldTypes/owner', before: null, after: 'Ann' }],
   });
-  cards[1] = card(2, { review: 'reviewed', reviewed: true });
-  cards[2] = card(3, { review: 'changed-after-review' });
-  cards[3] = card(4, { stateChangedInProject: true });
+  cards[1] = cardN(2, { review: 'reviewed', reviewed: true });
+  cards[2] = cardN(3, { review: 'changed-after-review' });
+  cards[3] = cardN(4, { stateChangedInProject: true });
   return {
     base: 'abc',
     head: 'def',
@@ -217,30 +209,43 @@ const rowTitled = (title: string) =>
 
 beforeEach(() => {
   const list = changeList();
+  state.changeSet = changeSetInfo();
+  state.canEdit = true;
   state.changes = list;
   state.diffs = Object.fromEntries(
     list.cards.map((change) => [change.key, diffOf(change)]),
   );
   api.markCardReviewed.mockReset().mockResolvedValue(undefined);
+  api.dropUnrecordedEdits.mockReset().mockResolvedValue(undefined);
+  api.dropRecoveredEdits.mockReset().mockResolvedValue(undefined);
   api.revalidateChangeSetSummary.mockClear();
 });
 
 describe('the change list', () => {
   it('shows the counts of the change list in its headers and filter', () => {
+    // Counts that the rows cannot give, so that only the backend's show.
+    const list = changeList();
+    list.counts = {
+      ...list.counts,
+      cards: 300,
+      reviewed: 26,
+      configuration: 4,
+    };
+    state.changes = list;
     renderPage();
     expect(
-      screen.getByText(review.sectionConfiguration.replace('{{count}}', '1')),
+      screen.getByText(review.sectionConfiguration.replace('{{count}}', '4')),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(review.sectionCards.replace('{{count}}', '12')),
+      screen.getByText(review.sectionCards.replace('{{count}}', '300')),
     ).toBeInTheDocument();
     // The filter of all changes counts the cards and the configuration.
     expect(screen.getByTestId('reviewFilter')).toHaveTextContent(
-      `${review.filter.all}: 13`,
+      `${review.filter.all}: 304`,
     );
-    expect(screen.getByText('1 of 12 cards reviewed')).toBeInTheDocument();
+    expect(screen.getByText('26 of 300 cards reviewed')).toBeInTheDocument();
     expect(screen.getByTestId('reviewMeta')).toHaveTextContent(
-      '1 of 12 cards reviewed',
+      '26 of 300 cards reviewed',
     );
   });
 
@@ -421,8 +426,145 @@ describe('the detail of a card', () => {
     renderPage();
     const history = screen.getByTestId('changeHistory');
     expect(within(history).getByText('Me Myself')).toBeInTheDocument();
-    expect(
-      within(history).getByText('Edited content of op1'),
-    ).toBeInTheDocument();
+    expect(within(history).getByText('Change op1')).toBeInTheDocument();
   });
+});
+
+describe('the review filter', () => {
+  it('keeps the card that Space marked, and the focus on it', async () => {
+    const list = changeList();
+    api.markCardReviewed.mockImplementation(async () => {
+      state.changes = {
+        ...list,
+        cards: list.cards.map((change) =>
+          change.key === 'tst_1'
+            ? { ...change, review: 'reviewed', reviewed: true }
+            : change,
+        ),
+      };
+    });
+    renderPage();
+    fireEvent.click(
+      screen.getByRole('combobox', { name: review.filter.label }),
+    );
+    fireEvent.click(
+      screen.getByRole('option', {
+        name: `${review.filter.toReview}: 11`,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText('Card 2')).not.toBeInTheDocument(),
+    );
+
+    const first = rowTitled('Card 1');
+    act(() => first.focus());
+    fireEvent.keyDown(first, { key: ' ' });
+    await waitFor(() => expect(api.markCardReviewed).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(rowTitled('Card 1')).toHaveAttribute('data-review', 'reviewed'),
+    );
+    // The marked card stays where it was, with the focus, until N moves on.
+    expect(document.activeElement).toBe(rowTitled('Card 1'));
+    fireEvent.keyDown(document.activeElement!, { key: 'n' });
+    await waitFor(() => expect(selectedRow()).toBe(rowTitled('Card 3')));
+    expect(document.activeElement).toBe(rowTitled('Card 3'));
+    expect(screen.queryByText('Card 1')).not.toBeInTheDocument();
+  });
+});
+
+describe('a changeset that cannot be written now', () => {
+  it.each([
+    {
+      why: 'an update runs',
+      info: { updating: true },
+      markDisabled: true,
+    },
+    {
+      why: 'it has changes not made through Cyberismo',
+      info: {
+        unrecordedEdits: {
+          dirty: true,
+          files: ['cardRoot/tst_1/index.adoc'],
+          commits: [],
+        },
+      },
+      markDisabled: false,
+    },
+  ])('disables what waits while $why', async ({ info, markDisabled }) => {
+    state.changeSet = { ...changeSetInfo(), ...info };
+    renderPage();
+    expect(screen.getByTestId('undoChangesButton')).toBeDisabled();
+    if (markDisabled) {
+      expect(screen.getByTestId('reviewMarkButton')).toBeDisabled();
+      const first = rowTitled('Card 1');
+      act(() => first.focus());
+      fireEvent.keyDown(first, { key: ' ' });
+      await act(async () => {});
+      expect(api.markCardReviewed).not.toHaveBeenCalled();
+    } else {
+      expect(screen.getByTestId('reviewMarkButton')).toBeEnabled();
+    }
+  });
+
+  it('shows a reader no review actions, and Space does nothing', async () => {
+    state.canEdit = false;
+    renderPage();
+    expect(screen.queryByTestId('reviewMarkButton')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('undoChangesButton')).not.toBeInTheDocument();
+    const first = rowTitled('Card 1');
+    act(() => first.focus());
+    fireEvent.keyDown(first, { key: ' ' });
+    await act(async () => {});
+    expect(api.markCardReviewed).not.toHaveBeenCalled();
+  });
+});
+
+describe('edits that are not part of the changeset', () => {
+  it.each([
+    {
+      which: 'unrecorded' as const,
+      info: {
+        unrecordedEdits: { dirty: false, files: [], commits: ['abc123'] },
+      },
+      cy: 'unrecordedEdits',
+      text: '1 commit made with git.',
+      drop: review.unrecorded.drop,
+      confirm: review.unrecorded.confirm,
+      called: api.dropUnrecordedEdits,
+      notCalled: api.dropRecoveredEdits,
+    },
+    {
+      which: 'recovered' as const,
+      info: {
+        recoveredEdits: {
+          ref: 'refs/cyberismo/changesets/cs000001/recovered',
+          commit: 'def456',
+          at: '2026-12-04T09:00:00.000Z',
+          files: ['cardRoot/tst_1/index.adoc'],
+        },
+      },
+      cy: 'recoveredEdits',
+      text: 'cardRoot/tst_1/index.adoc',
+      drop: review.recovered.drop,
+      confirm: review.recovered.confirm,
+      called: api.dropRecoveredEdits,
+      notCalled: api.dropUnrecordedEdits,
+    },
+  ])(
+    'drops the $which edits only after the confirmation',
+    async ({ info, cy, text, drop, confirm, called, notCalled }) => {
+      state.changeSet = { ...changeSetInfo(), ...info };
+      renderPage();
+      const alert = screen.getByTestId(cy);
+      expect(alert).toHaveTextContent(text);
+
+      fireEvent.click(within(alert).getByRole('button', { name: drop }));
+      const dialog = await screen.findByRole('dialog');
+      expect(called).not.toHaveBeenCalled();
+
+      fireEvent.click(within(dialog).getByRole('button', { name: confirm }));
+      await waitFor(() => expect(called).toHaveBeenCalledWith('cs000001'));
+      expect(notCalled).not.toHaveBeenCalled();
+    },
+  );
 });

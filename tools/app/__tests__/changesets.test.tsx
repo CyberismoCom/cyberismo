@@ -212,8 +212,9 @@ describe('changeset events', () => {
     act(() => streamOf(`${PROJECT}/events`).emit('project.updated', {}));
     await waitFor(() => expect(reads(`${PROJECT}/changesets`)).toBe(2));
     expect(reads(CHANGESET)).toBe(2);
-    // What the changeset changes is the same: only whether it is behind.
-    expect(reads(`${CHANGESET}/changes`)).toBe(1);
+    // Which of its cards changed state in the project is worked out against
+    // the project as it is now.
+    await waitFor(() => expect(reads(`${CHANGESET}/changes`)).toBe(2));
   });
 
   it('reads the review count again when an agent writes in the changeset', async () => {
