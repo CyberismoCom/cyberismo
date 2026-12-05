@@ -57,6 +57,7 @@ import {
 } from '../directory/migrate-project.js';
 import { replayingWorkspace, type Workspace } from '../workspace.js';
 import { dispatch } from './dispatch.js';
+import { putBackOnBranch } from './put-back.js';
 import { ReplayContext, type ReplayedOp } from './replay-context.js';
 import { previousRef } from './retire.js';
 
@@ -138,8 +139,9 @@ interface Rebuild {
   options: RebuildOptions;
   /**
    * Whether a stop keeps the changes in the worktree that no write made:
-   * not while a migration of the worktree, whose files a stop drops, is
-   * cut short.
+   * not while a migration of the worktree is cut short. The stop then
+   * saves them under the recovered ref, with the files the migration half
+   * made, which cannot be told apart from them, and drops them.
    */
   keepEdits: boolean;
 }
@@ -660,7 +662,7 @@ async function migrateOldSchema(run: Rebuild) {
   if (from === undefined || from >= SCHEMA_VERSION) {
     return;
   }
-  // Cut short, the migration leaves files that a stop drops
+  // Cut short, the migration leaves files that a stop saves and drops
   run.keepEdits = false;
   await migrateProject(checkout.basePath);
   const message = `Migrate changeset to schema ${SCHEMA_VERSION}`;
@@ -739,7 +741,9 @@ async function tellReload(run: Rebuild) {
 // Puts the worktree back on the branch, which never moved, drops the step
 // files of the commits the rebuild made, keeps the answers given so far,
 // and re-reads the checkout. Changes in the worktree that no write made
-// were made by hand while the rebuild ran: they are kept.
+// were made by hand while the rebuild ran: they are kept in the worktree;
+// or, when a migration was cut short, saved under the recovered ref with
+// the files it half made, which the worktree on its branch cannot keep.
 async function stopRound(
   run: Rebuild,
   decisions: Parameters<ChangeSetStore['saveDecisions']>[1],
@@ -749,7 +753,10 @@ async function stopRound(
     if (run.keepEdits) {
       await checkout.git.forceCheckoutKeepingEdits(branch);
     } else {
-      await checkout.git.forceCheckout(branch);
+      await putBackOnBranch(checkout.git, checkout.basePath, {
+        id: binding.id,
+        branch,
+      });
     }
     await checkout.reload();
   });

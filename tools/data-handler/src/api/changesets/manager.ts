@@ -78,10 +78,9 @@ import {
   type RebuildOptions,
   type StepScan,
 } from './rebuild.js';
+import { putBackOnBranch, recoveredRef } from './put-back.js';
 import {
   ensureWorktree,
-  putBackOnBranch,
-  recoveredRef,
   recoverRebuild,
   type RecoveryContext,
 } from './recovery.js';

@@ -14,54 +14,10 @@ import { SYSTEM_FRAME } from '../../infra/tx/tx-record.js';
 import { pathExists } from '../../shared/utils/file-utils.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
+import { putBackOnBranch } from './put-back.js';
 import { announceReload, finishRebuild } from './rebuild.js';
 
 const logger = () => getChildLogger({ module: 'recovery' });
-
-/**
- * Ref that keeps what the worktree of a changeset had that its HEAD did
- * not, when a recovery put the worktree back on its branch: edits made by
- * hand, and files a rebuild cut short had half made. Its reflog keeps
- * those of earlier recoveries.
- * @param id The changeset.
- */
-export function recoveredRef(id: string): string {
-  return `refs/cyberismo/changesets/${id}/recovered`;
-}
-
-/**
- * Puts the worktree of a changeset back on its branch, dropping what the
- * project in it has that its HEAD does not. That is saved under the
- * recovered ref first: files a rebuild half made cannot be told apart from
- * edits made by hand, so both are kept; where they are is logged. A
- * recovery never puts a worktree back on its branch in any other way.
- * @param git Git of the project's folder in the worktree.
- * @param path The project's folder in the worktree.
- * @param record The changeset's record.
- */
-export async function putBackOnBranch(
-  git: GitManager,
-  path: string,
-  record: ChangeSetRecord,
-): Promise<void> {
-  const commit = await git.saveEdits(
-    `Edits in the worktree of changeset ${record.id}, saved when it was recovered`,
-  );
-  if (commit) {
-    const ref = recoveredRef(record.id);
-    await new GitRepository(path).updateRef(
-      ref,
-      commit,
-      undefined,
-      'Recover the worktree',
-    );
-    logger().warn(
-      { id: record.id, ref, commit },
-      'Saved the edits in the worktree of a changeset before putting it back on its branch',
-    );
-  }
-  await git.forceCheckout(record.branch);
-}
 
 /** What a recovery of a changeset works on. */
 export interface RecoveryContext {

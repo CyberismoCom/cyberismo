@@ -162,8 +162,9 @@ export interface ChangeSetInfo {
   /** Changes made outside the API, which block update, merge and revert. */
   unrecordedEdits?: UnrecordedEdits;
   /**
-   * What the worktree had when a recovery after a crash put it back on its
-   * branch, saved in git; set until it is dropped.
+   * What the worktree had when a recovery after a crash, or an update that
+   * stopped while it migrated the changeset, put it back on its branch,
+   * saved in git; set until it is dropped.
    */
   recoveredEdits?: RecoveredEdits;
   reviewProgress: { reviewed: number; cards: number };
@@ -171,9 +172,10 @@ export interface ChangeSetInfo {
 
 /**
  * The files that the worktree of a changeset had different from its HEAD
- * when a recovery after a crash put the worktree back on its branch,
- * saved in git: edits made by hand, and files that a rebuild cut short
- * had half made, which cannot be told apart. They are not part of the
+ * when a recovery after a crash, or an update that stopped while it
+ * migrated the changeset, put the worktree back on its branch, saved in
+ * git: edits made by hand, and files that a rebuild cut short had half
+ * made, which cannot be told apart. They are not part of the
  * changeset. Read them with git, and drop them when they are not needed.
  */
 export interface RecoveredEdits {

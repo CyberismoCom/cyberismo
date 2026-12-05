@@ -1437,6 +1437,58 @@ describe('updating a changeset', { timeout: 120_000 }, () => {
     expect((await cardOf(cs, keys.B)).content).toBe('Older again\n');
   });
 
+  it('saves the edits made by hand while a migration is cut short, and puts the changeset back as it was', async () => {
+    const { project, cs, id, keys, changeSets, steps } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    const before = await steps();
+    const head = await new GitHistory(cs.path).headCommit();
+    // The project was put on an older schema behind the tool's back
+    const config = join(project, '.cards', 'local', 'cardsConfig.json');
+    const settings = JSON.parse(await readFile(config, 'utf-8'));
+    await writeFile(
+      config,
+      JSON.stringify({ ...settings, schemaVersion: SCHEMA_VERSION - 1 }),
+    );
+    await commitAll(project, 'Older');
+    const commit = GitManager.prototype.commit;
+    vi.spyOn(GitManager.prototype, 'commit').mockImplementation(async function (
+      this: GitManager,
+      ...args
+    ) {
+      if (args[0] === `Migrate changeset to schema ${SCHEMA_VERSION}`) {
+        // Edited by hand while the migration runs, which then stops
+        await writeFile(
+          join(cs.path, 'cardRoot', keys.C, 'index.adoc'),
+          'Hand\n',
+        );
+        throw new Error('Stopped');
+      }
+      return commit.apply(this, args);
+    });
+
+    await expect(changeSets.update(id)).rejects.toThrow('Stopped');
+    vi.restoreAllMocks();
+
+    expect(await new GitRepository(cs.path).currentBranch()).toBe(
+      `cyberismo/changesets/${id}`,
+    );
+    expect(await new GitHistory(cs.path).headCommit()).toBe(head);
+    expect(await git(cs.path, 'status', '--porcelain')).toBe('');
+    expect(await steps()).toEqual(before);
+    const { recoveredEdits } = await changeSets.get(id);
+    expect(recoveredEdits?.files).toContain(`cardRoot/${keys.C}/index.adoc`);
+    expect(
+      await git(
+        cs.path,
+        'show',
+        `${recoveredEdits!.ref}:cardRoot/${keys.C}/index.adoc`,
+      ),
+    ).toBe('Hand\n');
+    // Nothing holds the changeset, and the next update migrates it
+    expect(await changeSets.update(id)).toMatchObject({ status: 'updated' });
+    expect((await cardOf(cs, keys.A)).content).toBe('Mine\n');
+  });
+
   describe('cut short', () => {
     // A rebuild that stops at `at`, as a crash would: the stop path that
     // would undo it fails as well.
