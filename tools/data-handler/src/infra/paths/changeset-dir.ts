@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, mkdir, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, sep, win32 } from 'node:path';
 
 import { isInside } from '../../shared/utils/file-utils.js';
 
@@ -14,17 +14,32 @@ import { isInside } from '../../shared/utils/file-utils.js';
 const REFUSED_SEGMENTS = new Set(['.git', 'node_modules', 'modules']);
 
 /**
- * The folder that changeset worktrees go to by default:
+ * The folder that changeset worktrees go to by default. On Windows it is
+ * `%LOCALAPPDATA%\cyberismo\changesets`, or else
+ * `<home>\AppData\Local\cyberismo\changesets`; elsewhere
  * `$XDG_STATE_HOME/cyberismo/changesets`, or else
  * `~/.local/state/cyberismo/changesets`. Worktrees are caches that are
  * checked out again from their branches, so a lost folder loses no work.
- * @param env Environment to read XDG_STATE_HOME from.
+ * @param env Environment to read LOCALAPPDATA or XDG_STATE_HOME from.
  * @param home Home folder of the user.
+ * @param platform The operating system, as `process.platform` names it.
  */
 export function defaultChangeSetsDir(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
+  platform: NodeJS.Platform = process.platform,
 ): string {
+  if (platform === 'win32') {
+    // A relative path would depend on the working folder
+    const local = env.LOCALAPPDATA;
+    return win32.join(
+      local && win32.isAbsolute(local)
+        ? local
+        : win32.join(home, 'AppData', 'Local'),
+      'cyberismo',
+      'changesets',
+    );
+  }
   // The XDG spec says to ignore a relative path
   const state = env.XDG_STATE_HOME;
   return join(

@@ -62,8 +62,10 @@ describe('mcp', () => {
     env.HOME = configDir;
     env.USERPROFILE = configDir;
     env.XDG_CONFIG_HOME = configDir;
-    // Changeset worktrees go to the default folder under it.
+    // Changeset worktrees go to the default folder under it: XDG on macOS
+    // and Linux, the local application data folder on Windows.
     env.XDG_STATE_HOME = join(configDir, 'state');
+    env.LOCALAPPDATA = join(configDir, 'state');
     env.GIT_CONFIG_NOSYSTEM = '1';
   }, 60_000);
 

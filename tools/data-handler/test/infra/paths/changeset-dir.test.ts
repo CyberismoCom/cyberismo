@@ -38,16 +38,45 @@ describe('changeset folder', () => {
   });
 
   it('defaults to the XDG state folder', () => {
+    for (const platform of ['linux', 'darwin'] as const) {
+      expect(
+        defaultChangeSetsDir(
+          { XDG_STATE_HOME: '/state', LOCALAPPDATA: '/local' },
+          '/home/ann',
+          platform,
+        ),
+      ).toBe(join('/state', 'cyberismo', 'changesets'));
+      expect(defaultChangeSetsDir({}, '/home/ann', platform)).toBe(
+        join('/home/ann', '.local', 'state', 'cyberismo', 'changesets'),
+      );
+      // The XDG spec says to ignore a relative path
+      expect(
+        defaultChangeSetsDir(
+          { XDG_STATE_HOME: 'state' },
+          '/home/ann',
+          platform,
+        ),
+      ).toBe(join('/home/ann', '.local', 'state', 'cyberismo', 'changesets'));
+    }
+  });
+
+  it('defaults to the local application data folder on Windows', () => {
     expect(
-      defaultChangeSetsDir({ XDG_STATE_HOME: '/state' }, '/home/ann'),
-    ).toBe(join('/state', 'cyberismo', 'changesets'));
-    expect(defaultChangeSetsDir({}, '/home/ann')).toBe(
-      join('/home/ann', '.local', 'state', 'cyberismo', 'changesets'),
-    );
-    // The XDG spec says to ignore a relative path
-    expect(defaultChangeSetsDir({ XDG_STATE_HOME: 'state' }, '/home/ann')).toBe(
-      join('/home/ann', '.local', 'state', 'cyberismo', 'changesets'),
-    );
+      defaultChangeSetsDir(
+        {
+          LOCALAPPDATA: 'C:\\Users\\ann\\AppData\\Local',
+          XDG_STATE_HOME: '/state',
+        },
+        'C:\\Users\\ann',
+        'win32',
+      ),
+    ).toBe('C:\\Users\\ann\\AppData\\Local\\cyberismo\\changesets');
+    // Unset, empty or relative: the folder under the home folder
+    for (const env of [{}, { LOCALAPPDATA: '' }, { LOCALAPPDATA: 'Local' }]) {
+      expect(defaultChangeSetsDir(env, 'C:\\Users\\ann', 'win32')).toBe(
+        'C:\\Users\\ann\\AppData\\Local\\cyberismo\\changesets',
+      );
+    }
   });
 
   it('tells whether a path is inside a folder', () => {

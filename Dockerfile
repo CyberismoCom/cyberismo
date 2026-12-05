@@ -46,6 +46,12 @@ WORKDIR /app
 # make sure logs directory exists and is writable
 RUN mkdir /app/logs && chmod 777 /app/logs
 
+# changeset worktrees: copies that are checked out again when missing.
+# Mount a disk-backed volume here to keep them across container updates.
+ENV CYBERISMO_CHANGESETS_DIR=/var/lib/cyberismo/changesets
+RUN mkdir -p /var/lib/cyberismo/changesets \
+  && chmod 777 /var/lib/cyberismo/changesets
+
 # enable corepack to use pnpm; the version comes from the packageManager
 # field in package.json
 RUN corepack enable

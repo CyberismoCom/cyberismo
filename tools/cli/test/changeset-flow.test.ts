@@ -105,6 +105,7 @@ describe('changeset', { timeout: 180_000 }, () => {
       USERPROFILE: home,
       XDG_CONFIG_HOME: home,
       XDG_STATE_HOME: join(home, 'state'),
+      LOCALAPPDATA: join(home, 'state'),
       GIT_CONFIG_NOSYSTEM: '1',
       NO_COLOR: '1',
     });

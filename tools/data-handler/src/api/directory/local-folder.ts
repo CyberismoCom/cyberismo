@@ -55,8 +55,9 @@ import { renameProject } from './rename-project.js';
 export interface ChangeSetOptions {
   /**
    * Folder for changeset worktrees; `$XDG_STATE_HOME/cyberismo/changesets`,
-   * else `~/.local/state/cyberismo/changesets`, by default. It must be
-   * outside the folder of the projects and their repositories.
+   * else `~/.local/state/cyberismo/changesets`, by default, and
+   * `%LOCALAPPDATA%\cyberismo\changesets` on Windows. It must be outside
+   * the folder of the projects and their repositories.
    */
   dir?: string;
   /** How many changesets the directory keeps open; 3 by default. */
