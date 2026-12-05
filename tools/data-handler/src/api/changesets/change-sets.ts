@@ -279,7 +279,8 @@ export class ChangeSets {
    * @throws ChangeSetUnrecordedError if the changeset has changes not made
    *   through Cyberismo; see dropUnrecorded.
    * @throws ChangeSetBehindError ('changeset-behind') if the project changed
-   *   after the last update: update the changeset first.
+   *   after the last update, or the changeset is on an older schema: update
+   *   the changeset first.
    * @throws ChangeSetProjectEditedError ('project-uncommitted') if the
    *   project commits its writes and has changes made by hand that are not
    *   committed: commit or undo them first.

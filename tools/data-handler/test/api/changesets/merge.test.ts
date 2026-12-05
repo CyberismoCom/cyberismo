@@ -1112,6 +1112,38 @@ describe('checking a merge without merging', { timeout: 120_000 }, () => {
       refusals: [{ code: 'changeset-behind' }],
       contentChecked: false,
     });
+    // A merge refuses it the same way, before it opens it
+    await mergeAsChecked(changeSets, id, check);
+    expect(await snapshot(opened.project)).toMatchObject({ head: onto });
+  });
+
+  it('tells that a changeset left on an older schema is behind also when the project has not moved', async () => {
+    const opened = await demo();
+    const { root, dir, id, base, keys } = opened;
+    await stepOnOlderSchema(opened, keys.A);
+    const { directory } = await localFolder(root, { changeSets: { dir } });
+    const changeSets = (await directory.changeSets!('demo', ann, identity))!;
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(check).toMatchObject({
+      projectHead: base,
+      canMerge: false,
+      refusals: [
+        { code: 'changeset-behind', details: { id, base, projectHead: base } },
+      ],
+      contentChecked: false,
+    });
+    await mergeAsChecked(changeSets, id, check);
+    // An update migrates it, on the same base
+    expect(await changeSets.update(id)).toMatchObject({
+      status: 'updated',
+      base,
+      replayed: 1,
+    });
+    const updated = await changeSets.mergeCheck(id);
+    expect(updated.canMerge).toBe(true);
+    await mergeAsChecked(changeSets, id, updated);
   });
 
   it('checks the content again only when the changeset or the project moves', async () => {

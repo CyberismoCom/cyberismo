@@ -71,7 +71,9 @@ export interface MergeCheckInput {
   scan: () => Promise<StepScan>;
   /**
    * The changeset's checkout, which is its head, for the content checks;
-   * undefined when it cannot be opened, and the content is not checked.
+   * undefined when its worktree is on an older schema, which a checkout
+   * cannot open. The content is not checked then, and the changeset is
+   * behind: an update migrates it.
    */
   checkout: () => Promise<Checkout | undefined>;
   /** Checkout of the project. */
@@ -187,7 +189,7 @@ export async function scanBetweenWrites(
  * of. A merge runs this holding the changeset, and throws the first
  * refusal. The content is checked on the changeset's checkout, which is
  * its head, only when nothing holds it, it has nothing unrecorded, and its
- * checkout can be opened.
+ * checkout can be opened; one that cannot, on an older schema, is behind.
  * @throws Error if the changeset's worktree is off its branch.
  */
 export async function checkMerge(
@@ -234,6 +236,13 @@ export async function checkMerge(
   }
   const checkout = await input.checkout();
   if (!checkout) {
+    // It needs an update, which migrates it, also when the project's last
+    // commit is its base
+    if (!refusals.some((error) => error instanceof ChangeSetBehindError)) {
+      refusals.push(
+        new ChangeSetBehindError(record.id, record.base, projectHead),
+      );
+    }
     return done(head, projectHead);
   }
   const content = await contentOf(

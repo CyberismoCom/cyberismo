@@ -481,8 +481,8 @@ export class ChangeSetManager {
    * @throws ChangeSetUnrecordedError if the changeset has edits or commits
    *   that no step records.
    * @throws ChangeSetBehindError if the project changed after the
-   *   changeset's base, also in another project of its repository: update
-   *   the changeset first.
+   *   changeset's base, also in another project of its repository, or the
+   *   changeset is on an older schema: update the changeset first.
    * @throws ChangeSetProjectEditedError if the project commits its writes
    *   and has changes made by hand that are not committed.
    * @throws ChangeSetInvalidError if the changeset adds validation errors.
@@ -501,6 +501,19 @@ export class ChangeSetManager {
       const record = await this.openRecordOf(id);
       if (this.store.hasRebuild(id)) {
         throw new ChangeSetBusyError(id, 'update');
+      }
+      if (await this.leftOnOlderSchema(record)) {
+        // Its checkout cannot be opened, so no write runs on it: refused as
+        // a merge check finds it, as behind unless something comes first
+        const { refusals } = await checkMerge({
+          record,
+          scan: () => this.scanForCheck(record),
+          checkout: async () => undefined,
+          main: this.main,
+          projectHead: () => this.committedProjectHead(),
+          all: false,
+        });
+        throw refusals[0];
       }
       const checkout = await this.acquire(id);
       // The writes that run on the changeset end first, and are merged;
@@ -768,13 +781,22 @@ export class ChangeSetManager {
   private async checkoutForCheck(
     record: ChangeSetRecord,
   ): Promise<Checkout | undefined> {
-    if (!this.openOf(record.id)) {
-      const worktree = await this.registeredWorktree(record.id);
-      if (worktree && (await onOlderSchema(join(worktree, this.pathInRepo)))) {
-        return undefined;
-      }
+    return (await this.leftOnOlderSchema(record))
+      ? undefined
+      : this.acquire(record.id);
+  }
+
+  // Whether the worktree of a changeset whose checkout is not open is on an
+  // older schema than this version, so that a checkout cannot open it.
+  private async leftOnOlderSchema(record: ChangeSetRecord): Promise<boolean> {
+    if (this.openOf(record.id)) {
+      return false;
     }
-    return this.acquire(record.id);
+    const worktree = await this.registeredWorktree(record.id);
+    return (
+      worktree !== undefined &&
+      (await onOlderSchema(join(worktree, this.pathInRepo)))
+    );
   }
 
   // Closes a merged changeset. Its record says so first; should the rest
@@ -965,7 +987,8 @@ export class ChangeSetManager {
       // Before the project is read, and also when it has not moved
       await this.refuseUnrecorded(record);
       const onto = await this.committedProjectHead();
-      if (onto === record.base) {
+      // One left on an older schema is behind all the same, and is migrated
+      if (onto === record.base && !(await this.leftOnOlderSchema(record))) {
         await this.store.saveDecisions(id, {});
         return { status: 'up-to-date' };
       }
