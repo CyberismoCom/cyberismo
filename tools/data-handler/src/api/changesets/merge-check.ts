@@ -159,14 +159,19 @@ export async function projectRefusals(
  * @param journal The changeset's step files.
  * @param record The changeset.
  * @param lock The lock of the changeset's checkout, when one is open.
+ * @param idle Called before the scan, holding the lock when there is one;
+ *   throws when something holds the changeset, whose worktree may then be
+ *   off its branch or half made between the writes.
  */
 export async function scanBetweenWrites(
   path: string,
   journal: StepJournal,
   record: ChangeSetRecord,
   lock?: RWLock,
+  idle?: () => void,
 ): Promise<StepScan> {
   const scan = async () => {
+    idle?.();
     await journal.adoptPending(new GitHistory(path));
     return scanSteps(path, journal, record.id, record.base);
   };

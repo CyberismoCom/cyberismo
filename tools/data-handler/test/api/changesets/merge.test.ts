@@ -10,8 +10,10 @@ import type {
   ChangeEvent,
   ChangeSetLifecycleEvent,
   MergeCheck,
+  UpdateResult,
 } from '@cyberismo/model';
 import type { ChangeSets } from '../../../src/api/changesets/change-sets.js';
+import { ChangeSetPool } from '../../../src/api/directory/change-set-pool.js';
 import {
   localFolder,
   type LocalFolderOptions,
@@ -1015,6 +1017,45 @@ describe('checking a merge without merging', { timeout: 120_000 }, () => {
     const after = await changeSets.mergeCheck(id);
     expect(after.canMerge).toBe(true);
     await mergeAsChecked(changeSets, id, after);
+  });
+
+  it('tells that an update holds the changeset when it starts after the check looked', async () => {
+    const { cs, id, keys, changeSets, inProject } = await demo();
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+    let updating: Promise<UpdateResult> | undefined;
+    const acquire = ChangeSetPool.prototype.acquire;
+    vi.spyOn(ChangeSetPool.prototype, 'acquire').mockImplementation(
+      async function (this: ChangeSetPool, ...args) {
+        if (!updating) {
+          // The check saw nothing hold the changeset. An update starts
+          // now, and its worktree is off its branch while it makes the
+          // changeset's steps again; the check reads the steps then.
+          const replaying = new Promise<void>((resolve) =>
+            changeSets.subscribe((event) => {
+              if (event.action === 'updating' && event.progress?.op) {
+                resolve();
+              }
+            }),
+          );
+          updating = changeSets.update(id);
+          await replaying;
+        }
+        return acquire.apply(this, args);
+      },
+    );
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(check).toMatchObject({
+      canMerge: false,
+      refusals: [
+        { code: 'changeset-busy', details: { id, doing: 'update' } },
+        { code: 'changeset-behind' },
+      ],
+      contentChecked: false,
+    });
+    expect((await updating!).status).toBe('updated');
   });
 
   it('tells that an update cut short holds the changeset, and leaves it as it is', async () => {

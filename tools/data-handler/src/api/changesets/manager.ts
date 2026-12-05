@@ -169,6 +169,10 @@ export class ChangeSetManager {
   private readonly stopListening: () => void;
   // The changesets whose rebuild runs in this process, with how far it is
   private readonly running = new Map<string, UpdateProgress | undefined>();
+  // How many times this process started to change each changeset's
+  // worktree outside its writes: a rebuild, or a drop of what no step
+  // records
+  private readonly worked = new Map<string, number>();
   // When each running rebuild last told how far it is
   private readonly told = new Map<string, number>();
   private readonly logger = getChildLogger({ module: 'ChangeSetManager' });
@@ -682,11 +686,7 @@ export class ChangeSetManager {
           cache: this.contents,
         }),
       );
-    const doing =
-      this.openOf(id)?.changeSet?.gate?.doing ??
-      (this.running.has(id) || this.store.hasRebuild(id)
-        ? 'update'
-        : undefined);
+    const doing = this.doingOf(id);
     if (doing) {
       return check(new ChangeSetBusyError(id, doing));
     }
@@ -701,27 +701,65 @@ export class ChangeSetManager {
     }
   }
 
+  // What holds an open changeset in this process: what holds its checkout,
+  // or an update that runs or was cut short.
+  private doingOf(id: string): ChangeSetActivity | undefined {
+    return (
+      this.openOf(id)?.changeSet?.gate?.doing ??
+      (this.running.has(id) || this.store.hasRebuild(id) ? 'update' : undefined)
+    );
+  }
+
   // Reads an open changeset's steps, and what no step records, for a merge
   // check. Its checkout is not opened for it while its worktree is on its
   // branch: one left on an older schema cannot be. A worktree that is gone
-  // or off its branch is left to the checkout, which puts it back.
+  // or off its branch is left to the checkout, which puts it back. As with
+  // the content checks, an update or a hold that starts after the merge
+  // check saw none makes it busy: the worktree is then off its branch, or
+  // half made, between the writes, which would tell of changes made outside
+  // Cyberismo that are not there. The scan holds the checkout's lock, so
+  // what holds the changeset when it starts holds it throughout; without a
+  // checkout, a rebuild or a drop that started meanwhile is seen after it.
   private async scanForCheck(record: ChangeSetRecord): Promise<StepScan> {
-    const journal = this.store.journal(record.id);
-    if (!this.openOf(record.id)) {
-      const worktree = await this.registeredWorktree(record.id);
+    const { id } = record;
+    const journal = this.store.journal(id);
+    const worked = this.worked.get(id);
+    const idle = () => {
+      const doing = this.doingOf(id);
+      if (doing || this.worked.get(id) !== worked) {
+        throw new ChangeSetBusyError(id, doing ?? 'update');
+      }
+    };
+    if (!this.openOf(id)) {
+      const worktree = await this.registeredWorktree(id);
       if (worktree && pathExists(worktree)) {
         const scan = await scanBetweenWrites(
           join(worktree, this.pathInRepo),
           journal,
           record,
+          undefined,
+          idle,
         );
+        idle();
         if (scan.branch === record.branch) {
           return scan;
         }
       }
     }
-    const checkout = await this.acquire(record.id);
-    return scanBetweenWrites(checkout.basePath, journal, record, checkout.lock);
+    const checkout = await this.acquire(id);
+    return scanBetweenWrites(
+      checkout.basePath,
+      journal,
+      record,
+      checkout.lock,
+      idle,
+    );
+  }
+
+  // Counts a change of a changeset's worktree outside its writes, as it
+  // starts.
+  private work(id: string) {
+    this.worked.set(id, (this.worked.get(id) ?? 0) + 1);
   }
 
   // The checkout of an open changeset for the content checks of a merge
@@ -972,6 +1010,7 @@ export class ChangeSetManager {
       const record = await this.openRecordOf(id);
       return run(record, async (optionsOf) => {
         this.running.set(id, undefined);
+        this.work(id);
         try {
           const options = await optionsOf();
           const checkout = await this.acquire(id);
@@ -1037,6 +1076,7 @@ export class ChangeSetManager {
     const checkout = await this.store.serially(async () => {
       await this.reconcile(id);
       const record = await this.openRecordOf(id);
+      this.work(id);
       const path = join(
         await ensureWorktree(await this.recoveryContext(id), record),
         this.pathInRepo,
