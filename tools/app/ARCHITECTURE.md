@@ -6,15 +6,15 @@ browser-safe types and code from `@cyberismo/model`. `@/*` maps to `src/*`.
 
 ## Structure
 
-| Folder                        | What it is                                                                                               |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `pages/`                      | Route-level screens; routes are declared in `routes.ts`.                                                 |
-| `components/`                 | UI grouped by feature (`card/`, `config-editors/`, `macros/`, `modals/`, ...); generic ones at the root. |
-| `lib/api/`                    | SWR hooks and mutations per backend resource, plus `actions/`.                                           |
-| `lib/slices/`, `store.ts`     | Redux slices for cross-screen client state.                                                              |
-| `lib/hooks/`, `lib/auth/`     | Reusable hooks; roles and permission gating (`usePermissions`, `Gate`).                                  |
-| `lib/contexts/`, `providers/` | React contexts and providers (event stream, modals, store).                                              |
-| `lib/` root, `locales/`       | Pure helpers; i18n strings (`en/translation.json`).                                                      |
+| Folder                        | What it is                                                                                                             |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `pages/`                      | Route-level screens; routes are declared in `routes.ts`.                                                               |
+| `components/`                 | UI grouped by feature (`card/`, `changeset/`, `config-editors/`, `macros/`, `modals/`, ...); generic ones at the root. |
+| `lib/api/`                    | SWR hooks and mutations per backend resource, plus `actions/`.                                                         |
+| `lib/slices/`, `store.ts`     | Redux slices for cross-screen client state.                                                                            |
+| `lib/hooks/`, `lib/auth/`     | Reusable hooks; roles and permission gating (`usePermissions`, `Gate`).                                                |
+| `lib/contexts/`, `providers/` | React contexts and providers (event stream, modals, store).                                                            |
+| `lib/` root, `locales/`       | Pure helpers; i18n strings (`en/translation.json`).                                                                    |
 
 ## Dependencies
 
@@ -28,8 +28,11 @@ browser-safe types and code from `@cyberismo/model`. `@/*` maps to `src/*`.
 - Server data comes through `lib/api/` hooks (SWR); Redux holds client state only.
 - Permission-gated UI uses `lib/auth/`; the backend still enforces the role.
 - User-visible strings live in `locales/`; e2e reads them from there.
-- A changeset is a scope of its own: its pages are the project's pages under `/projects/:prefix/changesets/:id/`, and `projectApiPaths` reads and writes them through the changeset's API mount, so the SWR keys of a changeset and of its project never meet (`lib/changesetScope.ts`). Plain project URLs stay on the project. App links name their scope in the href: build them with `useScopedPath` (or `ScopedLink`), so that a link in a changeset opened in a new tab stays in it. A link that starts with `/cards` or `/configuration` without its scope still stays in the scope it is followed from in the app. The routes that manage changesets are in `changeSetApiPaths` and `lib/api/changesets.ts`.
+- A changeset is a scope of its own: its pages are the project's pages under `/projects/:prefix/changesets/:id/`, and `projectApiPaths` reads and writes them through the changeset's API mount, so the SWR keys of a changeset and of its project never meet (`lib/changesetScope.ts`). Plain project URLs stay on the project. Every write of the app in a changeset, macros included, goes to the changeset by its URL. App links name their scope in the href: build them with `useScopedPath` (or `ScopedLink`), so that a link in a changeset opened in a new tab stays in it. A link that starts with `/cards` or `/configuration` without its scope still stays in the scope it is followed from in the app. The routes that manage changesets are in `changeSetApiPaths` and `lib/api/changesets.ts`.
+- Routes: a changeset has the pages of the project and its review page, `/projects/:prefix/changesets/:id/review` (`pages/changesets/review.tsx`), declared in `routes.ts`. The layout shows `ChangeSetUnavailable` in place of the pages of a changeset that is merged, discarded or missing; the review page of a merged changeset still shows what it merged. A read under a closed changeset answers 410, which `loadError` treats as gone and SWR does not retry.
+- The changeset components are in `components/changeset/` (the parts of the review page, the stops and report of an update, merge and discard). The scope button and the review link of the app bar are in `components/ChangesetScopeButton.tsx`; the start and update dialogs are in `components/modals/`.
 - In a changeset, a button that writes says so: its label comes from `useWriteLabel` (`lib/hooks/changeset.ts`).
+- Events: `ProjectEventsProvider` follows the stream of the scope. In a changeset, the changeset's stream tells card changes and presence, and the project's stream tells the lifecycle of the changesets and the moves of the project. `refreshOnChangeSetEvent` and `refreshOnProjectUpdated` (`lib/api/changesets.ts`) bring the cache up to date from them. A card write in a changeset reads the changeset's summary again through its event, not through the write. `lib/api/agent-activity.ts` takes the writes of agents to the open card from the card events.
 - An update of a changeset from the project is followed in the `changesetUpdate` slice, so that it outlives the page that started it: `UpdateChangesetModal`, mounted in the layout, shows its progress, its stops one change at a time, and its report, and the answers of a round go back in one update call (`lib/api/changesetUpdate.ts`, `lib/changesetUpdate.ts`). The report of the last update of each changeset is kept in session storage until the user closes it on the review page. While a changeset updates, the backend refuses its writes as busy, and `useHasMinRole` gives everyone in it the reader role.
 - Content parts render only from the `parts` sent with the content (the reference extension from `@cyberismo/model/parts/references`, used in `lib/asciidoc.ts`; `components/card/renderCardContent.tsx`); there is no generic HTML part.
 - e2e (Playwright, `e2e/tests/`) covers user journeys; `__tests__/` (Vitest) covers units and non-trivial component logic.
