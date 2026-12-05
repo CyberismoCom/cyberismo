@@ -14,6 +14,7 @@ import ConfigLayout from './pages/configuration/layout';
 import NotFoundPage from './pages/not-found';
 import ProjectNotFoundPage from './pages/project-not-found';
 import ProjectSelectionPage from './pages/ProjectSelectionPage';
+import ReviewPage from './pages/changesets/review';
 import { store } from './lib/store.js';
 import {
   selectProjectPrefix,
@@ -169,7 +170,11 @@ export function createAppRouter() {
       Component: Layout,
       ErrorBoundary: ProjectNotFoundPage,
       loader: projectLoader,
-      children: scopePages(),
+      children: [
+        ...scopePages(),
+        // The review of what the changeset changes; the project has none.
+        { path: 'review', Component: ReviewPage },
+      ],
     },
     {
       // Catch legacy URLs without /projects/ prefix (e.g. /cards/KEY,
