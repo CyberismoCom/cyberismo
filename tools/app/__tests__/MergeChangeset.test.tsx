@@ -507,7 +507,7 @@ describe('the discard dialog', () => {
     fireEvent.click(screen.getByTestId('discardChangesetButton'));
     const dialog = screen.getByRole('dialog', { name: discard.title });
     expect(dialog).toHaveTextContent(
-      'All 7 changes of Explain changesets are lost. The project does not change. This cannot be undone.',
+      'All 7 changes of Explain changesets are lost. The project does not change. This cannot be undone in the app.',
     );
     const confirm = within(dialog).getByRole('button', {
       name: discard.confirm,
