@@ -307,15 +307,32 @@ export function isChangeSetBusy(error: unknown): boolean {
 }
 
 /**
+ * Whether an error says that the resource is gone: it does not exist (404),
+ * or it is in a changeset that was merged or discarded (410).
+ */
+export function isGone(error: unknown): boolean {
+  return (
+    error instanceof ApiCallError &&
+    (error.response.status === 404 || error.response.status === 410)
+  );
+}
+
+/**
+ * Whether an error says that the changeset of the resource was merged or
+ * discarded (410). Reading it again cannot bring it back.
+ */
+function isChangeSetClosed(error: unknown): boolean {
+  return error instanceof ApiCallError && error.response.status === 410;
+}
+
+/**
  * The failure a view should show in its place: the first load failed, or the
- * resource is gone (404). A failed refresh leaves the last data on screen,
- * along with any unsaved edits over it; SWR retries on its own.
+ * resource is gone (see isGone). A failed refresh leaves the last data on
+ * screen, along with any unsaved edits over it; SWR retries on its own.
  */
 export function loadError<E>(error: E, hasData: boolean): E | undefined {
   if (!hasData) return error;
-  return error instanceof ApiCallError && error.response.status === 404
-    ? error
-    : undefined;
+  return isGone(error) ? error : undefined;
 }
 
 export async function createApiCallError(
@@ -426,6 +443,8 @@ export function getSwrConfig(): SWRConfiguration {
     onError: (error, key, config) =>
       refreshFailed(error, key, (config as unknown as { cache: Cache }).cache),
     onSuccess: refreshSucceeded,
+    // A resource of a closed changeset stays gone.
+    shouldRetryOnError: (error) => !isChangeSetClosed(error),
     fetcher: getConfig().staticMode
       ? async function (...args: Parameters<typeof fetch>) {
           if (typeof args[0] === 'string') {

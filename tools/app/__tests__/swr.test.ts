@@ -132,7 +132,7 @@ describe('createApiCallError', () => {
 });
 
 describe('refresh failure notice', () => {
-  const { onError, onSuccess } = getSwrConfig();
+  const { onError, onSuccess, shouldRetryOnError } = getSwrConfig();
   const cache = new Map([
     ['/loaded', { data: 'last' }],
     ['/other', { data: 'last' }],
@@ -165,8 +165,24 @@ describe('refresh failure notice', () => {
       '/loaded',
       new ApiCallError(new Response(null, { status: 404 })),
     ],
+    [
+      'the changeset of a loaded resource is closed',
+      '/loaded',
+      new ApiCallError(new Response(null, { status: 410 })),
+    ],
   ])('shows nothing when %s, since the view shows it', (_, key, error) => {
     fail(key, error);
     expect(notices()).toHaveLength(0);
+  });
+
+  it('does not read again what a closed changeset had', () => {
+    const retries = shouldRetryOnError as (error: Error) => boolean;
+    expect(retries(new ApiCallError(new Response(null, { status: 410 })))).toBe(
+      false,
+    );
+    expect(retries(new ApiCallError(new Response(null, { status: 503 })))).toBe(
+      true,
+    );
+    expect(retries(new TypeError('down'))).toBe(true);
   });
 });
