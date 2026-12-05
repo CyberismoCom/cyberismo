@@ -51,12 +51,17 @@ export function useAgentActivity(cardKey: string | null): {
   useEffect(() => {
     if (!cardKey) return;
     return subscribeToCardUpdates((event) => {
-      if (event.cardKey !== cardKey || !event.agentName || !event.userName) {
+      if (
+        event.cardKey !== cardKey ||
+        !event.agentName ||
+        !event.userId ||
+        !event.userName
+      ) {
         return;
       }
       const actor = {
         kind: 'user' as const,
-        id: event.userId ?? '',
+        id: event.userId,
         name: event.userName,
         agent: { name: event.agentName },
       };

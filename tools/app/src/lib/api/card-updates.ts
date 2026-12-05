@@ -22,11 +22,13 @@ const REFRESH_DELAY_MS = 50;
  * write, since any card's calculated values and the content that shows them
  * can depend on the written card, plus the tree when the write was to the
  * open card. Only editors of the open card are told who made it; of an
- * agent's write, only while they edit, as the card shows it otherwise. */
+ * agent's write, only while they edit if `cardShowsAgentWrites`, as the
+ * card then shows the write itself. */
 export function useCardUpdates(
   cardKey: string | null,
   mode: PresenceEntry['mode'],
   projectPrefix?: string,
+  { cardShowsAgentWrites = false }: { cardShowsAgentWrites?: boolean } = {},
 ) {
   const { subscribeToCardUpdates } = useContext(ProjectEventsContext);
   const { user } = useUser();
@@ -57,8 +59,9 @@ export function useCardUpdates(
       if (!cardKey || event.cardKey !== cardKey) return;
       void mutate(apiPaths.tree());
       if (event.userId === user?.id || !canEdit || !event.userName) return;
-      // The card tells of an agent's write itself, above its metadata.
-      if (event.agentName && mode !== 'editing') return;
+      if (event.agentName && mode !== 'editing' && cardShowsAgentWrites) {
+        return;
+      }
       const name = event.agentName
         ? t('changeset.agentFor', {
             agent: event.agentName,
@@ -81,6 +84,7 @@ export function useCardUpdates(
     cardKey,
     mode,
     projectPrefix,
+    cardShowsAgentWrites,
     subscribeToCardUpdates,
     user?.id,
     canEdit,

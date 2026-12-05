@@ -7,7 +7,7 @@ import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { AgentWrite } from '@/lib/api/agent-activity';
 import { useChangeList } from '@/lib/api/changesets';
-import { formatTime, reviewItemId } from '@/lib/changeReview';
+import { actorKey, formatTime, reviewItemId } from '@/lib/changeReview';
 import { useScope } from '@/lib/hooks/changeset';
 import { ReviewAlert } from '@/components/changeset/ReviewAlert';
 
@@ -37,9 +37,7 @@ export function AgentChangeAlert({
   const ops = changes?.cards.find((change) => change.key === cardKey)?.ops;
   const last = ops?.[ops.length - 1];
   const summary =
-    last?.actor.id === actor.id && last.actor.agent?.name === actor.agent.name
-      ? last.summary
-      : undefined;
+    last && actorKey(last.actor) === write.key ? last.summary : undefined;
 
   return (
     <ReviewAlert

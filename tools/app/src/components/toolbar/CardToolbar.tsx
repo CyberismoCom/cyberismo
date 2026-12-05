@@ -34,7 +34,11 @@ interface CardToolbarProps {
   afterDelete?: () => void;
   onAttachmentAdded?: () => void;
   presenceMode?: 'viewing' | 'editing';
-  /** The agents that wrote to the card lately, which show as editing it. */
+  /**
+   * The agents that wrote to the card lately, which show as editing it.
+   * Given only where the card itself tells of agent writes, so that their
+   * notification is left out there.
+   */
   agents?: AgentWrite[];
 }
 
@@ -54,7 +58,9 @@ export function CardToolbar({
   const { card, updateWorkFlowState, isUpdating } = useCard(cardKey);
   const { user } = useUser();
   const presence = usePresence(cardKey, presenceMode);
-  useCardUpdates(cardKey, presenceMode);
+  useCardUpdates(cardKey, presenceMode, undefined, {
+    cardShowsAgentWrites: agents !== undefined,
+  });
 
   const dispatch = useAppDispatch();
   const canEdit = useHasMinRole(UserRole.Editor);

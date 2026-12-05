@@ -413,6 +413,38 @@ describe('project events and presence', () => {
     },
   );
 
+  // Where the card shows agent writes itself, the toast of the viewing user
+  // is left out; agentActivity.test.tsx tests that.
+  it.each([
+    ['viewing', 'info', 'Claude Code, agent for Bob updated this card'],
+    [
+      'editing',
+      'warning',
+      'Claude Code, agent for Bob saved changes to this card while you are editing. Your draft is unchanged.',
+    ],
+  ] as const)(
+    'names the agent of a write to the open card for the %s user',
+    async (mode, type, message) => {
+      const { hook, source, notifications, setSaved } = setup();
+      await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
+      hook.rerender({ card: 'TST_1', mode });
+      setSaved('Agent edit');
+
+      act(() =>
+        source.emit('card.updated', {
+          cardKey: 'TST_1',
+          userId: 'bob',
+          userName: 'Bob',
+          agentName: 'Claude Code',
+        }),
+      );
+      await waitFor(() => expect(hook.result.current.data).toBe('Agent edit'));
+      expect(notifications()).toEqual([
+        expect.objectContaining({ type, message }),
+      ]);
+    },
+  );
+
   it('refreshes the shown cards for another card, without a toast', async () => {
     const { hook, source, fetcher, notifications } = setup();
     await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));

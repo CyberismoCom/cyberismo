@@ -4,13 +4,13 @@
 import { Fragment, type ReactNode } from 'react';
 import { Chip, Stack, Tooltip, Typography } from '@mui/joy';
 import EditIcon from '@mui/icons-material/Edit';
+import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import { useTranslation } from 'react-i18next';
 import type { PresenceEntry } from '@/lib/api/presence';
 import type { AgentWrite } from '@/lib/api/agent-activity';
 import { useActorName } from '@/lib/hooks/changeset';
 import { getInitials } from '@/lib/utils';
-import { ActorMark } from './changeset/ActorMark';
 
 const MAX_VISIBLE = 2;
 
@@ -38,7 +38,8 @@ interface PresenceIndicatorProps {
   presence: PresenceEntry[];
   /**
    * The agents that wrote to the card lately. They show as editing, with
-   * the agent mark where a person has initials, also the user's own.
+   * the agent icon and the name of the agent where a person has initials,
+   * also the user's own.
    */
   agents?: AgentWrite[];
   currentUserId?: string;
@@ -58,9 +59,9 @@ export default function PresenceIndicator({
 
   if (others.length === 0 && agents.length === 0) return null;
 
-  const initials = (name: string) => (
+  const label = (text: string) => (
     <Typography level="body-xs" component="span" sx={{ fontWeight: 'lg' }}>
-      {getInitials(name)}
+      {text}
     </Typography>
   );
   const occupants = (mode: PresenceEntry['mode']): Occupant[] => [
@@ -69,13 +70,23 @@ export default function PresenceIndicator({
       .map((e) => ({
         key: e.userId,
         name: e.userName,
-        mark: initials(e.userName),
+        mark: label(getInitials(e.userName)),
       })),
     ...(mode === 'editing'
       ? agents.map((agent) => ({
           key: agent.key,
           name: actorName(agent.actor),
-          mark: <ActorMark actor={agent.actor} size="sm" />,
+          mark: (
+            <>
+              <SmartToyOutlinedIcon
+                role="img"
+                aria-label={t('changeset.agent.mark')}
+                aria-hidden={false}
+                sx={{ fontSize: 14 }}
+              />
+              {label(agent.actor.agent.name)}
+            </>
+          ),
         }))
       : []),
   ];
@@ -98,8 +109,18 @@ export default function PresenceIndicator({
             placement="bottom"
             sx={{ whiteSpace: 'pre-line' }}
           >
-            <Chip size="sm" variant="soft" color={color} endDecorator={icon}>
-              <Stack direction="row" gap={0.5} alignItems="center">
+            <Chip
+              size="sm"
+              variant="soft"
+              color={color}
+              endDecorator={icon}
+              sx={(theme) => ({
+                '--Chip-minHeight': '24px',
+                '--Chip-paddingInline': theme.spacing(1),
+                gap: 0.75,
+              })}
+            >
+              <Stack direction="row" gap={0.75} alignItems="center">
                 {visible.map((user) => (
                   <Fragment key={user.key}>{user.mark}</Fragment>
                 ))}

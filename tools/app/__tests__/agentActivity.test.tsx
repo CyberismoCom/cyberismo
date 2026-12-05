@@ -32,7 +32,7 @@ import { AgentChangeAlert } from '@/components/card/AgentChangeAlert';
 import rootReducer from '@/lib/slices';
 import t from '@/locales/en/translation.json';
 import { formatTime } from '@/lib/changeReview';
-import { card, me, op } from './helpers/changes';
+import { ann, card, me, op } from './helpers/changes';
 
 configure({ testIdAttribute: 'data-cy' });
 
@@ -149,7 +149,9 @@ describe('useAgentActivity', () => {
   });
 });
 
-describe('useCardUpdates of an agent write', () => {
+// That the event stream brings the agent's name, and the warning while the
+// user edits, are tested with the real stream in projectEvents.test.tsx.
+describe('useCardUpdates of an agent write while the user views the card', () => {
   // The project's paths come from the URL.
   beforeEach(() =>
     window.history.replaceState({}, '', '/projects/TST/cards/TST_1'),
@@ -157,22 +159,27 @@ describe('useCardUpdates of an agent write', () => {
   const notifications = (store: ReturnType<typeof eventsWrapper>['store']) =>
     store.getState().notifications.notifications;
 
-  it('leaves it to the card while the user views it', () => {
+  it('leaves it to the card where the card shows agent writes', () => {
     const { store, wrapper } = eventsWrapper();
-    renderHook(() => useCardUpdates('TST_1', 'viewing'), { wrapper });
+    renderHook(
+      () =>
+        useCardUpdates('TST_1', 'viewing', undefined, {
+          cardShowsAgentWrites: true,
+        }),
+      { wrapper },
+    );
     tell({ ...agentWrite, userId: 'bob', userName: 'Bob' });
     expect(notifications(store)).toEqual([]);
   });
 
-  it('names the agent and its person while the user edits', () => {
+  it('tells of it elsewhere, as in the template card editor', () => {
     const { store, wrapper } = eventsWrapper();
-    renderHook(() => useCardUpdates('TST_1', 'editing'), { wrapper });
+    renderHook(() => useCardUpdates('TST_1', 'viewing'), { wrapper });
     tell({ ...agentWrite, userId: 'bob', userName: 'Bob' });
     expect(notifications(store)).toEqual([
       expect.objectContaining({
-        type: 'warning',
-        message:
-          'Claude Code, agent for Bob saved changes to this card while you are editing. Your draft is unchanged.',
+        type: 'info',
+        message: 'Claude Code, agent for Bob updated this card',
       }),
     ]);
   });
@@ -258,9 +265,15 @@ describe('AgentChangeAlert', () => {
     expect(alert).toHaveAttribute('role', 'status');
   });
 
-  it('says nothing of a change that someone else made last', () => {
+  it.each([
+    ['another person', ann],
+    ['the person of the agent', me],
+    ['another agent of the person', { ...me, agent: { name: 'Other agent' } }],
+  ])('says nothing of a change that %s made last', (_, actor) => {
     state.changes = {
-      cards: [card('TST_1', { ops: [op('op2', write.actor), op('op3')] })],
+      cards: [
+        card('TST_1', { ops: [op('op2', write.actor), op('op3', actor)] }),
+      ],
     } as unknown as ChangeList;
     renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
     expect(screen.getByTestId('agentChangeAlert')).not.toHaveTextContent(
