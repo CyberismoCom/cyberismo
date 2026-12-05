@@ -8,6 +8,10 @@ import {
 } from '@/components/card/CardLayout';
 import CardToolbar from '@/components/toolbar/CardToolbar';
 import { AgentChangeAlert } from '@/components/card/AgentChangeAlert';
+import { CardChangeBanner } from '@/components/changeset/tracked/CardChangeBanner';
+import { DeletedCardView } from '@/components/changeset/tracked/DeletedCardView';
+import type { TrackedCard } from '@/components/changeset/tracked/trackedCard';
+import { useTrackedCard } from '@/components/changeset/tracked/useTrackedCard';
 import LoadingGate from '@/components/LoadingGate';
 import { cardViewed } from '@/lib/actions';
 import {
@@ -41,6 +45,23 @@ export const dynamic = 'force-dynamic';
 export default function Page() {
   // use params from the url, it should always have a key
   const key = useRequiredKeyParam();
+  const tracked = useTrackedCard(key);
+  // A deleted card is gone from the changeset: it shows as the project has
+  // it until the merge.
+  if (tracked?.change.kind === 'deleted') {
+    return <DeletedCardView tracked={tracked} />;
+  }
+  return <CardPage cardKey={key} tracked={tracked} />;
+}
+
+function CardPage({
+  cardKey: key,
+  tracked,
+}: {
+  cardKey: string;
+  /** The changes of the changeset to the card, while they are highlighted. */
+  tracked?: TrackedCard;
+}) {
   const { projectPrefix } = useParams();
 
   const {
@@ -152,10 +173,17 @@ export default function Page() {
             connectors={connectors ?? []}
             onEditingChange={setIsEditing}
             notice={
-              agentActivity.latest && (
-                <AgentChangeAlert cardKey={key} write={agentActivity.latest} />
-              )
+              <>
+                {agentActivity.latest && (
+                  <AgentChangeAlert
+                    cardKey={key}
+                    write={agentActivity.latest}
+                  />
+                )}
+                {tracked && <CardChangeBanner tracked={tracked} />}
+              </>
             }
+            tracked={tracked}
             onMetadataUpdate={async (update) => {
               await updateCard(update);
             }}

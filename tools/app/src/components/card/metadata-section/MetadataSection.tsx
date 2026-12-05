@@ -10,7 +10,12 @@ import type { CardView } from '@/lib/api/types';
 import { metadataFieldRowId as fieldRowId } from '@/lib/utils';
 import { UserRole, useHasMinRole } from '@/lib/auth';
 import { format } from 'date-fns';
-import { FieldRow } from './FieldRow';
+import { FieldRow, type TrackedFieldChange } from './FieldRow';
+import {
+  changedFieldNames,
+  fieldChange,
+  type TrackedCard,
+} from '@/components/changeset/tracked/trackedCard';
 import { metadataBoxSx } from '@/components/fieldRowFrame';
 import { customFieldRow } from './customFieldRow';
 import { fieldEditability } from '@/lib/fieldEditability';
@@ -27,6 +32,11 @@ export interface MetadataViewProps {
   }) => Promise<void>;
   focusFieldKey?: string | null;
   onFieldFocused?: () => void;
+  /**
+   * The changes of a changeset to the card, while they are highlighted: all
+   * fields show, and the changed ones show their old values.
+   */
+  tracked?: TrackedCard;
 }
 
 export default function MetadataSection({
@@ -35,9 +45,12 @@ export default function MetadataSection({
   onUpdate,
   focusFieldKey,
   onFieldFocused,
+  tracked,
 }: MetadataViewProps) {
   const [editingFieldKey, setEditingFieldKey] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(initialExpanded);
+  const [expandedState, setExpanded] = useState(initialExpanded);
+  // Highlighted changes show every field, so that none is missed.
+  const expanded = expandedState || !!tracked;
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const canEditRole = useHasMinRole(UserRole.Editor);
@@ -116,6 +129,40 @@ export default function MetadataSection({
     }
   };
 
+  const trackedChange = (name: string): TrackedFieldChange | undefined => {
+    const change = fieldChange(tracked, name);
+    return change && { ...change, before: change.before as MetadataValue };
+  };
+  const shownNames = new Set(['labels', ...panelFields.map((f) => f.key)]);
+  // Changed fields that the panel does not list, such as the workflow state,
+  // show in rows of their own; the title shows under the card's title.
+  const otherChanged = changedFieldNames(tracked).filter(
+    (name) => name !== 'title' && !shownNames.has(name),
+  );
+  const afterMetadata = tracked?.diff?.after?.metadata as
+    Record<string, unknown> | undefined;
+  const beforeMetadata = tracked?.diff?.before?.metadata as
+    Record<string, unknown> | undefined;
+  const formatDate = (value: unknown) =>
+    typeof value === 'string' ? format(new Date(value), 'PPp') : null;
+  // When the card was last updated is calculated: it changes with the
+  // other changes, and "Next change" does not stop at it.
+  const lastUpdatedChange: TrackedFieldChange | undefined =
+    tracked &&
+    tracked.change.kind !== 'created' &&
+    beforeMetadata &&
+    afterMetadata &&
+    formatDate(beforeMetadata.lastUpdated) !==
+      formatDate(afterMetadata.lastUpdated)
+      ? {
+          before: formatDate(beforeMetadata.lastUpdated),
+          authors: [],
+          stop: '',
+          current: false,
+          calculated: true,
+        }
+      : undefined;
+
   // Disable "Show Less" when the field being edited would be hidden by collapsing
   const editingFieldNeedsExpanded =
     editingFieldKey != null &&
@@ -135,6 +182,7 @@ export default function MetadataSection({
           label={t('lastUpdated')}
           dataType="dateTime"
           disabled
+          change={lastUpdatedChange}
         />
         <FieldRow
           id={fieldRowId('labels')}
@@ -152,6 +200,7 @@ export default function MetadataSection({
           onStartEdit={() => setEditingFieldKey('labels')}
           onAutoSave={handleAutoSaveLabels}
           onCancel={() => setEditingFieldKey(null)}
+          change={trackedChange('labels')}
         />
         {panelFields.map((field) => {
           const { key, visibility } = field;
@@ -173,9 +222,26 @@ export default function MetadataSection({
               onStartEdit={() => setEditingFieldKey(key)}
               onSave={(val) => handleSaveField(key, val)}
               onCancel={() => setEditingFieldKey(null)}
+              change={trackedChange(key)}
             />
           );
         })}
+        {otherChanged.map((name) => (
+          <FieldRow
+            key={name}
+            id={fieldRowId(name)}
+            expanded
+            value={
+              (afterMetadata?.[name] ??
+                tracked?.change.fields.find((f) => f.name === name)?.after ??
+                null) as MetadataValue
+            }
+            label={tracked!.labels.fieldLabel(name)}
+            dataType="shortText"
+            disabled
+            change={trackedChange(name)}
+          />
+        ))}
         <FieldRow
           expanded={expanded}
           value={card.cardTypeDisplayName || card.cardType}
@@ -192,34 +258,36 @@ export default function MetadataSection({
           dataType="dateTime"
           disabled
         />
-        <Button
-          data-cy="showMoreButton"
-          variant="plain"
-          color="primary"
-          size="sm"
-          disabled={expanded && editingFieldNeedsExpanded}
-          endDecorator={
-            <ExpandMoreIcon
-              sx={{
-                transition: 'transform 0.2s',
-                transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)',
-              }}
-            />
-          }
-          onClick={(e) => {
-            e.stopPropagation();
-            setExpanded(!expanded);
-          }}
-          sx={(theme) => ({
-            alignSelf: 'flex-end',
-            [theme.breakpoints.down('sm')]: {
-              paddingBlock: 0,
-              minHeight: 'auto',
-            },
-          })}
-        >
-          {expanded ? t('showLess') : t('showMore')}
-        </Button>
+        {!tracked && (
+          <Button
+            data-cy="showMoreButton"
+            variant="plain"
+            color="primary"
+            size="sm"
+            disabled={expanded && editingFieldNeedsExpanded}
+            endDecorator={
+              <ExpandMoreIcon
+                sx={{
+                  transition: 'transform 0.2s',
+                  transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                }}
+              />
+            }
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpanded(!expanded);
+            }}
+            sx={(theme) => ({
+              alignSelf: 'flex-end',
+              [theme.breakpoints.down('sm')]: {
+                paddingBlock: 0,
+                minHeight: 'auto',
+              },
+            })}
+          >
+            {expanded ? t('showLess') : t('showMore')}
+          </Button>
+        )}
       </Stack>
     </Box>
   );

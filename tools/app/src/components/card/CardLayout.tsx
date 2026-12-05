@@ -10,7 +10,7 @@ import {
 } from 'react';
 import type { ExpandedLinkType, MetadataValue } from '@/lib/definitions';
 
-import { Box, Stack } from '@mui/joy';
+import { Box, Stack, Typography } from '@mui/joy';
 import { useTheme } from '@mui/material/styles';
 import { useMediaQuery } from '@mui/material';
 import Toc from '@mui/icons-material/Toc';
@@ -34,6 +34,19 @@ import { CardBody, type CardBodyHandle } from './CardBody';
 import { CardTitle } from './CardTitle';
 import { AttachmentPanel } from './AttachmentPanel';
 import { useAddAttachmentDialog } from './useAddAttachmentDialog';
+import {
+  contentChange,
+  currentSx,
+  fieldChange,
+  type TrackedCard,
+} from '@/components/changeset/tracked/trackedCard';
+import { Del } from '@/components/changeset/tracked/Tracked';
+import { CardChangesNav } from '@/components/changeset/tracked/CardChangesNav';
+import { TrackedAttachments } from '@/components/changeset/tracked/TrackedAttachments';
+import {
+  TrackedContent,
+  type ContentView,
+} from '@/components/changeset/tracked/TrackedContent';
 import { SidebarPanelAccordion } from './SidebarPanelAccordion';
 
 type CardLayoutProps = {
@@ -57,6 +70,11 @@ type CardLayoutProps = {
   notice?: ReactNode;
   /** When true, the linked cards section is not rendered (e.g. for template cards, which have no links). */
   hideLinks?: boolean;
+  /**
+   * The changes of a changeset to the card, while they are highlighted: the
+   * card marks them where they are, and its sidebar lists them.
+   */
+  tracked?: TrackedCard;
 };
 
 export type CardLayoutHandle = {
@@ -81,6 +99,7 @@ export const CardLayout = forwardRef<CardLayoutHandle, CardLayoutProps>(
       header,
       notice,
       hideLinks,
+      tracked,
     },
     ref,
   ) {
@@ -94,6 +113,37 @@ export const CardLayout = forwardRef<CardLayoutHandle, CardLayoutProps>(
     const [tocExpanded, setTocExpanded] = useState(false);
     const [notificationsExpanded, setNotificationsExpanded] = useState(false);
     const bodyRef = useRef<CardBodyHandle>(null);
+
+    // A changed card opens on its source with changes, and goes to it when
+    // "Next change" stops at its content. A new or a deleted card is all
+    // one change, which the rendered content shows.
+    const content = contentChange(tracked);
+    const defaultView: ContentView =
+      tracked?.change.kind === 'modified' || tracked?.change.kind === 'moved'
+        ? 'source'
+        : 'rendered';
+    const [contentView, setContentView] = useState(defaultView);
+    const [viewOf, setViewOf] = useState({
+      key: card.key,
+      tracked: !!tracked,
+      atContent: !!content?.current,
+    });
+    if (
+      viewOf.key !== card.key ||
+      viewOf.tracked !== !!tracked ||
+      viewOf.atContent !== !!content?.current
+    ) {
+      setViewOf({
+        key: card.key,
+        tracked: !!tracked,
+        atContent: !!content?.current,
+      });
+      if (viewOf.key !== card.key || viewOf.tracked !== !!tracked) {
+        setContentView(defaultView);
+      }
+      if (content?.current) setContentView('source');
+    }
+    const titleChange = fieldChange(tracked, 'title');
 
     const { t } = useTranslation();
     const theme = useTheme();
@@ -193,6 +243,7 @@ export const CardLayout = forwardRef<CardLayoutHandle, CardLayoutProps>(
 
     const viewSidebarContent = (
       <>
+        {tracked && <CardChangesNav tracked={tracked} />}
         <Box sx={{ marginBottom: 1 }}>
           <TableOfContents
             htmlContent={htmlContent}
@@ -206,6 +257,21 @@ export const CardLayout = forwardRef<CardLayoutHandle, CardLayoutProps>(
         />
         {attachmentPanel('sidebar')}
       </>
+    );
+
+    const cardBody = (
+      <CardBody
+        key={`body-${card.key}`}
+        ref={bodyRef}
+        card={card}
+        htmlContent={htmlContent}
+        preview={preview}
+        onContentSave={onContentSave}
+        onEditingChange={(editing) => {
+          setEditingBody(editing);
+          onEditingChange?.(editing);
+        }}
+      />
     );
 
     return (
@@ -246,6 +312,17 @@ export const CardLayout = forwardRef<CardLayoutHandle, CardLayoutProps>(
                 .includes('title')}
               onSave={onMetadataUpdate}
             />
+            {titleChange && (
+              <Typography
+                level="body-sm"
+                textColor="text.tertiary"
+                data-change-stop={titleChange.stop}
+                sx={{ pl: 1.5, ...currentSx(titleChange.current) }}
+              >
+                {t('changeset.tracked.titleBefore')}{' '}
+                <Del>{String(titleChange.before ?? '')}</Del>
+              </Typography>
+            )}
             {notice}
             <MetadataView
               initialExpanded={false}
@@ -253,6 +330,7 @@ export const CardLayout = forwardRef<CardLayoutHandle, CardLayoutProps>(
               onUpdate={onMetadataUpdate}
               focusFieldKey={focusFieldKey}
               onFieldFocused={() => setFocusFieldKey(null)}
+              tracked={tracked}
             />
             {!hideLinks && (
               <LinkedCardsSection
@@ -265,6 +343,13 @@ export const CardLayout = forwardRef<CardLayoutHandle, CardLayoutProps>(
                 onLinkFormChange={onLinkFormChange}
                 onLinkFormSubmit={onLinkFormSubmit}
                 onDeleteLink={onDeleteLink}
+                tracked={tracked}
+              />
+            )}
+            {tracked && (
+              <TrackedAttachments
+                tracked={tracked}
+                attachments={(card.attachments ?? []).map((a) => a.fileName)}
               />
             )}
             {isNarrow && editingBody && attachmentPanel('inline')}
@@ -315,18 +400,17 @@ export const CardLayout = forwardRef<CardLayoutHandle, CardLayoutProps>(
               </SidebarPanelAccordion>
             )}
             {isNarrow && !editingBody && attachmentPanel('inline')}
-            <CardBody
-              key={`body-${card.key}`}
-              ref={bodyRef}
-              card={card}
-              htmlContent={htmlContent}
-              preview={preview}
-              onContentSave={onContentSave}
-              onEditingChange={(editing) => {
-                setEditingBody(editing);
-                onEditingChange?.(editing);
-              }}
-            />
+            {tracked && (content || tracked.change.kind !== 'modified') ? (
+              <TrackedContent
+                tracked={tracked}
+                view={contentView}
+                onViewChange={setContentView}
+              >
+                {cardBody}
+              </TrackedContent>
+            ) : (
+              cardBody
+            )}
           </Stack>
         </Box>
         {!isNarrow && (

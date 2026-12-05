@@ -46,6 +46,9 @@ vi.mock('@/lib/api/user', () => ({ useUser: () => ({ user: currentUser }) }));
 const state = vi.hoisted(() => ({ changes: undefined as unknown }));
 vi.mock('@/lib/api/changesets', async (importOriginal) => ({
   ...(await importOriginal<typeof ChangeSetsModule>()),
+  useChangeSet: (id?: string | null) => ({
+    data: id ? { id, status: 'active' } : undefined,
+  }),
   useChangeList: (id?: string | null) => ({
     data: id ? state.changes : undefined,
     loadError: undefined,
@@ -227,9 +230,10 @@ describe('PresenceIndicator', () => {
 });
 
 describe('AgentChangeAlert', () => {
-  const renderAt = (path: string) =>
+  const renderAt = (path: string) => {
+    const store = configureStore({ reducer: rootReducer });
     render(
-      <Provider store={configureStore({ reducer: rootReducer })}>
+      <Provider store={store}>
         <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route
@@ -244,8 +248,10 @@ describe('AgentChangeAlert', () => {
         </MemoryRouter>
       </Provider>,
     );
+    return { store };
+  };
 
-  it('tells what the agent did in the changeset, with a link to the change', () => {
+  it('tells what the agent did in the changeset, with a way to highlight the changes', () => {
     const byAgent = op('op2', write.actor);
     state.changes = {
       cards: [
@@ -254,7 +260,7 @@ describe('AgentChangeAlert', () => {
         }),
       ],
     } as unknown as ChangeList;
-    renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
+    const { store } = renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
     const alert = screen.getByTestId('agentChangeAlert');
     expect(alert).toHaveTextContent(
       `Claude Code, an agent for Me Myself, changed this card in the changeset at ${time}. Edit content. Show changes`,
@@ -264,11 +270,13 @@ describe('AgentChangeAlert', () => {
     expect(screen.getByTestId('agentChangeUndo')).toHaveTextContent(
       t.changeset.agent.undo,
     );
-    expect(screen.getByTestId('agentChangeShow')).toHaveAttribute(
-      'href',
-      '/projects/TST/changesets/cs000001/review?change=card%3ATST_1',
-    );
     expect(alert).toHaveAttribute('role', 'status');
+    fireEvent.click(screen.getByTestId('agentChangeShow'));
+    expect(store.getState().changeReview.highlight).toEqual({
+      'TST/cs000001': true,
+    });
+    // With the changes highlighted, the card shows them itself.
+    expect(screen.queryByTestId('agentChangeShow')).toBeNull();
   });
 
   it.each([

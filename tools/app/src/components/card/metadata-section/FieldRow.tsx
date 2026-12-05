@@ -14,6 +14,15 @@ import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import type { DataType, MetadataValue } from '@/lib/definitions';
 import type { EnumDefinition } from '@cyberismo/model/types/queries';
+import type { ActorRef } from '@cyberismo/model';
+import {
+  AuthorMarks,
+  TrackedTag,
+} from '@/components/changeset/tracked/Tracked';
+import {
+  changeBarSx,
+  currentSx,
+} from '@/components/changeset/tracked/trackedCard';
 import EditableField, { FieldLabel } from '@/components/EditableField';
 import { OverrideEditorFrame, OverriddenMarker } from './OverrideEditorFrame';
 import { metadataValueToString } from '@/lib/utils';
@@ -51,6 +60,20 @@ export interface FieldRowProps {
   onSave?: (value: MetadataValue) => void;
   onAutoSave?: (value: MetadataValue) => void;
   onCancel?: () => void;
+  /** The change of a changeset to the field, which the row marks. */
+  change?: TrackedFieldChange;
+}
+
+/** A change of a field as its row marks it: the value before and its authors. */
+export interface TrackedFieldChange {
+  before: MetadataValue;
+  authors: ActorRef[];
+  /** The id of the change, which the page scrolls to. */
+  stop: string;
+  /** Whether the user is at this change now. */
+  current: boolean;
+  /** A calculated value, which changes with other changes. */
+  calculated?: boolean;
 }
 
 export function FieldRow({
@@ -73,6 +96,7 @@ export function FieldRow({
   onSave,
   onAutoSave,
   onCancel,
+  change,
 }: FieldRowProps) {
   const { t } = useTranslation();
   const row = {
@@ -141,7 +165,10 @@ export function FieldRow({
     <Accordion
       id={id}
       expanded={expanded}
+      data-change-stop={change?.calculated ? undefined : change?.stop}
       sx={{
+        ...(change && !isEditing && changeBarSx({ xs: 8, sm: 12 })),
+        ...currentSx(!!change?.current),
         ...fieldRowFrameSx,
         borderColor: isEditing ? 'primary.300' : fieldRowFrameSx.borderColor,
         marginY: expanded ? fieldRowFrameSx.marginY : 0,
@@ -219,12 +246,27 @@ export function FieldRow({
                 disabled={disabled}
                 hideLabel={hideLabel}
                 emptyText={emptyText}
+                trackedBefore={
+                  change ? formatValue(change.before) || null : undefined
+                }
                 valueDecorator={
-                  isOverridden(row) ? (
-                    <OverriddenMarker
-                      calculatedValue={formatValue(calculatedValue ?? null)}
-                    />
-                  ) : undefined
+                  <>
+                    {isOverridden(row) && (
+                      <OverriddenMarker
+                        calculatedValue={formatValue(calculatedValue ?? null)}
+                      />
+                    )}
+                    {change?.calculated && (
+                      <TrackedTag>
+                        {t('changeset.tracked.calculated')}
+                      </TrackedTag>
+                    )}
+                    {change && change.authors.length > 0 && (
+                      <Box component="span" sx={{ ml: 1 }}>
+                        <AuthorMarks authors={change.authors} />
+                      </Box>
+                    )}
+                  </>
                 }
               />
             </Box>

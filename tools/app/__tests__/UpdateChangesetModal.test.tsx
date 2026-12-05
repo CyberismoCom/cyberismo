@@ -251,9 +251,13 @@ describe('the update dialog', () => {
 
     click(update.report.review);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The changes show in the project view, with all of them in the panel.
     expect(screen.getByTestId('where')).toHaveTextContent(
-      '/projects/TST/changesets/cs000001/review',
+      '/projects/TST/changesets/cs000001/cards',
     );
+    expect(store.getState().changeReview.panelOpen).toEqual({
+      'TST/cs000001': true,
+    });
   });
 
   it('cancels an update at a stop', async () => {

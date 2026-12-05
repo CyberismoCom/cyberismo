@@ -11,7 +11,13 @@ import AddLink from '@mui/icons-material/AddLink';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import type { ExpandedLinkType } from '@/lib/definitions';
 import type { CardView, Connector } from '@/lib/api/types';
-import type { CalculationLink, QueryResult } from '@cyberismo/model';
+import type { CalculationLink, LinkRef, QueryResult } from '@cyberismo/model';
+import { shortFieldName } from '@/lib/changeReview';
+import {
+  linkChange,
+  removedLinks,
+  type TrackedCard,
+} from '@/components/changeset/tracked/trackedCard';
 import { findCard, getConfig, useModals } from '@/lib/utils';
 import { UserRole, useHasMinRole } from '@/lib/auth';
 import { useCard } from '@/lib/api';
@@ -36,6 +42,11 @@ type LinkedCardSectionProps = {
   onLinkFormChange?: (state: LinkFormState) => void;
   onLinkFormSubmit?: (data: LinkFormSubmitData) => boolean | Promise<boolean>;
   onDeleteLink?: (data: CalculationLink) => void | Promise<void>;
+  /**
+   * The changes of a changeset to the card, while they are highlighted: the
+   * links show, with the added ones marked and the removed ones back.
+   */
+  tracked?: TrackedCard;
 };
 
 export default function LinkedCardsSection({
@@ -48,13 +59,35 @@ export default function LinkedCardsSection({
   onLinkFormChange,
   onLinkFormSubmit,
   onDeleteLink,
+  tracked,
 }: LinkedCardSectionProps) {
   const { t } = useTranslation();
   const writeLabel = useWriteLabel();
   const { isUpdating } = useCard(card.key);
   const dispatch = useAppDispatch();
   const canEdit = useHasMinRole(UserRole.Editor);
-  const expanded = useAppSelector((state) => state.page.linkedCardsExpanded);
+  const expandedState = useAppSelector(
+    (state) => state.page.linkedCardsExpanded,
+  );
+  // Highlighted changes show every link, so that none is missed.
+  const expanded = expandedState || !!tracked;
+  const removed = removedLinks(tracked, card.links);
+  const linkChanges =
+    (tracked?.change.links.added.length ?? 0) +
+    (tracked?.change.links.removed.length ?? 0);
+  // A removed link as the rows show links; its card may be deleted too.
+  const removedRow = (ref: LinkRef): CalculationLink => ({
+    key: ref.cardKey,
+    linkType: ref.linkType,
+    linkDescription: ref.linkDescription,
+    title: tracked?.labels.titleOf(ref.cardKey) ?? ref.cardKey,
+    displayName:
+      linkTypes.find((type) => type.name === ref.linkType)
+        ?.outboundDisplayName ?? shortFieldName(ref.linkType),
+    direction: 'outbound',
+    linkSource: 'user',
+  });
+  const deletedCard = (key: string) => !!tracked?.deleted.has(key);
   const [editing, setEditing] = useState(false);
   const [deleteLinkData, setDeleteLinkData] = useState<CalculationLink | null>(
     null,
@@ -131,7 +164,19 @@ export default function LinkedCardsSection({
             fontWeight="bold"
             flexGrow={1}
           >
-            {linkCount > 0 ? t('linkedCards') : t('noLinkedCards')}
+            {linkCount > 0 || removed.length > 0
+              ? t('linkedCards')
+              : t('noLinkedCards')}
+            {linkChanges > 0 && (
+              <Typography
+                component="span"
+                level="body-xs"
+                textColor="text.tertiary"
+                sx={{ ml: 1, fontWeight: 'normal' }}
+              >
+                {t('changeset.tracked.changes', { count: linkChanges })}
+              </Typography>
+            )}
           </Typography>
           {!preview &&
             canEdit &&
@@ -256,46 +301,66 @@ export default function LinkedCardsSection({
             isAddUpdating={isUpdating('createLink')}
             isEditUpdating={isUpdating('update')}
           />
-        ) : expanded && linkCount > 0 ? (
+        ) : expanded && (linkCount > 0 || removed.length > 0) ? (
           <>
-            {card.links.map((link, index) => (
+            {card.links.map((link, index) => {
+              const change = linkChange(tracked, link);
+              return (
+                <LinkRow
+                  key={link.key + index}
+                  link={link}
+                  // A static site holds only the exported cards, which `cards` lists.
+                  exported={
+                    !getConfig().staticMode || findCard(cards, link.key) != null
+                  }
+                  change={change}
+                />
+              );
+            })}
+            {removed.map((each) => (
               <LinkRow
-                key={link.key + index}
-                link={link}
-                // A static site holds only the exported cards, which `cards` lists.
-                exported={
-                  !getConfig().staticMode || findCard(cards, link.key) != null
-                }
+                key={each.stop}
+                link={removedRow(each.link)}
+                exported={!deletedCard(each.link.cardKey)}
+                change={{
+                  ...each,
+                  change: 'removed',
+                  note: deletedCard(each.link.cardKey)
+                    ? t('changeset.tracked.cardDeleted')
+                    : undefined,
+                }}
               />
             ))}
-            <Box display="flex" justifyContent="flex-end">
-              <Button
-                data-cy="linkedCardsShowLessButton"
-                variant="plain"
-                color="primary"
-                size="sm"
-                endDecorator={
-                  <ExpandMoreIcon
-                    sx={{
-                      transition: 'transform 0.2s',
-                      transform: 'rotate(180deg)',
-                    }}
-                  />
-                }
-                onClick={(e) => {
-                  e.stopPropagation();
-                  dispatch(setLinkedCardsExpanded(false));
-                }}
-                sx={(theme) => ({
-                  [theme.breakpoints.down('sm')]: {
-                    paddingBlock: 0,
-                    minHeight: 'auto',
-                  },
-                })}
-              >
-                {t('showLess')}
-              </Button>
-            </Box>
+            {!tracked && (
+              <Box display="flex" justifyContent="flex-end">
+                <Button
+                  data-cy="linkedCardsShowLessButton"
+                  variant="plain"
+                  color="primary"
+                  size="sm"
+                  endDecorator={
+                    <ExpandMoreIcon
+                      sx={{
+                        transition: 'transform 0.2s',
+                        transform: 'rotate(180deg)',
+                      }}
+                    />
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    dispatch(setLinkedCardsExpanded(false));
+                  }}
+                  sx={(theme) => ({
+                    [theme.breakpoints.down('sm')]: {
+                      paddingBlock: 0,
+                      minHeight: 'auto',
+                    },
+                  })}
+                >
+                  {t('showLess')}
+                </Button>
+              </Box>
+            )}
           </>
         ) : null}
       </Box>

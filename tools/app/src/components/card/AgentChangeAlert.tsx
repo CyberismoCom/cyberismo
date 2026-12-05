@@ -5,12 +5,12 @@ import { useState } from 'react';
 import { Button, Link as JoyLink } from '@mui/joy';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import UndoIcon from '@mui/icons-material/Undo';
-import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { AgentWrite } from '@/lib/api/agent-activity';
 import { useChangeList } from '@/lib/api/changesets';
 import { UserRole, useHasMinRole } from '@/lib/auth';
-import { actorKey, formatTime, reviewItemId } from '@/lib/changeReview';
+import { actorKey, formatTime } from '@/lib/changeReview';
+import { useHighlightChanges } from '@/lib/hooks/trackedChanges';
 import { useScope } from '@/lib/hooks/changeset';
 import { useChangeLabels } from '@/lib/hooks/changeLabels';
 import { ReviewAlert } from '@/components/changeset/ReviewAlert';
@@ -18,8 +18,8 @@ import { RevertCardModal } from '@/components/changeset/RevertCardModal';
 
 /**
  * Tells that an agent changed the open card, and in a changeset, what its
- * last change to the card does, with a link to the change in the review
- * and a way to undo the changes to the card.
+ * last change to the card does, with a way to highlight the changes on the
+ * card and to undo them.
  */
 export function AgentChangeAlert({
   cardKey,
@@ -29,7 +29,8 @@ export function AgentChangeAlert({
   write: AgentWrite;
 }) {
   const { t, i18n } = useTranslation();
-  const { changeSetId, basePath } = useScope();
+  const { changeSetId } = useScope();
+  const highlight = useHighlightChanges();
   // The review counts of the app bar read the same list.
   const { data: changes } = useChangeList(changeSetId);
   const { titleOf } = useChangeLabels();
@@ -79,12 +80,13 @@ export function AgentChangeAlert({
       }
     >
       {summary && t('changeset.agent.what', { summary })}{' '}
-      {changeSetId && (
+      {changeSetId && !highlight.on && (
         <JoyLink
-          component={Link}
-          to={`${basePath}/review?change=${encodeURIComponent(reviewItemId.card(cardKey))}`}
+          component="button"
+          type="button"
           level="body-sm"
           data-cy="agentChangeShow"
+          onClick={() => highlight.setOn(true)}
         >
           {t('changeset.agent.showChanges')}
         </JoyLink>

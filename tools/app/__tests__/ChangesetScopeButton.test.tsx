@@ -18,6 +18,7 @@ import type * as ChangeSetsModule from '@/lib/api/changesets';
 import rootReducer from '@/lib/slices';
 import { updateHidden, updateRunning } from '@/lib/slices/changesetUpdate';
 import t from '@/locales/en/translation.json';
+import { card } from './helpers/changes';
 
 configure({ testIdAttribute: 'data-cy' });
 
@@ -69,7 +70,7 @@ vi.mock('@/lib/auth', () => ({
     state.canEdit && (!state.updating || !!options?.ignoreUpdating),
 }));
 
-const { ChangesetScopeButton, ChangesetReviewLink } =
+const { ChangesetScopeButton, HighlightChangesSwitch } =
   await import('@/components/ChangesetScopeButton');
 
 const changeSet = (
@@ -91,8 +92,17 @@ const changeSet = (
   ...overrides,
 });
 
+// Each card changes its content, and each resource is one change.
 const changes = (cards: number, configuration: number) =>
-  ({ counts: { cards, configuration } }) as unknown as ChangeList;
+  ({
+    counts: { cards, configuration },
+    settingsChanged: false,
+    resources: Array.from({ length: configuration }, (_, index) => ({
+      path: `.cards/local/calculations/c${index}.lp`,
+      status: 'M',
+    })),
+    cards: Array.from({ length: cards }, (_, index) => card(`TST_${index}`)),
+  }) as unknown as ChangeList;
 
 function Where() {
   return <div data-cy="where">{useLocation().pathname}</div>;
@@ -103,7 +113,7 @@ function renderAt(path: string) {
   const bar = (
     <>
       <ChangesetScopeButton />
-      <ChangesetReviewLink />
+      <HighlightChangesSwitch />
       <Where />
     </>
   );
@@ -146,7 +156,7 @@ describe('ChangesetScopeButton in the project', () => {
       name: t.changeset.scope.project,
     });
     expect(button).toHaveTextContent(t.changeset.scope.project);
-    expect(screen.queryByTestId('changesetReviewLink')).toBeNull();
+    expect(screen.queryByTestId('highlightChangesSwitch')).toBeNull();
 
     fireEvent.click(button);
     expect(screen.getByText('Test project')).toBeInTheDocument();
@@ -234,8 +244,8 @@ describe('ChangesetScopeButton in the project', () => {
 });
 
 describe('ChangesetScopeButton in a changeset', () => {
-  it('names the changeset, and links to its review with the count', () => {
-    renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
+  it('names the changeset, and highlights its changes with the switch', () => {
+    const { store } = renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
     const button = screen.getByTestId('changesetScopeButton');
     expect(button).toHaveTextContent(
       `${t.changeset.scope.changesetLabel}Explain changesets in the docs`,
@@ -244,12 +254,29 @@ describe('ChangesetScopeButton in a changeset', () => {
       'aria-label',
       'Changeset: Explain changesets in the docs. Open changeset menu',
     );
-    const review = screen.getByTestId('changesetReviewLink');
-    expect(review).toHaveTextContent(`${t.changeset.review}4`);
-    expect(review).toHaveAttribute(
-      'href',
-      '/projects/TST/changesets/cs000001/review',
+    const toggle = screen.getByRole('switch', {
+      name: t.changeset.tracked.highlight,
+    });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(store.getState().changeReview.highlight).toEqual({
+      'TST/cs000001': true,
+    });
+  });
+
+  it('opens the panel of all changes, which highlights them too', () => {
+    const { store } = renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
+    fireEvent.click(screen.getByTestId('changesetScopeButton'));
+    fireEvent.click(
+      screen.getByRole('menuitem', {
+        name: `${t.changeset.tracked.allChanges} 4`,
+      }),
     );
+    expect(store.getState().changeReview).toEqual({
+      highlight: { 'TST/cs000001': true },
+      panelOpen: { 'TST/cs000001': true },
+    });
   });
 
   it('tells where edits go and what the changeset has', () => {
@@ -264,8 +291,16 @@ describe('ChangesetScopeButton in a changeset', () => {
     const items = screen
       .getAllByRole('menuitem')
       .map((item) => item.textContent);
+    expect(
+      screen.getByRole('menuitemcheckbox', {
+        name: t.changeset.tracked.highlight,
+      }),
+    ).toHaveAttribute('aria-checked', 'false');
     expect(items).toEqual([
-      `${t.changeset.menu.reviewChanges}4`,
+      `${t.changeset.tracked.allChanges}4`,
+      t.changeset.update.action,
+      t.changeset.tracked.mergeItem,
+      t.changeset.tracked.discardItem,
       t.changeset.menu.backToProject,
       'Update the ISMS module page1',
       t.changeset.menu.start,
@@ -280,9 +315,9 @@ describe('ChangesetScopeButton in a changeset', () => {
     renderAt('/projects/TST/changesets/cs000001/cards/TST_1');
     fireEvent.click(screen.getByTestId('changesetScopeButton'));
     expect(screen.getByText(/No changes yet\./)).toBeInTheDocument();
-    expect(screen.getByTestId('changesetReviewLink')).toHaveTextContent(
-      new RegExp(`^${t.changeset.review}$`),
-    );
+    expect(
+      screen.getByRole('menuitem', { name: /^All changes/ }),
+    ).toHaveTextContent(new RegExp(`^${t.changeset.tracked.allChanges}0$`));
   });
 
   it('goes back to the project and clears the active changeset', async () => {
@@ -321,7 +356,7 @@ describe('ChangesetScopeButton in a changeset', () => {
     expect(screen.getByTestId('changesetScopeButton')).toHaveTextContent(
       t.changeset.scope.project,
     );
-    expect(screen.queryByTestId('changesetReviewLink')).toBeNull();
+    expect(screen.queryByTestId('highlightChangesSwitch')).toBeNull();
   });
 });
 

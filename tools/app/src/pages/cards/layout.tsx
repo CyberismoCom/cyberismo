@@ -5,7 +5,7 @@ import { SearchableTreeMenu } from '../../components/SearchableTreeMenu';
 import TwoColumnLayout from '../../components/TwoColumnLayout';
 import { Outlet, useOutletContext } from 'react-router';
 
-import { Box, CircularProgress, Typography, Container } from '@mui/joy';
+import { Box, CircularProgress, Container, Stack, Typography } from '@mui/joy';
 import { useProject } from '../../lib/api';
 import {
   useAppRouter,
@@ -18,6 +18,11 @@ import { useVisibleTree } from '../../lib/api/tree';
 import { useCard } from '../../lib/api/card';
 import { CardTreeMenu } from '@/components/CardTreeMenu';
 import type { AppLayoutOutletContext } from '../layout';
+import {
+  TreeLegend,
+  TreeMarksProvider,
+} from '@/components/changeset/tracked/TreeMarks';
+import { useTrackedTree } from '@/components/changeset/tracked/useTrackedTree';
 import { UserRole, useHasMinRole } from '@/lib/auth';
 
 /**
@@ -28,7 +33,14 @@ export default function AppLayout() {
   // Last URL parameter after /cards base is the card key
   const key = useOptionalKeyParam();
   const { project, loadError: error, isLoading, updateCard } = useProject();
-  const { tree, isLoading: isLoadingTree, error: treeError } = useVisibleTree();
+  const {
+    tree: visibleTree,
+    isLoading: isLoadingTree,
+    error: treeError,
+  } = useVisibleTree();
+  // While changes are highlighted, the cards that the changeset deletes
+  // stay in the tree, marked.
+  const { tree, marks } = useTrackedTree(visibleTree ?? undefined);
   const { card } = useCard(key);
   const canEdit = useHasMinRole(UserRole.Editor);
   const router = useAppRouter();
@@ -79,26 +91,38 @@ export default function AppLayout() {
       drawerOpen={drawerOpen}
       onDrawerClose={() => setDrawerOpen(false)}
       leftPanel={
-        <SearchableTreeMenu
-          titleRightSlot={<CardTreeMenu />}
-          tree={tree}
-          selectedCardKey={key ?? null}
-          onClose={() => setDrawerOpen(false)}
-          onMove={async (cardKey: string, newParent: string, index: number) => {
-            if (!canEdit) return;
-            const parent = findParentCard(tree, cardKey);
-            await updateCard(cardKey, {
-              parent: newParent === parent?.key ? undefined : newParent,
-              index,
-            });
-          }}
-          onCardSelect={(node) => {
-            if (node.data.key) {
-              router.push(`/cards/${node.data.key}`);
-              setDrawerOpen(false);
-            }
-          }}
-        />
+        <TreeMarksProvider marks={marks}>
+          <Stack height="100%" bgcolor="background.surface">
+            <Box flexGrow={1} minHeight={0}>
+              <SearchableTreeMenu
+                titleRightSlot={<CardTreeMenu />}
+                tree={tree}
+                selectedCardKey={key ?? null}
+                onClose={() => setDrawerOpen(false)}
+                onMove={async (
+                  cardKey: string,
+                  newParent: string,
+                  index: number,
+                ) => {
+                  if (!canEdit || marks?.kinds.get(cardKey) === 'deleted')
+                    return;
+                  const parent = findParentCard(tree, cardKey);
+                  await updateCard(cardKey, {
+                    parent: newParent === parent?.key ? undefined : newParent,
+                    index,
+                  });
+                }}
+                onCardSelect={(node) => {
+                  if (node.data.key) {
+                    router.push(`/cards/${node.data.key}`);
+                    setDrawerOpen(false);
+                  }
+                }}
+              />
+            </Box>
+            {marks && <TreeLegend />}
+          </Stack>
+        </TreeMarksProvider>
       }
       rightPanel={<Outlet />}
     />

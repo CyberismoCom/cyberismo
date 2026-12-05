@@ -559,6 +559,108 @@
       "discarded": "Discarded {{title}}. Edits go to the project again.",
       "failed": "Could not discard the changeset: {{error}}",
       "title": "Discard changeset"
+    },
+    "tracked": {
+      "highlight": "Highlight changes",
+      "allChanges": "All changes",
+      "closePanel": "Close all changes",
+      "search": "Search changes",
+      "configuration_one": "Configuration · {{count}}",
+      "configuration_other": "Configuration · {{count}}",
+      "cards_one": "Cards · {{count}}",
+      "cards_other": "Cards · {{count}}",
+      "mergeItem": "Merge…",
+      "discardItem": "Discard…",
+      "changes_one": "1 change",
+      "changes_other": "{{count}} changes",
+      "calculated": "calculated",
+      "wasEmpty": "The field was empty.",
+      "isEmpty": "The field is empty now.",
+      "titleBefore": "Title before the change:",
+      "cardDeleted": "The card is deleted in this changeset.",
+      "onThisCard": "Changes on this card",
+      "byName": "by {{name}}",
+      "and": "and",
+      "word": {
+        "added": "Added",
+        "removed": "Removed",
+        "changed": "Changed"
+      },
+      "stop": {
+        "settings": "Project settings",
+        "card": {
+          "created": "New card",
+          "modified": "Changed card",
+          "moved": "Moved card",
+          "deleted": "Deleted card"
+        },
+        "moved": "Place in the tree",
+        "link": {
+          "added": "Link {{title}}",
+          "removed": "Link {{title}}"
+        },
+        "attachment": {
+          "added": "Attachment {{name}}",
+          "changed": "Attachment {{name}}",
+          "removed": "Attachment {{name}}"
+        },
+        "content": "Content"
+      },
+      "banner": {
+        "lead": {
+          "created": "New card.",
+          "modified": "Changed in this changeset.",
+          "moved": "Changed in this changeset.",
+          "deleted": "Deleted in this changeset."
+        },
+        "created": "{{name}} created this card on {{date}} at {{time}}. All of its fields, links, and content are new.",
+        "deleted": "{{name}} deleted this card on {{date}} at {{time}}. The card stays in the project until you merge. You cannot edit it here.",
+        "changed_one": "1 change {{names}}.",
+        "changed_other": "{{count}} changes {{names}}.",
+        "markReviewed": "Mark as reviewed",
+        "reviewed": "Reviewed",
+        "undo": "Undo changes",
+        "restore": "Restore card"
+      },
+      "content": {
+        "title": "Content",
+        "view": "Content view",
+        "rendered": "Rendered",
+        "source": "Source with changes",
+        "showSource": "Show source with changes",
+        "allNew": "All of the content is new.",
+        "allRemoved": "The delete removes all of the content.",
+        "counts_one": "1 change in {{lines}}",
+        "counts_other": "{{count}} changes in {{lines}}",
+        "lines_one": "1 line",
+        "lines_other": "{{count}} lines",
+        "sourceNote": "The source of the card is AsciiDoc. A bar in the margin marks each changed line.",
+        "renderedNote": "The rendered content does not show changes. The source of this content has {{changes}}.",
+        "renderedNoteShort": "The rendered content does not show changes."
+      },
+      "attachments": {
+        "title": "Attachments"
+      },
+      "tree": {
+        "created": "New card",
+        "modified": "Changed card",
+        "moved": "Moved card",
+        "deleted": "Deleted card",
+        "below_one": "1 changed card below",
+        "below_other": "{{count}} changed cards below",
+        "countLegend": "Changed cards in the branch"
+      },
+      "bar": {
+        "label": "Changes",
+        "title": "Changes are highlighted",
+        "previous": "Previous change",
+        "next": "Next change",
+        "position": "Change {{position}} of {{count}}",
+        "inCard": "{{change}}, in {{title}}",
+        "whole": "{{change}}, {{title}}",
+        "notReviewed_one": "{{notReviewed}} of 1 card is not reviewed",
+        "notReviewed_other": "{{notReviewed}} of {{count}} cards are not reviewed"
+      }
     }
   },
   "cleanConfirm": "Remove",
@@ -1026,7 +1128,6 @@
   "relatedToolUpdated": "Related tool updated",
   "relatedTools": "Related tools",
   "removeLabel": "Remove label",
-
   "resourceFileContentUpdated": "Resource file content updated",
   "resources": {
     "general": "General",

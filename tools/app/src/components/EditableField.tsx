@@ -6,6 +6,7 @@ import { Stack, Tooltip, Typography } from '@mui/joy';
 import type { DataType, MetadataValue } from '../lib/definitions';
 import FieldEditor from './FieldEditor';
 import { containerRowSx, rowQuery } from './fieldRowFrame';
+import { TrackedValue } from './changeset/tracked/Tracked';
 import { metadataValueToString } from '../lib/utils';
 import { useTranslation } from 'react-i18next';
 import type { EnumDefinition } from '@cyberismo/model/types/queries';
@@ -101,6 +102,11 @@ export type EditableFieldProps = {
   valueDecorator?: ReactNode;
   /** Shown in read mode when the value is empty, so the row stays visible and clickable. */
   emptyText?: string;
+  /**
+   * The value before a changeset changed it, as text, or null when it was
+   * empty: read mode then shows the old value deleted and the new one added.
+   */
+  trackedBefore?: string | null;
 };
 
 const EditableField = ({
@@ -116,6 +122,7 @@ const EditableField = ({
   hideLabel,
   valueDecorator,
   emptyText,
+  trackedBefore,
 }: EditableFieldProps) => {
   const { t } = useTranslation();
   const text = metadataValueToString(value, dataType, t, enumValues);
@@ -148,7 +155,13 @@ const EditableField = ({
           color={disabled ? 'neutral' : 'primary'}
           whiteSpace={dataType === 'longText' ? 'pre-line' : 'normal'}
         >
-          {showEmpty ? emptyText : text}
+          {trackedBefore !== undefined ? (
+            <TrackedValue before={trackedBefore} after={text || null} />
+          ) : showEmpty ? (
+            emptyText
+          ) : (
+            text
+          )}
           {valueDecorator}
         </Typography>
       )}

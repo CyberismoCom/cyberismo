@@ -83,9 +83,9 @@ test('an edit in a changeset leaves the project as it was', async ({
   await save.click();
   await dismissSaveToast(page);
   await expect(page.getByText(EDIT)).toBeVisible();
-  await expect(page.getByTestId('changesetReviewLink')).toHaveText(
-    `${t.changeset.review}1`,
-  );
+  await expect(
+    page.getByRole('switch', { name: t.changeset.tracked.highlight }),
+  ).toBeVisible();
 
   // The project does not have the edit.
   expect(await projectContent(page)).not.toContain(EDIT);
@@ -100,7 +100,9 @@ test('an edit in a changeset leaves the project as it was', async ({
     new RegExp(`/projects/${prefix}/cards/${cardKey}$`),
   );
   await expect(scope).toHaveText(t.changeset.scope.project);
-  await expect(page.getByTestId('changesetReviewLink')).toHaveCount(0);
+  await expect(
+    page.getByRole('switch', { name: t.changeset.tracked.highlight }),
+  ).toHaveCount(0);
   await expect(page.getByText(EDIT)).toHaveCount(0);
   expect(await activeChangeSet(page)).toBeNull();
 

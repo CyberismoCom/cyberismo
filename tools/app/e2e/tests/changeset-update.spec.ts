@@ -124,9 +124,11 @@ test('an update stops where the project moved the card, and goes on with the dec
   );
   await report.getByRole('button', { name: update.report.review }).click();
   await expect(report).toHaveCount(0);
+  // The changes show in the project view, with the panel of all of them.
   await expect(page).toHaveURL(
-    new RegExp(`/projects/${prefix}/changesets/${id}/review`),
+    new RegExp(`/projects/${prefix}/changesets/${id}/cards`),
   );
+  await expect(page.getByTestId('allChangesPanel')).toBeVisible();
 
   // The changeset has the edit on the card as the project has it now.
   const card = (await (

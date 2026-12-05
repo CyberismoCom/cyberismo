@@ -41,6 +41,12 @@ import { useCreatesCards } from '@/lib/hooks/changeset';
 import { pageOfPath } from '@/lib/changesetScope';
 import { ChangeSetUnavailable } from '@/components/changeset/ChangeSetUnavailable';
 import { UpdateChangesetModal } from '@/components/modals/UpdateChangesetModal';
+import {
+  CHANGE_BAR_HEIGHT,
+  ChangeNavigationBar,
+} from '@/components/changeset/tracked/ChangeNavigationBar';
+import { AllChangesPanel } from '@/components/changeset/tracked/AllChangesPanel';
+import { useHighlightChanges } from '@/lib/hooks/trackedChanges';
 
 export type AppLayoutOutletContext = {
   drawerOpen: boolean;
@@ -91,6 +97,7 @@ export default function Layout() {
     !mergedReview &&
     (!!changeSetError || (!!changeSet && changeSet.status !== 'active'));
   const dispatch = useAppDispatch();
+  const highlight = useHighlightChanges();
   const notFound = useMatches().some(
     (match) => match.id === PROJECT_NOT_FOUND_ROUTE_ID,
   );
@@ -145,29 +152,41 @@ export default function Layout() {
           }}
           onMenuClick={() => setDrawerOpen(true)}
         />
+        {highlight.on && !changeSetClosed && <ChangeNavigationBar />}
         <ExtensionSlot />
         <AppModalsProvider
           value={{
             openCreateResourceModal,
           }}
         >
-          <Main>
-            {changeSetClosed ? (
-              <ChangeSetUnavailable
-                changeSet={changeSet}
-                error={changeSetError}
-              />
-            ) : changeSetOpen || mergedReview ? (
-              <Outlet
-                context={
-                  { drawerOpen, setDrawerOpen } satisfies AppLayoutOutletContext
-                }
-              />
-            ) : (
-              <Box padding={2}>
-                <CircularProgress size="md" color="primary" />
-              </Box>
-            )}
+          <Main
+            sx={{
+              height: `calc(100vh - ${44 + (highlight.on && !changeSetClosed ? CHANGE_BAR_HEIGHT : 0)}px)`,
+              display: 'flex',
+            }}
+          >
+            <Box flexGrow={1} minWidth={0} height="100%">
+              {changeSetClosed ? (
+                <ChangeSetUnavailable
+                  changeSet={changeSet}
+                  error={changeSetError}
+                />
+              ) : changeSetOpen || mergedReview ? (
+                <Outlet
+                  context={
+                    {
+                      drawerOpen,
+                      setDrawerOpen,
+                    } satisfies AppLayoutOutletContext
+                  }
+                />
+              ) : (
+                <Box padding={2}>
+                  <CircularProgress size="md" color="primary" />
+                </Box>
+              )}
+            </Box>
+            {highlight.panelOpen && !changeSetClosed && <AllChangesPanel />}
           </Main>
         </AppModalsProvider>
         <NewCardModal

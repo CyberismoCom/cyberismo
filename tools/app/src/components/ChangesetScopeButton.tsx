@@ -4,28 +4,30 @@
 import { useState } from 'react';
 import {
   Box,
-  Button,
   Dropdown,
   ListDivider,
   ListItemDecorator,
   Menu,
   MenuButton,
   MenuItem,
+  Switch,
   Typography,
 } from '@mui/joy';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CallSplitIcon from '@mui/icons-material/CallSplit';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
+import DifferenceOutlinedIcon from '@mui/icons-material/DifferenceOutlined';
+import MergeIcon from '@mui/icons-material/Merge';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import PlaylistAddCheckIcon from '@mui/icons-material/PlaylistAddCheck';
 import SyncIcon from '@mui/icons-material/Sync';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import type { ChangeSetInfo } from '@cyberismo/model';
 import {
   activateChangeSet,
-  changeCount,
   deactivateChangeSet,
   pathForScope,
   useChangeList,
@@ -46,7 +48,14 @@ import { addNotification } from '@/lib/slices/notifications';
 import { updateShown } from '@/lib/slices/changesetUpdate';
 import { formatDay } from '@/lib/changeReview';
 import { currentStep } from '@/lib/changesetUpdate';
-import { CountBadge } from './CountBadge';
+import { cardKeyOfPage, pageOfPath } from '@/lib/changesetScope';
+import { runChangeSetUpdate } from '@/lib/api/changesetUpdate';
+import {
+  useChangeStops,
+  useHighlightChanges,
+} from '@/lib/hooks/trackedChanges';
+import { MergeDiscardModals } from './changeset/ChangeSetActions';
+import { useChangeSetMerge } from '@/lib/hooks/changesetMerge';
 import { Eyebrow } from './Eyebrow';
 import { StartChangesetModal } from './modals/StartChangesetModal';
 
@@ -65,7 +74,7 @@ export function ChangesetScopeButton() {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const { pathname } = useLocation();
-  const { projectPrefix, changeSetId, basePath } = useScope();
+  const { projectPrefix, changeSetId } = useScope();
   const available = useChangeSetsAvailable();
   const { data: changeSets } = useChangeSets();
   const { data: changeSet } = useChangeSet(changeSetId);
@@ -83,6 +92,16 @@ export function ChangesetScopeButton() {
   const [startOpen, setStartOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const session = useAppSelector((state) => state.changesetUpdate.session);
+  const highlight = useHighlightChanges();
+  // The panel counts each change, as "Next change" visits them.
+  const { stops } = useChangeStops();
+  const [confirming, setConfirming] = useState<'merge' | 'discard'>();
+  const cardKey = cardKeyOfPage(pageOfPath(pathname));
+  const merge = useChangeSetMerge(
+    projectPrefix,
+    changeSet?.status === 'active' ? changeSet : undefined,
+    changes,
+  );
 
   if (!projectPrefix || (!available && !changeSetId)) return null;
   // Until the changeset is known, the button could say the wrong scope.
@@ -310,19 +329,85 @@ export function ChangesetScopeButton() {
           {inChangeSet && (
             <>
               <MenuItem
-                data-cy="reviewChangesItem"
-                onClick={() => navigate(`${basePath}/review`)}
+                data-cy="highlightChangesItem"
+                role="menuitemcheckbox"
+                aria-checked={highlight.on}
+                onClick={() => highlight.setOn(!highlight.on)}
+              >
+                <ListItemDecorator>
+                  <DifferenceOutlinedIcon />
+                </ListItemDecorator>
+                <Box component="span" sx={{ flex: 1 }}>
+                  {t('changeset.tracked.highlight')}
+                </Box>
+                <Switch
+                  size="sm"
+                  checked={highlight.on}
+                  tabIndex={-1}
+                  slotProps={{ input: { 'aria-hidden': true } }}
+                  sx={{ pointerEvents: 'none' }}
+                />
+              </MenuItem>
+              <MenuItem
+                data-cy="allChangesItem"
+                onClick={() => highlight.setPanelOpen(true)}
               >
                 <ListItemDecorator>
                   <PlaylistAddCheckIcon />
                 </ListItemDecorator>
                 <Box component="span" sx={{ flex: 1 }}>
-                  {t('changeset.menu.reviewChanges')}
+                  {t('changeset.tracked.allChanges')}
                 </Box>
                 <Typography level="body-xs" textColor="text.tertiary">
-                  {changeCount(changes)}
+                  {stops.length}
                 </Typography>
               </MenuItem>
+              {canEdit && changes && (
+                <>
+                  <MenuItem
+                    data-cy="updateChangesetItem"
+                    disabled={
+                      changeSet.updating ||
+                      !!changes.unrecordedEdits ||
+                      !!session
+                    }
+                    onClick={() =>
+                      void runChangeSetUpdate(
+                        dispatch,
+                        projectPrefix,
+                        changeSet.id,
+                      )
+                    }
+                  >
+                    <ListItemDecorator>
+                      <SyncIcon />
+                    </ListItemDecorator>
+                    {t('changeset.update.action')}
+                  </MenuItem>
+                  <MenuItem
+                    data-cy="mergeChangesetItem"
+                    disabled={!merge.canMerge}
+                    onClick={() => setConfirming('merge')}
+                  >
+                    <ListItemDecorator>
+                      <MergeIcon />
+                    </ListItemDecorator>
+                    {t('changeset.tracked.mergeItem')}
+                  </MenuItem>
+                  <MenuItem
+                    data-cy="discardChangesetItem"
+                    color="danger"
+                    disabled={changeSet.updating}
+                    onClick={() => setConfirming('discard')}
+                  >
+                    <ListItemDecorator>
+                      <DeleteOutlineIcon />
+                    </ListItemDecorator>
+                    {t('changeset.tracked.discardItem')}
+                  </MenuItem>
+                </>
+              )}
+              <ListDivider />
               <MenuItem
                 data-cy="backToProjectItem"
                 onClick={() => void go(null)}
@@ -381,40 +466,48 @@ export function ChangesetScopeButton() {
         open={startOpen}
         onClose={() => setStartOpen(false)}
       />
+      {inChangeSet && changes && (
+        <MergeDiscardModals
+          confirming={confirming}
+          onClose={() => setConfirming(undefined)}
+          projectPrefix={projectPrefix}
+          changeSet={changeSet}
+          changes={changes}
+          warnings={merge.check?.warnings ?? []}
+          cardKey={cardKey}
+        />
+      )}
     </>
   );
 }
 
 /**
- * The link of the app bar to the review of the changeset the user is in,
- * with the count of its changes. Nothing in the project.
+ * The switch of the app bar that highlights the changes of the changeset
+ * the user is in, in the project view. Nothing in the project.
  */
-export function ChangesetReviewLink() {
+export function HighlightChangesSwitch() {
   const { t } = useTranslation();
-  const { changeSetId, basePath } = useScope();
-  const { data: changeSet } = useChangeSet(changeSetId);
-  const open = changeSet?.status === 'active';
-  const { data: changes } = useChangeList(open ? changeSetId : null);
-  if (!changeSetId || !open) return null;
-  const count = changeCount(changes);
+  const { available, on, setOn } = useHighlightChanges();
+  if (!available) return null;
   return (
-    <Button
-      size="sm"
-      variant="plain"
-      component={Link}
-      to={`${basePath}/review`}
-      data-cy="changesetReviewLink"
-      aria-label={t('changeset.reviewLabel', { count })}
-      endDecorator={<CountBadge count={count} />}
+    <Switch
+      size="md"
+      checked={on}
+      onChange={(event) => setOn(event.target.checked)}
+      data-cy="highlightChangesSwitch"
+      slotProps={{ input: { 'aria-label': t('changeset.tracked.highlight') } }}
+      endDecorator={
+        <Typography level="title-sm" textColor="common.white">
+          {t('changeset.tracked.highlight')}
+        </Typography>
+      }
       sx={{
-        ml: 0.5,
+        ml: 1.5,
         display: { xs: 'none', sm: 'inline-flex' },
-        color: 'common.white',
-        '&:hover, &:active': { bgcolor: BAR_TINT },
+        // The bar is dark in both themes: the track off shows on it.
+        '--Switch-trackBackground': on ? undefined : 'rgba(255 255 255 / 0.32)',
       }}
-    >
-      {t('changeset.review')}
-    </Button>
+    />
   );
 }
 

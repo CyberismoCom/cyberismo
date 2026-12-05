@@ -7,21 +7,44 @@ import { useTranslation } from 'react-i18next';
 import LockOutlined from '@mui/icons-material/LockOutlined';
 import type { CalculationLink } from '@cyberismo/model';
 import { useScopedPath } from '@/lib/hooks/changeset';
+import {
+  AuthorMarks,
+  ChangeWord,
+  Del,
+  Ins,
+  TrackedTag,
+} from '@/components/changeset/tracked/Tracked';
+import {
+  changeBarSx,
+  currentSx,
+  type TrackedMark,
+} from '@/components/changeset/tracked/trackedCard';
 
 type LinkRowProps = {
   link: CalculationLink;
   locked?: boolean;
   /** False when the linked card is not part of a static export: no link then. */
   exported?: boolean;
+  /** The change of a changeset to the link, which the row marks. */
+  change?: TrackedMark & { change: 'added' | 'removed'; note?: string };
 };
 
 export function LinkRow({
   link,
   locked = false,
   exported = true,
+  change,
 }: LinkRowProps) {
   const { t } = useTranslation();
   const scoped = useScopedPath();
+  const tracked = (text: string) =>
+    change?.change === 'added' ? (
+      <Ins>{text}</Ins>
+    ) : change?.change === 'removed' ? (
+      <Del>{text}</Del>
+    ) : (
+      text
+    );
   const keyText = (
     <Typography
       data-cy="cardLink"
@@ -36,7 +59,10 @@ export function LinkRow({
     <Stack
       direction={{ xs: 'column', md: 'row' }}
       alignItems={{ xs: 'stretch', md: 'center' }}
+      data-change-stop={change?.stop}
       sx={{
+        ...(change && changeBarSx({ xs: 8, sm: 12 })),
+        ...currentSx(!!change?.current),
         borderLeft: '3px solid',
         borderColor: 'neutral.300',
         paddingX: 0.5,
@@ -54,7 +80,7 @@ export function LinkRow({
           position: 'relative',
         }}
       >
-        {link.displayName}
+        {tracked(link.displayName)}
       </Typography>
       <Stack direction="row" alignItems="center" gap={1} flexGrow={1}>
         <Box
@@ -103,7 +129,17 @@ export function LinkRow({
         </Box>
         <Divider orientation="vertical" />
         <Typography data-cy="cardLinkTitle" level="body-xs">
-          {link.title}
+          {tracked(link.title)}
+          {change?.note && (
+            <Typography
+              component="span"
+              level="body-xs"
+              textColor="text.tertiary"
+              sx={{ ml: 1 }}
+            >
+              {change.note}
+            </Typography>
+          )}
         </Typography>
         {link.linkDescription && (
           <>
@@ -118,6 +154,22 @@ export function LinkRow({
               {link.linkDescription}
             </Typography>
           </>
+        )}
+        {change && (
+          <Stack
+            direction="row"
+            alignItems="center"
+            gap={1}
+            sx={{ ml: 'auto', flexShrink: 0 }}
+          >
+            {link.linkSource === 'calculated' && (
+              <TrackedTag>{t('changeset.tracked.calculated')}</TrackedTag>
+            )}
+            <ChangeWord change={change.change}>
+              {t(`changeset.tracked.word.${change.change}`)}
+            </ChangeWord>
+            <AuthorMarks authors={change.authors} />
+          </Stack>
         )}
         {locked && (
           <Tooltip title={t('linkForm.calculatedLink')} disableInteractive>

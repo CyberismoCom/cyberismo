@@ -8,6 +8,7 @@ import ErrorIcon from '@mui/icons-material/Error';
 import { getStateColor } from '../../lib/utils';
 import type { QueryResult } from '@cyberismo/model';
 import { BaseTreeNode } from './BaseTreeNode';
+import { TreeNodeMarks, TreeNodeTitle } from '../changeset/tracked/TreeMarks';
 
 interface CardTreeNodeProps extends NodeRendererProps<QueryResult<'tree'>> {
   onNodeClick?: (node: NodeApi<QueryResult<'tree'>>) => void;
@@ -61,8 +62,11 @@ export const CardTreeNode = (props: CardTreeNodeProps) => {
         alignSelf="center"
         sx={{ cursor: 'pointer' }}
       >
-        {node.data.title ?? node.data.key}
+        <TreeNodeTitle cardKey={node.data.key}>
+          {node.data.title ?? node.data.key}
+        </TreeNodeTitle>
       </Typography>
+      <TreeNodeMarks cardKey={node.data.key} />
       <Box margin="auto"></Box>
       {progress !== undefined && (
         <Chip

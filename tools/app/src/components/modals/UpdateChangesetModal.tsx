@@ -23,6 +23,7 @@ import {
   runChangeSetUpdate,
 } from '@/lib/api/changesetUpdate';
 import { useProject } from '@/lib/api/project';
+import { panelSet } from '@/lib/slices/changeReview';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks/redux';
 import { useActorName } from '@/lib/hooks/changeset';
 import { useChangeLabels } from '@/lib/hooks/changeLabels';
@@ -191,7 +192,10 @@ function UpdateReportStep({ session }: { session: UpdateSession }) {
       onClose={close}
       onReview={() => {
         close();
-        navigate(`${basePath}/review`);
+        // The changes show in the project view, with the panel of all of
+        // them open.
+        dispatch(panelSet({ projectPrefix, changeSetId, open: true }));
+        navigate(`${basePath}/cards`);
       }}
     />
   );

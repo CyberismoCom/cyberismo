@@ -13,6 +13,7 @@ import session from './session';
 import project from './project';
 import cleanPrompt from './cleanPrompt';
 import changesetUpdate from './changesetUpdate';
+import changeReview from './changeReview';
 
 const rootReducer = combineReducers({
   recentlyViewed,
@@ -30,6 +31,7 @@ const rootReducer = combineReducers({
     { key: 'changesetUpdate', storage: sessionStorage, whitelist: ['reports'] },
     changesetUpdate,
   ),
+  changeReview,
 });
 
 export default rootReducer;

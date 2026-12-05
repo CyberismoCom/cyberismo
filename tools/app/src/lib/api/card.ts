@@ -89,6 +89,34 @@ export function toCardView(
     : null;
 }
 
+/**
+ * A card as the project has it, read-only, outside the changeset in the
+ * URL: how a changeset shows a card that it deletes.
+ */
+export function useProjectCardView(key: string | null) {
+  const paths = projectApiPaths(undefined, null);
+  const { card, loadError: dataError } = useSWRHook(
+    key ? paths.card(key) : null,
+    'card',
+    null,
+    { fetcher: cardFetcher },
+  );
+  const { cardContent, loadError: contentError } = useSWRHook(
+    key ? paths.cardContent(key) : null,
+    'cardContent',
+    null,
+  );
+  const { cardSource, loadError: sourceError } = useSWRHook(
+    key ? paths.cardSource(key) : null,
+    'cardSource',
+    null,
+  );
+  return {
+    card: toCardView(card, cardContent, cardSource),
+    loadError: dataError ?? contentError ?? sourceError,
+  };
+}
+
 export const useCardMutations = (
   key: string | null,
   projectPrefix?: string,

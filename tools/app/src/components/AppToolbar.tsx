@@ -31,7 +31,7 @@ import { RESOURCES } from '@/lib/constants';
 import { ThemeModeToggle } from './ThemeModeToggle';
 import UserMenu from './UserMenu';
 import {
-  ChangesetReviewLink,
+  HighlightChangesSwitch,
   ChangesetScopeButton,
 } from './ChangesetScopeButton';
 
@@ -180,7 +180,7 @@ export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
         </Link>
       </Box>
       <ChangesetScopeButton />
-      <ChangesetReviewLink />
+      <HighlightChangesSwitch />
       <Box sx={{ flexGrow: 1 }} />
       <Box sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
         <ThemeModeToggle />
