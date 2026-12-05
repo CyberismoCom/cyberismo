@@ -32,17 +32,36 @@ The value of the field is one of these workflow state categories:
 * `active`: the work on the item is in progress
 * `closed`: the item is closed
 
-The format of the fact is:
+The connector can also generate a `workflowState` field with the name of the state in the external system. Cards have the same field. The data type of both fields is `shortText`. The format of the facts is:
 
 ```
+field((<Connector>, <ItemKey>), "workflowState", <State>).
 field((<Connector>, <ItemKey>), "workflowStateCategory", <Category>).
 ```
 
-The data type of the field is `shortText`. If the connector cannot map the state of an item to a category, it does not generate the field for that item.
+If the connector cannot map the state of an item to a category, it does not generate `workflowStateCategory` for that item.
 
 The connector maps the states of the external system to the categories. If the external system groups its states into categories, the connector should use these groups. For example, each Jira status belongs to one of the status categories `new`, `indeterminate`, and `done`. These map to `initial`, `active`, and `closed`. If the external system has only state names, the connector can read the mapping from its configuration.
 
-The category `closed` does not tell whether the work was done. For example, a task that is closed as not applicable is also in the category `closed`. If a calculation must know the difference, a module can define a predicate for it. A project then adds rules that derive the predicate for its external items, for example from the resolution of a Jira issue.
+== Items closed as not applicable
+
+The category `closed` does not tell whether the work was done. For example, a task that is closed as not applicable is also in the category `closed`. The base module has the shared predicate `base_closedNotApplicable(Item)` for this case. Base derives it for its cards in the state "Closed as not applicable".
+
+If the external system can close an item without the work being done, the connector should generate this fact for such items:
+
+```
+base_closedNotApplicable((<Connector>, <ItemKey>)).
+```
+
+The connector generates the fact only for items in the category `closed`. Which items were not done depends on how the external system is set up, so the connector should read the rule from its configuration. For example, a Jira connector can take a list of statuses and a list of resolutions, such as "Won't Do" and "Duplicate". A project can also add its own rules for the predicate.
+
+A calculation that counts the work that is done reads the category and the predicate together:
+
+```
+myModule_workDone(Item) :-
+    field(Item, "workflowStateCategory", "closed"),
+    not base_closedNotApplicable(Item).
+```
 
 == Composition
 
