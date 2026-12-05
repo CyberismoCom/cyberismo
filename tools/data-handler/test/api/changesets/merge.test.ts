@@ -19,6 +19,7 @@ import {
   type LocalFolderOptions,
 } from '../../../src/api/directory/local-folder.js';
 import { Validate } from '../../../src/domain/validation/validate.js';
+import { StepJournal } from '../../../src/infra/changesets/step-journal.js';
 import { GitHistory } from '../../../src/infra/git/git-history.js';
 import { GitManager } from '../../../src/infra/git/git-manager.js';
 import { clingoLogicBackend } from '../../../src/infra/logic/clingo-backend.js';
@@ -1056,6 +1057,43 @@ describe('checking a merge without merging', { timeout: 120_000 }, () => {
       contentChecked: false,
     });
     expect((await updating!).status).toBe('updated');
+  });
+
+  it('tells that an update ran while the check read the steps without opening the changeset', async () => {
+    const opened = await demo();
+    const { root, dir, cs, id, keys, inProject } = opened;
+    await cs.cards.edit(keys.A, 'Mine\n');
+    await inProject((ws) => ws.cards.edit(keys.D, 'Theirs\n'));
+    // Another server over the same folders, which has not opened it
+    const { directory } = await localFolder(root, { changeSets: { dir } });
+    const changeSets = (await directory.changeSets!('demo', ann, identity))!;
+    let started = false;
+    let updated: UpdateResult | undefined;
+    const adoptPending = StepJournal.prototype.adoptPending;
+    vi.spyOn(StepJournal.prototype, 'adoptPending').mockImplementation(
+      async function (this: StepJournal, ...args) {
+        if (!started) {
+          // The check reads the steps of its worktree; a whole update runs
+          // meanwhile, and nothing holds the changeset when the read ends
+          started = true;
+          updated = await changeSets.update(id);
+        }
+        return adoptPending.apply(this, args);
+      },
+    );
+
+    const check = await changeSets.mergeCheck(id);
+
+    expect(updated?.status).toBe('updated');
+    expect(check).toMatchObject({
+      canMerge: false,
+      refusals: [
+        { code: 'changeset-busy', details: { id, doing: 'update' } },
+        { code: 'changeset-behind' },
+      ],
+      contentChecked: false,
+    });
+    expect((await changeSets.mergeCheck(id)).canMerge).toBe(true);
   });
 
   it('tells that an update cut short holds the changeset, and leaves it as it is', async () => {
