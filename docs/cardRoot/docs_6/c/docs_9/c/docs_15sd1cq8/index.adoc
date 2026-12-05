@@ -45,12 +45,10 @@ The connector maps the states of the external system to the categories. If the e
 
 == Items closed as not applicable
 
-The category `closed` does not tell whether the work was done. For example, a task that is closed as not applicable is also in the category `closed`. The base module has the shared predicate `base_closedNotApplicable(Item)` for this case. Base derives it for its cards in the state "Closed as not applicable".
-
-If the external system can close an item without the work being done, the connector should generate this fact for such items:
+The category `closed` does not tell whether the work was done. For example, a task that is closed as not applicable is also in the category `closed`. If the external system can close an item without the work being done, the connector should generate a `{{#xref}}"cardKey":"docs_i6zsalku"{{/xref}}` fact for such items:
 
 ```
-base_closedNotApplicable((<Connector>, <ItemKey>)).
+closedNotApplicable((<Connector>, <ItemKey>)).
 ```
 
 The connector generates the fact only for items in the category `closed`. Which items were not done depends on how the external system is set up, so the connector should read the rule from its configuration. For example, a Jira connector can take a list of statuses and a list of resolutions, such as "Won't Do" and "Duplicate". A project can also add its own rules for the predicate.
@@ -60,7 +58,7 @@ A calculation that counts the work that is done reads the category and the predi
 ```
 myModule_workDone(Item) :-
     field(Item, "workflowStateCategory", "closed"),
-    not base_closedNotApplicable(Item).
+    not closedNotApplicable(Item).
 ```
 
 == Composition
