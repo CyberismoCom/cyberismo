@@ -170,10 +170,13 @@ export async function localFolder(
   root: string,
   options?: LocalFolderOptions,
 ): Promise<{ directory: ProjectDirectory; failed: ProjectErrors[] }> {
+  const folders = await configuredFolders(root);
   const directory = new LocalFolder(root, options);
+  // Checked before any project opens, so that nothing is left to close.
+  await directory.prepareSetChangeSetsDir();
   const failed: ProjectErrors[] = [];
   const seen = new Map<string, string>();
-  for (const { path, prefix } of await configuredFolders(root)) {
+  for (const { path, prefix } of folders) {
     const project = await openFolder(path, prefix, options);
     if (isDuplicate(seen, path, project)) {
       continue;
@@ -192,12 +195,6 @@ export async function localFolder(
         ],
       });
     }
-  }
-  try {
-    await directory.prepareSetChangeSetsDir();
-  } catch (error) {
-    await directory.dispose();
-    throw error;
   }
   await directory.cleanUpChangeSets();
   return { directory, failed };

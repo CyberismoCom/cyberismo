@@ -40,6 +40,7 @@ import {
 } from '../../../src/shared/exceptions/index.js';
 import { Checkout } from '../../../src/state/checkout/checkout.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
+import type * as LogUtils from '../../../src/shared/utils/log-utils.js';
 import { folders } from '../directory/folder.js';
 import {
   ann,
@@ -53,6 +54,22 @@ import {
   tempDir,
   twoProjects,
 } from './setup.js';
+
+// The warnings that the local folder logs.
+const warned = vi.hoisted(() => vi.fn());
+vi.mock('../../../src/shared/utils/log-utils.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof LogUtils>();
+  return {
+    ...actual,
+    getChildLogger: (...args: Parameters<typeof actual.getChildLogger>) => {
+      const logger = actual.getChildLogger(...args);
+      if (args[0].module === 'localFolder') {
+        logger.warn = warned;
+      }
+      return logger;
+    },
+  };
+});
 
 const folder = folders();
 
@@ -362,7 +379,8 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
 
   it('turns changesets off when the default folder is inside the projects', async () => {
     const { root } = await folder({ prefix: 'demo', git: true, ...PROJECT });
-    defaultFolder(join(root, 'state'));
+    const dir = defaultFolder(join(root, 'state'));
+    warned.mockClear();
 
     const { directory } = await localFolder(root);
 
@@ -371,15 +389,27 @@ describe('changesets of a local folder', { timeout: 60_000 }, () => {
       directory.open('demo', ann, identity, { target: 'abcd1234' }),
     ).rejects.toThrow('must not be inside the folder of the projects');
     expect(existsSync(join(root, 'state'))).toBe(false);
+    expect(warned).toHaveBeenCalledOnce();
+    expect(warned).toHaveBeenCalledWith(
+      {
+        reason:
+          'The changeset folder must not be inside the folder of the projects',
+        dir,
+      },
+      'Changesets are turned off for the folder',
+    );
   });
 
   describe('a changeset folder that was set and cannot be used', () => {
     // That opening the folder of projects at `root` with the changeset
-    // folder `dir` fails, naming `reason` and the folder.
+    // folder `dir` fails, naming `reason` and the folder, before any
+    // project is opened.
     async function failsToOpen(root: string, dir: string, reason: string) {
+      const open = vi.spyOn(Checkout, 'open');
       const opening = localFolder(root, { changeSets: { dir } });
       await expect(opening).rejects.toThrow(ChangeSetsDirError);
       await expect(opening).rejects.toThrow(`${reason}: '${dir}'`);
+      expect(open).not.toHaveBeenCalled();
     }
 
     it('fails the open when it is inside the projects', async () => {
