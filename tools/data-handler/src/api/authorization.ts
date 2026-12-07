@@ -14,6 +14,7 @@
 
 import {
   actionCovers,
+  PROJECT_ACTIONS,
   type Action,
   type ActionRequest,
 } from '@cyberismo/model';
@@ -42,15 +43,22 @@ export const PERMIT_READ: Permits = (request) =>
   actionCovers('project.read', request.action);
 
 /**
+ * The actions of `actions` that `permits` allow, in the order given: what a
+ * host reports a user may do, so a client shows only what it may ask for.
+ */
+export function allowedActions<A extends Action>(
+  permits: Permits,
+  actions: readonly A[],
+): A[] {
+  return actions.filter((action) => allows(permits, { action }));
+}
+
+/**
  * Whether `permits` allow anything in a project: reading it, writing its
  * cards, or changing its configuration.
  */
 export function permitsAnything(permits: Permits): boolean {
-  return (
-    allows(permits, { action: 'project.read' }) ||
-    allows(permits, { action: 'cards.write' }) ||
-    allows(permits, { action: 'configuration.write' })
-  );
+  return allowedActions(permits, PROJECT_ACTIONS).length > 0;
 }
 
 const REQUIREMENT = Symbol('requirement');
