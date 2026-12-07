@@ -165,7 +165,7 @@ jobs:
         run: gem install --no-document asciidoctor-pdf rouge
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup node.js
         uses: actions/setup-node@v4
