@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -295,6 +302,8 @@ describe('export module', () => {
         'content',
         'key',
       ]);
+      // decision_5 is outside the export, so its attachments stay out too.
+      await expect(access(join(cards, 'decision_5', 'a'))).rejects.toThrow();
     });
 
     test('exports a hidden card with its whole subtree', async () => {
