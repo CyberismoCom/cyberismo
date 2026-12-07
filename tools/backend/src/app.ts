@@ -38,7 +38,10 @@ import { createAuthRouter } from './routes/auth/index.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import type { AuthProvider } from './auth/types.js';
 import { MockAuthProvider } from './auth/mock.js';
-import type { ProjectDirectory } from '@cyberismo/data-handler';
+import {
+  AsciidoctorPdfError,
+  type ProjectDirectory,
+} from '@cyberismo/data-handler';
 import { EventsByProject } from './routes/events/events-by-project.js';
 import { createProjectsRouter } from './routes/projects/index.js';
 import { simpleMcpAuthRouter } from '@hono/mcp';
@@ -242,6 +245,10 @@ export function createApp(
     const { status, body, headers } = errorResponse(err);
     if (status >= 500 && !isSSGContext(c) && process.env.NODE_ENV !== 'test') {
       console.error(err.stack);
+    }
+    // Diagnostics can carry server paths: always logged, never sent.
+    if (err instanceof AsciidoctorPdfError) {
+      console.error(err.message, err.diagnostics.join('\n'));
     }
     return c.json(body, status, headers);
   });

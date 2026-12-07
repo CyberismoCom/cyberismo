@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
+import { resourceNameToString } from '@cyberismo/data-handler';
 
 import { zValidator } from '../../middleware/zvalidator.js';
 import { resourceParamsWithCard } from '../../common/validationSchemas.js';
-import * as logicProgramService from './service.js';
 import { UserRole } from '../../types.js';
 import { requireRole } from '../../middleware/auth.js';
 
@@ -18,7 +18,10 @@ router.get(
   async (c) => {
     const ws = c.get('ws');
     const params = c.req.valid('param');
-    const logicProgram = await logicProgramService.getLogicProgram(ws, params);
+    const logicProgram =
+      params.type === 'cards'
+        ? await ws.cards.logicProgram(params.identifier)
+        : await ws.queries.logicProgram(resourceNameToString(params));
     return c.json({ logicProgram });
   },
 );

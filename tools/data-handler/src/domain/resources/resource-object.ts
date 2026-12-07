@@ -35,6 +35,7 @@ import type { Checkout } from '../../state/checkout/checkout.js';
 import type { Validate } from '../validation/validate.js';
 import { allTemplateCards } from '../cards/read.js';
 import { ResourceNotFoundError } from '../../shared/exceptions/index.js';
+import { errorFunction } from '../../shared/utils/error-utils.js';
 
 // T, but U is in the content field
 export type ShowReturnType<T extends ResourceBaseMetadata, U = never> = Omit<
@@ -331,9 +332,10 @@ export abstract class ResourceObject<
     ) {
       try {
         this.content = readJsonFileSync(this.fileName);
-      } catch {
-        this.logger.debug(
-          `Initializing resource '${resourceNameToString(this.resourceName)}' failed: failed to read file '${this.fileName}'`,
+      } catch (error) {
+        // `Resources.contents` leaves the resource out, so say why.
+        console.warn(
+          `Cannot read resource '${resourceNameToString(this.resourceName)}': ${errorFunction(error)}`,
         );
       }
     }

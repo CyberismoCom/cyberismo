@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import * as templateService from './service.js';
+import { resourceName } from '@cyberismo/data-handler';
 import { createTemplateSchema, addTemplateCardSchema } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
 import { isSSGContext } from 'hono/ssg';
@@ -32,7 +32,7 @@ router.get('/', requireRole(UserRole.Reader), async (c) => {
   }
   const ws = c.get('ws');
 
-  const response = await templateService.getTemplatesWithDetails(ws);
+  const response = await ws.resources.contents('templates');
   return c.json(response);
 });
 
@@ -69,7 +69,7 @@ router.post(
     const ws = c.get('ws');
     const { identifier } = c.req.valid('json');
 
-    await templateService.createTemplate(ws, identifier);
+    await ws.resources.create(identifier, 'templates', {});
     return c.json({ message: 'Template created successfully' });
   },
 );
@@ -115,13 +115,19 @@ router.post(
     const ws = c.get('ws');
     const { template, cardType, parentKey, count } = c.req.valid('json');
 
-    const added = await templateService.addTemplateCard(
-      ws,
-      template,
+    const { identifier, type } = resourceName(template);
+    if (type !== 'templates') {
+      throw new Error('Invalid template resource');
+    }
+    const added = await ws.cards.addToTemplate(
       cardType,
+      identifier,
       parentKey,
       count,
     );
+    if (added.length === 0) {
+      throw new Error('No cards created');
+    }
     return c.json({ cards: added });
   },
 );

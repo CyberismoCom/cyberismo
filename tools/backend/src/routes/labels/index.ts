@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import * as labelsService from './service.js';
 import { UserRole } from '../../types.js';
 import { requireRole } from '../../middleware/auth.js';
 
@@ -22,8 +21,7 @@ const router = new Hono();
 
 router.get('/', requireRole(UserRole.Reader), async (c) => {
   const ws = c.get('ws');
-  const labels = await labelsService.getLabels(ws);
-  return c.json(labels);
+  return c.json(await ws.cards.labels());
 });
 
 export default router;

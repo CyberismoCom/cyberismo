@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import * as graphViewService from './service.js';
 import { createGraphViewSchema } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
 import { UserRole } from '../../types.js';
@@ -42,7 +41,7 @@ router.post(
   async (c) => {
     const ws = c.get('ws');
     const { identifier } = c.req.valid('json');
-    await graphViewService.createGraphView(ws, identifier);
+    await ws.resources.create(identifier, 'graphViews', {});
     return c.json({ message: 'Graph view created successfully' });
   },
 );

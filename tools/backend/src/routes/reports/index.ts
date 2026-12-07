@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import * as reportService from './service.js';
 import { createReportSchema } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
 import { UserRole } from '../../types.js';
@@ -43,7 +42,7 @@ router.post(
     const ws = c.get('ws');
     const { identifier } = c.req.valid('json');
 
-    await reportService.createReport(ws, identifier);
+    await ws.resources.create(identifier, 'reports', {});
     return c.json({ message: 'Report created successfully' });
   },
 );

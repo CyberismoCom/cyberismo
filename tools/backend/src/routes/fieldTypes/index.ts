@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import * as fieldTypeService from './service.js';
 import { createFieldTypeSchema } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
 import { UserRole } from '../../types.js';
@@ -27,8 +26,7 @@ const router = new Hono();
 router.get('/', requireRole(UserRole.Reader), async (c) => {
   const ws = c.get('ws');
 
-  const fieldTypes = await fieldTypeService.getFieldTypes(ws);
-  return c.json(fieldTypes);
+  return c.json(await ws.resources.contents('fieldTypes'));
 });
 
 /**
@@ -68,7 +66,7 @@ router.post(
     const ws = c.get('ws');
     const { identifier, dataType } = c.req.valid('json');
 
-    await fieldTypeService.createFieldType(ws, identifier, dataType);
+    await ws.resources.create(identifier, 'fieldTypes', { dataType });
     return c.json({ message: 'Field type created successfully' });
   },
 );

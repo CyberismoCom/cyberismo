@@ -279,6 +279,24 @@ describe('export module', () => {
       expect(await readFile(join(exported, 'notes.docx'))).toEqual(docx);
     });
 
+    test("writes the graph of each of a project's workflows", async () => {
+      const { directory: registry } = await localFolder(folder);
+
+      const { errors } = await exportSite(registry, tempDir);
+
+      expect(errors).toEqual([]);
+      const workflows = join(
+        tempDir,
+        'api/projects/decision/resources/decision/workflows',
+      );
+      for (const identifier of ['decision', 'simple']) {
+        const graph = JSON.parse(
+          await readFile(join(workflows, identifier, 'graph.json'), 'utf8'),
+        );
+        expect(graph.svg).toBeTruthy();
+      }
+    });
+
     test('writes the data, content and source files, without hidden fields or stored metadata', async () => {
       const { directory: registry } = await localFolder(folder);
 

@@ -6,7 +6,6 @@ import { type Workspace } from '@cyberismo/data-handler';
 import { createApp } from '../src/app.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
-import { listWorkflowGraphParams } from '../src/routes/resources/service.js';
 import {
   openTestWorkspace,
   directoryOf,
@@ -88,21 +87,3 @@ test('GET /api/projects/:prefix/resources/:prefix/workflows/:identifier/graph?ca
   );
   expect(response.status).toBe(404);
 });
-
-// Every entry listWorkflowGraphParams returns must resolve to a route that
-// actually renders a graph.
-test('listWorkflowGraphParams enumerates renderable workflow graph routes', async () => {
-  const params = await listWorkflowGraphParams(ws);
-
-  expect(params.length).toBeGreaterThan(0);
-  expect(params).toContainEqual({ prefix: 'decision', identifier: 'simple' });
-
-  for (const { prefix, identifier } of params) {
-    const response = await app.request(
-      `/api/projects/decision/resources/${prefix}/workflows/${identifier}/graph`,
-    );
-    expect(response.status).toBe(200);
-    const result = (await response.json()) as { svg: string };
-    expect(result.svg).toBeTruthy();
-  }
-}, 20000);

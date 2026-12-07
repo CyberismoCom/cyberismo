@@ -2,13 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import * as calculationService from './service.js';
 import { createCalculationSchema } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
 import { UserRole } from '../../types.js';
 import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
+
+function capitalize(str: string): string {
+  if (!str) return str;
+  return str.charAt(0).toUpperCase() + str.slice(1);
+}
 
 /**
  * @swagger
@@ -43,7 +47,9 @@ router.post(
     const ws = c.get('ws');
     const { identifier } = c.req.valid('json');
 
-    await calculationService.createCalculation(ws, identifier);
+    await ws.resources.create(identifier, 'calculations', {
+      displayName: capitalize(identifier),
+    });
     return c.json({ message: 'Calculation created successfully' });
   },
 );

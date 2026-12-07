@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
+import type { Workspace } from '@cyberismo/data-handler';
 import { disableSSG } from 'hono/ssg';
 import { zValidator } from '../../middleware/zvalidator.js';
 import {
@@ -15,16 +16,27 @@ import {
   updateModuleSchema,
   updateProjectSchema,
 } from './schema.js';
-import * as projectService from './service.js';
+import { getHubs, getProject } from './mapping.js';
 import { UserRole } from '../../types.js';
 import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
+// Hub data is only refreshed on demand, so a project that has never fetched
+// would otherwise show an empty catalogue until the user asks for a refresh.
+async function populateHubCache(ws: Workspace) {
+  try {
+    await ws.modules.ensureModuleListExists();
+  } catch (error) {
+    // An unreachable hub must not fail listing the hubs we already know about.
+    console.warn('Failed to populate the hub cache', error);
+  }
+}
+
 router.get('/', requireRole(UserRole.Reader), async (c) => {
   const ws = c.get('ws');
 
-  const project = await projectService.getProject(ws);
+  const project = await getProject(ws);
   return c.json(project);
 });
 
@@ -50,7 +62,7 @@ router.patch(
     const ws = c.get('ws');
     const updates = c.req.valid('json');
 
-    await projectService.updateProject(ws, updates);
+    await ws.settings.update(updates);
     return c.body(null, 204);
   },
 );
@@ -83,19 +95,18 @@ router.put(
   requireRole(UserRole.Admin),
   zValidator('json', renamePrefixSchema),
   async (c) => {
+    const ws = c.get('ws');
     const { cardKeyPrefix } = c.req.valid('json');
-    await projectService.renamePrefix(
-      c.get('ws'),
-      c.get('directory'),
-      cardKeyPrefix,
-    );
+    await c
+      .get('directory')
+      .rename(ws.settings.prefix, cardKeyPrefix, ws.actor, ws.identity);
     return c.json({ cardKeyPrefix });
   },
 );
 
 router.post('/modules/update', requireRole(UserRole.Admin), async (c) => {
   const ws = c.get('ws');
-  await projectService.updateAllModules(ws);
+  await ws.modules.update({});
   return c.json({ message: 'All modules updated' });
 });
 
@@ -108,7 +119,7 @@ router.post(
     const ws = c.get('ws');
     const { module } = c.req.valid('param');
     const { range } = c.req.valid('json');
-    await projectService.updateModule(ws, module, range);
+    await ws.modules.update(range ? { module, range } : { module });
     return c.json({ message: 'Module updated' });
   },
 );
@@ -121,8 +132,12 @@ router.get(
   zValidator('query', moduleVersionsQuerySchema),
   async (c) => {
     const ws = c.get('ws');
-    const target = c.req.valid('query');
-    return c.json(await projectService.listModuleVersions(ws, target));
+    const { module, source } = c.req.valid('query');
+    return c.json(
+      await ws.modules.listVersions(
+        source !== undefined ? { source } : { module: module! },
+      ),
+    );
   },
 );
 
@@ -132,14 +147,14 @@ router.get(
   requireRole(UserRole.Admin),
   async (c) => {
     const ws = c.get('ws');
-    return c.json(await projectService.getUpdatePlan(ws));
+    return c.json(await ws.modules.planUpdate({}));
   },
 );
 
 router.get('/modules/importable', requireRole(UserRole.Reader), async (c) => {
   const ws = c.get('ws');
-  const modules = await projectService.getImportableModules(ws);
-  return c.json(modules);
+  await populateHubCache(ws);
+  return c.json(await ws.modules.importable(false, true));
 });
 
 router.post(
@@ -149,7 +164,7 @@ router.post(
   async (c) => {
     const ws = c.get('ws');
     const { source, range } = c.req.valid('json');
-    await projectService.importModule(ws, source, range);
+    await ws.modules.install(source, range ? { version: range } : undefined);
     return c.json({ message: 'Module imported successfully' });
   },
 );
@@ -161,14 +176,15 @@ router.delete(
   async (c) => {
     const ws = c.get('ws');
     const { module } = c.req.valid('param');
-    await projectService.deleteModule(ws, module);
+    await ws.modules.remove(module);
     return c.json({ message: 'Module removed' });
   },
 );
 
 router.get('/hubs', requireRole(UserRole.Reader), async (c) => {
   const ws = c.get('ws');
-  const hubs = await projectService.getHubs(ws);
+  await populateHubCache(ws);
+  const hubs = await getHubs(ws);
   return c.json(hubs);
 });
 
@@ -179,7 +195,10 @@ router.post(
   async (c) => {
     const ws = c.get('ws');
     const { location } = c.req.valid('json');
-    const unreachable = await projectService.addHub(ws, location);
+    await ws.settings.hubs.add(location);
+    // The hub is configured even when it cannot be reached right now; its
+    // modules appear once a later refresh succeeds.
+    const unreachable = await ws.modules.fetchHubs(true);
     return c.json({ message: 'Hub added', unreachable });
   },
 );
@@ -191,14 +210,14 @@ router.delete(
   async (c) => {
     const ws = c.get('ws');
     const { location } = c.req.valid('query');
-    await projectService.removeHub(ws, location);
+    await ws.settings.hubs.remove(location);
     return c.json({ message: 'Hub removed' });
   },
 );
 
 router.post('/hubs/fetch', requireRole(UserRole.Admin), async (c) => {
   const ws = c.get('ws');
-  const unreachable = await projectService.fetchHubs(ws);
+  const unreachable = await ws.modules.fetchHubs(true);
   return c.json({ message: 'Hubs fetched', unreachable });
 });
 
@@ -212,7 +231,7 @@ router.post(
   async (c) => {
     const ws = c.get('ws');
     const { dryRun } = c.req.valid('json');
-    const result = await projectService.cleanProject(ws, dryRun);
+    const result = await ws.clean.run(dryRun);
     return c.json(result);
   },
 );

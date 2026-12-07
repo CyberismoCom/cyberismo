@@ -6,10 +6,10 @@ import { zValidator } from '../../middleware/zvalidator.js';
 import type { ProjectDirectory } from '@cyberismo/data-handler';
 import { errorBody } from '../../common/errors.js';
 import { requireRole } from '../../middleware/auth.js';
+import { actorOf } from '../../middleware/commandManager.js';
 import { isProjectReadOnly } from '../../overlay.js';
 import { UserRole } from '../../types.js';
 import { createProjectSchema, cloneProjectSchema } from './schema.js';
-import * as projectsService from './service.js';
 
 export function createProjectsRouter(
   directory: ProjectDirectory,
@@ -63,12 +63,24 @@ export function createProjectsRouter(
 
       const params = c.req.valid('json');
 
-      const result = await projectsService.createProject(
-        directory,
+      const user = c.get('user');
+      const { prefix, failures, warnings } = await directory.create(
         params,
-        c.get('user'),
+        actorOf(user),
+        { name: user.name, email: user.email },
       );
-      return c.json(result, 201);
+      // The project's path stays on the server.
+      return c.json(
+        {
+          prefix,
+          name: params.name,
+          category: params.category || undefined,
+          description: params.description || undefined,
+          failures,
+          warnings,
+        },
+        201,
+      );
     },
   );
 
