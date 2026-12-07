@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { exportedTree, type Workspace } from '@cyberismo/data-handler';
+import type { Workspace } from '@cyberismo/data-handler';
 
 /**
  * Returns the card tree of the project
@@ -18,13 +18,14 @@ export async function getCardTree(
   cardKey?: string,
   recursive?: boolean,
   includeHidden?: boolean,
-): ReturnType<typeof ws.queries.runQuery> {
-  const tree = await ws.queries.runQuery('tree', {
+): ReturnType<typeof ws.cards.tree> {
+  // The app filters hidden cards from its navigation tree itself, and shows
+  // the way to a hidden card, so it gets them all; a static site holds only
+  // the exported cards, so the hidden ones only when they are included.
+  return ws.cards.tree({
     context: isSsg ? 'exportedSite' : 'localApp',
     cardKey,
     recursive,
+    includeHidden: isSsg ? includeHidden : true,
   });
-  // The app filters hidden cards from its navigation tree; a static site holds
-  // only the exported cards, so the hidden ones only when they are included.
-  return isSsg ? exportedTree(tree, { cardKey, includeHidden }) : tree;
 }

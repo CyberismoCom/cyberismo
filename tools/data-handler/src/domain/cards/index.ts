@@ -29,6 +29,8 @@ export {
   listCards,
   rootCards,
   templateCardTrees,
+  visibleCardTree,
+  type CardTreeOptions,
 } from './read.js';
 export { performTransition } from './transition.js';
 export {

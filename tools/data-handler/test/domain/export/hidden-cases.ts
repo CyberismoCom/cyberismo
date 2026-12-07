@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Which cards an export holds when some are hidden from the tree view. The
-// site and adoc exports (tree query and exportedTree) and the PDF export (its
-// report query) each implement the rule, so all run this one table. The adoc
+// site and adoc exports (cards.tree) and the PDF export (its report query)
+// each implement the rule, so all run this one table. The adoc
 // export always holds the descendants, so it skips the rows that leave them out.
 // With includeHidden the hidden cards are exported too, marked as hidden.
 

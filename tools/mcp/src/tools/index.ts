@@ -11,7 +11,7 @@ import {
 } from '@cyberismo/data-handler';
 import { z } from 'zod';
 import { toolResult, toolError } from '../lib/mcp-helpers.js';
-import { renderCard, getCardTree } from '../lib/render.js';
+import { renderCard } from '../lib/render.js';
 import { callerOf, resolveWorkspace } from '../lib/resolve-project.js';
 
 import {
@@ -518,7 +518,7 @@ export function registerTools(
           extra,
           server,
         );
-        const tree = await getCardTree(ws);
+        const tree = await ws.cards.tree();
         return toolResult({ cards: tree });
       } catch (error) {
         return toolError('listing cards', error);
