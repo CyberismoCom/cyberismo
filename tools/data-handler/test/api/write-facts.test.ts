@@ -31,7 +31,7 @@ describe('facts inside one write', () => {
 
     const [card] = await ws.atomic(async () => {
       await ws.cards.editField(keys[0], 'title', 'Renamed');
-      return ws.queries.runQuery('card', 'localApp', { cardKey: keys[0] });
+      return ws.queries.runQuery('card', { cardKey: keys[0] });
     }, 'Edit and query');
 
     expect(card.title).toBe('Renamed');
@@ -53,8 +53,7 @@ describe('facts inside one write', () => {
 
     const [added, removed] = await ws.atomic(async () => {
       const labelsNow = async () =>
-        (await ws.queries.runQuery('card', 'localApp', { cardKey: keys[0] }))[0]
-          .labels;
+        (await ws.queries.runQuery('card', { cardKey: keys[0] }))[0].labels;
       await ws.cards.addLabel(keys[0], 'urgent');
       const afterAdd = await labelsNow();
       await ws.cards.removeLabel(keys[0], 'urgent');
@@ -70,9 +69,9 @@ describe('facts inside one write', () => {
 
     const [added, removed] = await ws.atomic(async () => {
       const linksNow = async () =>
-        (
-          await ws.queries.runQuery('card', 'localApp', { cardKey: keys[0] })
-        )[0].links.map((link) => link.key);
+        (await ws.queries.runQuery('card', { cardKey: keys[0] }))[0].links.map(
+          (link) => link.key,
+        );
       await ws.cards.addLink(keys[0], keys[4], linkType);
       const afterAdd = await linksNow();
       await ws.cards.removeLink(keys[0], keys[4], linkType);

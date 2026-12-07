@@ -156,7 +156,6 @@ export type MetadataContent =
 
 // Module content
 export interface ModuleContent extends ProjectSettings {
-  path: string;
   calculations: string[];
   cardTypes: string[];
   fieldTypes: string[];

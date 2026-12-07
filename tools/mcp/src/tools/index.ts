@@ -974,27 +974,32 @@ export function registerTools(
   // --- Phase 3: Resource Management ---
 
   const removableResourceTypes = z.enum([
-    'calculation',
-    'cardType',
-    'fieldType',
-    'graphModel',
-    'graphView',
-    'linkType',
-    'report',
-    'template',
-    'workflow',
+    'calculations',
+    'cardTypes',
+    'fieldTypes',
+    'graphModels',
+    'graphViews',
+    'linkTypes',
+    'reports',
+    'templates',
+    'workflows',
   ]);
 
   server.registerTool(
     'delete_resource',
     {
-      description: 'Delete a project resource by type and name',
+      description:
+        'Delete a project resource by its plural type (e.g. "workflows") and its name',
       inputSchema: {
         projectPrefix: projectPrefixParam,
         resourceType: removableResourceTypes.describe(
-          'Type of resource to delete',
+          'Plural type of resource to delete, e.g. "cardTypes"',
         ),
-        name: z.string().describe('Resource name'),
+        name: z
+          .string()
+          .describe(
+            'Resource identifier in this project, or full resource name of that type',
+          ),
       },
     },
     async ({ projectPrefix, resourceType, name }, extra) => {
@@ -1032,12 +1037,11 @@ export function registerTools(
           extra,
           server,
         );
-        const parsed = resourceName(name);
-        const result = await ws.resources.validate(parsed);
+        const errors = await ws.resources.validate(name);
         return toolResult({
           name,
-          valid: result === '',
-          errors: result || undefined,
+          valid: errors.length === 0,
+          errors: errors.length ? errors.join('\n\n') : undefined,
         });
       } catch (error) {
         return toolError('validating resource', error);
@@ -1228,11 +1232,7 @@ export function registerTools(
           extra,
           server,
         );
-        const results = await ws.queries.runQuery(
-          queryName,
-          'localApp',
-          options,
-        );
+        const results = await ws.queries.runQuery(queryName, options);
         return toolResult({ results });
       } catch (error) {
         return toolError('running query', error);
@@ -1364,11 +1364,10 @@ export function registerTools(
           extra,
           server,
         );
-        const result = await ws.queries.runReport(
-          reportName,
-          { ...parameters, cardKey },
-          'localApp',
-        );
+        const result = await ws.queries.runReport(reportName, {
+          ...parameters,
+          cardKey,
+        });
         return toolResult({ reportName, cardKey, report: result });
       } catch (error) {
         return toolError('running report', error);
@@ -1407,10 +1406,12 @@ export function registerTools(
           extra,
           server,
         );
-        const svg = await ws.queries.runGraph(
-          { model, view, cardKey, parameters },
-          'localApp',
-        );
+        const svg = await ws.queries.runGraph({
+          model,
+          view,
+          cardKey,
+          parameters,
+        });
         return { content: [{ type: 'text' as const, text: svg }] };
       } catch (error) {
         return toolError('running graph', error);

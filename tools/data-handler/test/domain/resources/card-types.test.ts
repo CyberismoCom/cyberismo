@@ -436,13 +436,7 @@ describe('card types', () => {
       expect(
         await ws.cards.details(templateKeys['test/templates/tpl'][0]),
       ).toMatchObject({ metadata: { cardType: named } });
-      expect(
-        await ws.resources.validate({
-          prefix: 'test',
-          type: 'cardTypes',
-          identifier: 'sheet',
-        }),
-      ).toBe('');
+      expect(await ws.resources.validate('test/cardTypes/sheet')).toEqual([]);
     });
   });
 

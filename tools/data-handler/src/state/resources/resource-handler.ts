@@ -26,11 +26,10 @@ export const singularToPluralResourceType: Record<string, keyof ResourceMap> = {
  * @throws if `singular` is no resource type.
  */
 export function pluralResourceType(singular: string): keyof ResourceMap {
-  const plural = singularToPluralResourceType[singular];
-  if (!plural) {
+  if (!Object.hasOwn(singularToPluralResourceType, singular)) {
     throw new Error(`Unknown singular resource type: ${singular}`);
   }
-  return plural;
+  return singularToPluralResourceType[singular];
 }
 
 /**

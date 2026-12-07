@@ -5,8 +5,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import type { ResourceName } from '@cyberismo/model';
-import { ResourceNotFoundError } from '../../../src/shared/exceptions/index.js';
+import {
+  DHValidationError,
+  ResourceNotFoundError,
+} from '../../../src/shared/exceptions/index.js';
 import { openTestWorkspace } from '../../helpers/open-test-workspace.js';
 import {
   edit,
@@ -19,11 +21,8 @@ import {
 
 const open = projects();
 
-const named = (type: string, identifier: string): ResourceName => ({
-  prefix: 'test',
-  type,
-  identifier,
-});
+const named = (type: string, identifier: string) =>
+  `test/${type}/${identifier}`;
 
 describe('resources.show', () => {
   it('shows the metadata of a file resource', async () => {
@@ -85,7 +84,7 @@ describe('resources.validate', () => {
     const { ws } = await open(spec);
     await ws.resources.create('x', type, newParams[type]);
 
-    expect(await ws.resources.validate(named(type, 'x'))).toBe('');
+    expect(await ws.resources.validate(named(type, 'x'))).toEqual([]);
   });
 
   it.each([
@@ -115,7 +114,38 @@ describe('resources.validate', () => {
   ])('reports it when $why', async ({ resource, project, error }) => {
     const { ws } = await open({ ...spec, ...project });
 
-    expect(await ws.resources.validate(resource)).toMatch(error);
+    expect(await ws.resources.validate(resource)).toEqual([
+      expect.stringMatching(error),
+    ]);
+  });
+
+  it('validates the resource with a dotted identifier, not a shorter name', async () => {
+    const { ws } = await open({
+      ...spec,
+      workflows: [
+        ...spec.workflows,
+        { name: 'release' },
+        {
+          name: 'release.v1',
+          transitions: [
+            { name: 'Create', fromState: [], toState: 'Open' },
+            { name: 'Again', fromState: [], toState: 'Open' },
+          ],
+        },
+      ],
+    });
+
+    expect(
+      await ws.resources.validate(named('workflows', 'release.v1')),
+    ).toEqual([expect.stringMatching(/exactly one transition/)]);
+  });
+
+  it('refuses a name that is not a full resource name', async () => {
+    const { ws } = await open(spec);
+
+    await expect(ws.resources.validate('flow')).rejects.toThrow(
+      "Name 'flow' is not valid resource name",
+    );
   });
 
   it('reports a report whose parameter schema is not a schema', async () => {
@@ -128,8 +158,8 @@ describe('resources.validate', () => {
       { name: 'change', to: { type: 5 } },
     );
 
-    expect(await ws.resources.validate(named('reports', 'x'))).toMatch(
-      /Invalid parameter schema/,
+    expect(await ws.resources.validate(named('reports', 'x'))).toContainEqual(
+      expect.stringMatching(/^Invalid parameter schema/),
     );
   });
 });
@@ -159,11 +189,27 @@ describe('listing resources', () => {
     ]);
   });
 
-  it('lists nothing for a type that is not one', async () => {
+  it('refuses a type that is not one, naming the types', async () => {
     const { ws } = await open(spec);
 
-    expect(await ws.resources.list('colours')).toEqual([]);
+    const listed = ws.resources.list('colours');
+
+    await expect(listed).rejects.toBeInstanceOf(DHValidationError);
+    await expect(listed).rejects.toThrow(
+      "Unknown resource type 'colours'. Must be one of: calculations, cardTypes,",
+    );
   });
+
+  it.each(['constructor', '__proto__', 'toString'])(
+    'refuses %s, which only the object prototype has',
+    async (type) => {
+      const { ws } = await open(spec);
+
+      await expect(ws.resources.list(type)).rejects.toBeInstanceOf(
+        DHValidationError,
+      );
+    },
+  );
 
   it('gives card types, workflows and templates with their details', async () => {
     const { ws } = await open(spec);

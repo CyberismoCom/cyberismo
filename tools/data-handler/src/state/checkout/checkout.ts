@@ -624,7 +624,6 @@ export class Checkout {
         version: moduleConfig.version,
         modules: moduleConfig.modules,
         hubs: moduleConfig.hubs,
-        path: modulePath,
         cardKeyPrefix: moduleConfig.cardKeyPrefix,
         calculations: this.resources.moduleResourceNames(
           'calculations',

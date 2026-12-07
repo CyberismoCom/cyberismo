@@ -63,7 +63,9 @@ describe('export module', () => {
       const result = await getCardQueryResult(ws);
 
       expect(result).toEqual(mockCards);
-      expect(runQuery).toHaveBeenCalledWith('card', 'exportedSite', {});
+      expect(runQuery).toHaveBeenCalledWith('card', {
+        context: 'exportedSite',
+      });
     });
 
     test('should return specific card when cardKey is provided', async () => {

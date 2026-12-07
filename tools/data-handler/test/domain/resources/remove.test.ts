@@ -6,7 +6,10 @@ import { existsSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 
-import { ResourceNotFoundError } from '../../../src/shared/exceptions/index.js';
+import {
+  DHValidationError,
+  ResourceNotFoundError,
+} from '../../../src/shared/exceptions/index.js';
 import {
   expectRefused,
   local,
@@ -36,26 +39,78 @@ describe('removing a resource', () => {
     },
   );
 
-  it.each([
-    ['calculation', 'calculations'],
-    ['cardType', 'cardTypes'],
-    ['fieldType', 'fieldTypes'],
-    ['graphModel', 'graphModels'],
-    ['graphView', 'graphViews'],
-    ['linkType', 'linkTypes'],
-    ['report', 'reports'],
-    ['skill', 'skills'],
-    ['template', 'templates'],
-    ['workflow', 'workflows'],
-  ] as const)('removes a %s by its bare identifier', async (singular, type) => {
+  it.each(resourceTypes)(
+    'removes a %s by its bare identifier',
+    async (type) => {
+      const { ws } = await open(spec);
+      await ws.resources.create('x', type, newParams[type]);
+
+      await ws.resources.remove('x', type);
+
+      await expect(ws.resources.show(`test/${type}/x`)).rejects.toBeInstanceOf(
+        ResourceNotFoundError,
+      );
+    },
+  );
+
+  it('refuses a full name of another type, removing nothing', async () => {
     const { ws } = await open(spec);
-    await ws.resources.create('x', type, newParams[type]);
 
-    await ws.resources.remove('x', singular);
-
-    await expect(ws.resources.show(`test/${type}/x`)).rejects.toBeInstanceOf(
-      ResourceNotFoundError,
+    await expect(
+      ws.resources.remove('test/workflows/flow', 'cardTypes'),
+    ).rejects.toThrow(
+      "Resource 'test/workflows/flow' is not of type 'cardTypes'",
     );
+    expect(await ws.resources.show('test/workflows/flow')).toBeDefined();
+  });
+
+  describe('with a dotted identifier', () => {
+    // Workflows 'release' and 'release.v1', each used by a card type with a card.
+    const dotted = {
+      workflows: [{ name: 'release' }, { name: 'release.v1' }],
+      cardTypes: [
+        { name: 'rel', workflow: 'release' },
+        { name: 'relv1', workflow: 'release.v1' },
+      ],
+      cards: [
+        { title: 'R', cardType: 'rel' },
+        { title: 'R1', cardType: 'relv1' },
+      ],
+    };
+
+    it('opens with both resources listed', async () => {
+      const { ws } = await open(dotted);
+
+      expect(await ws.resources.list('workflows')).toEqual([
+        'test/workflows/release',
+        'test/workflows/release.v1',
+      ]);
+    });
+
+    it.each(['release.v1', 'test/workflows/release.v1'])(
+      'removes only that resource when named %s',
+      async (name) => {
+        const { ws, keys } = await open(dotted);
+
+        await ws.resources.remove(name, 'workflows');
+
+        await expect(
+          ws.resources.show('test/workflows/release.v1'),
+        ).rejects.toBeInstanceOf(ResourceNotFoundError);
+        expect(await ws.resources.show('test/workflows/release')).toBeDefined();
+        expect(await ws.resources.show('test/cardTypes/rel')).toBeDefined();
+        expect((await ws.cards.details(keys[0])).metadata?.title).toBe('R');
+      },
+    );
+
+    it('refuses an identifier with a slash, removing nothing', async () => {
+      const { ws } = await open(dotted);
+
+      await expect(
+        ws.resources.remove('workflows/release', 'workflows'),
+      ).rejects.toBeInstanceOf(DHValidationError);
+      expect(await ws.resources.show('test/workflows/release')).toBeDefined();
+    });
   });
 
   it('is one commit under autocommit, subject Remove <type> <name>', async () => {
@@ -65,7 +120,7 @@ describe('removing a resource', () => {
     );
     await ws.resources.create('x', 'workflows', newParams.workflows);
 
-    await ws.resources.remove('x', 'workflow');
+    await ws.resources.remove('x', 'workflows');
 
     expect(
       (

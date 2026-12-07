@@ -76,7 +76,7 @@ The MCP server exposes the following tools, grouped by category.
 | `create_graph_model` | Create a new graph model | `name`
 | `create_graph_view` | Create a new graph view | `name`
 | `create_report` | Create a new report | `name`
-| `delete_resource` | Delete a resource by type and name | `resourceType`, `name`
+| `delete_resource` | Delete a resource by its plural type (e.g. `workflows`) and name | `resourceType`, `name`
 | `update_file_resource` | Update a file-based resource (card types, field types, workflows, link types) | —
 | `update_folder_resource` | Update a folder-based resource (calculations, graph models/views, reports, templates) | `resource`, `query`
 | `validate_resource` | Validate a resource definition and return errors | `name`
