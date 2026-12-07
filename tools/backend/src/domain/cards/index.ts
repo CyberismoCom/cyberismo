@@ -677,6 +677,8 @@ router.delete(
  *           interactive macro is a part reference, and parts, the parts by id.
  *       400:
  *         description: Invalid request
+ *       404:
+ *         description: Card not found with given key
  *       500:
  *         description: Server error
  */
