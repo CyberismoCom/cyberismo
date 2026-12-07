@@ -34,8 +34,11 @@ import {
   ActionLostError,
   createCard,
   deleteCard,
+  editCardContent,
+  editCardField,
+  moveCard,
   runAction,
-  updateCard,
+  transitionCard,
   useCardMutations,
 } from '@/lib/api/card';
 import { ApiCallError } from '@/lib/swr';
@@ -80,11 +83,24 @@ const matcher = () =>
 describe('card mutations', () => {
   it.each([
     {
-      // The page's card and every card it shows: either can depend on the
-      // other by calculation.
-      action: 'updateCard metadata',
-      run: () => updateCard('TST_1', { metadata: { title: 'x' } }, 'TST'),
-      keys: [card, 'mounted cards', tree, resourceTree],
+      action: 'editCardContent',
+      run: () => editCardContent('TST_1', 'x', 'TST'),
+      keys: ['mounted cards', tree, resourceTree],
+    },
+    {
+      action: 'editCardField',
+      run: () => editCardField('TST_1', 'title', 'x', 'TST'),
+      keys: ['mounted cards', tree, resourceTree],
+    },
+    {
+      action: 'transitionCard',
+      run: () => transitionCard('TST_1', 'Approve', 'TST'),
+      keys: ['mounted cards', tree, resourceTree],
+    },
+    {
+      action: 'moveCard',
+      run: () => moveCard('TST_1', 'TST_2', 0, 'TST'),
+      keys: ['mounted cards', tree, resourceTree],
     },
     {
       action: 'deleteCard',
@@ -121,7 +137,7 @@ describe('card mutations', () => {
   });
 
   it("refetches every mounted card's data, content and source", async () => {
-    await updateCard('TST_1', { metadata: { title: 'x' } }, 'TST');
+    await editCardField('TST_1', 'title', 'x', 'TST');
 
     const mounted = matcher();
     expect(mounted(card)).toBe(true);
@@ -133,7 +149,53 @@ describe('card mutations', () => {
     expect(mounted('/api/projects/OTHER/cards/TST_1')).toBe(false);
   });
 
-  it('resolves a content save only after the new body is fetched', async () => {
+  it.each([
+    {
+      action: 'editCardContent',
+      run: () => editCardContent('TST_1', 'x', 'TST'),
+      call: [`${card}/content`, 'PUT', { content: 'x' }],
+    },
+    {
+      action: 'editCardField',
+      run: () => editCardField('TST_1', 'labels', [], 'TST'),
+      call: [`${card}/fields`, 'PATCH', { field: 'labels', value: [] }],
+    },
+    {
+      action: 'transitionCard',
+      run: () => transitionCard('TST_1', 'Approve', 'TST'),
+      call: [`${card}/transition`, 'POST', { transition: 'Approve' }],
+    },
+    {
+      action: 'moveCard',
+      run: () => moveCard('TST_1', 'root', 2, 'TST'),
+      call: [`${card}/move`, 'POST', { parent: 'root', index: 2 }],
+    },
+  ])('$action sends one request to its route', async ({ run, call }) => {
+    await run();
+
+    expect(callApi.mock.calls).toEqual([call]);
+  });
+
+  // Editors leave edit mode on resolve; the card must show the new values by
+  // then, and a transitioned card its new transitions.
+  it.each([
+    {
+      action: 'editCardContent',
+      run: () => editCardContent('TST_1', 'x', 'TST'),
+    },
+    {
+      action: 'editCardField',
+      run: () => editCardField('TST_1', 'title', 'x', 'TST'),
+    },
+    {
+      action: 'transitionCard',
+      run: () => transitionCard('TST_1', 'Approve', 'TST'),
+    },
+    {
+      action: 'moveCard',
+      run: () => moveCard('TST_1', 'TST_2', 0, 'TST'),
+    },
+  ])('$action resolves only after the card is refetched', async ({ run }) => {
     let fetched!: () => void;
     mutate.mockImplementation((key: unknown) =>
       typeof key === 'function'
@@ -141,12 +203,12 @@ describe('card mutations', () => {
         : Promise.resolve(),
     );
     const pending = Symbol('pending');
-    const save = updateCard('TST_1', { content: 'x' }, 'TST');
+    const write = run();
 
     await vi.waitFor(() => expect(fetched).toBeDefined());
-    expect(await Promise.race([save, Promise.resolve(pending)])).toBe(pending);
+    expect(await Promise.race([write, Promise.resolve(pending)])).toBe(pending);
     fetched();
-    await expect(save).resolves.toBeUndefined();
+    await expect(write).resolves.toBeUndefined();
   });
 });
 

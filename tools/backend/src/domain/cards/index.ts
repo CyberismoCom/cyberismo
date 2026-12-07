@@ -12,6 +12,10 @@ import {
   attachmentParamSchema,
   cardKeyParamSchema,
   createLinkSchema,
+  editContentSchema,
+  editFieldSchema,
+  moveCardSchema,
+  transitionSchema,
   removeLinkSchema,
   updateLinkSchema,
   exportCardPdfSchema,
@@ -253,46 +257,186 @@ router.get(
 
 /**
  * @swagger
- * /api/cards/{key}:
- *   patch:
- *     summary: Make changes to a card
- *     description: The key parameter is the unique identifier ("cardKey") of the card.
+ * /api/cards/{key}/content:
+ *   put:
+ *     summary: Replaces the AsciiDoc content of a card
  *     parameters:
  *       - name: key
  *         in: path
  *         required: true
  *         description: Card key (string)
- *       - name: content
- *         in: body
- *         required: false
- *         description: New asciidoc content for the card. Must be a string.
- *       - name: metadata
- *         in: body
- *         type: object
- *         required: false
- *         description: New metadata for the card. Must be an object with key-value pairs. Setting a custom field to null or an empty string clears it.
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               content:
+ *                 type: string
  *     responses:
- *       200:
- *         description: The updated card query result, same as GET.
- *       207:
- *         description: Partial success. some updates failed, some succeeded. Returns card object with successful updates.
+ *       204:
+ *         description: Content replaced. No body; read the card with GET /api/cards/{key}.
  *       400:
- *         description: Error. Card not found, all updates failed etc. Error message in response body.
- *       500:
- *         description: project_path not set.
+ *         description: Invalid request body, or the content cannot be edited.
+ *       404:
+ *         description: Card not found with given key
  */
-router.patch(
-  '/:key',
+router.put(
+  '/:key/content',
   requireRole(UserRole.Editor),
   zValidator('param', cardKeyParamSchema),
+  zValidator('json', editContentSchema),
+  async (c) => {
+    const ws = c.get('ws');
+    const { key } = c.req.valid('param');
+    const { content } = c.req.valid('json');
+
+    await cardService.editCardContent(ws, key, content);
+    return c.body(null, 204);
+  },
+);
+
+/**
+ * @swagger
+ * /api/cards/{key}/fields:
+ *   patch:
+ *     summary: Changes a metadata field of a card
+ *     description: Setting a custom field to null or an empty string clears it.
+ *     parameters:
+ *       - name: key
+ *         in: path
+ *         required: true
+ *         description: Card key (string)
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [field, value]
+ *             additionalProperties: false
+ *             properties:
+ *               field:
+ *                 type: string
+ *                 description: Name of the field
+ *               value:
+ *                 description: New value; a string, number, boolean, array of strings or null
+ *                 nullable: true
+ *                 oneOf:
+ *                   - type: string
+ *                   - type: number
+ *                   - type: boolean
+ *                   - type: array
+ *                     items:
+ *                       type: string
+ *     responses:
+ *       204:
+ *         description: Field changed. No body; read the card with GET /api/cards/{key}.
+ *       400:
+ *         description: Invalid request body, or the value is not valid for the field.
+ *       404:
+ *         description: Card not found with given key
+ */
+router.patch(
+  '/:key/fields',
+  requireRole(UserRole.Editor),
+  zValidator('param', cardKeyParamSchema),
+  zValidator('json', editFieldSchema),
   async (c) => {
     const ws = c.get('ws');
     const { key } = c.req.valid('param');
 
-    const body = await c.req.json();
+    const { field, value } = c.req.valid('json');
 
-    await cardService.updateCard(ws, key, body);
-    return c.json(await cardService.getCardData(ws, key, isSSGContext(c)));
+    await cardService.editCardField(ws, key, field, value);
+    return c.body(null, 204);
+  },
+);
+
+/**
+ * @swagger
+ * /api/cards/{key}/transition:
+ *   post:
+ *     summary: Transitions a card to a new workflow state
+ *     parameters:
+ *       - name: key
+ *         in: path
+ *         required: true
+ *         description: Card key (string)
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               transition:
+ *                 type: string
+ *                 description: Name of the workflow transition to do
+ *     responses:
+ *       204:
+ *         description: Card transitioned. No body; read the card with GET /api/cards/{key}.
+ *       400:
+ *         description: Invalid request body, or the transition is not possible.
+ *       404:
+ *         description: Card not found with given key
+ */
+router.post(
+  '/:key/transition',
+  requireRole(UserRole.Editor),
+  zValidator('param', cardKeyParamSchema),
+  zValidator('json', transitionSchema),
+  async (c) => {
+    const ws = c.get('ws');
+    const { key } = c.req.valid('param');
+    const { transition } = c.req.valid('json');
+
+    await cardService.transitionCard(ws, key, transition);
+    return c.body(null, 204);
+  },
+);
+
+/**
+ * @swagger
+ * /api/cards/{key}/move:
+ *   post:
+ *     summary: Moves a card under a parent, optionally to a position
+ *     description: Moving a card to its own parent only changes its position.
+ *     parameters:
+ *       - name: key
+ *         in: path
+ *         required: true
+ *         description: Card key (string)
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               parent:
+ *                 type: string
+ *                 description: New parent card; 'root' for the root of the card's own container, or 'root:project' / 'root:<template>'
+ *               index:
+ *                 type: integer
+ *                 description: Position among the new siblings; 0 is first. Last if left out.
+ *     responses:
+ *       204:
+ *         description: Card moved. No body; read the card with GET /api/cards/{key}.
+ *       400:
+ *         description: Invalid request body, or the card cannot be moved there.
+ *       404:
+ *         description: Card not found with given key
+ */
+router.post(
+  '/:key/move',
+  requireRole(UserRole.Editor),
+  zValidator('param', cardKeyParamSchema),
+  zValidator('json', moveCardSchema),
+  async (c) => {
+    const ws = c.get('ws');
+    const { key } = c.req.valid('param');
+    const { parent, index } = c.req.valid('json');
+
+    await cardService.moveCard(ws, key, parent, index);
+    return c.body(null, 204);
   },
 );
 
