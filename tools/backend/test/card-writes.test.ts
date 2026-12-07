@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Workspace } from '@cyberismo/data-handler';
 import { createApp } from '../src/app.js';
@@ -206,5 +208,71 @@ describe('PUT /cards/:key/links', () => {
     expect(await links(card)).toEqual([
       { linkType: typed, cardKey: 'decision_5' },
     ]);
+  });
+});
+
+// A link from the template card decision_1 to the project card decision_5,
+// from before such links were refused, is stored on decision_1, though
+// decision_5's page shows it as inbound.
+describe('a link stored on a template card, shown on a project card', () => {
+  const linkType = 'decision/linkTypes/test';
+  const inbound = { toCard: 'decision_1', linkType, direction: 'inbound' };
+  const links = async (key: string) =>
+    (await ws.cards.details(key)).metadata?.links;
+
+  // Writes the link into the project's files and opens it again.
+  async function withLink() {
+    const index = join(
+      tempTestDataPath,
+      '.cards/local/templates/decision/c/decision_1/index.json',
+    );
+    const metadata = JSON.parse(await readFile(index, 'utf-8'));
+    metadata.links = [{ linkType, cardKey: 'decision_5' }];
+    await writeFile(index, JSON.stringify(metadata, null, 4));
+    ws = await openTestWorkspace(tempTestDataPath);
+    app = createApp(new MockAuthProvider(), directoryOf(ws));
+  }
+
+  const refusedToEditor = async (method: string, body: object) => {
+    const denied = await send('decision_5/links', method, body);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({
+      details: { action: 'configuration.write' },
+    });
+  };
+
+  test('POST is written as configuration, on the template card', async () => {
+    await refusedToEditor('POST', inbound);
+    // Which the domain then refuses: links do not cross containers.
+    const response = await send('decision_5/links', 'POST', inbound, 'admin');
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: 'container-mismatch',
+    });
+  });
+
+  test('DELETE removes it through the template card', async () => {
+    await withLink();
+    await refusedToEditor('DELETE', inbound);
+    const response = await send('decision_5/links', 'DELETE', inbound, 'admin');
+    expect(response.status).toBe(200);
+    expect(await links('decision_1')).toEqual([]);
+  });
+
+  test('PUT goes through the card the link is stored on', async () => {
+    await withLink();
+    const edit = {
+      ...inbound,
+      description: 'why',
+      previousToCard: 'decision_1',
+      previousLinkType: linkType,
+      previousDirection: 'inbound',
+    };
+    await refusedToEditor('PUT', edit);
+    const response = await send('decision_5/links', 'PUT', edit, 'admin');
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: 'container-mismatch',
+    });
   });
 });
