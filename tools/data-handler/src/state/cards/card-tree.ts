@@ -231,7 +231,6 @@ export class CardTree {
   private nodeView(card: StoredCard): CardNode {
     return {
       key: card.key,
-      path: this.pathOfStored(card),
       children: [...card.children],
       metadata: card.metadata,
       parent: card.parent,
@@ -241,30 +240,26 @@ export class CardTree {
   // The fully hydrated card: identity, tree position, and copies of everything
   // a caller might modify.
   private cardView(card: StoredCard): Card {
-    const path = this.pathOfStored(card);
     return {
       key: card.key,
-      path,
       children: [...card.children],
       parent: card.parent,
       metadata: structuredClone(card.metadata),
       content: card.content,
       attachments: card.attachments.map((attachment) =>
-        CardTree.attachmentView(card.key, path, attachment),
+        CardTree.attachmentView(card.key, attachment),
       ),
     };
   }
 
-  // An attachment as callers see it: its folder and its mime type are derived
-  // from the card's path and the file's name.
+  // An attachment as callers see it: its mime type is derived from the
+  // file's name. Its folder is attachmentFolderOf the card.
   private static attachmentView(
     cardKey: string,
-    cardPath: string,
     attachment: StoredAttachment,
   ): CardAttachment {
     return {
       card: cardKey,
-      path: join(cardPath, ATTACHMENT_FOLDER),
       fileName: attachment.fileName,
       mimeType: mime.lookup(attachment.fileName) || null,
     };
@@ -466,10 +461,9 @@ export class CardTree {
       if (card.attachments.length === 0) {
         continue;
       }
-      const path = this.pathOfStored(card);
       attachments.push(
         ...card.attachments.map((attachment) =>
-          CardTree.attachmentView(card.key, path, attachment),
+          CardTree.attachmentView(card.key, attachment),
         ),
       );
     }
@@ -523,10 +517,8 @@ export class CardTree {
    * @throws CardNotFoundError if the tree does not hold the card
    */
   public attachmentsOf(cardKey: string): CardAttachment[] {
-    const card = this.stored(cardKey);
-    const path = this.pathOfStored(card);
-    return card.attachments.map((attachment) =>
-      CardTree.attachmentView(cardKey, path, attachment),
+    return this.stored(cardKey).attachments.map((attachment) =>
+      CardTree.attachmentView(cardKey, attachment),
     );
   }
 
@@ -751,7 +743,7 @@ export class CardTree {
         }
         await mkdir(path, { recursive: true });
         await writeFile(join(path, CARD_CONTENT_FILE), card.content);
-        await this.persistMetadata(CardTree.asCard(card, path), path);
+        await this.persistMetadata(CardTree.asCard(card), path);
         if (card.attachments.length > 0) {
           const folder = join(path, ATTACHMENT_FOLDER);
           await mkdir(folder, { recursive: true });
@@ -816,10 +808,9 @@ export class CardTree {
     return ordered;
   }
 
-  private static asCard(card: NewCard, path: string): Card {
+  private static asCard(card: NewCard): Card {
     return {
       key: card.key,
-      path,
       parent: card.parent,
       children: [],
       attachments: [],

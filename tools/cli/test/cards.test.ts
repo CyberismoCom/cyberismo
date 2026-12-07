@@ -5,10 +5,10 @@
 // stdout, its error to stderr and an exit code. Card behaviour is tested in
 // data-handler's test/cards.
 
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 
 import { CommanderError } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,11 +26,8 @@ vi.mock('../src/lib/open.js', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   openWorkspace: async () => ws,
 }));
-vi.mock('node:child_process', () => ({
-  spawnSync: vi.fn(() => ({ status: 0 })),
-}));
 
-const card = () => ({ key: 'a', path: join('cards', 'a'), content: 'x' });
+const card = () => ({ key: 'a', content: 'x' });
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 
 // argv, Cards method, its arguments, its result, stdout
@@ -42,7 +39,6 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
   ['rank rebalance', 'rebalanceAll', [], undefined, 'Done'],
   ['rank rebalance a', 'rebalance', ['a'], undefined, 'Done'],
   ['transition a t', 'transition', ['a', 't'], undefined, 'Done'],
-  ['edit a', 'details', ['a'], card(), 'Done'],
   ['create label a l', 'addLabel', ['a', 'l'], undefined, 'Done'],
   [
     'create link a b t',
@@ -119,7 +115,7 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
 
 let stdout: string;
 let stderr: string;
-let home: string;
+let dir: string;
 
 async function cli(argv: string) {
   stdout = stderr = '';
@@ -134,10 +130,7 @@ async function cli(argv: string) {
 
 beforeEach(() => {
   ws.cards = {};
-  // 'edit' reads, or creates, the preferences in the home folder.
-  home = mkdtempSync(join(tmpdir(), 'cyberismo-home-'));
-  vi.stubEnv('HOME', home);
-  vi.stubEnv('USERPROFILE', home);
+  dir = mkdtempSync(join(tmpdir(), 'cyberismo-cards-'));
   program
     .exitOverride()
     .configureOutput({ writeErr: (text) => (stderr += text) });
@@ -148,8 +141,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllEnvs();
-  rmSync(home, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true });
 });
 
 describe('card commands', () => {
@@ -177,7 +169,7 @@ describe('card commands', () => {
 
 describe('create attachment', () => {
   it("passes the file's bytes under its path", async () => {
-    const file = join(home, 'note.txt');
+    const file = join(dir, 'note.txt');
     writeFileSync(file, 'bytes');
     ws.cards.addAttachment = vi.fn(async () => undefined);
 
@@ -191,7 +183,7 @@ describe('create attachment', () => {
   });
 
   it('fails with the error of addAttachment', async () => {
-    const file = join(home, 'note.txt');
+    const file = join(dir, 'note.txt');
     writeFileSync(file, 'bytes');
     const error = new CardNotFoundError('a');
     ws.cards.addAttachment = vi.fn(async () => {
@@ -202,7 +194,7 @@ describe('create attachment', () => {
   });
 
   it('refuses a file it cannot read', async () => {
-    const file = join(home, 'nope.txt');
+    const file = join(dir, 'nope.txt');
     ws.cards.addAttachment = vi.fn();
 
     expect(await cli(`create attachment a ${file}`)).toBe(1);
@@ -212,28 +204,93 @@ describe('create attachment', () => {
 });
 
 describe('edit', () => {
-  it("opens the card's files with the editor of cards.prefs.json", async () => {
-    mkdirSync(join(home, '.cyberismo'));
-    const args = ['{{cardDirPath}}', '{{cardContentPath}}', '{{cardJsonPath}}'];
-    writeFileSync(
-      join(home, '.cyberismo', 'cards.prefs.json'),
-      JSON.stringify({
-        editCommand: { [process.platform]: { command: 'ed', args } },
-      }),
-    );
-    ws.cards.details = vi.fn(async () => card());
+  // Replaces process.stdin with a stream of chunks; not a terminal.
+  const stdin = (chunks: string[]) => {
+    const stream = Readable.from(chunks) as typeof process.stdin;
+    vi.spyOn(process, 'stdin', 'get').mockReturnValue(stream);
+    return stream;
+  };
 
-    expect(await cli('edit a')).toBe(0);
-    const dir = card().path;
-    expect(spawnSync).toHaveBeenCalledExactlyOnceWith(
-      'ed',
-      [dir, join(dir, 'index.adoc'), join(dir, 'index.json')],
-      { stdio: 'inherit' },
-    );
+  beforeEach(() => {
+    ws.cards.edit = vi.fn(async () => undefined);
   });
 
-  it('refuses an empty card key as a missing card', async () => {
-    expect(await cli('edit ')).toBe(1);
-    expect(stderr).toBe(`${new CardNotFoundError('').message}\n`);
+  it("sets the card's content from a file", async () => {
+    const file = join(dir, 'content.adoc');
+    writeFileSync(file, 'new content');
+
+    expect(await cli(`edit a ${file}`)).toBe(0);
+    expect(ws.cards.edit).toHaveBeenCalledExactlyOnceWith('a', 'new content');
+    expect({ stdout, stderr }).toEqual({ stdout: 'Done\n', stderr: '' });
+  });
+
+  it("sets the card's content from stdin when no file is named", async () => {
+    stdin(['piped ', 'content']);
+
+    expect(await cli('edit a')).toBe(0);
+    expect(ws.cards.edit).toHaveBeenCalledExactlyOnceWith('a', 'piped content');
+    expect(stdout).toBe('Done\n');
+  });
+
+  it('refuses a file it cannot read', async () => {
+    const file = join(dir, 'nope.adoc');
+
+    expect(await cli(`edit a ${file}`)).toBe(1);
+    expect(stderr).toBe(`Content file not found: ${file}\n`);
+    expect(ws.cards.edit).not.toHaveBeenCalled();
+  });
+
+  it("reads stdin when the file is '-'", async () => {
+    stdin(['piped content']);
+
+    expect(await cli('edit a -')).toBe(0);
+    expect(ws.cards.edit).toHaveBeenCalledExactlyOnceWith('a', 'piped content');
+  });
+
+  it('refuses empty stdin', async () => {
+    stdin([]);
+
+    expect(await cli('edit a')).toBe(1);
+    expect(stderr).toBe('No content on stdin: the card was not changed\n');
+    expect(ws.cards.edit).not.toHaveBeenCalled();
+  });
+
+  it('refuses to read stdin from a terminal', async () => {
+    stdin(['typed']).isTTY = true;
+
+    expect(await cli('edit a')).toBe(1);
+    expect(stderr).toBe(
+      'No content: name a file, or pipe the content to stdin\n',
+    );
+    expect(ws.cards.edit).not.toHaveBeenCalled();
+  });
+
+  it('sets empty content from an empty file', async () => {
+    const file = join(dir, 'empty.adoc');
+    writeFileSync(file, '');
+
+    expect(await cli(`edit a ${file}`)).toBe(0);
+    expect(ws.cards.edit).toHaveBeenCalledExactlyOnceWith('a', '');
+  });
+
+  it('reports a read failure other than a missing file as it is', async () => {
+    expect(await cli(`edit a ${dir}`)).toBe(1);
+    expect(stderr).toMatch(/^EISDIR/);
+    expect(ws.cards.edit).not.toHaveBeenCalled();
+  });
+
+  it('fails with the error of edit for an unknown card', async () => {
+    const file = join(dir, 'content.adoc');
+    writeFileSync(file, 'new content');
+    const error = new CardNotFoundError('a');
+    ws.cards.edit = vi.fn(async () => {
+      throw error;
+    });
+
+    expect(await cli(`edit a ${file}`)).toBe(1);
+    expect({ stdout, stderr }).toEqual({
+      stdout: '',
+      stderr: `${error.message}\n`,
+    });
   });
 });

@@ -12,6 +12,7 @@ import { ConfigurationLogger } from '../../../../src/infra/replay-log/configurat
 import { resourceName } from '../../../../src/shared/utils/resource-utils.js';
 import { Workspace } from '../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../src/infra/tx/tx-record.js';
+import { cardPath } from '../../../helpers/card-path.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-integration-template-rename');
@@ -70,7 +71,7 @@ describe('Leaf rename mutation engine end-to-end', () => {
     );
     expect(checkout.templateTree(TEMPLATE).cards()).toHaveLength(0);
     for (const card of cardsAfter) {
-      expect(card.path).toContain('decision-v2');
+      expect(cardPath(checkout, card.key)).toContain('decision-v2');
     }
 
     const created = await Workspace.over(checkout, SYSTEM_ACTOR).cards.create(

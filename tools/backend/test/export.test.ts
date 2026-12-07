@@ -294,7 +294,6 @@ describe('export module', () => {
         'attachments',
         'content',
         'key',
-        'path',
       ]);
     });
 

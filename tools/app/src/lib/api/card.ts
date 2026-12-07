@@ -85,7 +85,6 @@ export function toCardView(
         parts: content.parts,
         rawContent: source.content ?? '',
         attachments: source.attachments,
-        path: source.path,
       }
     : null;
 }

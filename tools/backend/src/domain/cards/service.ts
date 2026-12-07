@@ -119,7 +119,7 @@ export async function getCardContent(
 }
 
 // The static site publishes no more of the stored card than its card view reads.
-type StaticCardSource = Pick<Card, 'key' | 'path' | 'content' | 'attachments'>;
+type StaticCardSource = Pick<Card, 'key' | 'content' | 'attachments'>;
 
 export async function getCardSource(
   ws: Workspace,
@@ -132,7 +132,6 @@ export async function getCardSource(
   }
   return {
     key: card.key,
-    path: card.path,
     content: card.content,
     attachments: card.attachments,
   };

@@ -31,7 +31,6 @@ export type CardView = QueryResult<'card'> & {
   parts: RenderedParts;
   rawContent: string;
   attachments: CardAttachment[];
-  path: string;
 };
 
 export type LogicProgramResponse = {

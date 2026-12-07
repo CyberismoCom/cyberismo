@@ -14,6 +14,7 @@ import { DefaultContent } from '../src/domain/resources/create-defaults.js';
 import { checkoutOf } from '../src/state/checkout/internal.js';
 import { findCard } from '../src/domain/cards/read.js';
 import { openTestWorkspace } from './helpers/open-test-workspace.js';
+import { cardPath } from './helpers/card-path.js';
 
 describe('create command', () => {
   it('access default parameters for template (success)', () => {
@@ -64,7 +65,10 @@ describe('created cards and custom field values', () => {
     expect(nullCustomFieldKeys(card.metadata!)).toEqual([]);
 
     const persisted = JSON.parse(
-      readFileSync(join(card.path, 'index.json'), 'utf-8'),
+      readFileSync(
+        join(cardPath(checkoutOf(ws), card.key), 'index.json'),
+        'utf-8',
+      ),
     );
     expect(nullCustomFieldKeys(persisted)).toEqual([]);
   });

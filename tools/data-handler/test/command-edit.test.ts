@@ -12,6 +12,7 @@ import type { Card } from '@cyberismo/model';
 import { openTestWorkspace } from './helpers/open-test-workspace.js';
 import { findCard } from '../src/domain/cards/read.js';
 import { checkoutOf } from '../src/state/checkout/internal.js';
+import { cardPath } from './helpers/card-path.js';
 
 describe('edit card', () => {
   const baseDir = import.meta.dirname;
@@ -156,7 +157,10 @@ describe('edit card', () => {
       ]);
 
       const persisted = JSON.parse(
-        readFileSync(join(cleared.path, 'index.json'), 'utf-8'),
+        readFileSync(
+          join(cardPath(checkoutOf(freshCommands), cleared.key), 'index.json'),
+          'utf-8',
+        ),
       );
       expect(persisted).not.toHaveProperty(['decision/fieldTypes/obsoletedBy']);
     } finally {
@@ -197,7 +201,10 @@ describe('edit card', () => {
         ),
       ).resolves.not.toThrow();
 
-      const metadataFile = join(templateCard.path, 'index.json');
+      const metadataFile = join(
+        cardPath(checkoutOf(freshCommands), templateCard.key),
+        'index.json',
+      );
       expect(JSON.parse(readFileSync(metadataFile, 'utf-8'))).toHaveProperty(
         ['decision/fieldTypes/obsoletedBy'],
         'decision_999',
@@ -225,7 +232,10 @@ describe('edit card', () => {
     );
     try {
       const card = findCard(checkoutOf(freshCommands), 'decision_6');
-      const metadataFile = join(card.path, 'index.json');
+      const metadataFile = join(
+        cardPath(checkoutOf(freshCommands), card.key),
+        'index.json',
+      );
       const before = readFileSync(metadataFile, 'utf-8');
       expect(JSON.parse(before)).not.toHaveProperty([
         'decision/fieldTypes/obsoletedBy',
@@ -286,7 +296,10 @@ describe('edit card', () => {
 
       const changed = findCard(checkoutOf(clearCommands), card.key);
       expect(changed.metadata!).not.toHaveProperty([RESPONSIBLE]);
-      const onDisk = readFileSync(join(changed.path, 'index.json'), 'utf-8');
+      const onDisk = readFileSync(
+        join(cardPath(checkoutOf(clearCommands), changed.key), 'index.json'),
+        'utf-8',
+      );
       expect(onDisk).not.toContain(RESPONSIBLE);
     });
 
@@ -303,7 +316,10 @@ describe('edit card', () => {
       expect('title' in changed.metadata!).toBe(true);
       expect(changed.metadata!.title).toBeNull();
       const onDisk = JSON.parse(
-        readFileSync(join(changed.path, 'index.json'), 'utf-8'),
+        readFileSync(
+          join(cardPath(checkoutOf(clearCommands), changed.key), 'index.json'),
+          'utf-8',
+        ),
       );
       expect(onDisk).toHaveProperty('title', null);
     });

@@ -7,12 +7,12 @@ project rules; those live in data-handler.
 
 ## Structure
 
-| Folder / file     | What it is                                                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `commands/`       | One file per top-level verb: a `registerX(program)` plus its action.                                                           |
-| `lib/`            | CLI plumbing: `program.ts`, `args.ts`, `errors.ts` (`onProject`), `output.ts`, `prompts.ts`, `open.ts`, `user-preferences.ts`. |
-| `install-skills/` | Logic behind `install-skills`; `commands/install-skills.ts` is its wrapper.                                                    |
-| root files        | `index.ts` builds the program; `options.ts` option types; `update-plan-lines.ts` plan renderer.                                |
+| Folder / file     | What it is                                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------- |
+| `commands/`       | One file per top-level verb: a `registerX(program)` plus its action.                                    |
+| `lib/`            | CLI plumbing: `program.ts`, `args.ts`, `errors.ts` (`onProject`), `output.ts`, `prompts.ts`, `open.ts`. |
+| `install-skills/` | Logic behind `install-skills`; `commands/install-skills.ts` is its wrapper.                             |
+| root files        | `index.ts` builds the program; `options.ts` option types; `update-plan-lines.ts` plan renderer.         |
 
 ## Dependencies
 

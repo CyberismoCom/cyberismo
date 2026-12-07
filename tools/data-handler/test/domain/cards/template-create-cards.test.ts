@@ -18,6 +18,7 @@ import type { TemplateResource } from '../../../src/domain/resources/template-re
 import { instantiateTemplate } from '../../../src/domain/cards/instantiate.js';
 import { findCard } from '../../../src/domain/cards/read.js';
 import type { Checkout } from '../../../src/state/checkout/checkout.js';
+import { cardPath } from '../../helpers/card-path.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-template-create-cards-tests');
@@ -86,7 +87,7 @@ describe('instantiateTemplate', () => {
 
     const before = template.cardTree.cards().map((card) => ({
       key: card.key,
-      path: card.path,
+      path: template.cardTree.pathOf(card.key),
       rank: card.metadata?.rank,
     }));
     expect(before.length).toBeGreaterThan(0);
@@ -108,7 +109,7 @@ describe('instantiateTemplate', () => {
 
     const after = template.cardTree.cards().map((card) => ({
       key: card.key,
-      path: card.path,
+      path: template.cardTree.pathOf(card.key),
       rank: card.metadata?.rank,
     }));
 
@@ -157,12 +158,16 @@ describe('instantiateTemplate', () => {
     expect(parentAfter.children).to.deep.equal(childrenBefore);
     for (const childKey of childrenBefore) {
       expect(
-        await readJsonFile(join(parentAfter.path, 'c', childKey, 'index.json')),
+        await readJsonFile(
+          join(cardPath(checkout, 'decision_5'), 'c', childKey, 'index.json'),
+        ),
       ).toBeDefined();
     }
     // And no card folder the failed operation began writing survives.
     const remaining = (
-      await readdir(join(parentAfter.path, 'c'), { withFileTypes: true })
+      await readdir(join(cardPath(checkout, 'decision_5'), 'c'), {
+        withFileTypes: true,
+      })
     )
       .filter((entry) => entry.isDirectory() && CardNameRegEx.test(entry.name))
       .map((entry) => entry.name)
@@ -327,7 +332,7 @@ describe('instantiateTemplate', () => {
     const cached = findCard(checkout, await instantiateAttachedCard(template));
 
     const contentOnDisk = await readFile(
-      join(cached.path, 'index.adoc'),
+      join(cardPath(checkout, cached.key), 'index.adoc'),
       'utf-8',
     );
     expect(cached.content).toContain(`image::${cached.key}-${ATTACHMENT}[]`);
@@ -339,12 +344,11 @@ describe('instantiateTemplate', () => {
 
     const cached = findCard(checkout, await instantiateAttachedCard(template));
     const expectedFileName = `${cached.key}-${ATTACHMENT}`;
-    const expectedFolder = join(cached.path, 'a');
+    const expectedFolder = join(cardPath(checkout, cached.key), 'a');
 
     expect(cached.attachments).to.deep.equal([
       {
         card: cached.key,
-        path: expectedFolder,
         fileName: expectedFileName,
         mimeType: 'image/png',
       },
