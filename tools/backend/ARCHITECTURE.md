@@ -8,7 +8,7 @@ static-site export. It holds no project rules; those live in data-handler.
 
 | Folder        | What it is                                                                                                                                     |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `domain/<x>/` | One route module per URL area (not a rules layer): `index.ts` Hono router, `schema.ts` zod, `service.ts` Workspace calls and response mapping. |
+| `routes/<x>/` | One route module per URL area (not a rules layer): `index.ts` Hono router, `schema.ts` zod, `service.ts` Workspace calls and response mapping. |
 | `middleware/` | Auth and roles, project/workspace attach (`commandManager.ts`), tree, validation.                                                              |
 | `auth/`       | Providers behind the `AuthProvider` interface (`keycloak.ts`, `mock.ts`).                                                                      |
 | `common/`     | Shared request schemas and HTTP error mapping.                                                                                                 |
@@ -16,9 +16,9 @@ static-site export. It holds no project rules; those live in data-handler.
 
 ## Dependencies
 
-- May use `@cyberismo/data-handler` (package root only), `@cyberismo/model`, and `@cyberismo/mcp` (hosted in `domain/mcp/`). Never `@cyberismo/cli`.
+- May use `@cyberismo/data-handler` (package root only), `@cyberismo/model`, and `@cyberismo/mcp` (hosted in `routes/mcp/`). Never `@cyberismo/cli`.
 - `@cyberismo/app` is a build-time input only: `build` copies `../app/dist` to `dist/public`, served by `app.ts`. `CYBERISMO_PUBLIC_DIR` overrides that directory; it is internal, set only by the `cyberismo-dev` binary (`tools/cli-bin`).
-- Inside: `domain/` -> `middleware/`, `common/`, `types.ts`; `auth/` and `common/` import no route module; `app.ts` imports routers via `index.ts`.
+- Inside: `routes/` -> `middleware/`, `common/`, `types.ts`; `auth/` and `common/` import no route module; `app.ts` imports routers via `index.ts`.
 - Enforced: `package.json` workspace dependencies (pnpm resolves only declared packages) and data-handler's `exports`. Inside rules are checked in review, not linted.
 
 ## Key concepts and invariants
@@ -42,5 +42,5 @@ static-site export. It holds no project rules; those live in data-handler.
 
 ## Known debt
 
-- `src/domain/` means "route modules", the opposite of data-handler's `domain/`; cross-area and upward imports exist (no ticket yet).
-- Fat routers (`domain/cards/index.ts`, `domain/resources/`) and rules leaking in via `Validate`.
+- Cross-area and upward imports exist between route modules (no ticket yet).
+- Fat routers (`routes/cards/index.ts`, `routes/resources/`) and rules leaking in via `Validate`.
