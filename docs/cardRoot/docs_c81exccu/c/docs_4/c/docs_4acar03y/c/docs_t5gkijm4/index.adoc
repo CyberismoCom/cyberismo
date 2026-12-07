@@ -4,7 +4,7 @@ To see a list of the available graph models, use the following command:
 
   $ cyberismo show graphModels
 
-For example, the graph model `base/graphModels/workflow` creates state machines for the workflows that have been defined in the project or in the imported modules. 
+For example, the graph model `base/graphModels/workflow` creates state machines for the workflows that have been defined in the workspace or in the imported modules. 
 
 To see a list of the available graph views, use the following command:
 

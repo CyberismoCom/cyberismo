@@ -1642,7 +1642,7 @@ describe('resolve solver', () => {
       const reason = conflictReason(result.conflicts[0]);
       expect(reason).toContain('cannot downgrade from 2.0.0 to 1.3.0');
       expect(reason).toContain(
-        "declared as '^1.0.0' in this project; a version outside it may be needed",
+        "declared as '^1.0.0' in this workspace; a version outside it may be needed",
       );
     });
   });

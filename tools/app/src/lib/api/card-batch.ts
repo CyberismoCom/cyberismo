@@ -48,7 +48,7 @@ function settle(waiters: Waiter[], row: Promise<Row>) {
 async function notFound(key: string): Promise<never> {
   throw await createApiCallError(
     new Response(
-      JSON.stringify({ error: `Card ${key} not found from project` }),
+      JSON.stringify({ error: `Card ${key} not found in the workspace` }),
       { status: 404 },
     ),
   );

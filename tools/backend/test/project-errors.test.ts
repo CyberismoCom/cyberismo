@@ -17,7 +17,7 @@ describe('formatProjectErrors', () => {
       ),
     ).toBe(
       [
-        '2 projects have errors:',
+        '2 workspaces have errors:',
         'ABC (1):\n  one',
         'XYZ (5):\n  e0\n  e1\n  … 3 more',
       ].join('\n\n'),
@@ -26,13 +26,13 @@ describe('formatProjectErrors', () => {
 
   test('uses the singular heading for one project', () => {
     expect(formatProjectErrors([{ prefix: 'ABC', errors: ['x'] }])).toMatch(
-      /^1 project has errors:/,
+      /^1 workspace has errors:/,
     );
   });
 
   test('names warnings in the heading when asked', () => {
     expect(
       formatProjectErrors([{ prefix: 'ABC', errors: ['x'] }], 10, 'warnings'),
-    ).toBe('1 project has warnings:\n\nABC (1):\n  x');
+    ).toBe('1 workspace has warnings:\n\nABC (1):\n  x');
   });
 });

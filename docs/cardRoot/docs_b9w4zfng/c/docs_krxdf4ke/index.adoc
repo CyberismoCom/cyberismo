@@ -11,24 +11,24 @@ This module includes a threat modelling tool that enables the modelling of proce
 
 Install Cyberismo; see {{#xref}}"cardKey":"docs_13"{{/xref}}.
 
-== Create a project
+== Create a workspace
 
-Create a new project called, for example, "Secure development tutorial" that has the card key prefix `mysecdev` in the directory `secdev-tutorial` with the following command:
+Create a new workspace called, for example, "Secure development tutorial" that has the card key prefix `mysecdev` in the directory `secdev-tutorial` with the following command:
 
 [source,console]
 ----
-$ cyberismo create project "Secure development tutorial" mysecdev secdev-tutorial
+$ cyberismo create workspace "Secure development tutorial" mysecdev secdev-tutorial
 ----
 
-== Select modules for your new project
+== Select modules for your new workspace
 
-When you create a new project, Cyberismo prompts you whether you want to import some of the available content modules from the Cyberismo module hub. Select at least the secure development essentials module.
+When you create a new workspace, Cyberismo prompts you whether you want to import some of the available content modules from the Cyberismo module hub. Select at least the secure development essentials module.
 
 After pressing Enter, wait for the import to complete.
 
 [source,console]
 ----
-$ cyberismo create project 'Secure development tutorial' mysecdev secdev-tutorial
+$ cyberismo create workspace 'Secure development tutorial' mysecdev secdev-tutorial
 ? Select modules to import (Press <space> to select, <a> to toggle all, <i> to invert selection, and <enter> to proceed)
 ❯◉ Base module
  ◯ Cyberismo EU Cyber Resilience Act

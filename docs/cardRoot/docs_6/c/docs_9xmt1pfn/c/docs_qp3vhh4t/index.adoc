@@ -56,7 +56,7 @@ To create a new link type, for example `myLinkType`, use the following command:
 
   $ cyberismo create linkType myLinkType
 
-Cyberismo will create a new file called `myLinkType.json` in `.cards/local/linkTypes/myLinkType.json`. If the card prefix of your Cyberismo project is `example`, then the full name of the new link type will be `example/linkTypes/myLinkType`.
+Cyberismo will create a new file called `myLinkType.json` in `.cards/local/linkTypes/myLinkType.json`. If the card prefix of your Cyberismo workspace is `example`, then the full name of the new link type will be `example/linkTypes/myLinkType`.
 
 == Link type file format
 

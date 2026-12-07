@@ -62,7 +62,7 @@ Cyberismo will create the following files:
 * Directory `.cards/local/graphModels/myGraphModel/`
 * Model file `.cards/local/graphModels/myGraphModel/model.lp`
 
-If the card prefix of your Cyberismo project is `example`, then the full name of the new graph model will be `example/graphModels/myGraphModel`.
+If the card prefix of your Cyberismo workspace is `example`, then the full name of the new graph model will be `example/graphModels/myGraphModel`.
 
 == Graph model JSON file format
 

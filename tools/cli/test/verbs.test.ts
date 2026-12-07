@@ -164,7 +164,7 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
     'Validate.validate',
     ['/project', expect.any(Function)],
     '',
-    'Project structure validated',
+    'Workspace structure validated',
   ],
   [
     'validate',

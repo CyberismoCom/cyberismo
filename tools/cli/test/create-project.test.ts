@@ -100,7 +100,7 @@ describe('create project', () => {
 
     expect(output.code).toBe(1);
     expect(output.stderr.trim()).toBe(
-      'git is required to create a project, but it was not found. Install git and make sure it is on PATH.',
+      'git is required to create a workspace, but it was not found. Install git and make sure it is on PATH.',
     );
   }, 60_000);
 

@@ -83,7 +83,7 @@ async function cli(...args: string[]): Promise<Transcript> {
 
 const ok = (stdout: string) => ({ code: 0, stdout, stderr: '' });
 const fail = (stderr: string) => ({ code: 1, stdout: '', stderr });
-const missing = fail("Card 'test_nope' does not exist in the project\n");
+const missing = fail("Card 'test_nope' does not exist in the workspace\n");
 
 async function card(key: string) {
   return JSON.parse((await cli('show', 'card', key)).stdout);
@@ -144,7 +144,7 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
       try {
         expect(await spawn(outside, ['show', 'project'])).toEqual(
           fail(
-            'No path defined with "-p" flag and could not find project. Sorry.\n',
+            'No path defined with "-p" flag and could not find a workspace. Sorry.\n',
           ),
         );
         const viaFlag = await spawn(outside, [
@@ -193,13 +193,15 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
         ok('[\n  "test/cardTypes/page"\n]\n'),
       );
       expect(await cli('show', 'cardType', 'test/cardTypes/nope')).toEqual(
-        fail("CardType 'test/cardTypes/nope' does not exist in the project\n"),
+        fail(
+          "CardType 'test/cardTypes/nope' does not exist in the workspace\n",
+        ),
       );
     });
 
     it('validate', async () => {
       expect(await cli('validate')).toEqual(
-        ok('Project structure validated\n'),
+        ok('Workspace structure validated\n'),
       );
     });
   });
@@ -255,7 +257,7 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
     it('remove', async () => {
       expect(await cli('remove', 'card', '<card3>')).toEqual(ok('Done\n'));
       expect(await cli('show', 'card', '<card3>')).toEqual(
-        fail("Card '<card3>' does not exist in the project\n"),
+        fail("Card '<card3>' does not exist in the workspace\n"),
       );
       expect(await cli('remove', 'card', 'test_nope')).toEqual(missing);
     });
@@ -469,7 +471,7 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
       expect(stdout).toContain('Exported site to site with 2 warnings');
       expect(stderr).toContain(
         [
-          '1 project has warnings:',
+          '1 workspace has warnings:',
           '',
           'test (2):',
           '  card "<card4>" is not part of this export; links to it are rendered as text',

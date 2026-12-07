@@ -145,7 +145,7 @@ describe('versions.bump', () => {
         ws,
         path,
         'major',
-        /Cannot version: project has validation errors/,
+        /Cannot version: workspace has validation errors/,
       );
     });
 

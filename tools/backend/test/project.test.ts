@@ -202,9 +202,9 @@ describe('Project endpoints', () => {
     const old = await app.request('/api/projects/test/project');
     expect(old.status).toBe(404);
     expect(await old.json()).toEqual({
-      error: "Project 'test' not found",
+      error: "Workspace 'test' not found",
       code: 'not-found',
-      message: "Project 'test' not found",
+      message: "Workspace 'test' not found",
       details: { prefix: 'test' },
     });
   });

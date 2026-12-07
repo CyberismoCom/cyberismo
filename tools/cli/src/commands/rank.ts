@@ -45,11 +45,11 @@ export function registerRank(program: Command) {
   rank
     .command('rebalance')
     .description(
-      'Rebalance the rank of all cards in the project. Can be also used, if ranks do not exist',
+      'Rebalance the rank of all cards in the workspace. Can be also used, if ranks do not exist',
     )
     .argument(
       '[parentCardKey]',
-      'if null, rebalance the whole project, otherwise rebalance only the direct children',
+      'if null, rebalance the whole workspace, otherwise rebalance only the direct children',
     )
     .action(async (cardKey: string, options: RankCommandOptions) => {
       await onProject(Object.assign({}, options, program.opts()), async (ws) =>

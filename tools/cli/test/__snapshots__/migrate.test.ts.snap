@@ -4,7 +4,7 @@ exports[`migrate > leaves a current project as it is 1`] = `
 {
   "code": 0,
   "stderr": "",
-  "stdout": "Project is already at version 9. No migration needed.
+  "stdout": "Workspace is already at version 9. No migration needed.
 ",
 }
 `;
@@ -17,7 +17,7 @@ exports[`migrate > migrates an older project 1`] = `
 Schema changes:
   - Added the variant option to the action, createCards and createLinks macros
 No data transformation required.
-Successfully migrated from version 8 to 9. Run 'cyberismo validate' to check the project.
+Successfully migrated from version 8 to 9. Run 'cyberismo validate' to check the workspace.
 ",
 }
 `;
@@ -34,7 +34,7 @@ exports[`migrate > refuses a path that is not a project 1`] = `
 exports[`migrate > refuses a project without a schema version 1`] = `
 {
   "code": 1,
-  "stderr": "Project has no schema version set
+  "stderr": "Workspace has no schema version set
 ",
   "stdout": "",
 }

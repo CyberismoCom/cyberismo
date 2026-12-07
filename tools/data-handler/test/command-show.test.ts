@@ -170,7 +170,7 @@ describe('show', () => {
     const cardType = 'decision/cardTypes/my-card-type';
 
     await expect(ws.resources.show(cardType)).rejects.toThrow(
-      `CardType '${cardType}' does not exist in the project`,
+      `CardType '${cardType}' does not exist in the workspace`,
     );
   });
   it('showResource - field type (success)', async () => {
@@ -182,7 +182,7 @@ describe('show', () => {
     const fieldTypeName = 'decision/fieldTypes/i-do-not-exist';
 
     await expect(ws.resources.show(fieldTypeName)).rejects.toThrow(
-      `FieldType '${fieldTypeName}' does not exist in the project`,
+      `FieldType '${fieldTypeName}' does not exist in the workspace`,
     );
   });
   it('showResource - link type (success)', async () => {
@@ -194,14 +194,14 @@ describe('show', () => {
     const linkTypeName = 'decision/linkTypes/i-do-not-exist';
 
     await expect(ws.resources.show(linkTypeName)).rejects.toThrow(
-      `LinkType '${linkTypeName}' does not exist in the project`,
+      `LinkType '${linkTypeName}' does not exist in the workspace`,
     );
   });
   it('modules show - no module name defined', async () => {
     const moduleName = '';
 
     await expect(ws.modules.show(moduleName)).rejects.toThrow(
-      `Module '' does not exist in the project`,
+      `Module '' does not exist in the workspace`,
     );
   });
   it('modules list (success)', async () => {
@@ -239,7 +239,7 @@ describe('show', () => {
   it('showResource - template does not exist in project', async () => {
     const templateName = 'decision/templates/i-do-not-exist';
     await expect(ws.resources.show(templateName)).rejects.toThrow(
-      `Template '${templateName}' does not exist in the project`,
+      `Template '${templateName}' does not exist in the workspace`,
     );
   });
   it('showResource - workflow (success)', async () => {
@@ -267,7 +267,7 @@ describe('show', () => {
   it('showResource - workflow does not exist in project', async () => {
     const workflowName = 'decision/workflows/i-do-not-exist';
     await expect(ws.resources.show(workflowName)).rejects.toThrow(
-      `Workflow '${workflowName}' does not exist in the project`,
+      `Workflow '${workflowName}' does not exist in the workspace`,
     );
   });
   it('should show existing resources without category', async () => {
@@ -350,7 +350,7 @@ describe('show', () => {
     const cardKey = 'nonexistent_card';
 
     await expect(ws.cards.logicProgram(cardKey)).rejects.toThrow(
-      `Card 'nonexistent_card' does not exist in the project`,
+      `Card 'nonexistent_card' does not exist in the workspace`,
     );
   });
 
@@ -365,7 +365,7 @@ describe('show', () => {
     const resourceNameStr = 'decision/cardTypes/nonexistent';
 
     await expect(ws.queries.logicProgram(resourceNameStr)).rejects.toThrow(
-      `Resource 'decision/cardTypes/nonexistent' does not exist in the project`,
+      `Resource 'decision/cardTypes/nonexistent' does not exist in the workspace`,
     );
   });
 
