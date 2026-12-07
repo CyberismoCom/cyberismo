@@ -5,7 +5,9 @@ import { Clean } from './clean.js';
 import { Export } from './export.js';
 import { Modules } from './modules.js';
 import { Versions } from './versions.js';
-import { Cards } from './cards.js';
+import { Cards } from './cards/cards.js';
+import { TemplateCards } from './cards/template-cards.js';
+import type { CardWrites } from './cards/writes.js';
 import { Render } from './render.js';
 import { Queries } from './queries.js';
 import { Changes } from './changes.js';
@@ -17,6 +19,7 @@ import { runWithCommitContext } from '../infra/tx/commit-context.js';
 import type { CommitIdentity, WriteFrame } from '../infra/tx/tx-record.js';
 import { setCheckout } from '../state/checkout/internal.js';
 import { requires, type Permits } from './authorization.js';
+import { containerOf } from '../domain/cards/index.js';
 
 /** How a workspace's checkout is opened. */
 export type WorkspaceOptions = OpenOptions;
@@ -31,6 +34,7 @@ export class Workspace {
   readonly #checkout: Checkout;
   private readonly frame: WriteFrame;
   private cardsFacade?: Cards;
+  private templateCardsFacade?: TemplateCards;
   private settingsFacade?: Settings;
   private changesFacade?: Changes;
   private resourcesFacade?: Resources;
@@ -79,6 +83,35 @@ export class Workspace {
       this.permits,
     );
     return this.cardsFacade;
+  }
+
+  /** Writes to the cards of the project's templates, as this handle's actor. */
+  get templateCards(): TemplateCards {
+    this.templateCardsFacade ??= new TemplateCards(
+      this.#checkout,
+      this.actor,
+      this.identity,
+      this.permits,
+    );
+    return this.templateCardsFacade;
+  }
+
+  /**
+   * The card writes of the container that holds `cardKey`: `templateCards`
+   * for a template card, `cards` otherwise, so a card no tree holds is
+   * refused by `cards` as not found. For hosts that write a card by its key
+   * alone.
+   */
+  @requires('project.read')
+  public async cardsOf(cardKey: string | undefined): Promise<CardWrites> {
+    // Under a read lock, so a reload does not hide the card for a moment.
+    const container =
+      cardKey === undefined
+        ? undefined
+        : await this.#checkout.lock.read(async () =>
+            containerOf(this.#checkout, cardKey),
+          );
+    return container === 'templates' ? this.templateCards : this.cards;
   }
 
   /** Project settings, as this handle's actor. */

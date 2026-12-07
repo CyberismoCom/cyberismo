@@ -38,7 +38,7 @@ describe('Cards reads return plain data', () => {
     ['details', (cards) => cards.details('decision_5')],
     ['details with attachments', (cards) => cards.details('decision_1')],
     ['roots', (cards) => cards.roots()],
-    ['templateCards', (cards) => cards.templateCards()],
+    ['templateCards.trees', () => ws.templateCards.trees()],
     ['attachments', (cards) => cards.attachments()],
     [
       'attachment',
@@ -62,7 +62,7 @@ describe('Cards reads name no file paths', () => {
     ['details', (cards) => cards.details('decision_5')],
     ['details with attachments', (cards) => cards.details('decision_1')],
     ['roots', (cards) => cards.roots()],
-    ['templateCards', (cards) => cards.templateCards()],
+    ['templateCards.trees', () => ws.templateCards.trees()],
     ['attachments', (cards) => cards.attachments()],
   ];
 

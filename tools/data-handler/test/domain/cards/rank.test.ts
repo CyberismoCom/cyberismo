@@ -197,6 +197,23 @@ describe('cards.rebalance, rebalanceAll', () => {
     ).toEqual(modules);
   });
 
+  it('renumbers through ws.templateCards the templates, not the project', async () => {
+    const { ws, keys, templateKeys } = await open({
+      ...crowded,
+      templates: [{ name: 'tpl', cards: [{}, {}, {}, {}] }],
+    });
+    const [first, ...rest] = templateKeys['test/templates/tpl'];
+    for (const key of rest.reverse()) await ws.templateCards.rank(key, first);
+    await crowd(ws, keys.slice(0, 5));
+    const crowdedLength = await longest(ws, rest);
+    const projectRanks = await ranks(ws, keys);
+
+    await ws.templateCards.rebalanceAll();
+
+    expect(await longest(ws, rest)).toBeLessThan(crowdedLength);
+    expect(await ranks(ws, keys)).toEqual(projectRanks);
+  });
+
   it('refuses to rebalance under a missing card', async () => {
     const { ws, path } = await open(spec);
 

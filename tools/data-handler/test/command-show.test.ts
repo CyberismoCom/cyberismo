@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { type Workspace } from '../src/api/workspace.js';
 import { copyDir } from '../src/shared/utils/file-utils.js';
 import { getTestBaseDir, getTestProject } from './helpers/test-utils.js';
-import { Cards } from '../src/api/cards.js';
+import { Cards } from '../src/api/cards/cards.js';
 import { SYSTEM_ACTOR } from '../src/infra/tx/tx-record.js';
 import { checkoutOf } from '../src/state/checkout/internal.js';
 import { CardNotFoundError } from '../src/shared/exceptions/index.js';
@@ -370,7 +370,7 @@ describe('show', () => {
   });
 
   it('showAllTemplateCards shall provide a hierarchical array', async () => {
-    const results = await ws.cards.templateCards();
+    const results = await ws.templateCards.trees();
     expect(results).not.toBeUndefined();
     expect(results.length).toBeGreaterThan(0);
 

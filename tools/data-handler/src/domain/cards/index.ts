@@ -5,9 +5,15 @@
 
 export {
   addAttachment,
+  addAttachments,
   removeAttachment,
   renameCardAttachment,
 } from './attachments.js';
+export {
+  assertInContainer,
+  containerOf,
+  type CardContainer,
+} from './container.js';
 export { removeCard } from './delete.js';
 export { importCsv } from './import-csv.js';
 export { addCards, createCard } from './instantiate.js';
@@ -16,7 +22,8 @@ export {
   rankAfter,
   rankAt,
   rankFirst,
-  rebalanceAll,
+  rebalanceProject,
+  rebalanceTemplates,
   rebalanceUnder,
 } from './move.js';
 export {
@@ -46,6 +53,7 @@ export {
   editCardMetadata,
   editLink,
   linkEnds,
+  linkHolder,
   removeLabel,
   removeLink,
   updateCardMetadata,
