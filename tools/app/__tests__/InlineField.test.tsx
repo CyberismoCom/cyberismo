@@ -114,7 +114,7 @@ describe('InlineField states', () => {
   });
 
   it.each([
-    { cause: 'role', reason: 'Editors only', lock: false },
+    { cause: 'permission', reason: 'Not permitted', lock: false },
     { cause: 'denied', reason: 'Not allowed', lock: true },
   ] as const)(
     'tells a field disabled by $cause why, with a lock only if denied',
@@ -142,8 +142,8 @@ describe('InlineField on another card', () => {
             target,
             editability: {
               disabled: true,
-              cause: 'role',
-              reason: 'Editors only',
+              cause: 'permission',
+              reason: 'Not permitted',
             },
           })}
         />
@@ -152,7 +152,7 @@ describe('InlineField on another card', () => {
 
     fireEvent.mouseOver(screen.getByText('Ann'));
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'k_2 · TargetEditors only',
+      'k_2 · TargetNot permitted',
     );
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });

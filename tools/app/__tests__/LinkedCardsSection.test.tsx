@@ -19,8 +19,8 @@ vi.mock('@/lib/api', () => ({
   useCard: () => ({ isUpdating: () => false }),
 }));
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Editor: 'editor' },
-  useHasMinRole: () => false,
+  useCan: () => false,
+  useCanWriteCard: () => false,
 }));
 vi.mock('@/lib/hooks/redux', () => ({
   useAppDispatch: () => vi.fn(),

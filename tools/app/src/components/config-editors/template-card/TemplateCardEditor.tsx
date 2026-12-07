@@ -16,7 +16,7 @@ import type { AnyNode, CardView } from '@/lib/api/types';
 import type { RenderedCardContent } from '@cyberismo/model';
 import type { MetadataValue } from '@/lib/definitions';
 import { findCardParentInResourceTree, metadataValuesEqual } from '@/lib/utils';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 import { useAppDispatch, useAppRouter } from '@/lib/hooks';
 import { useSavedDraft, useSavedRecordDraft } from '@/lib/hooks/savedDraft';
 import { addNotification } from '@/lib/slices/notifications';
@@ -52,9 +52,10 @@ export function TemplateCardEditor({
     noSsr: true,
   });
 
-  // Editing template (configuration) cards requires the Admin role.
-  const isAdmin = useHasMinRole(UserRole.Admin);
-  const editable = !node?.readOnly && isAdmin;
+  // A template's cards are configuration: editing them needs
+  // configuration.write.
+  const canConfigure = useCan('configuration.write');
+  const editable = !node?.readOnly && canConfigure;
   const [isPreview, setIsPreview] = useState(false);
   const addAttachment = useAddAttachmentDialog(card.key);
 

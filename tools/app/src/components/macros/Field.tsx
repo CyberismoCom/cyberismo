@@ -16,7 +16,7 @@ import type { ReactNode } from 'react';
 import type { MacroContext } from '.';
 import { useCard, useCardMutations, useProject } from '@/lib/api';
 import type { CardView } from '@/lib/api/types';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCanWriteCard } from '@/lib/auth';
 import type { MetadataValue, WorkflowTransition } from '@/lib/definitions';
 import { fieldEditability } from '@/lib/fieldEditability';
 import { useErrorNotification } from '@/lib/hooks';
@@ -123,7 +123,7 @@ function ValueField({
 }: FieldViewProps & { field: string }) {
   const { t } = useTranslation();
   const notify = useErrorNotification();
-  const canEditRole = useHasMinRole(UserRole.Editor);
+  const canWrite = useCanWriteCard();
   const { updateField } = useCardMutations(card.key);
   // Per macro, so opening one never closes or resets another.
   const [isEditing, setIsEditing] = useState(false);
@@ -148,7 +148,7 @@ function ValueField({
   const editability = fieldEditability({
     card,
     fieldKey: field,
-    canEditRole,
+    canWrite,
     readOnly: preview,
   });
 
@@ -205,7 +205,7 @@ function WorkflowStateField({
 }: FieldViewProps) {
   const { t } = useTranslation();
   const notify = useErrorNotification();
-  const canEditRole = useHasMinRole(UserRole.Editor);
+  const canWrite = useCanWriteCard();
   const { project } = useProject();
   const { updateWorkFlowState, isUpdating } = useCardMutations(card.key);
 
@@ -225,7 +225,7 @@ function WorkflowStateField({
     <Tooltip
       title={tooltipLines(
         display === 'inline' && target ? targetLabel(target) : undefined,
-        !canEditRole && !preview ? t('permissions.editorRequired') : undefined,
+        !canWrite && !preview ? t('permissions.notPermitted') : undefined,
       )}
       // On top, so an inline tooltip never covers the state menu.
       placement={display === 'inline' ? 'top' : undefined}
@@ -241,9 +241,7 @@ function WorkflowStateField({
           deniedTransitions={card.deniedOperations.transition}
           isLoading={isUpdating('updateState')}
           disabled={
-            preview ||
-            !canEditRole ||
-            (isUpdating() && !isUpdating('updateState'))
+            preview || !canWrite || (isUpdating() && !isUpdating('updateState'))
           }
         />
       </span>

@@ -15,7 +15,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { CountBadge } from './CountBadge';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCanWriteCard } from '@/lib/auth';
 
 // Generic types for check items
 export interface CheckItem {
@@ -67,7 +67,7 @@ export function ChecksAccordion({
   const [failuresExpanded, setFailuresExpanded] = useState(
     initialFailuresExpanded,
   );
-  const canEdit = useHasMinRole(UserRole.Editor);
+  const canEdit = useCanWriteCard();
 
   if (checks.successes.length === 0 && checks.failures.length === 0) {
     return null;

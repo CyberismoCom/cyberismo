@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import type { AnyNode } from '../../lib/api/types';
 import BaseToolbar from './BaseToolbar';
 import { ConfigContextMenu } from '../context-menus';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 
 interface ConfigToolbarProps {
   node: AnyNode;
@@ -28,7 +28,7 @@ export function ConfigToolbar({
   enabled,
 }: ConfigToolbarProps) {
   const { t } = useTranslation();
-  const isAdmin = useHasMinRole(UserRole.Admin);
+  const canConfigure = useCan('configuration.write');
 
   // Create breadcrumbs from the node path
   const breadcrumbs = (() => {
@@ -76,7 +76,7 @@ export function ConfigToolbar({
           {t('cancel')}
         </Button>
       )}
-      {onUpdate && !node.readOnly && isAdmin && (
+      {onUpdate && !node.readOnly && canConfigure && (
         <Button
           variant="solid"
           size="sm"
@@ -101,7 +101,7 @@ export function ConfigToolbar({
           node={node}
           enabled={{
             ...enabled,
-            delete: enabled?.delete && !node.readOnly && isAdmin,
+            delete: enabled?.delete && !node.readOnly && canConfigure,
           }}
         />
       }

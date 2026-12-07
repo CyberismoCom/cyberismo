@@ -58,8 +58,8 @@ vi.mock('@/lib/api', () => ({
   }),
 }));
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => canEdit,
+  useCan: (action: string) => action === 'cards.write' && canEdit,
+  useCanWriteCard: () => canEdit,
 }));
 vi.mock('@/lib/hooks', () => ({ useAppDispatch: () => dispatch }));
 vi.mock('react-i18next', () => ({
@@ -245,7 +245,7 @@ describe('CreateLinks', () => {
     {
       when: 'the user is a reader',
       editor: false,
-      reason: 'permissions.editorRequired',
+      reason: 'permissions.notPermitted',
     },
     { when: 'link types are loading', types: undefined, reason: '' },
     { when: 'the card is loading', card: undefined, reason: '' },

@@ -22,7 +22,7 @@ import {
 import { useAppSelector } from '@/lib/hooks';
 import { useCard, useProject } from '@/lib/api';
 import { ExportCardModal } from '../modals/ExportCardModal';
-import { Gate, UserRole } from '@/lib/auth';
+import { Gate } from '@/lib/auth';
 
 interface CardContextMenuProps {
   cardKey: string;
@@ -78,7 +78,7 @@ export function CardContextMenu({
           </MenuButton>
         </Tooltip>
         <Menu>
-          <Gate minRole={UserRole.Editor}>
+          <Gate action="cards.write">
             {isModuleCard === false && (
               <MenuItem id="moveCardButton" onClick={openModal('move')}>
                 <Typography>{t('move')}</Typography>
@@ -100,7 +100,7 @@ export function CardContextMenu({
               </MenuItem>
             </>
           )}
-          <Gate minRole={UserRole.Editor}>
+          <Gate action="cards.write">
             <Divider />
             <MenuItem data-cy="deleteCardButton" onClick={handleDeleteClick}>
               <Typography color="danger">{t('deleteCard')}</Typography>

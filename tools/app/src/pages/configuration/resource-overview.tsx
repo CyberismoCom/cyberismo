@@ -18,7 +18,7 @@ import {
   ResourceModuleSection,
   ResourceOverviewCard,
 } from '@/components/resource-overview';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 
 function identifier(name: string) {
   const parts = name.split('/');
@@ -66,7 +66,7 @@ function ResourceOverviewContent({
 }) {
   const { t } = useTranslation();
   const { openCreateResourceModal } = useAppModals();
-  const isAdmin = useHasMinRole(UserRole.Admin);
+  const canConfigure = useCan('configuration.write');
   const [expandedModules, setExpandedModules] = useState<
     Record<string, boolean>
   >({});
@@ -138,7 +138,7 @@ function ResourceOverviewContent({
                   gap: 2,
                 }}
               >
-                {isProject && isAdmin && (
+                {isProject && canConfigure && (
                   <CreateResourceCard
                     title={t('overview.createNew', {
                       resourceType: t(
@@ -156,7 +156,7 @@ function ResourceOverviewContent({
                     to={r.to}
                   />
                 ))}
-                {resources.length === 0 && !(isProject && isAdmin) && (
+                {resources.length === 0 && !(isProject && canConfigure) && (
                   <Typography level="body-sm" textColor="text.tertiary">
                     {t('overview.none')}
                   </Typography>
@@ -196,7 +196,7 @@ export default function ResourceOverviewPage() {
     );
     // The tree leaves out the project's node, or the whole group, when the
     // project has none of these resources. The page still shows the project,
-    // where an admin creates the first one.
+    // where a user who may change the configuration creates the first one.
     const project: Extract<AnyNode, { type: 'module' }> = moduleNodes.find(
       isProjectModule,
     ) ?? {

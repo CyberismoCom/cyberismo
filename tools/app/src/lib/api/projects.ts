@@ -3,16 +3,12 @@
 
 import useSWR, { mutate } from 'swr';
 import { globalApiPaths, callApi } from '../swr';
-import type { AvailableProject } from '../projectUtils';
+import type { ProjectList } from '@cyberismo/model';
 import { useUpdating } from '../hooks';
 
-export interface ProjectsResponse {
-  projects: AvailableProject[];
-  canCreateProjects: boolean;
-}
-
+/** The projects the user may read, with what the user may do in each. */
 export const useAvailableProjects = () =>
-  useSWR<ProjectsResponse>(globalApiPaths.projects());
+  useSWR<ProjectList>(globalApiPaths.projects());
 
 export interface CreateProjectParams {
   name: string;
