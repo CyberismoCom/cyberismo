@@ -23,27 +23,27 @@ jobs:
       packages: write
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         submodules: recursive
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
     - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
         node-version: ${{ matrix.node-version }}
         cache: 'pnpm'
         registry-url: 'https://npm.pkg.github.com'
         scope: '@cyberismo'
     - name: Set up Ruby
-      uses: ruby/setup-ruby@829114fc20da43a41d27359103ec7a63020954d4 # v1
+      uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1
       with:
         ruby-version: '3.2'
     - name: Install asciidoctor-pdf
       run: |
         gem install --no-document asciidoctor-pdf rouge
     - name: Checkout cyberismo-docs repository for testing purposes
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: CyberismoCom/cyberismo-docs
         path: .tmp/cyberismo-docs
@@ -63,14 +63,14 @@ jobs:
     # only needed if we have to rebuild the binding.
     - name: Cache node-clingo binding
       id: cache-binding
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: tools/node-clingo/build/Release
         key: binding-${{ runner.os }}-${{ runner.arch }}-node${{ vars.NODE_VERSION }}-${{ steps.clingo-sha.outputs.sha }}-${{ hashFiles('tools/node-clingo/src/**', 'tools/node-clingo/patches/**', 'tools/node-clingo/binding.gyp', 'tools/node-clingo/package.json') }}
     - name: Cache clingo static libs
       if: steps.cache-binding.outputs.cache-hit != 'true'
       id: cache-clingo
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: tools/node-clingo/external/clingo/build/lib
         key: clingo-libs-${{ runner.os }}-${{ runner.arch }}-node${{ vars.NODE_VERSION }}-${{ steps.clingo-sha.outputs.sha }}-${{ hashFiles('tools/node-clingo/scripts/build-clingo.cmake', 'tools/node-clingo/patches/**', 'tools/node-clingo/binding.gyp') }}
@@ -93,7 +93,7 @@ jobs:
         PLAYWRIGHT_BROWSERS: chromium
     - name: Upload Playwright report
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: playwright-report-windows
         path: tools/app/playwright-report/
