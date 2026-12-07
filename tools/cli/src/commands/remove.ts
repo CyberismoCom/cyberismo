@@ -46,8 +46,8 @@ const additionalHelpForRemove = `Sub-command help:
       <location> URL of hub to remove. Use 'default' if removing default hub.
 
   remove <resourceName>, where
-    <resourceName> is <project prefix>/<type>/<identifier>, where
-      <project prefix> Prefix for the project.
+    <resourceName> is <workspace prefix>/<type>/<identifier>, where
+      <workspace prefix> Prefix for the workspace.
       <type> is plural form of supported types; e.g. "workflows"
       <identifier> name of a specific resource.
     Note that you cannot remove resources from imported modules.`;
@@ -188,7 +188,7 @@ export async function removeAction(
 export function registerRemove(program: Command) {
   // Remove command
   const removeCmd = new CommandWithPath('remove').description(
-    'Remove cards, resources and other project items',
+    'Remove cards, resources and other workspace items',
   );
   program.addCommand(removeCmd);
   removeCmd

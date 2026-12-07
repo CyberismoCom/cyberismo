@@ -15,7 +15,7 @@ See {{#xref}}"cardKey":"docs_chclhxsk"{{/xref}} for a detailed description of ho
 
 As both the graph model and the graph view are implemented as logic programs that are combined with the main logic program to create the graph, in theory it does not matter much how you split the graph implementation between the model and the view. By convention, the graph model is where all the action happens, and graph views are usually a single line of code or a couple of lines long, to parameterise the graph model to the specific context of a graph macro instance.
 
-A graph view defines a concrete view of a graph model. A graph view can even be defined in a different module from the original graph model, so you can use a graph model from a content module in your Cyberismo project with a custom view that you have defined.
+A graph view defines a concrete view of a graph model. A graph view can even be defined in a different module from the original graph model, so you can use a graph model from a content module in your Cyberismo workspace with a custom view that you have defined.
 
 Cyberismo's graph support is based on the concepts and the notation of the https://github.com/potassco/clingraph[Clingraph] graph visualiser, even though Cyberismo comes with its own implementation. Both the original Clingraph implementation and Cyberismo graph support run on the https://graphviz.org/[Graphviz] graph visualisation software.
 
@@ -171,7 +171,7 @@ attr(node, Card, "href", Path) :-
 
 Do not construct the path yourself, as the paths of the application may change.
 
-Only project cards have a `urlPath` field. If your graph also contains nodes that are not cards, or nodes that are template cards, the rule above leaves those nodes without a link.
+Only workspace cards have a `urlPath` field. If your graph also contains nodes that are not cards, or nodes that are template cards, the rule above leaves those nodes without a link.
 
 == Comparison with Clingraph
 

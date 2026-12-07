@@ -28,7 +28,7 @@ export async function projectFolders(root: string): Promise<string[]> {
     await readdir(rootPath);
   } catch {
     throw new Error(
-      `Cannot scan for projects: '${rootPath}' does not exist or is not a directory`,
+      `Cannot scan for workspaces: '${rootPath}' does not exist or is not a directory`,
     );
   }
 
@@ -74,7 +74,7 @@ export async function configuredFolders(
         throw error;
       }
       console.warn(
-        `Skipping project directory '${path}': ${error instanceof Error ? error.message : error}`,
+        `Skipping workspace directory '${path}': ${error instanceof Error ? error.message : error}`,
       );
     }
   }
@@ -90,7 +90,7 @@ function prefixOf(path: string): string {
   };
   if (!config?.cardKeyPrefix || !config?.name) {
     throw new Error(
-      `Invalid project configuration at '${configPath}': missing cardKeyPrefix or name`,
+      `Invalid workspace configuration at '${configPath}': missing cardKeyPrefix or name`,
     );
   }
   return config.cardKeyPrefix;

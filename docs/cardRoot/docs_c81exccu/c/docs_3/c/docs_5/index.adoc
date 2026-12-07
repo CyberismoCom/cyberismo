@@ -1,6 +1,6 @@
 Not all users are able to install the Cyberismo tools or keep an up-to-date version of the content on their computers. Sometimes you want to view the latest versions of the cybersecurity documentation with a browser. The Cyberismo tool enables this with its static documentation site export functionality.
 
-You can export a Cyberismo project as a static documentation site by entering the following command in the Cyberismo project directory:
+You can export a Cyberismo workspace as a static documentation site by entering the following command in the Cyberismo workspace directory:
 
 [source,console]
 ----

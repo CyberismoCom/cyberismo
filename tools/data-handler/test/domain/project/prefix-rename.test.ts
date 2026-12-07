@@ -116,7 +116,7 @@ describe('renameProjectPrefix', { timeout: 20_000 }, () => {
   it('throws when renaming to the current prefix', async () => {
     const current = checkout.projectPrefix;
     await expect(renameProjectPrefix(checkout, current)).rejects.toThrow(
-      `Project prefix is already '${current}'`,
+      `Workspace prefix is already '${current}'`,
     );
   });
 

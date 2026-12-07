@@ -47,7 +47,7 @@ export async function cloneProject(
     folders = await configuredFolders(tempClonePath);
     if (folders.length === 0) {
       throw new Error(
-        'Cloned repository does not contain any Cyberismo projects',
+        'Cloned repository does not contain any Cyberismo workspaces',
       );
     }
 

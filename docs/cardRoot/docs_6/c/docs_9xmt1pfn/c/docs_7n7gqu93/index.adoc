@@ -73,7 +73,7 @@ To create a new template, for example `myTemplate`, use the following command:
 
   $ cyberismo create template myTemplate
 
-Cyberismo will create a new directory called `.cards/local/templates/myTemplate/`. The directory will contain a file called `template.json`. If the card prefix of your Cyberismo project is `example`, then the full name of the new template will be `example/templates/myTemplate`.
+Cyberismo will create a new directory called `.cards/local/templates/myTemplate/`. The directory will contain a file called `template.json`. If the card prefix of your Cyberismo workspace is `example`, then the full name of the new template will be `example/templates/myTemplate`.
 
 === Adding cards to a template using the command-line tool
 

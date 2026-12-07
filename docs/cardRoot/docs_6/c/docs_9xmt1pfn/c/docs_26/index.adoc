@@ -60,7 +60,7 @@ To create a new workflow, for example `myWorkflow`, use the following command:
 
   $ cyberismo create workflow myWorkflow
 
-Cyberismo will create a new file called `myWorkflow.json` in `.cards/local/workflows/myWorkflow.json`. If the card prefix of your Cyberismo project is `example`, then the full name of the new workflow will be `example/workflows/myWorkflow`.
+Cyberismo will create a new file called `myWorkflow.json` in `.cards/local/workflows/myWorkflow.json`. If the card prefix of your Cyberismo workspace is `example`, then the full name of the new workflow will be `example/workflows/myWorkflow`.
 
 == Workflow file format
 

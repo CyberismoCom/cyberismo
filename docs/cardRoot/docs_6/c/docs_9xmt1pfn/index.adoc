@@ -1,4 +1,4 @@
-The configuration of Cyberismo projects and content modules consists of resources. Cyberismo generates logic program facts about the available resources, so reports and graphs can access the available configuration.
+The configuration of Cyberismo workspaces and content modules consists of resources. Cyberismo generates logic program facts about the available resources, so reports and graphs can access the available configuration.
 
 == Configuration editor
 
@@ -11,7 +11,7 @@ In the configuration editor, you can:
 * Manage other properties such as workflow states and transitions, card type custom fields, and field type enum values
 * Edit logic program files, queries, and templates using the built-in text editor
 
-Resources that belong to imported modules are shown as read-only. You can only edit resources in your own project.
+Resources that belong to imported modules are shown as read-only. You can only edit resources in your own workspace.
 
 == Resource types
 

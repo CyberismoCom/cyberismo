@@ -1,8 +1,8 @@
 == Introduction
 
-A skill is a set of instructions that an AI assistant follows when it works on a task in your Cyberismo project. Skills let you capture the way your organisation works -- how to maintain a risk register, how to handle an incident, or how to review a control -- and make those instructions available to AI assistants through the Cyberismo MCP server; see {{#xref}}"cardKey":"docs_yfl6es9l"{{/xref}}.
+A skill is a set of instructions that an AI assistant follows when it works on a task in your Cyberismo workspace. Skills let you capture the way your organisation works -- how to maintain a risk register, how to handle an incident, or how to review a control -- and make those instructions available to AI assistants through the Cyberismo MCP server; see {{#xref}}"cardKey":"docs_yfl6es9l"{{/xref}}.
 
-A skill is not always available: the project's logic programs decide when it is enabled, so the skills that an AI assistant sees depend on the current state of the project. A skill can be enabled for the whole project or only for specific cards. See <<Enabling skills>>.
+A skill is not always available: the logic programs of the workspace decide when it is enabled, so the skills that an AI assistant sees depend on the current state of the workspace. A skill can be enabled for the whole workspace or only for specific cards. See <<Enabling skills>>.
 
 An AI assistant lists the currently enabled skills with the `list_skills` tool and retrieves a skill's instructions with the `get_skill` tool. Each enabled skill is also exposed as an MCP prompt. For the tool reference, see {{#xref}}"cardKey":"docs_bt50wayx"{{/xref}}; to connect an AI assistant to the MCP server, see {{#xref}}"cardKey":"docs_q8np0w9d"{{/xref}}.
 
@@ -83,7 +83,7 @@ Cyberismo will create the following files:
 * Instruction file `.cards/local/skills/mySkill/skill.md`
 * Query file `.cards/local/skills/mySkill/query.lp`
 
-If the card prefix of your Cyberismo project is `example`, then the full name of the new skill will be `example/skills/mySkill`.
+If the card prefix of your Cyberismo workspace is `example`, then the full name of the new skill will be `example/skills/mySkill`.
 
 To see the metadata of a single skill, give the full name of the skill:
 
@@ -97,7 +97,7 @@ To delete a skill, also give the full name of the skill:
 
 The instruction file `skill.md` contains the instructions that the AI assistant follows when it applies the skill. Write the instructions in Markdown: they go directly to the AI assistant and are not rendered as a card.
 
-The instruction file is a https://handlebarsjs.com/[Handlebars] template. Cyberismo executes the query of the skill and renders the instruction file with the results of the query, in the same way as it renders the content template of a report. This means that you can include current project data in the instructions. For example, the following instruction file lists the cards that the query returned:
+The instruction file is a https://handlebarsjs.com/[Handlebars] template. Cyberismo executes the query of the skill and renders the instruction file with the results of the query, in the same way as it renders the content template of a report. This means that you can include current workspace data in the instructions. For example, the following instruction file lists the cards that the query returned:
 
 ```
 {{#raw}}
@@ -132,7 +132,7 @@ result(Card) :- parent(Card, {{cardKey}}).
 
 ```
 
-The `cardKey` parameter is missing when the skill is requested without a card, as a skill enabled for the whole project can be. The query above would then become `parent(Card, ).` and fail, so guard the use of `cardKey`:
+The `cardKey` parameter is missing when the skill is requested without a card, as a skill enabled for the whole workspace can be. The query above would then become `parent(Card, ).` and fail, so guard the use of `cardKey`:
 
 ```
 {{#raw}}
@@ -146,20 +146,20 @@ result(Card) :- parent(Card, {{cardKey}}).
 
 ```
 
-If the query file is empty, Cyberismo skips the logic program entirely and renders the instruction file without query results. Leave the file empty if your instructions do not depend on project data.
+If the query file is empty, Cyberismo skips the logic program entirely and renders the instruction file without query results. Leave the file empty if your instructions do not depend on workspace data.
 
 See {{#xref}}"cardKey":"docs_chclhxsk"{{/xref}} for a detailed description of how Cyberismo executes logic programs, and {{#xref}}"cardKey":"docs_j1ldnk0s"{{/xref}} for a longer tutorial on writing queries and templates.
 
 == Enabling skills
 
-A skill is available to an AI assistant only when the logic programs of the project enable it. Write the rules that enable your skills in a calculation; see {{#xref}}"cardKey":"docs_o9qt6t0j"{{/xref}}.
+A skill is available to an AI assistant only when the logic programs of the workspace enable it. Write the rules that enable your skills in a calculation; see {{#xref}}"cardKey":"docs_o9qt6t0j"{{/xref}}.
 
 There are two ways to enable a skill:
 
-* `enableSkill(Skill)` enables the skill for the whole project. The skill has the scope `global`.
+* `enableSkill(Skill)` enables the skill for the whole workspace. The skill has the scope `global`.
 * `enableSkill(Skill, CardKey)` enables the skill for a specific card. The skill has the scope `card`.
 
-For example, the following rules enable one skill for the whole project, and another skill for every risk card in the `Draft` state:
+For example, the following rules enable one skill for the whole workspace, and another skill for every risk card in the `Draft` state:
 
 ----
 enableSkill("example/skills/mySkill").
@@ -169,9 +169,9 @@ enableSkill("example/skills/assessRisk", Card) :-
     field(Card, "workflowState", "Draft").
 ----
 
-If both `enableSkill(Skill)` and `enableSkill(Skill, CardKey)` are defined for the same skill, the project-wide rule takes precedence and the card-specific rules are ignored.
+If both `enableSkill(Skill)` and `enableSkill(Skill, CardKey)` are defined for the same skill, the workspace-wide rule takes precedence and the card-specific rules are ignored.
 
-Cyberismo evaluates the enabling rules against the current state of the project every time an AI assistant requests the list of skills, so the set of enabled skills changes as the project changes. The instructions of a skill that is enabled only for specific cards are rendered for one of those cards, so the AI assistant must tell Cyberismo which card it is working on.
+Cyberismo evaluates the enabling rules against the current state of the workspace every time an AI assistant requests the list of skills, so the set of enabled skills changes as the workspace changes. The instructions of a skill that is enabled only for specific cards are rendered for one of those cards, so the AI assistant must tell Cyberismo which card it is working on.
 
 Cyberismo does not warn about a misspelled skill name in `enableSkill`: the rule has no effect and the skill is simply not enabled. To check which skills are enabled, ask your AI assistant to list the available skills, optionally for a specific card. If the query or the instructions of an enabled skill fail to render, the AI assistant receives an error instead of the instructions; use the preview to find the cause.
 

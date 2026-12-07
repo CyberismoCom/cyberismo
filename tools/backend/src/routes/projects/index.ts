@@ -68,7 +68,7 @@ export function createProjectsRouter(
       return c.json(
         errorBody(
           'permission-denied',
-          'Project creation is not available in single-project mode',
+          'Workspace creation is not available in single-workspace mode',
         ),
         403,
       );
@@ -109,7 +109,7 @@ export function createProjectsRouter(
       return c.json(
         errorBody(
           'permission-denied',
-          'Project cloning is not available in single-project mode',
+          'Workspace cloning is not available in single-workspace mode',
         ),
         403,
       );
@@ -123,7 +123,7 @@ export function createProjectsRouter(
       return c.json(
         errorBody(
           'conflict',
-          'All projects in the cloned repository already exist',
+          'All workspaces in the cloned repository already exist',
           { skippedDuplicates: result.skippedDuplicates },
         ),
         409,

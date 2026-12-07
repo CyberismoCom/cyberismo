@@ -47,7 +47,9 @@ export async function requireDeclared(
       `Cannot use module '${module}' because it is required by ${parentList}. Use the parent module(s) instead.`,
     );
   }
-  throw new ModuleRequestError(`Module '${module}' is not part of the project`);
+  throw new ModuleRequestError(
+    `Module '${module}' is not part of the workspace`,
+  );
 }
 
 /** A version the project accepts for `module`, still to be found at its source. */
@@ -82,7 +84,7 @@ async function buildUpdateRequest(
   const { module } = target;
   if (module === undefined) {
     if (declaredModules(checkout).length === 0) {
-      throw new ModuleRequestError('No modules in the project!');
+      throw new ModuleRequestError('No modules in the workspace!');
     }
     return { kind: 'updateAll' };
   }
