@@ -13,6 +13,7 @@ import {
   AsciidoctorPdfError,
   ExportFormats,
   localFolder,
+  PERMIT_READ,
   type Workspace,
 } from '@cyberismo/data-handler';
 import type { AdocFiles } from '@cyberismo/model';
@@ -156,7 +157,7 @@ export function registerExport(program: Command) {
               ? resolve(options.projectPath)
               : process.cwd();
             const { directory, failed } = await localFolder(projectPath);
-            const projects = await directory.list();
+            const projects = await directory.list(() => PERMIT_READ);
             if (projects.length === 0 && failed.length === 0) {
               handleResponse({
                 statusCode: 400,

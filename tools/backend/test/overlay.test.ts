@@ -6,6 +6,7 @@ import { createServer, type Server } from 'node:http';
 import {
   PERMIT_ALL,
   ProjectNotFoundError,
+  type Permits,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 import {
@@ -163,10 +164,11 @@ describe('writableProjects', () => {
   const directory = {
     open: async (prefix: string) => ({ prefix }),
     openAsSystem: async (prefix: string) => ({ prefix }),
-    list: async () => [
-      { prefix: 'open', name: 'Open' },
-      { prefix: 'frozen', name: 'Frozen' },
-    ],
+    list: async (permitsFor: (prefix: string) => Permits) =>
+      [
+        { prefix: 'open', name: 'Open' },
+        { prefix: 'frozen', name: 'Frozen' },
+      ].filter(({ prefix }) => permitsFor(prefix)({ action: 'project.read' })),
   } as unknown as ProjectDirectory;
   const open = (wrapped: ProjectDirectory, prefix: string) =>
     wrapped.open(
@@ -174,14 +176,26 @@ describe('writableProjects', () => {
       { kind: 'user', id: 'test', name: 'Test' },
       PERMIT_ALL,
     );
-  const prefixes = async (wrapped: ProjectDirectory) =>
-    (await wrapped.list()).map((p) => p.prefix);
+  const prefixes = async (
+    wrapped: ProjectDirectory,
+    permitsFor: (prefix: string) => Permits = () => PERMIT_ALL,
+  ) => (await wrapped.list(permitsFor)).map((p) => p.prefix);
 
   it('passes everything through when nothing is read-only', async () => {
     setPolicy({ readOnly: false, projects: {} });
     const wrapped = writableProjects(directory);
     await expect(open(wrapped, 'frozen')).resolves.toBeDefined();
     expect(await prefixes(wrapped)).toEqual(['open', 'frozen']);
+  });
+
+  it("lists only the projects the caller's permits let it read", async () => {
+    setPolicy({ readOnly: false, projects: {} });
+    const wrapped = writableProjects(directory);
+    expect(
+      await prefixes(wrapped, (prefix) =>
+        prefix === 'frozen' ? PERMIT_ALL : () => false,
+      ),
+    ).toEqual(['frozen']);
   });
 
   it('hides a read-only project', async () => {

@@ -40,6 +40,7 @@ import type { AuthProvider } from './auth/types.js';
 import { MockAuthProvider } from './auth/mock.js';
 import {
   AsciidoctorPdfError,
+  PERMIT_READ,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 import { EventsByProject } from './routes/events/events-by-project.js';
@@ -176,7 +177,7 @@ export function createApp(
         retryDelay: 100,
       });
       await fs.cp(goldenPath, resolvedProject, { recursive: true });
-      const projects = await directory.list();
+      const projects = await directory.list(() => PERMIT_READ);
 
       if (projects.length === 0) {
         return c.json(

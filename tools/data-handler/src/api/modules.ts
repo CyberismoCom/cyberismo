@@ -78,7 +78,7 @@ import type {
 } from '@cyberismo/model';
 import type { Checkout } from '../state/checkout/checkout.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
-import type { Permits } from './authorization.js';
+import { requires, type Permits } from './authorization.js';
 import type { ResolveConflict } from '../domain/modules/index.js';
 import type { ResolvedModule } from '../domain/resources/index.js';
 import type { SourceLayer } from '../infra/modules/source.js';
@@ -260,6 +260,7 @@ export class Modules {
    *        private: If true, uses credentials to clone the repository
    *        version: Semver version or range (e.g. '1.0.0', '^1.0.0')
    */
+  @requires('configuration.write')
   public async install(
     source: string,
     options?: ModuleSettingOptions,
@@ -439,6 +440,7 @@ export class Modules {
    * @param target Module and optional version; no module means every root.
    * @param credentials Optional credentials for private modules.
    */
+  @requires('configuration.write')
   public async planUpdate(
     target: UpdateTarget,
     credentials?: Credentials,
@@ -474,6 +476,7 @@ export class Modules {
    * @param credentials Optional credentials for private modules.
    * @throws if the module is not part of the project, or the update is blocked
    */
+  @requires('configuration.write')
   public async update(
     target: UpdateTarget,
     credentials?: Credentials,
@@ -536,6 +539,7 @@ export class Modules {
    * directly — their lifetime is controlled by the parent installation.
    * @param moduleName Name (prefix) of module to remove.
    */
+  @requires('configuration.write')
   public async remove(moduleName: string) {
     // Ensure module list is up to date when removing modules
     await this.fetchCmd.ensureModuleListUpToDate();
@@ -579,6 +583,7 @@ export class Modules {
    * Lists all modules (if any) in a project.
    * @returns all modules in a project with their installed versions.
    */
+  @requires('project.read')
   @read
   public async list(): Promise<ModuleInfo[]> {
     return moduleInfos(this.checkout);
@@ -588,6 +593,7 @@ export class Modules {
    * Lists installed modules with their declared range, dependents and where
    * their versions come from.
    */
+  @requires('project.read')
   @read
   public async inventory(): Promise<ProjectModuleInfo[]> {
     return projectModules(this.checkout);
@@ -600,6 +606,7 @@ export class Modules {
    * @throws {ModuleRequestError} if the module is unknown or transitive, or
    * the source cannot be listed
    */
+  @requires('configuration.write')
   public async listVersions(
     target: { module: string } | { source: string },
     credentials?: Credentials,
@@ -636,6 +643,7 @@ export class Modules {
    * @param moduleName name of a module
    * @returns details of a module.
    */
+  @requires('project.read')
   @read
   public async show(moduleName: string): Promise<ModuleContent> {
     const moduleDetails = await this.checkout.module(moduleName);
@@ -656,6 +664,7 @@ export class Modules {
    *          Note that the two boolean options can be combined.
    * @note Reads the cached hub data as-is; refreshing it is the caller's call.
    */
+  @requires('configuration.write')
   @read
   public async importable(
     showAll?: boolean,
@@ -698,6 +707,7 @@ export class Modules {
    * Shows hubs of the project.
    * @returns list of hubs.
    */
+  @requires('configuration.write')
   @read
   public async hubs(): Promise<HubSetting[]> {
     return this.checkout.configuration.hubs;
@@ -708,6 +718,7 @@ export class Modules {
    * @returns list of hubs with their available modules.
    * @note Reads the cached hub data as-is; refreshing it is the caller's call.
    */
+  @requires('configuration.write')
   @read
   public async hubDetails(): Promise<HubDetails[]> {
     let cachedHubs: ModuleListFile['hubs'] = [];
@@ -739,6 +750,7 @@ export class Modules {
    * version unless 'force' is set.
    * @returns the hubs that could not be read, in configuration order.
    */
+  @requires('configuration.write')
   public async fetchHubs(force: boolean = false): Promise<HubFetchFailure[]> {
     return this.fetchCmd.fetchHubs(force);
   }
@@ -747,11 +759,13 @@ export class Modules {
    * Ensures the module list is up to date by fetching if needed.
    * @returns the hubs that could not be read.
    */
+  @requires('configuration.write')
   public async ensureModuleListUpToDate(): Promise<HubFetchFailure[]> {
     return this.fetchCmd.ensureModuleListUpToDate();
   }
 
   /** Fetches hub data only when no local cache exists yet. */
+  @requires('configuration.write')
   public async ensureModuleListExists(): Promise<void> {
     return this.fetchCmd.ensureModuleListExists();
   }

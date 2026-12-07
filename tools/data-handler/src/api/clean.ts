@@ -23,7 +23,7 @@ import type {
 } from '@cyberismo/model';
 import { updateCardMetadata } from '../domain/cards/index.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
-import type { Permits } from './authorization.js';
+import { requires, type Permits } from './authorization.js';
 
 // The logger is initialized while the project loads, so the child logger is
 // taken at call time; binding it at module scope would keep the silent default.
@@ -64,6 +64,7 @@ export class Clean {
    * @returns What was removed, or would be removed in a dry run. Findings and
    *   card lists are sorted by card key.
    */
+  @requires('configuration.write')
   public async run(dryRun: boolean, cardType?: string): Promise<CleanResult> {
     return dryRun ? this.report(cardType) : this.removeUnused(cardType);
   }
@@ -76,6 +77,7 @@ export class Clean {
    * The scan reports the project (or card type), not a caller's change: it
    * counts values that were already dormant.
    */
+  @requires('configuration.write')
   public async dormantSummary(
     cardType?: string,
   ): Promise<DormantSummary | undefined> {

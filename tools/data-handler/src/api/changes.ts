@@ -6,7 +6,7 @@ import type { Checkout } from '../state/checkout/checkout.js';
 import { ResourceMutations } from '../domain/resources/index.js';
 import { write } from '../infra/tx/rw-lock.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
-import type { Permits } from './authorization.js';
+import { allows, requires, type Permits } from './authorization.js';
 
 /**
  * Resource changes of one handle. Writes through it are the handle's
@@ -29,6 +29,7 @@ export class Changes {
    * Applies a resource create, edit, rename or delete with its cascade, and
    * logs it unless it is classified 'none'.
    */
+  @requires('configuration.write')
   @write()
   public async apply(input: MutationInput): Promise<void> {
     await this.mutations.apply(input);
@@ -36,10 +37,16 @@ export class Changes {
 
   /**
    * Calls `listener` with the event of each write to the checkout, whoever
-   * made it, once the write has released its lock.
+   * made it, once the write has released its lock, while the permits still
+   * allow reading the project: they are asked again at each event.
    * @returns a function that unsubscribes the listener.
    */
+  @requires('project.read')
   public subscribe(listener: (event: ChangeEvent) => void): () => void {
-    return this.checkout.changeFeed.subscribe(listener);
+    return this.checkout.changeFeed.subscribe((event) => {
+      if (allows(this.permits, { action: 'project.read' })) {
+        listener(event);
+      }
+    });
   }
 }

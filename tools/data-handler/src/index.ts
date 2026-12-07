@@ -59,6 +59,7 @@ export type { WorkspaceOptions } from './api/workspace.js';
 export {
   PERMIT_ALL,
   PERMIT_READ,
+  allows,
   demand,
   type Permits,
 } from './api/authorization.js';
@@ -70,7 +71,7 @@ export {
   queryOptions,
   type QueryOptions,
 } from './state/engine/query-options.js';
-export type { CommitIdentity } from './infra/tx/tx-record.js';
+export { SYSTEM_ACTOR, type CommitIdentity } from './infra/tx/tx-record.js';
 export {
   LogicError,
   LogicInternalError,

@@ -140,13 +140,13 @@ async function open(logic?: LogicBackendFactory) {
     logic: logic ?? factory,
   });
   cleanups.push(() => disposeAll(directory));
-  const [{ prefix }] = await directory.list();
+  const [{ prefix }] = await directory.list(() => PERMIT_ALL);
   const ws = await directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL);
   return { directory, prefix, ws, made, state, key: project.keys[0] };
 }
 
 async function disposeAll(directory: ProjectDirectory) {
-  for (const { prefix } of await directory.list()) {
+  for (const { prefix } of await directory.list(() => PERMIT_ALL)) {
     const ws = await directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL);
     await checkoutOf(ws).dispose();
   }

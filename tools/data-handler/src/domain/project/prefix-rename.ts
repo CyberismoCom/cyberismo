@@ -13,9 +13,9 @@ import type { Checkout } from '../../state/checkout/checkout.js';
 import type { Card } from '@cyberismo/model';
 import { resourceName } from '../../shared/utils/resource-utils.js';
 import { ResourcesFrom } from '../../state/resources/resources-from.js';
-import { renameCardAttachment } from '../../domain/cards/index.js';
+import { renameCardAttachment } from '../cards/index.js';
 import { DHValidationError } from '../../shared/exceptions/index.js';
-import { updateCardMetadata as saveCardMetadata } from '../../domain/cards/index.js';
+import { updateCardMetadata as saveCardMetadata } from '../cards/index.js';
 import { settleAll } from '../../shared/utils/settle.js';
 
 const FILE_TYPES_WITH_PREFIX_REFERENCES = ['adoc', 'hbs', 'json', 'lp'];
@@ -28,16 +28,30 @@ const FILE_TYPES_WITH_PREFIX_REFERENCES = ['adoc', 'hbs', 'json', 'lp'];
  *
  * A prefix is a project's identity, so this never runs on behalf of a module
  * the project consumes: it only ever rewrites the project's own content.
+ * Once the project has published a version, the prefix is that module's
+ * identity, and a rename is refused unless `options.force` is set.
  */
 export async function renameProjectPrefix(
   checkout: Checkout,
   to: string,
+  { force = false }: { force?: boolean } = {},
 ): Promise<void> {
   // Capture before setCardPrefix changes projectPrefix.
   const from = checkout.projectPrefix;
   if (!to) {
     throw new DHValidationError(
       "Input validation error: empty 'to' is not allowed",
+    );
+  }
+  const published = checkout.configuration.version;
+  if (published && !force) {
+    throw new Error(
+      `Project prefix '${from}' is this module's ` +
+        `identity and was fixed when version ${published} was published. ` +
+        `Consumers reference every resource and card key by that prefix, ` +
+        `so a renamed module is a new module. Create a new module, or run ` +
+        `'cyberismo rename ${to} --force' to rename this one; consumers ` +
+        `must then install it and remove the old one.`,
     );
   }
   if (from === to) {

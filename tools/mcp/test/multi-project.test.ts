@@ -24,8 +24,8 @@ function multiProjectDirectory(cmd: Workspace): ProjectDirectory {
   return {
     open: (prefix, actor, permits, identity) =>
       directory.open(prefix, actor, permits, identity),
-    list: async () => [
-      ...(await directory.list()),
+    list: async (permitsFor) => [
+      ...(await directory.list(permitsFor)),
       { prefix: 'other', name: 'Other project' },
     ],
   } as ProjectDirectory;
