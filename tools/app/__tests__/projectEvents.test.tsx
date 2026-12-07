@@ -13,14 +13,12 @@ import { useCardUpdates } from '@/lib/api/card-updates';
 import { usePresence } from '@/lib/api/presence';
 import { useConnectionStatus } from '@/lib/api/connectionStatus';
 import { useSavedDraft } from '@/lib/hooks/savedDraft';
-import { projectApiPaths } from '@/lib/swr';
+import { globalApiPaths, projectApiPaths } from '@/lib/swr';
 import rootReducer from '@/lib/slices';
 
-const currentUser = vi.hoisted(() => ({
-  id: 'me',
-  name: 'Me',
-  role: 'editor',
-}));
+const currentUser = vi.hoisted(() => ({ id: 'me', name: 'Me' }));
+// What the project list says the user may do in TST.
+let actions: string[] = [];
 vi.mock('@/lib/api/user', () => ({ useUser: () => ({ user: currentUser }) }));
 
 class FakeEventSource {
@@ -62,7 +60,7 @@ async function loadConfig(staticMode: boolean) {
 
 beforeEach(async () => {
   FakeEventSource.instances = [];
-  currentUser.role = 'editor';
+  actions = ['project.read', 'cards.write'];
   fetchMock.mockReset().mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal('EventSource', FakeEventSource);
   await loadConfig(false);
@@ -78,7 +76,11 @@ afterEach(async () => {
 function setup() {
   const store = configureStore({ reducer: rootReducer });
   let saved = 'Saved';
-  const fetcher = vi.fn<(key: string) => Promise<string>>(async () => saved);
+  const fetcher = vi.fn<(key: string) => Promise<unknown>>(async (key) =>
+    key === globalApiPaths.projects()
+      ? { projects: [{ prefix: 'TST', name: 'Test', actions }], actions: [] }
+      : saved,
+  );
   const wrapper = ({ children }: { children: ReactNode }) => (
     <Provider store={store}>
       <SWRConfig value={{ fetcher, dedupingInterval: 0 }}>
@@ -484,7 +486,7 @@ describe('project events and presence', () => {
   });
 
   it('refreshes the open card for a reader without a toast', async () => {
-    currentUser.role = 'reader';
+    actions = ['project.read'];
     const { hook, source, notifications, setSaved } = setup();
     await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
     setSaved('Remote edit');
@@ -501,7 +503,7 @@ describe('project events and presence', () => {
   });
 
   it('refreshes for a reader even when the server omits identity', async () => {
-    currentUser.role = 'reader';
+    actions = ['project.read'];
     const { hook, source, setSaved } = setup();
     await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
     setSaved('Remote edit');

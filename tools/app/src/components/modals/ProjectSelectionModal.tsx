@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 import { OptionCard } from '@/components/OptionCard';
 import { useAvailableProjects } from '@/lib/api/projects';
+import { useCanInDirectory } from '@/lib/auth';
 import { getConfig } from '@/lib/utils';
 import { useAppSelector } from '@/lib/hooks';
 import { selectLastPathByPrefix, projectEntryPath } from '@/lib/slices/project';
@@ -48,7 +49,7 @@ export function ProjectSelectionModal({
   const lastPathByPrefix = useAppSelector(selectLastPathByPrefix);
   const { data, isLoading } = useAvailableProjects();
   const projects = data?.projects;
-  const canCreateProjects = data?.canCreateProjects ?? false;
+  const canCreateProjects = useCanInDirectory('projects.create');
 
   const [filter, setFilter] = useState('');
   const [selectedProject, setSelectedProject] = useState<string | null>(

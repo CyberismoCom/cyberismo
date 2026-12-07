@@ -42,8 +42,8 @@ vi.mock('@/lib/hooks', () => ({
   useIsDarkMode: () => false,
 }));
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => true,
+  useCan: (action: string) => action === 'configuration.write',
+  useCanWriteCard: () => true,
 }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (s: string) => s }),

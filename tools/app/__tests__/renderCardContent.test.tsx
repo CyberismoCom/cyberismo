@@ -35,8 +35,8 @@ vi.mock('@/lib/api', () => ({
   useProject: () => ({ project: undefined }),
 }));
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => true,
+  useCan: (action: string) => action === 'cards.write',
+  useCanWriteCard: () => true,
 }));
 vi.mock('@/lib/hooks', async (importOriginal) => ({
   ...(await importOriginal<typeof HooksModule>()),

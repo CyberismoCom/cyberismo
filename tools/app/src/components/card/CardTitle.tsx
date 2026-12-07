@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { useAppDispatch, focusLeftEditor, formKeyHandler } from '@/lib/hooks';
 import { addNotification } from '@/lib/slices/notifications';
 import { isEdited } from '@/lib/slices/pageState';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCanWriteCard } from '@/lib/auth';
 import type { MetadataValue } from '@/lib/definitions';
 
 type CardTitleProps = {
@@ -27,14 +27,14 @@ export const CardTitle: React.FC<CardTitleProps> = ({
 }) => {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const canEditRole = useHasMinRole(UserRole.Editor);
+  const canWrite = useCanWriteCard();
 
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(title);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editBoxRef = useRef<HTMLDivElement>(null);
 
-  const canEdit = !preview && !!onSave && !disabled && canEditRole;
+  const canEdit = !preview && !!onSave && !disabled && canWrite;
 
   const handleStartEdit = (e: React.MouseEvent) => {
     if (!canEdit) return;

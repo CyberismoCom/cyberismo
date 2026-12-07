@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { CODE_MIRROR_CONFIG_PROPS, CODE_MIRROR_THEMES } from '@/lib/constants';
 import { useResource } from '@/lib/api';
 import { useIsDarkMode } from '@/lib/hooks';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 import { getConfig } from '@/lib/utils';
 import SkillPreview from './SkillPreview';
 import { PreviewToggle } from './template-card/PreviewToggle';
@@ -23,7 +23,7 @@ export function TextEditor({ node }: { node: FileNode }) {
   const dispatch = useAppDispatch();
   const { t } = useTranslation();
   const isDarkMode = useIsDarkMode();
-  const isAdmin = useHasMinRole(UserRole.Admin);
+  const canConfigure = useCan('configuration.write');
   // Follows a save made elsewhere, unless there is unsaved typing here.
   const [content, setContent] = useSavedDraft(node.data.content);
   const [isPreview, setIsPreview] = useState(false);
@@ -31,7 +31,7 @@ export function TextEditor({ node }: { node: FileNode }) {
   // The preview posts to an Admin-only route, so a lesser role would only ever
   // get a 403 out of the toggle.
   const canPreview =
-    isAdmin && node.fileName === 'skillContent' && !getConfig().staticMode;
+    canConfigure && node.fileName === 'skillContent' && !getConfig().staticMode;
 
   const { update, isUpdating } = useResource(node.resourceName);
 
@@ -100,7 +100,7 @@ export function TextEditor({ node }: { node: FileNode }) {
             theme={
               isDarkMode ? CODE_MIRROR_THEMES.dark : CODE_MIRROR_THEMES.light
             }
-            readOnly={node.readOnly || !isAdmin}
+            readOnly={node.readOnly || !canConfigure}
             value={content}
             onChange={(value: string) => setContent(value)}
           />

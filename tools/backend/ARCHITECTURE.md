@@ -81,11 +81,11 @@ Authorization).
   carries the `actions` of `PROJECT_ACTIONS` that `policy.project(...)`
   allows, and the list the `actions` of `DIRECTORY_ACTIONS` that
   `policy.directory(...)` allows (`projects.create` only in multi-project
-  mode), for the app to show only what these allow; they decide nothing,
-  since data-handler checks every request. `multiProject` says whether the
-  server is in that mode, to every user. A project the policy lets the
-  user change but not read is not listed, so the list gives the app no
-  actions there, although the API takes those writes.
+  mode). `multiProject` says whether the server is in that mode, to every
+  user. The app shows only what these allow; they decide nothing, since
+  data-handler checks every request. A project the policy lets the user
+  change but not read is not listed, so the app offers nothing there,
+  although the API takes those writes.
 - The static export publishes what readers see. It builds the site with a
   policy that lets every project only be read and allows nothing outside
   them, so its project list says so. Routes that prepare a change to the

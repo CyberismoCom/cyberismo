@@ -30,8 +30,8 @@ vi.mock('@/lib/api', () => ({
   }),
 }));
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Admin: 'admin' },
-  useHasMinRole: () => true,
+  useCan: (action: string) => action === 'configuration.write',
+  useCanWriteCard: () => true,
 }));
 vi.mock('@/components/config-editors/BaseEditor', () => ({
   default: ({ children }: { children: React.ReactNode }) => children,

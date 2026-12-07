@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next';
 import type { CalculationLink, CreateLinksOptions } from '@cyberismo/model';
 import type { MacroContext } from '.';
 import { useCard, useLinkCandidates, useLinkTypes } from '@/lib/api';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCanWriteCard } from '@/lib/auth';
 import type { ExpandedLinkType } from '@/lib/definitions';
 import { useAppDispatch } from '@/lib/hooks';
 import { addNotification } from '@/lib/slices/notifications';
@@ -46,7 +46,7 @@ export default function CreateLinks({
 }: CreateLinksProps) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const canEdit = useHasMinRole(UserRole.Editor);
+  const canEdit = useCanWriteCard();
   const key = cardKey || macroKey;
   const { card, error: cardError, createLink } = useCard(key);
   const { linkTypes, error: linkTypesError } = useLinkTypes();
@@ -61,7 +61,7 @@ export default function CreateLinks({
       : undefined;
   const loading = (!linkTypes && !linkTypesError) || (!card && !cardError);
   const reason = (() => {
-    if (!canEdit) return t('permissions.editorRequired');
+    if (!canEdit) return t('permissions.notPermitted');
     // No reason until the card and link types load
     if (loading) return '';
     if (!linkTypes || !card) return t('createLinks.loadFailed');

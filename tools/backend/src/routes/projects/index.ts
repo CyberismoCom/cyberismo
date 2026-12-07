@@ -12,7 +12,6 @@ import {
 import type { AccessPolicy } from '../../auth/policy.js';
 import { errorBody } from '../../common/errors.js';
 import { actorOf } from '../../middleware/commandManager.js';
-import { isProjectReadOnly } from '../../overlay.js';
 import { createProjectSchema, cloneProjectSchema } from './schema.js';
 
 export function createProjectsRouter(
@@ -44,7 +43,6 @@ export function createProjectsRouter(
       policy.directory(user),
       DIRECTORY_ACTIONS,
     ).filter((action) => action !== 'projects.create' || !!multiProjectRoot);
-    // readOnly and canCreateProjects stay until the app reads the actions.
     return c.json({
       projects: listed.map((project) => ({
         ...project,
@@ -52,12 +50,10 @@ export function createProjectsRouter(
           policy.project(user, project.prefix),
           PROJECT_ACTIONS,
         ),
-        readOnly: isProjectReadOnly(project.prefix),
       })),
       actions,
-      canCreateProjects: actions.includes('projects.create'),
       multiProject: !!multiProjectRoot,
-    } satisfies ProjectList & { canCreateProjects: boolean });
+    } satisfies ProjectList);
   });
 
   /**

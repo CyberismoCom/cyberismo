@@ -36,13 +36,13 @@ describe('multi-project routing', () => {
     expect(response.status).toBe(200);
     const result = (await response.json()) as {
       projects: { prefix: string; name: string }[];
-      canCreateProjects: boolean;
+      actions: string[];
     };
     expect(result.projects).toHaveLength(2);
     const prefixes = result.projects.map((p) => p.prefix).sort();
     expect(prefixes).toContain('decision');
     expect(prefixes).toContain('mini');
-    expect(result.canCreateProjects).toBe(true);
+    expect(result.actions).toEqual(['projects.create']);
   });
 
   test('GET /api/projects/:prefix/cards works for each project', async () => {

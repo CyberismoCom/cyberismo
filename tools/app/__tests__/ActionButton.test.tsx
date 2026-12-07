@@ -53,8 +53,8 @@ vi.mock('@/lib/swr', () => ({
   },
 }));
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => canEdit,
+  useCan: (action: string) => action === 'cards.write' && canEdit,
+  useCanWriteCard: () => canEdit,
 }));
 vi.mock('@/lib/hooks', () => ({
   useAppDispatch: () => dispatch,
@@ -258,7 +258,7 @@ describe('Action', () => {
     canEdit = false;
     renderButton();
     expect(button()).toHaveAttribute('aria-disabled', 'true');
-    expect(button()).toHaveAccessibleDescription('permissions.editorRequired');
+    expect(button()).toHaveAccessibleDescription('permissions.notPermitted');
     fireEvent.click(button());
     expect(runAction).not.toHaveBeenCalled();
     expect(notifications()).toEqual([]);

@@ -98,10 +98,10 @@ describe('POST /api/projects', { timeout: 30_000 }, () => {
     expect(await directory.list(() => PERMIT_ALL)).toEqual([]);
 
     const list = async (role: string) =>
-      (await (await as(role, '/api/projects')).json()).canCreateProjects;
-    expect(await list('reader')).toBe(false);
-    expect(await list('editor')).toBe(true);
-    expect(await list('admin')).toBe(true);
+      (await (await as(role, '/api/projects')).json()).actions;
+    expect(await list('reader')).toEqual([]);
+    expect(await list('editor')).toEqual(['projects.create']);
+    expect(await list('admin')).toEqual(['projects.create']);
   });
 
   test('an editor creates a project', async () => {

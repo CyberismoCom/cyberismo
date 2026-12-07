@@ -19,7 +19,7 @@ import HubsSection from './HubsSection';
 import ModulesSection from './ModulesSection';
 import TextInput from './fields/TextInput';
 import TextareaInput from './fields/TextareaInput';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 import { FORM_FIELD_MAX_WIDTH } from '@/lib/constants';
 
 type GeneralEditorProps = {
@@ -35,7 +35,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
   const { publicKey } = usePublicKey();
   const { isUpdating, updateProject, renamePrefix } =
     useProjectSettingsMutations();
-  const isAdmin = useHasMinRole(UserRole.Admin);
+  const canConfigure = useCan('configuration.write');
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -50,7 +50,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     }
   }, [location, navigate]);
 
-  const isDisabled = Boolean(node.readOnly) || !isAdmin;
+  const isDisabled = Boolean(node.readOnly) || !canConfigure;
 
   const nameField = useEditableField({
     initialValue: general?.name ?? node.data.name ?? '',
@@ -235,7 +235,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
         <ModulesSection disabled={isDisabled} />
 
         {/* Hubs are looked up to change the modules, which only an admin does. */}
-        {isAdmin && <HubsSection disabled={isDisabled} />}
+        {canConfigure && <HubsSection disabled={isDisabled} />}
       </Stack>
     </BaseEditor>
   );

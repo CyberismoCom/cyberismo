@@ -96,8 +96,8 @@ vi.mock('@/lib/hooks', async () => {
 });
 
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => true,
+  useCan: (action: string) => action === 'configuration.write',
+  useCanWriteCard: () => true,
 }));
 
 const { PREVIEW_PARTS } = vi.hoisted(() => ({

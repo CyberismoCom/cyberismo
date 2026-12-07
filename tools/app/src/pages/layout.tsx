@@ -32,7 +32,7 @@ import { useConfigTemplateCreationContext } from '@/lib/hooks';
 import { AppModalsProvider } from '@/lib/contexts/AppModalsProvider';
 import { ProjectEventsProvider } from '@/lib/contexts/ProjectEventsProvider';
 import StaleConnectionBanner from '../components/StaleConnectionBanner';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 import { PROJECT_NOT_FOUND_ROUTE_ID, type ResourceName } from '@/lib/constants';
 import { useCallback, useEffect, useState } from 'react';
 import { deriveLastPath, setLastPathForPrefix } from '@/lib/slices/project';
@@ -51,8 +51,8 @@ export default function Layout() {
   useNavigationGuard();
 
   const inCards = useIsInCards();
-  const canEdit = useHasMinRole(UserRole.Editor);
-  const isAdmin = useHasMinRole(UserRole.Admin);
+  const canEdit = useCan('cards.write');
+  const canConfigure = useCan('configuration.write');
   const { templateResource, parentCardKey } =
     useConfigTemplateCreationContext();
   const { modalOpen, openModal, closeModal } = useModals({
@@ -110,7 +110,7 @@ export default function Layout() {
               if (!canEdit) return;
               openModal('card')();
             } else {
-              if (!isAdmin) return;
+              if (!canConfigure) return;
               if (!resourceType) {
                 console.warn(
                   'No resource type provided when creating a new resource',

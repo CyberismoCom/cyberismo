@@ -19,9 +19,6 @@ vi.mock('react-router', () => ({
 
 vi.mock('@/lib/api', () => ({
   useResourceTree: () => ({ resourceTree: [] }),
-  useUser: () => ({
-    user: { id: 'u1', email: '', name: '', role: 'admin' },
-  }),
   useAvailableProjects: () => ({ data: undefined }),
 }));
 
