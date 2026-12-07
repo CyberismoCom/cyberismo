@@ -54,6 +54,7 @@ const skillFileNode = {
   resourceName: 'project/skills/risk',
   fileName: 'skillContent',
   data: { content: '# {{cardKey}}\n' },
+  readOnly: false,
 };
 
 const queryFileNode = {

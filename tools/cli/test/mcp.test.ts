@@ -41,9 +41,8 @@ describe('mcp', () => {
       templates: [{ name: 'page', cards: [{ title: 'Template page' }] }],
       cards: [{ title: 'Alpha' }],
     });
-    // The local user comes from git; pin it, so that the developer's own git
-    // configuration does not matter. simple-git drops GIT_CONFIG_* from the
-    // environment of git, so the pin is a home folder of its own.
+    // The local user comes from git; pin it with a home folder of its own, so
+    // that the developer's own git configuration does not matter.
     configDir = await mkdtemp(join(tmpdir(), 'cyberismo-mcp-home-'));
     await writeFile(
       join(configDir, '.gitconfig'),

@@ -34,7 +34,7 @@ const router = new Hono();
 router.get('/tree', requireRole(UserRole.Reader), async (c) => {
   const ws = c.get('ws');
 
-  const tree = await resourceService.buildResourceTree(ws);
+  const tree = await ws.resources.tree();
   return c.json(tree);
 });
 

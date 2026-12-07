@@ -7,6 +7,7 @@ import type {
   CreateParamsByType,
   ResourceContent,
   ResourceName,
+  ResourceTreeNode,
   ResourceType,
   SkillLookupResult,
   SkillSummary,
@@ -19,6 +20,7 @@ import type { ResourcesFrom } from '../state/resources/resources-from.js';
 import {
   createSubject,
   removeSubject,
+  resourceTree,
   setFieldVisibility,
   type FieldVisibility,
 } from '../domain/resources/index.js';
@@ -172,6 +174,17 @@ export class Resources {
       );
     }
     return this.resourceFunctions[type]().sort();
+  }
+
+  /**
+   * The project's resources as a tree: the project with its modules, then
+   * per resource type the project's resources and each module's, folder
+   * resources with their files and templates with their cards in rank order.
+   * A module's resources and cards are read-only.
+   */
+  @read
+  public async tree(): Promise<ResourceTreeNode[]> {
+    return resourceTree(this.checkout);
   }
 
   /** Where the resource is used: card keys first, then resource names. */

@@ -174,6 +174,12 @@ export function writableProjects(
       }
       return directory.open(prefix, actor, identity);
     },
+    openAsSystem: async (prefix) => {
+      if (isProjectReadOnly(prefix)) {
+        throw new ProjectNotFoundError(prefix);
+      }
+      return directory.openAsSystem(prefix);
+    },
     list: async () =>
       (await directory.list()).filter((p) => !isProjectReadOnly(p.prefix)),
     create: (params, actor, identity) =>

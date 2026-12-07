@@ -24,3 +24,4 @@ export {
   setFieldVisibility,
   type FieldVisibility,
 } from './field-visibility.js';
+export { resourceTree } from './tree.js';

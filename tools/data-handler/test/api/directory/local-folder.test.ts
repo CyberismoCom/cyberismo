@@ -224,6 +224,21 @@ describe('directory.open', () => {
     ).toBe('Ann <ann@example.com>');
   });
 
+  it("gives the system's handle over the same checkout", async () => {
+    const { root } = await folder({ prefix: 'one' });
+    const { directory } = await localFolder(root);
+
+    const system = await directory.openAsSystem('one');
+
+    expect(system.actor).toEqual(SYSTEM_ACTOR);
+    expect(checkoutOf(system)).toBe(
+      checkoutOf(await directory.open('one', ann.actor)),
+    );
+    await expect(directory.openAsSystem('nope')).rejects.toThrow(
+      ProjectNotFoundError,
+    );
+  });
+
   it('gives handles over one checkout per project', async () => {
     const { root } = await folder({ prefix: 'one' }, { prefix: 'two' });
     const { directory } = await localFolder(root);
