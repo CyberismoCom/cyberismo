@@ -4,6 +4,7 @@
 #include "function_handlers.h"
 #include "helpers.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <sstream>
@@ -51,7 +52,10 @@ namespace node_clingo
         symbolCallback({&symbol, 1});
     }
 
-    void handle_days_since(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback)
+    void handle_days_since(
+        Clingo::SymbolSpan arguments,
+        Clingo::SymbolSpanCallback symbolCallback,
+        int64_t& holds_until)
     {
         if (arguments.size() != 1)
         {
@@ -79,6 +83,15 @@ namespace node_clingo
         auto now_point = std::chrono::system_clock::now();
         auto duration = now_point - date_point;
         int days = std::chrono::duration_cast<std::chrono::duration<int, std::ratio<86400>>>(duration).count();
+
+        // The count truncates towards zero, so it changes when the time since
+        // the date reaches the next whole day or, before the date, passes the
+        // last one.
+        constexpr int64_t DAY_MS = 86400000;
+        const int64_t date_ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(date_point.time_since_epoch()).count();
+        const int64_t changes_at = date_ms + (days < 0 ? days * DAY_MS + 1 : (days + 1) * DAY_MS);
+        holds_until = std::min(holds_until, changes_at - 1);
 
         auto symbol = Clingo::Number(days);
         symbolCallback({&symbol, 1});
@@ -172,11 +185,14 @@ namespace node_clingo
         symbolCallback({&symbol, 1});
     }
 
-    const std::unordered_map<std::string, FunctionHandler>& get_function_handlers()
+    std::unordered_map<std::string, FunctionHandler> get_function_handlers(int64_t& days_since_holds_until)
     {
-        static const std::unordered_map<std::string, FunctionHandler> handlers = {
+        std::unordered_map<std::string, FunctionHandler> handlers = {
             {"concatenate", handle_concatenate},
-            {"daysSince", handle_days_since},
+            {"daysSince",
+             [&days_since_holds_until](auto args, auto symbolCallback) {
+                 handle_days_since(args, symbolCallback, days_since_holds_until);
+             }},
             {"today", handle_today},
             {"wrap", handle_wrap},
             {"resourcePrefix",

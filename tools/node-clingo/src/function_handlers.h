@@ -4,6 +4,7 @@
 #ifndef NODE_CLINGO_FUNCTION_HANDLERS_H
 #define NODE_CLINGO_FUNCTION_HANDLERS_H
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -24,9 +25,13 @@ namespace node_clingo
 
     /**
      * Handler for the @days_since function.
-     * Calculates the number of days between two dates.
+     * Calculates the number of whole days from a date to now, and lowers
+     * `holds_until` to the last epoch millisecond at which that count holds.
      */
-    void handle_days_since(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback);
+    void handle_days_since(
+        Clingo::SymbolSpan arguments,
+        Clingo::SymbolSpanCallback symbolCallback,
+        int64_t& holds_until);
 
     /**
      * Handler for the @today function.
@@ -42,9 +47,11 @@ namespace node_clingo
 
     /**
      * Get the map of function names to their handlers.
-     * @returns A constant reference to the unordered map containing function handlers.
+     * @param days_since_holds_until Lowered by each @daysSince call to the last
+     *        epoch millisecond at which its answer holds.
+     * @returns The unordered map containing function handlers.
      */
-    const std::unordered_map<std::string, FunctionHandler>& get_function_handlers();
+    std::unordered_map<std::string, FunctionHandler> get_function_handlers(int64_t& days_since_holds_until);
 
 } // namespace node_clingo
 
