@@ -108,3 +108,11 @@ updates:
           - "dompurify"
           - "mermaid"
 
+  - package-ecosystem: "github-actions"
+    directory: "/" # Covers .github/workflows
+    schedule:
+      interval: "monthly"
+    groups:
+      github-actions: # Update all actions in one PR
+        patterns:
+          - "*"
