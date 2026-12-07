@@ -352,6 +352,15 @@ describe('MCP HTTP Endpoint', () => {
       );
       return sessionId;
     };
+    const tools = async (sessionId: string): Promise<string[]> =>
+      (
+        await message(
+          await post(
+            { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+            sessionId,
+          ),
+        )
+      ).result.tools.map((tool: { name: string }) => tool.name);
     const call = async (
       sessionId: string,
       name: string,
@@ -390,14 +399,27 @@ describe('MCP HTTP Endpoint', () => {
       }
     });
 
-    test('an editor connects and changes cards', async () => {
+    test('an editor changes cards, and is refused a configuration change', async () => {
       const sessionId = await sessionAs(UserRole.Editor);
+      // Every user is offered the same tools.
+      expect(await tools(sessionId)).toEqual(
+        expect.arrayContaining(['get_card', 'create_card', 'create_card_type']),
+      );
       const label = await call(sessionId, 'create_label', {
         projectPrefix: 'decision',
         cardKey: 'decision_5',
         label: 'by-editor',
       });
       expect(label.isError).toBeFalsy();
+      const cardType = await call(sessionId, 'create_card_type', {
+        projectPrefix: 'decision',
+        name: 'by-editor',
+        workflowName: 'decision/workflows/decision',
+      });
+      expect(cardType.isError).toBe(true);
+      expect(JSON.stringify(cardType.content)).toContain(
+        'Not permitted: configuration.write',
+      );
     });
 
     test('a frozen project is hidden, from an admin too', async () => {
