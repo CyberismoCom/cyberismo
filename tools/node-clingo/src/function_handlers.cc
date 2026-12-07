@@ -86,11 +86,12 @@ namespace node_clingo
 
         // The count truncates towards zero, so it changes when the time since
         // the date reaches the next whole day or, before the date, passes the
-        // last one.
+        // last one. Before the date it changes within the millisecond at
+        // `changes_at`, so that millisecond does not count as holding.
         constexpr int64_t DAY_MS = 86400000;
         const int64_t date_ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(date_point.time_since_epoch()).count();
-        const int64_t changes_at = date_ms + (days < 0 ? days * DAY_MS + 1 : (days + 1) * DAY_MS);
+        const int64_t changes_at = date_ms + (days < 0 ? days : days + 1) * DAY_MS;
         holds_until = std::min(holds_until, changes_at - 1);
 
         auto symbol = Clingo::Number(days);
