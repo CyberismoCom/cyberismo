@@ -11,6 +11,7 @@ import {
   moduleParamSchema,
   moduleVersionsQuerySchema,
   removeHubSchema,
+  renamePrefixSchema,
   updateModuleSchema,
   updateProjectSchema,
 } from './schema.js';
@@ -27,6 +28,20 @@ router.get('/', requireRole(UserRole.Reader), async (c) => {
   return c.json(project);
 });
 
+/**
+ * @swagger
+ * /api/project:
+ *   patch:
+ *     summary: Changes the project settings
+ *     description: Sets the name, description, category or git remote URL in one write. The card key prefix is renamed with PUT /api/project/prefix.
+ *     responses:
+ *       204:
+ *         description: Settings changed. No body; read them with GET /api/project.
+ *       400:
+ *         description: Invalid request body, or a value cannot be used.
+ *       403:
+ *         description: Only an admin can change the settings.
+ */
 router.patch(
   '/',
   requireRole(UserRole.Admin),
@@ -35,12 +50,46 @@ router.patch(
     const ws = c.get('ws');
     const updates = c.req.valid('json');
 
-    const project = await projectService.updateProject(
-      ws,
+    await projectService.updateProject(ws, updates);
+    return c.body(null, 204);
+  },
+);
+
+/**
+ * @swagger
+ * /api/project/prefix:
+ *   put:
+ *     summary: Renames the card key prefix of the project
+ *     description: The prefix is changed in every card key and resource name of the project. The project is served under the new prefix from then on.
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               cardKeyPrefix:
+ *                 type: string
+ *                 description: New card key prefix
+ *     responses:
+ *       200:
+ *         description: The new prefix, as `{ cardKeyPrefix }`.
+ *       400:
+ *         description: Invalid request body, or the prefix cannot be used.
+ *       403:
+ *         description: Only an admin can rename the prefix.
+ */
+router.put(
+  '/prefix',
+  requireRole(UserRole.Admin),
+  zValidator('json', renamePrefixSchema),
+  async (c) => {
+    const { cardKeyPrefix } = c.req.valid('json');
+    await projectService.renamePrefix(
+      c.get('ws'),
       c.get('directory'),
-      updates,
+      cardKeyPrefix,
     );
-    return c.json(project);
+    return c.json({ cardKeyPrefix });
   },
 );
 
