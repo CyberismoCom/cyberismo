@@ -59,6 +59,7 @@ export type { WorkspaceOptions } from './api/workspace.js';
 export {
   PERMIT_ALL,
   PERMIT_READ,
+  allowedActions,
   allows,
   demand,
   requirementOf,

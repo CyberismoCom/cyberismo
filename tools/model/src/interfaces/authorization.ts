@@ -22,8 +22,23 @@
  * finer 'cards.write.transition' added later is taken by whoever may take
  * 'cards.write'.
  */
-export type Action =
-  'project.read' | 'cards.write' | 'configuration.write' | 'projects.create';
+export type Action = ProjectAction | DirectoryAction;
+
+/** The actions taken in one project. */
+export const PROJECT_ACTIONS = [
+  'project.read',
+  'cards.write',
+  'configuration.write',
+] as const;
+
+/** The actions taken on a directory of projects, outside any one project. */
+export const DIRECTORY_ACTIONS = ['projects.create'] as const;
+
+/** An action taken in one project. */
+export type ProjectAction = (typeof PROJECT_ACTIONS)[number];
+
+/** An action taken on a directory of projects. */
+export type DirectoryAction = (typeof DIRECTORY_ACTIONS)[number];
 
 /** What one call of an operation asks the host's policy to allow. */
 export interface ActionRequest {
