@@ -9,6 +9,7 @@ import type {
   CardAttachment,
   CardListContainer,
   CardLocation,
+  CardViewResult,
   MetadataContent,
   QueryResult,
   TemplateCardTree,
@@ -47,7 +48,11 @@ import {
   visibleCardTree,
   type CardTreeOptions,
 } from '../domain/cards/index.js';
-import { performTransition } from '../domain/cards/index.js';
+import {
+  cardView,
+  cardViews,
+  performTransition,
+} from '../domain/cards/index.js';
 import {
   addLabel,
   addLink,
@@ -454,6 +459,36 @@ export class Cards {
   ): Promise<QueryResult<'tree'>[]> {
     const { context = 'localApp', ...tree } = options;
     return visibleCardTree(this.checkout, context, tree);
+  }
+
+  /**
+   * A project card as a view shows it: what the card query gives, its fields
+   * with whether each can be edited now, the transitions it can make, its
+   * place in the tree and attachments, and its content, stored and rendered
+   * for the app (see Render.card), unless `content` is false.
+   * @param options.context 'localApp' by default.
+   * @throws CardNotFoundError if the project does not hold the card.
+   */
+  @read
+  public async view(
+    cardKey: string,
+    options: { content?: boolean } & ContextOption = {},
+  ): Promise<CardViewResult> {
+    const { context = 'localApp', content = true } = options;
+    return cardView(this.checkout, cardKey, { context, content });
+  }
+
+  /**
+   * Views of many cards, as cards.view gives them without content, from one
+   * card query, by key. Keys the project does not hold are left out.
+   * @param options.context 'localApp' by default.
+   */
+  @read
+  public async views(
+    cardKeys: string[],
+    options: ContextOption = {},
+  ): Promise<Record<string, CardViewResult>> {
+    return cardViews(this.checkout, cardKeys, options.context ?? 'localApp');
   }
 
   /** Whether the project, or one of its templates, holds the card. Takes no lock. */

@@ -495,6 +495,9 @@ export class CalculationEngine {
    * @param options The query's inputs (see queryOptions)
    * @returns parsed program output
    * @throws DHValidationError if the options do not fit the query.
+   * @throws LogicInternalError if the query language reports an error, as a
+   *   stored program can make it do: the query is built in, so the project
+   *   is at fault, not the caller.
    */
   public async runQuery<T extends QueryName>(
     queryName: T,
@@ -512,7 +515,7 @@ export class CalculationEngine {
     const result = await this.parseClingoResult(clingoOutput);
 
     if (result.error) {
-      throw new Error(result.error);
+      throw new LogicInternalError(result.error);
     }
     return result.results as QueryResult<T>[];
   }

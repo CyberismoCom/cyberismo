@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { type Workspace } from '@cyberismo/data-handler';
-import type { QueryResult } from '@cyberismo/model';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import {
-  renderCard,
-  transformFields,
-  type RenderedCard,
-} from '../src/lib/render.js';
+  CardNotFoundError,
+  LogicInvalidError,
+  LogicUnavailableError,
+  type Workspace,
+} from '@cyberismo/data-handler';
+import { renderCard, type RenderedCard } from '../src/lib/render.js';
 import { testDataPath } from './test-utils.js';
 import { openTestWorkspace } from './helpers/open-test-workspace.js';
 import {
@@ -85,71 +85,127 @@ describe('renderCard', () => {
     await expect(renderCard(ws, 'invalid_key')).rejects.toThrow();
   });
 
-  test('raw mode skips macro evaluation and transitions', async () => {
-    const card = await renderCard(ws, 'decision_5', { raw: true });
+  test('lists a denied transition only among the denied operations', async () => {
+    const project = await buildProject({
+      cards: [{ title: 'Locked' }],
+      calculations: {
+        guard:
+          'transitionDenied(C, "To Closed", "no closing") :- field(C, "title", "Locked").',
+      },
+    });
+    try {
+      const locked = await openTestWorkspace(project.path);
+      const card = await renderCard(locked, project.keys[0]);
 
-    expect(card.key).toBe('decision_5');
-    expect(card.rawContent).toBeDefined();
-    // Raw mode should return empty transitions (no async work)
-    expect(card.availableTransitions).toEqual([]);
-  });
-});
-
-describe('transformFields', () => {
-  function makeField(
-    overrides: Partial<QueryResult<'card'>['fields'][number]>,
-  ): QueryResult<'card'>['fields'][number] {
-    return {
-      key: 'testField',
-      index: 0,
-      fieldDisplayName: 'Test Field',
-      fieldDescription: '',
-      dataType: 'shortText',
-      value: 'value',
-      isCalculated: false,
-      isOverridable: false,
-      visibility: 'always',
-      enumValues: [],
-      ...overrides,
-    };
-  }
-
-  test('overridable calculated field is editable', () => {
-    const [field] = transformFields(
-      [
-        makeField({
-          isCalculated: true,
-          isOverridable: true,
-          calculatedValue: 'auto-value',
-        }),
-      ],
-      [],
-    );
-    expect(field.isEditable).toBe(true);
-    expect(field.isOverridable).toBe(true);
-    expect(field.calculatedValue).toBe('auto-value');
+      const names = card.availableTransitions.map(({ name }) => name);
+      expect(names).toContain('To In Progress');
+      expect(names).not.toContain('To Closed');
+      expect(card.deniedOperations.transitions).toEqual(['To Closed']);
+    } finally {
+      await project.cleanup();
+    }
   });
 
-  test('non-overridable calculated field is not editable', () => {
-    const [field] = transformFields(
-      [makeField({ isCalculated: true, isOverridable: false })],
-      [],
-    );
-    expect(field.isEditable).toBe(false);
+  test('gives the card without query data when the logic programs have no answer', async () => {
+    const project = await buildProject({
+      cards: [{ title: 'Broken', content: 'Hello' }],
+      calculations: { broken: ':- field(C, "title", "Broken").' },
+    });
+    try {
+      const broken = await openTestWorkspace(project.path);
+      const card = await renderCard(broken, project.keys[0]);
+
+      expect(card).toMatchObject({
+        key: project.keys[0],
+        title: 'Broken',
+        cardType: 'test/cardTypes/page',
+        workflowState: 'Open',
+        rawContent: 'Hello',
+        availableTransitions: [],
+        fields: [],
+        deniedOperations: { transitions: [], editFields: [] },
+      });
+      expect(card.parsedContent).toContain('Hello');
+      await expect(renderCard(broken, 'test_missing')).rejects.toBeInstanceOf(
+        CardNotFoundError,
+      );
+    } finally {
+      await project.cleanup();
+    }
   });
 
-  test('overridable calculated field denied by policy is not editable', () => {
-    const [field] = transformFields(
-      [
-        makeField({
-          key: 'testField',
-          isCalculated: true,
-          isOverridable: true,
-        }),
-      ],
-      [{ fieldName: 'testField', errorMessage: 'denied' }],
-    );
-    expect(field.isEditable).toBe(false);
+  test('gives the card without query data on an error the query language reports', async () => {
+    const project = await buildProject({
+      cards: [{ title: 'Ordered', content: 'Hello' }],
+      calculations: { order: 'orderBy("title").' },
+    });
+    try {
+      const ordered = await openTestWorkspace(project.path);
+      const card = await renderCard(ordered, project.keys[0]);
+
+      expect(card).toMatchObject({
+        key: project.keys[0],
+        title: 'Ordered',
+        rawContent: 'Hello',
+        fields: [],
+      });
+      expect(card.parsedContent).toContain('Hello');
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  test('reads the card and renders it from one snapshot when falling back', async () => {
+    const project = await buildProject({
+      cards: [{ title: 'Edited', content: 'Old' }],
+    });
+    try {
+      const edited = await openTestWorkspace(project.path);
+      const [key] = project.keys;
+      vi.spyOn(edited.cards, 'view').mockRejectedValueOnce(
+        new LogicInvalidError('broken'),
+      );
+      // A write starts once the details are read; it is started here, out
+      // of the read's lock context.
+      let detailsRead!: () => void;
+      const read = new Promise<void>((resolve) => (detailsRead = resolve));
+      const details = edited.cards.details.bind(edited.cards);
+      vi.spyOn(edited.cards, 'details').mockImplementationOnce(
+        async (...args) => {
+          const card = await details(...args);
+          detailsRead();
+          return card;
+        },
+      );
+
+      const rendering = renderCard(edited, key);
+      await read;
+      const write = edited.cards.edit(key, 'New');
+      const card = await rendering;
+      await write;
+
+      expect(card.rawContent).toBe('Old');
+      expect(card.parsedContent).toContain('Old');
+      expect(card.parsedContent).not.toContain('New');
+      expect((await edited.cards.details(key)).content).toBe('New');
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  test.each([
+    ['the logic backend is unavailable', new LogicUnavailableError('closed')],
+    ['the error is not a card query failure', new Error('disk failure')],
+  ])('fails when %s, instead of falling back', async (_, failure) => {
+    const view = vi.spyOn(ws.cards, 'view').mockRejectedValueOnce(failure);
+    const details = vi.spyOn(ws.cards, 'details');
+    try {
+      await expect(renderCard(ws, 'decision_5')).rejects.toBe(failure);
+      expect(details).not.toHaveBeenCalled();
+    } finally {
+      view.mockRestore();
+      details.mockRestore();
+    }
   });
 });
 

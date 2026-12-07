@@ -70,8 +70,11 @@ test.each([
       fields: [],
       policyChecks: { successes: [], failures: [] },
       deniedOperations: { move: [], delete: [] },
+      transitions: expect.any(Array),
+      parent: expect.any(String),
+      children: expect.any(Array),
     },
-    ['rawContent', 'adocContent'],
+    ['rawContent', 'renderedContent', 'adocContent'],
   ],
   [
     '/content',
