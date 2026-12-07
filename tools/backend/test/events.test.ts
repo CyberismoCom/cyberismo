@@ -14,6 +14,7 @@ import {
 import type { MockInstance } from 'vitest';
 import {
   PERMIT_ALL,
+  PERMIT_READ,
   ProjectNotFoundError,
   type ProjectDirectory,
   type Workspace,
@@ -29,6 +30,8 @@ import { ProjectEvents } from '../src/routes/events/project-events.js';
 import type { Delivery } from '../src/routes/events/project-events.js';
 import { EventsByProject } from '../src/routes/events/events-by-project.js';
 import { UserRole } from '../src/types.js';
+import { defaultPolicy, type AccessPolicy } from '../src/auth/policy.js';
+import { setPolicy } from '../src/overlay.js';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
 import {
   openTestWorkspace,
@@ -272,6 +275,104 @@ describe('project event stream over HTTP', () => {
     });
   });
 
+  test('a freeze takes identities, presence and editing from an open stream', async () => {
+    const { reader: aliceStream, ready: aliceReady } = await connect('alice');
+    const { reader: bobStream, ready: bobReady } = await connect('bob');
+    setPolicy({ readOnly: false, projects: { decision: { readOnly: true } } });
+    try {
+      expect(
+        (
+          await presence(
+            bobReady.connectionId,
+            'decision_6',
+            1,
+            'bob',
+            'editing',
+          )
+        ).status,
+      ).toBe(204);
+      expect(
+        (await presence(aliceReady.connectionId, 'decision_6', 1, 'alice'))
+          .status,
+      ).toBe(204);
+      // An administrator still sees Bob, but not as editing.
+      expect(await nextEvent(aliceStream, 'presence.updated')).toEqual({
+        cardKey: 'decision_6',
+        users: [
+          { userId: 'mock-user-alice', userName: 'Alice', mode: 'viewing' },
+          { userId: 'mock-user-bob', userName: 'Bob', mode: 'viewing' },
+        ],
+      });
+
+      const written = { content: 'Written while frozen' };
+      expect(
+        (await writeCard('decision_6', 'content', written, 'alice')).status,
+      ).toBe(204);
+      // Bob is told of the write, without who made it, and of no presence.
+      const names: string[] = [];
+      const decoder = new TextDecoder();
+      let text = '';
+      while (!names.includes('card.updated')) {
+        const { value, done } = await bobStream.read();
+        if (done) throw new Error('Stream closed');
+        text += decoder.decode(value, { stream: true });
+        const blocks = text.split('\n\n');
+        text = blocks.pop()!;
+        for (const block of blocks) {
+          const name = block.match(/^event: (.+)$/m)![1];
+          names.push(name);
+          if (name === 'card.updated') {
+            expect(block).toMatch(/^data: \{"cardKey":"decision_6"\}$/m);
+          }
+        }
+      }
+      expect(names).toEqual(['card.updated']);
+    } finally {
+      setPolicy({ readOnly: false, projects: {} });
+    }
+  });
+
+  test.each([
+    [
+      'its next event',
+      async (own: Workspace) =>
+        void (await own.cards.edit('decision_6', 'Not delivered')),
+    ],
+    ['its heartbeat', async () => void vi.advanceTimersByTime(30_000)],
+  ])(
+    'a stream whose user may no longer read the project ends at %s',
+    async (_, next) => {
+      vi.useFakeTimers({ toFake: ['setInterval'] });
+      // Its own project, so that its events stay out of the shared app's.
+      const ownPath = await createTempTestData('decision-records');
+      const own = await openTestWorkspace(ownPath);
+      let revoked = false;
+      const policy: AccessPolicy = {
+        project: (user, prefix) => {
+          const permits = defaultPolicy.project(user, prefix);
+          return (request) => !revoked && permits(request);
+        },
+        directory: defaultPolicy.directory,
+      };
+      const revocable = createApp(
+        new MockAuthProvider({ roster: true }),
+        directoryOf(own),
+        undefined,
+        undefined,
+        undefined,
+        policy,
+      );
+      try {
+        const { reader } = await connect('bob', revocable);
+        revoked = true;
+        await next(own);
+        expect(await drainEventNames(reader)).toEqual([]);
+      } finally {
+        await cleanupTempTestData(ownPath);
+      }
+    },
+  );
+
   test('static generation skips the event stream', async () => {
     const response = await app.request(
       `${base}/events`,
@@ -350,16 +451,8 @@ describe('project event stream over HTTP', () => {
   });
 });
 
-const fullCapabilities = {
-  canSeeIdentity: true,
-  canDeclareEditing: true,
-  canSeePresence: true,
-};
-const readerCapabilities = {
-  canSeeIdentity: false,
-  canDeclareEditing: false,
-  canSeePresence: false,
-};
+const editorPermits = PERMIT_ALL;
+const readerPermits = PERMIT_READ;
 
 describe('presence bookkeeping', () => {
   function setup() {
@@ -367,7 +460,7 @@ describe('presence bookkeeping', () => {
     const messages: SSEMessage[] = [];
     const user = { id: 'same-user', name: 'Alice' };
     const connect = () =>
-      events.connect(user, fullCapabilities, testDelivery(messages));
+      events.connect(user, editorPermits, testDelivery(messages));
     const latest = (event: string) =>
       JSON.parse(
         String(
@@ -408,10 +501,10 @@ describe('presence bookkeeping', () => {
   test.each([
     [
       'an editor',
-      fullCapabilities,
+      editorPermits,
       { cardKey: 'decision_6', userId: 'admin', userName: 'Admin' },
     ],
-    ['a reader', readerCapabilities, { cardKey: 'decision_6' }],
+    ['a reader', readerPermits, { cardKey: 'decision_6' }],
   ])(
     "%s on one card hears another card's updates but not its presence",
     (_, capabilities, expected) => {
@@ -428,7 +521,7 @@ describe('presence bookkeeping', () => {
         );
         const six = events.connect(
           admin,
-          fullCapabilities,
+          editorPermits,
           testDelivery(onDecision6),
         );
         events.update(five, admin.id, 1, 'decision_5', 'viewing');
@@ -462,12 +555,12 @@ describe('presence bookkeeping', () => {
     try {
       const editorConn = events.connect(
         editor,
-        fullCapabilities,
+        editorPermits,
         testDelivery(editorMessages),
       );
       const readerConn = events.connect(
         reader,
-        readerCapabilities,
+        readerPermits,
         testDelivery(readerMessages),
       );
       events.update(editorConn, editor.id, 1, 'decision_5', 'viewing');
@@ -605,12 +698,8 @@ describe('presence bookkeeping', () => {
         String(aMessages.filter((m) => m.event === event).at(-1)!.data),
       );
     try {
-      const aConn = events.connect(
-        a,
-        fullCapabilities,
-        testDelivery(aMessages),
-      );
-      const bConn = events.connect(b, fullCapabilities, testDelivery());
+      const aConn = events.connect(a, editorPermits, testDelivery(aMessages));
+      const bConn = events.connect(b, editorPermits, testDelivery());
       events.update(aConn, a.id, 1, 'decision_5', 'viewing');
       events.update(bConn, b.id, 1, 'decision_5', 'viewing');
 
@@ -675,7 +764,7 @@ describe('change events', () => {
     const editor = { id: 'editor', name: 'Editor' };
     const connectionId = events.connect(
       editor,
-      fullCapabilities,
+      editorPermits,
       testDelivery(messages),
     );
     events.update(connectionId, editor.id, 1, 'decision_5', 'viewing');
@@ -760,7 +849,7 @@ describe('stream rotation', () => {
     const rotating = { id: 'rotating', name: 'Rotating' };
     const observerConn = events.connect(
       observer,
-      fullCapabilities,
+      editorPermits,
       testDelivery(observed),
     );
     return { events, observed, observer, rotating, observerConn };
@@ -769,11 +858,7 @@ describe('stream rotation', () => {
   test('a retiring connection keeps its presence: the observer sees no update, and the reconnecting connection is told the current list', () => {
     const { events, observed, observer, rotating, observerConn } = setup();
     try {
-      const oldConn = events.connect(
-        rotating,
-        fullCapabilities,
-        testDelivery(),
-      );
+      const oldConn = events.connect(rotating, editorPermits, testDelivery());
       events.update(observerConn, observer.id, 1, 'decision_5', 'viewing');
       events.update(oldConn, rotating.id, 1, 'decision_5', 'viewing');
       observed.length = 0;
@@ -782,7 +867,7 @@ describe('stream rotation', () => {
       const newMessages: SSEMessage[] = [];
       const newConn = events.connect(
         rotating,
-        fullCapabilities,
+        editorPermits,
         testDelivery(newMessages),
       );
       events.update(newConn, rotating.id, 1, 'decision_5', 'viewing');
@@ -805,22 +890,14 @@ describe('stream rotation', () => {
     vi.useFakeTimers();
     const { events, observed, observer, rotating, observerConn } = setup();
     try {
-      const oldConn = events.connect(
-        rotating,
-        fullCapabilities,
-        testDelivery(),
-      );
+      const oldConn = events.connect(rotating, editorPermits, testDelivery());
       events.update(observerConn, observer.id, 1, 'decision_5', 'viewing');
       events.update(oldConn, rotating.id, 1, 'decision_5', 'editing');
 
       // Rotation: the old connection retires, the replacement comes back and
       // the user is no longer editing.
       events.retire(oldConn);
-      const newConn = events.connect(
-        rotating,
-        fullCapabilities,
-        testDelivery(),
-      );
+      const newConn = events.connect(rotating, editorPermits, testDelivery());
       events.update(newConn, rotating.id, 1, 'decision_5', 'viewing');
       observed.length = 0;
 
@@ -851,25 +928,17 @@ describe('stream rotation', () => {
     try {
       // rotating's connection is created first, so it alone determines
       // where 'rotating' lands in the unsorted dedup order below.
-      const oldConn = events.connect(
-        rotating,
-        fullCapabilities,
-        testDelivery(),
-      );
+      const oldConn = events.connect(rotating, editorPermits, testDelivery());
       const observerConn = events.connect(
         observer,
-        fullCapabilities,
+        editorPermits,
         testDelivery(observed),
       );
       events.update(oldConn, rotating.id, 1, 'decision_5', 'viewing');
       events.update(observerConn, observer.id, 1, 'decision_5', 'viewing');
 
       events.retire(oldConn);
-      const newConn = events.connect(
-        rotating,
-        fullCapabilities,
-        testDelivery(),
-      );
+      const newConn = events.connect(rotating, editorPermits, testDelivery());
       events.update(newConn, rotating.id, 1, 'decision_5', 'viewing');
       observed.length = 0;
 
@@ -893,17 +962,9 @@ describe('stream rotation', () => {
     const other = { id: 'other', name: 'Other' };
     const messages: SSEMessage[] = [];
     try {
-      const cConn = events.connect(c, fullCapabilities, testDelivery(messages));
-      const otherOnFive = events.connect(
-        other,
-        fullCapabilities,
-        testDelivery(),
-      );
-      const otherOnSix = events.connect(
-        other,
-        fullCapabilities,
-        testDelivery(),
-      );
+      const cConn = events.connect(c, editorPermits, testDelivery(messages));
+      const otherOnFive = events.connect(other, editorPermits, testDelivery());
+      const otherOnSix = events.connect(other, editorPermits, testDelivery());
       events.update(otherOnFive, other.id, 1, 'decision_5', 'viewing');
       events.update(otherOnSix, other.id, 1, 'decision_6', 'viewing');
       events.update(cConn, c.id, 1, 'decision_5', 'viewing');

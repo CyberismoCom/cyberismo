@@ -4,9 +4,8 @@
 import { Hono } from 'hono';
 import { disableSSG } from 'hono/ssg';
 import { streamSSE, type SSEMessage } from 'hono/streaming';
-import { isAtLeastRole, requireRole } from '../../middleware/auth.js';
+import { allows, demand } from '@cyberismo/data-handler';
 import { zValidator } from '../../middleware/zvalidator.js';
-import { UserRole } from '../../types.js';
 import { computeLifetimeMs } from './lifetime.js';
 import { presenceSchema } from './schema.js';
 
@@ -14,14 +13,12 @@ const HEARTBEAT_INTERVAL_MS = 30_000;
 
 const router = new Hono();
 
-router.get('/', disableSSG(), requireRole(UserRole.Reader), (c) => {
+router.get('/', disableSSG(), (c) => {
+  // The stream reads the project through no operation of data-handler's.
+  const permits = c.get('permits');
+  demand(permits, { action: 'project.read' });
   const events = c.get('events');
   const user = c.get('user');
-  const capabilities = {
-    canSeeIdentity: isAtLeastRole(user.role, UserRole.Editor),
-    canDeclareEditing: isAtLeastRole(user.role, UserRole.Editor),
-    canSeePresence: isAtLeastRole(user.role, UserRole.Editor),
-  };
   return streamSSE(c, async (stream) => {
     if (stream.aborted) return;
     let finish: () => void = () => {};
@@ -48,16 +45,18 @@ router.get('/', disableSSG(), requireRole(UserRole.Reader), (c) => {
     };
     // Hono swallows stream write errors; `onAbort` is the only teardown signal.
     stream.onAbort(stop);
-    const connectionId = events.connect(user, capabilities, {
+    // The events ask the permits at each delivery, and end the stream once
+    // they no longer let the user read the project.
+    const connectionId = events.connect(user, permits, {
       send: (message) => void stream.writeSSE(message),
       close: stop,
       terminate,
     });
     release = () => events.disconnect(connectionId);
-    const heartbeat = setInterval(
-      () => void stream.writeSSE({ event: 'hb', data: '' }),
-      HEARTBEAT_INTERVAL_MS,
-    );
+    const heartbeat = setInterval(() => {
+      if (!allows(permits, { action: 'project.read' })) return stop();
+      void stream.writeSSE({ event: 'hb', data: '' });
+    }, HEARTBEAT_INTERVAL_MS);
     const rotate = setTimeout(
       () => {
         events.retire(connectionId);
@@ -75,28 +74,25 @@ router.get('/', disableSSG(), requireRole(UserRole.Reader), (c) => {
   });
 });
 
-router.put(
-  '/presence',
-  requireRole(UserRole.Reader),
-  zValidator('json', presenceSchema),
-  (c) => {
-    const { connectionId, sequence, cardKey, mode } = c.req.valid('json');
-    if (cardKey && !c.get('ws').cards.has(cardKey)) {
-      return c.json({ error: 'Card not found' }, 404);
-    }
-    const events = c.get('events');
-    const known = events.update(
-      connectionId,
-      c.get('user').id,
-      sequence,
-      cardKey,
-      mode,
-    );
-    if (!known) {
-      return c.json({ error: 'Presence connection not found' }, 404);
-    }
-    return c.body(null, 204);
-  },
-);
+router.put('/presence', zValidator('json', presenceSchema), (c) => {
+  const { connectionId, sequence, cardKey, mode } = c.req.valid('json');
+  // Presence reads the project through no operation of data-handler's.
+  demand(c.get('permits'), { action: 'project.read' });
+  if (cardKey && !c.get('ws').cards.has(cardKey)) {
+    return c.json({ error: 'Card not found' }, 404);
+  }
+  const events = c.get('events');
+  const known = events.update(
+    connectionId,
+    c.get('user').id,
+    sequence,
+    cardKey,
+    mode,
+  );
+  if (!known) {
+    return c.json({ error: 'Presence connection not found' }, 404);
+  }
+  return c.body(null, 204);
+});
 
 export default router;

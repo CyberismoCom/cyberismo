@@ -18,15 +18,7 @@ export interface TreeOptions {
   includeHidden?: boolean;
 }
 
-/**
- * User roles - checked directly in middleware
- * Role hierarchy: Admin > Editor > Reader
- * - Admin: All operations including configuration
- * - Editor: Can create, edit, and manage content but not config
- * - Reader: Can only view content
- * Orthogonal role (outside hierarchy):
- * - Connector: Service accounts that can only create/update calculations
- */
+/** User roles; what each may do is ROLE_GRANTS in auth/policy.ts. */
 export enum UserRole {
   Admin = 'admin',
   Editor = 'editor',

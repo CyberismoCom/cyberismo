@@ -8,8 +8,6 @@ import {
   fieldVisibilityBodySchema,
 } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
-import { UserRole } from '../../types.js';
-import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
@@ -27,7 +25,7 @@ const router = new Hono();
  *       500:
  *         description: project_path not set or other internal error
  */
-router.get('/', requireRole(UserRole.Reader), async (c) => {
+router.get('/', async (c) => {
   const ws = c.get('ws');
 
   const cardTypes = await ws.resources.contents('cardTypes');
@@ -62,20 +60,15 @@ router.get('/', requireRole(UserRole.Reader), async (c) => {
  *       500:
  *         description: Server error
  */
-router.post(
-  '/',
-  requireRole(UserRole.Admin),
-  zValidator('json', createCardTypeSchema),
-  async (c) => {
-    const ws = c.get('ws');
-    const { identifier, workflowName } = c.req.valid('json');
+router.post('/', zValidator('json', createCardTypeSchema), async (c) => {
+  const ws = c.get('ws');
+  const { identifier, workflowName } = c.req.valid('json');
 
-    await ws.resources.create(identifier, 'cardTypes', {
-      workflow: workflowName,
-    });
-    return c.json({ message: 'Card type created successfully' });
-  },
-);
+  await ws.resources.create(identifier, 'cardTypes', {
+    workflow: workflowName,
+  });
+  return c.json({ message: 'Card type created successfully' });
+});
 
 /**
  * @swagger
@@ -122,7 +115,6 @@ router.post(
  */
 router.patch(
   '/:cardTypeName/field-visibility',
-  requireRole(UserRole.Admin),
   zValidator('param', cardTypeNameParamSchema),
   zValidator('json', fieldVisibilityBodySchema),
   async (c) => {

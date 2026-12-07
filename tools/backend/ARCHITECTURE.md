@@ -10,8 +10,8 @@ It holds no project rules; the data-handler owns them.
 | Folder        | What it is                                                                                                                                                 |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `routes/<x>/` | One route module per URL area: `index.ts` Hono router whose handlers call the Workspace, `schema.ts` zod contract, optional `mapping.ts`.                  |
-| `middleware/` | Auth and roles, project/workspace attach (`commandManager.ts`), tree, validation.                                                                          |
-| `auth/`       | Providers behind the `AuthProvider` interface (`keycloak.ts`, `mock.ts`).                                                                                  |
+| `middleware/` | Authentication, project/workspace attach with the user's permits (`commandManager.ts`), tree, validation.                                                  |
+| `auth/`       | Providers behind the `AuthProvider` interface (`keycloak.ts`, `mock.ts`), and the authorization `AccessPolicy` (`policy.ts`).                              |
 | `common/`     | Shared request schemas and HTTP error mapping.                                                                                                             |
 | root files    | `app.ts` wires routers; `main.ts`/`index.ts` start and export; `export.ts` static site and its card list and caches; `overlay.ts`; `types.ts`; `utils.ts`. |
 
@@ -27,9 +27,54 @@ It holds no project rules; the data-handler owns them.
 - Backend for the app: a route returns what a screen reads, already combined. A handler parses its input, calls the Workspace and shapes the result. It may combine several data-handler results (pick fields, rename, nest, default empty values) but decides nothing. A fact about the project comes from the data-handler even when only one screen uses it, and a fact that takes several reads to decide is one data-handler read.
 - `mapping.ts` holds a route module's response shaping, kept out of the router: data-handler results combined into the JSON the app reads or the static site publishes. No rules; it does not import `hono`.
 - No `service.ts` layer: a call that only forwards to the Workspace belongs in the handler.
-- Every route declares a minimum role; an identifier from a request is resolved against the project before use.
+- No route checks a role: data-handler checks what every operation needs (see Authorization). An identifier from a request is resolved against the project before use.
 - Errors map to status codes in one place (`common/errors.ts`); client-facing errors stay generic.
-- Adapter tests check mapping (status, shape, role) and do not re-test Workspace behaviour.
+- Adapter tests check mapping (status, shape, permits) and do not re-test Workspace behaviour.
+
+## Authorization
+
+The backend authenticates; data-handler authorizes (its `ARCHITECTURE.md`,
+Authorization).
+
+- `createAuthMiddleware` answers 401 without a user, and puts the user on
+  the context as authenticated.
+- `auth/policy.ts` is the host's `AccessPolicy`: the `Permits` a user has in a
+  project (`project(user, prefix)`) and outside any one project
+  (`directory(user)`). `attachProjectDirectory` opens the user's workspace
+  with `policy.project(...)`; the projects router hands
+  `policy.directory(...)` to `create` and `clone`. `createApp` takes the
+  policy, `defaultPolicy` unless given.
+- `defaultPolicy`: a reader may take `project.read`, an editor also
+  `cards.write` and `projects.create`, and an admin every action. A
+  connector gets nothing from the policy: only on the two routes that
+  create and change calculations (`auth/connector.ts`) may it take
+  `configuration.write`. A project the
+  overlay freezes (`overlay.ts`), or every project when the instance is
+  frozen, lets anyone but an admin only read; it is read at each check.
+- A route that reads an upload into memory (card attachments) refuses,
+  before reading the body, a caller who may take none of the actions the
+  operation could need, so a refusal does not hold the upload first;
+  data-handler still checks the card's own action.
+- A refusal is data-handler's `ActionDeniedError`, which
+  `common/errors.ts` answers as 403 with code `permission-denied` and the
+  action in `details`.
+- The few endpoints that run no data-handler operation decide for
+  themselves: `/api/config`, the OAuth metadata and the frontend are
+  public; `/api/auth/*`, `/api/public-key` and the test reset (test builds
+  only) need only a user; the projects list lists only the projects the
+  policy lets the user read; the event stream and presence `demand`
+  `project.read` of the user's permits in the project (the context's
+  `permits`), and show identities and presence to those who may take
+  `cards.write`. An open stream keeps those permits and asks them again
+  at each message, so a freeze takes identities, presence and editing
+  away at once, and losing `project.read` ends the stream; `/mcp` takes a user whose `policy.directory(...)` covers
+  `cards.write` (editors and admins by `defaultPolicy`, only admins while
+  the instance is frozen), hides frozen projects (`writableProjects` in
+  `overlay.ts`) and opens the projects with every action allowed.
+- The static export publishes what readers see: routes that prepare a
+  change to the configuration or reach the network (hubs, importable
+  modules, module versions and update plans) are left out of it with
+  `disableSSG()`.
 
 ## Testing
 
@@ -39,8 +84,8 @@ It holds no project rules; the data-handler owns them.
   body that breaks the contract gets 400 from zod.
 - Data-handler errors map to status codes in `test/errors.test.ts`, once,
   not per route.
-- A role test belongs to a route only when it checks the route's own
-  `requireRole`.
+- What each operation needs is tested in data-handler. A route tests
+  authorization only where it decides for itself (see Authorization).
 
 ## Known debt
 

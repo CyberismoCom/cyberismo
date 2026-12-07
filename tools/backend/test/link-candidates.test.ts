@@ -43,6 +43,6 @@ test('POST /linkCandidates responds with candidates', async () => {
   expect(candidates.length).toBeGreaterThan(0);
 });
 
-test('POST /linkCandidates is closed to readers', async () => {
-  expect((await post(cardQuery, 'reader')).status).toBe(403);
+test('POST /linkCandidates is open to readers', async () => {
+  expect((await post(cardQuery, 'reader')).status).toBe(200);
 });

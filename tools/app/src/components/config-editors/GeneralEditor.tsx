@@ -234,7 +234,8 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
 
         <ModulesSection disabled={isDisabled} />
 
-        <HubsSection disabled={isDisabled} />
+        {/* Hubs are looked up to change the modules, which only an admin does. */}
+        {isAdmin && <HubsSection disabled={isDisabled} />}
       </Stack>
     </BaseEditor>
   );

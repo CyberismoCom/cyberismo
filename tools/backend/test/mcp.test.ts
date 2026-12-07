@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/app.js';
+import { setPolicy } from '../src/overlay.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { UserRole, type UserInfo } from '../src/types.js';
-import type { AuthProvider } from '../src/auth/types.js';
+import { cleanupTempTestData, createTempTestData } from './test-utils.js';
 import { buildProject } from '../../data-handler/test/helpers/project-builder.js';
 import {
   openTestWorkspace,
@@ -286,30 +287,51 @@ describe('MCP HTTP Endpoint', () => {
     expect(response.status).toBeGreaterThanOrEqual(400);
   });
 
-  test('POST /mcp returns 403 for Reader role', async () => {
-    const readerProvider: AuthProvider = {
-      authenticate: async () => ({
-        id: 'reader-user',
-        email: 'reader@test.com',
-        name: 'Reader User',
-        role: UserRole.Reader,
-      }),
-    };
+  describe('what a user may do follows their permits', () => {
+    let role: UserRole;
+    let roleApp: ReturnType<typeof createApp>;
+    let projectPath: string;
 
-    const ws = await openTestWorkspace(
-      path.resolve(
-        dirname,
-        '../../data-handler/test/test-data/valid/decision-records',
-      ),
-    );
-    const readerApp = createApp(readerProvider, directoryOf(ws));
+    beforeAll(async () => {
+      projectPath = await createTempTestData('decision-records');
+      const ws = await openTestWorkspace(projectPath);
+      roleApp = createApp(
+        {
+          authenticate: async () => ({
+            id: `${role}-user`,
+            email: `${role}@example.com`,
+            name: `${role} user`,
+            role,
+          }),
+        },
+        directoryOf(ws),
+      );
+    });
 
-    const response = await readerApp.request('/mcp', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+    afterAll(async () => {
+      await cleanupTempTestData(projectPath);
+    });
+
+    const post = (body: object, sessionId?: string) =>
+      roleApp.request('/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          ...(sessionId && { 'mcp-session-id': sessionId }),
+        },
+        body: JSON.stringify(body),
+      });
+    const message = async (response: Response) =>
+      JSON.parse(
+        (await response.text())
+          .split('\n')
+          .find((line) => line.startsWith('data: '))!
+          .slice('data: '.length),
+      );
+    const initialize = (asRole: UserRole) => {
+      role = asRole;
+      return post({
         jsonrpc: '2.0',
         id: 1,
         method: 'initialize',
@@ -318,11 +340,82 @@ describe('MCP HTTP Endpoint', () => {
           capabilities: {},
           clientInfo: { name: 'test-client', version: '1.0.0' },
         },
-      }),
+      });
+    };
+    const sessionAs = async (asRole: UserRole) => {
+      const init = await initialize(asRole);
+      expect(init.status).toBe(200);
+      const sessionId = init.headers.get('mcp-session-id')!;
+      await post(
+        { jsonrpc: '2.0', method: 'notifications/initialized' },
+        sessionId,
+      );
+      return sessionId;
+    };
+    const call = async (
+      sessionId: string,
+      name: string,
+      args: Record<string, unknown>,
+    ) =>
+      (
+        await message(
+          await post(
+            {
+              jsonrpc: '2.0',
+              id: 3,
+              method: 'tools/call',
+              params: { name, arguments: args },
+            },
+            sessionId,
+          ),
+        )
+      ).result;
+
+    test.each([UserRole.Reader, UserRole.Connector])(
+      'refuses a %s, who may not change cards',
+      async (asRole) => {
+        const response = await initialize(asRole);
+        expect(response.status).toBe(403);
+        expect((await response.json()).code).toBe('permission-denied');
+      },
+    );
+
+    test('only an admin connects while the instance is frozen', async () => {
+      setPolicy({ readOnly: true, projects: {} });
+      try {
+        expect((await initialize(UserRole.Editor)).status).toBe(403);
+        expect((await initialize(UserRole.Admin)).status).toBe(200);
+      } finally {
+        setPolicy({ readOnly: false, projects: {} });
+      }
     });
 
-    expect(response.status).toBe(403);
-    const result = await response.json();
-    expect(result.error).toBe('Forbidden');
+    test('an editor connects and changes cards', async () => {
+      const sessionId = await sessionAs(UserRole.Editor);
+      const label = await call(sessionId, 'create_label', {
+        projectPrefix: 'decision',
+        cardKey: 'decision_5',
+        label: 'by-editor',
+      });
+      expect(label.isError).toBeFalsy();
+    });
+
+    test('a frozen project is hidden, from an admin too', async () => {
+      setPolicy({
+        readOnly: false,
+        projects: { decision: { readOnly: true } },
+      });
+      try {
+        const sessionId = await sessionAs(UserRole.Admin);
+        const read = await call(sessionId, 'get_card', {
+          projectPrefix: 'decision',
+          cardKey: 'decision_5',
+        });
+        expect(read.isError).toBe(true);
+        expect(JSON.stringify(read.content)).toContain('No projects available');
+      } finally {
+        setPolicy({ readOnly: false, projects: {} });
+      }
+    });
   });
 });

@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SSEMessage } from 'hono/streaming';
 import type { ActorRef, ChangeEvent } from '@cyberismo/model';
+import { allows, type Permits } from '@cyberismo/data-handler';
 
 const LEASE_MS = 90_000;
 const EXPIRY_INTERVAL_MS = 30_000;
@@ -13,12 +14,6 @@ export interface PresenceEntry {
   userId: string;
   userName: string;
   mode: 'viewing' | 'editing';
-}
-
-export interface Capabilities {
-  canSeeIdentity: boolean;
-  canDeclareEditing: boolean;
-  canSeePresence: boolean;
 }
 
 /** The socket one connection's client is written to. A retired connection
@@ -32,7 +27,11 @@ export interface Delivery {
 
 interface Connection {
   user: { id: string; name: string };
-  capabilities: Capabilities;
+  /**
+   * What the user may do in the project, asked each time it matters, so a
+   * freeze or a withdrawn grant reaches a connection that is already open.
+   */
+  permits: Permits;
   delivery: Delivery;
   cardKey: string | null;
   mode: PresenceEntry['mode'];
@@ -64,13 +63,13 @@ export class ProjectEvents {
 
   connect(
     user: Connection['user'],
-    capabilities: Capabilities,
+    permits: Permits,
     delivery: Delivery,
   ): string {
     const connectionId = randomUUID();
     this.connections.set(connectionId, {
       user,
-      capabilities,
+      permits,
       delivery,
       cardKey: null,
       mode: 'viewing',
@@ -102,7 +101,7 @@ export class ProjectEvents {
     // Monotonic per connection, so a delayed request cannot undo a newer one.
     if (sequence <= connection.sequence) return true;
     // Coerced rather than rejected: a fake editing warning deters others from editing.
-    if (!connection.capabilities.canDeclareEditing) mode = 'viewing';
+    if (!collaborates(connection)) mode = 'viewing';
     if (connection.cardKey === cardKey && connection.mode === mode) {
       connection.sequence = sequence;
       connection.expiresAt = Date.now() + LEASE_MS;
@@ -177,9 +176,7 @@ export class ProjectEvents {
       for (const [connectionId, connection] of [...this.connections]) {
         this.deliver(
           connectionId,
-          connection.capabilities.canSeeIdentity
-            ? withIdentity
-            : withoutIdentity,
+          collaborates(connection) ? withIdentity : withoutIdentity,
         );
       }
     }
@@ -197,8 +194,11 @@ export class ProjectEvents {
 
   private users(cardKey: string): PresenceEntry[] {
     const users = new Map<string, PresenceEntry>();
-    for (const { user, cardKey: key, mode } of this.connections.values()) {
+    for (const connection of this.connections.values()) {
+      const { user, cardKey: key } = connection;
       if (key !== cardKey) continue;
+      // An editing declaration lapses with the right to change cards.
+      const mode = collaborates(connection) ? connection.mode : 'viewing';
       if (!users.has(user.id) || mode === 'editing') {
         users.set(user.id, { userId: user.id, userName: user.name, mode });
       }
@@ -213,10 +213,11 @@ export class ProjectEvents {
     const serialized = JSON.stringify(users);
     const message = this.encode('presence.updated', { cardKey, users });
     for (const [connectionId, connection] of this.onCard(cardKey)) {
-      // Presence exists to keep editors from colliding, so a reader has no use
-      // for it and is not told who else is here. Readers still declare their
-      // own presence, which is why users() keeps them: editors see readers.
-      if (!connection.capabilities.canSeePresence) continue;
+      // Presence exists to keep those who change cards from colliding, so a
+      // user who may not change them has no use for it and is not told who
+      // else is here. Such users still declare their own presence, which is
+      // why users() keeps them: those who change cards see them.
+      if (!collaborates(connection)) continue;
       if (connection.lastSent === serialized) continue;
       this.deliver(connectionId, message);
       connection.lastSent = serialized;
@@ -237,6 +238,10 @@ export class ProjectEvents {
     // onCard() still yields a retired connection: it keeps its cardKey so the
     // occupant list does not change while its replacement connects.
     if (!connection || connection.retired) return;
+    if (!allows(connection.permits, { action: 'project.read' })) {
+      this.disconnect(connectionId);
+      return;
+    }
     try {
       connection.delivery.send(message);
     } catch {
@@ -263,4 +268,12 @@ export class ProjectEvents {
       /* already closed */
     }
   }
+}
+
+/**
+ * Whether the connection's user may change cards, which is what seeing who
+ * else is on a card, and saying that they edit it, is for.
+ */
+function collaborates(connection: Connection): boolean {
+  return allows(connection.permits, { action: 'cards.write' });
 }

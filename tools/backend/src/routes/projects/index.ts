@@ -3,16 +3,16 @@
 
 import { Hono } from 'hono';
 import { zValidator } from '../../middleware/zvalidator.js';
-import { PERMIT_ALL, type ProjectDirectory } from '@cyberismo/data-handler';
+import { allows, type ProjectDirectory } from '@cyberismo/data-handler';
+import type { AccessPolicy } from '../../auth/policy.js';
 import { errorBody } from '../../common/errors.js';
-import { requireRole } from '../../middleware/auth.js';
 import { actorOf } from '../../middleware/commandManager.js';
 import { isProjectReadOnly } from '../../overlay.js';
-import { UserRole } from '../../types.js';
 import { createProjectSchema, cloneProjectSchema } from './schema.js';
 
 export function createProjectsRouter(
   directory: ProjectDirectory,
+  policy: AccessPolicy,
   multiProjectRoot?: string,
 ) {
   const router = new Hono();
@@ -22,20 +22,26 @@ export function createProjectsRouter(
    * /api/projects:
    *   get:
    *     summary: List available projects
-   *     description: Returns a list of all available projects
+   *     description: Returns the projects the user may read, and whether they may create projects
    *     responses:
    *       200:
    *         description: List of projects
    *       401:
    *         description: Unauthorized
    */
-  router.get('/', requireRole(UserRole.Reader), async (c) => {
+  router.get('/', async (c) => {
+    const user = c.get('user');
+    const listed = await directory.list((prefix) =>
+      policy.project(user, prefix),
+    );
     return c.json({
-      projects: (await directory.list(() => PERMIT_ALL)).map((project) => ({
+      projects: listed.map((project) => ({
         ...project,
         readOnly: isProjectReadOnly(project.prefix),
       })),
-      canCreateProjects: !!multiProjectRoot,
+      canCreateProjects:
+        !!multiProjectRoot &&
+        allows(policy.directory(user), { action: 'projects.create' }),
     });
   });
 
@@ -46,44 +52,39 @@ export function createProjectsRouter(
    *     summary: Create a new project
    *     description: Creates a new project on disk, initializes git, adds default hub
    */
-  router.post(
-    '/',
-    requireRole(UserRole.Editor),
-    zValidator('json', createProjectSchema),
-    async (c) => {
-      if (!multiProjectRoot) {
-        return c.json(
-          errorBody(
-            'permission-denied',
-            'Project creation is not available in single-project mode',
-          ),
-          403,
-        );
-      }
-
-      const params = c.req.valid('json');
-
-      const user = c.get('user');
-      const { prefix, failures, warnings } = await directory.create(
-        params,
-        actorOf(user),
-        PERMIT_ALL,
-        { name: user.name, email: user.email },
-      );
-      // The project's path stays on the server.
+  router.post('/', zValidator('json', createProjectSchema), async (c) => {
+    if (!multiProjectRoot) {
       return c.json(
-        {
-          prefix,
-          name: params.name,
-          category: params.category || undefined,
-          description: params.description || undefined,
-          failures,
-          warnings,
-        },
-        201,
+        errorBody(
+          'permission-denied',
+          'Project creation is not available in single-project mode',
+        ),
+        403,
       );
-    },
-  );
+    }
+
+    const params = c.req.valid('json');
+
+    const user = c.get('user');
+    const { prefix, failures, warnings } = await directory.create(
+      params,
+      actorOf(user),
+      policy.directory(user),
+      { name: user.name, email: user.email },
+    );
+    // The project's path stays on the server.
+    return c.json(
+      {
+        prefix,
+        name: params.name,
+        category: params.category || undefined,
+        description: params.description || undefined,
+        failures,
+        warnings,
+      },
+      201,
+    );
+  });
 
   /**
    * @swagger
@@ -92,39 +93,34 @@ export function createProjectsRouter(
    *     summary: Clone a project from a git repository
    *     description: Clones a git repo and registers discovered projects
    */
-  router.post(
-    '/clone',
-    requireRole(UserRole.Editor),
-    zValidator('json', cloneProjectSchema),
-    async (c) => {
-      if (!multiProjectRoot) {
-        return c.json(
-          errorBody(
-            'permission-denied',
-            'Project cloning is not available in single-project mode',
-          ),
-          403,
-        );
-      }
+  router.post('/clone', zValidator('json', cloneProjectSchema), async (c) => {
+    if (!multiProjectRoot) {
+      return c.json(
+        errorBody(
+          'permission-denied',
+          'Project cloning is not available in single-project mode',
+        ),
+        403,
+      );
+    }
 
-      const { url } = c.req.valid('json');
+    const { url } = c.req.valid('json');
 
-      const result = await directory.clone(url, PERMIT_ALL);
+    const result = await directory.clone(url, policy.directory(c.get('user')));
 
-      if (result.projects.length === 0) {
-        return c.json(
-          errorBody(
-            'conflict',
-            'All projects in the cloned repository already exist',
-            { skippedDuplicates: result.skippedDuplicates },
-          ),
-          409,
-        );
-      }
+    if (result.projects.length === 0) {
+      return c.json(
+        errorBody(
+          'conflict',
+          'All projects in the cloned repository already exist',
+          { skippedDuplicates: result.skippedDuplicates },
+        ),
+        409,
+      );
+    }
 
-      return c.json(result, 201);
-    },
-  );
+    return c.json(result, 201);
+  });
 
   return router;
 }

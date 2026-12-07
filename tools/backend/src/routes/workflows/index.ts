@@ -4,8 +4,6 @@
 import { Hono } from 'hono';
 import { createWorkflowSchema } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
-import { UserRole } from '../../types.js';
-import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
@@ -34,17 +32,12 @@ const router = new Hono();
  *       500:
  *         description: Server error
  */
-router.post(
-  '/',
-  requireRole(UserRole.Admin),
-  zValidator('json', createWorkflowSchema),
-  async (c) => {
-    const ws = c.get('ws');
-    const { identifier } = c.req.valid('json');
+router.post('/', zValidator('json', createWorkflowSchema), async (c) => {
+  const ws = c.get('ws');
+  const { identifier } = c.req.valid('json');
 
-    await ws.resources.create(identifier, 'workflows', {});
-    return c.json({ message: 'Workflow created successfully' });
-  },
-);
+  await ws.resources.create(identifier, 'workflows', {});
+  return c.json({ message: 'Workflow created successfully' });
+});
 
 export default router;
