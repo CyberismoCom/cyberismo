@@ -3,8 +3,13 @@
 
 import { randomUUID } from 'node:crypto';
 import type { SSEMessage } from 'hono/streaming';
-import type { ActorRef, ChangeEvent } from '@cyberismo/model';
-import { allows, type Permits } from '@cyberismo/data-handler';
+import {
+  PROJECT_ACTIONS,
+  type ActorRef,
+  type ChangeEvent,
+  type ProjectAction,
+} from '@cyberismo/model';
+import { allowedActions, allows, type Permits } from '@cyberismo/data-handler';
 
 const LEASE_MS = 90_000;
 const EXPIRY_INTERVAL_MS = 30_000;
@@ -61,12 +66,15 @@ export class ProjectEvents {
       changes?.subscribe((event) => this.changed(event)) ?? (() => {});
   }
 
+  /** @returns The connection's handle and the actions its `ready` reported. */
   connect(
     user: Connection['user'],
     permits: Permits,
     delivery: Delivery,
-  ): string {
+  ): { connectionId: string; actions: ProjectAction[] } {
     const connectionId = randomUUID();
+    // In the project list's order, as the app compares them with it.
+    const actions = allowedActions(permits, PROJECT_ACTIONS);
     this.connections.set(connectionId, {
       user,
       permits,
@@ -82,9 +90,9 @@ export class ProjectEvents {
     // way back with a connection handle.
     this.deliver(connectionId, {
       event: 'ready',
-      data: JSON.stringify({ connectionId }),
+      data: JSON.stringify({ connectionId, actions }),
     });
-    return connectionId;
+    return { connectionId, actions };
   }
 
   update(
