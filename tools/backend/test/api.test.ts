@@ -261,7 +261,7 @@ test.runIf(process.platform === 'linux')(
     expect(source).toMatch(/^= Exported file\nexported-file\n/);
     expect(source).toContain(':revnumber: 1.0.0\n');
     expect(source).toContain(`:revdate: ${today}\n`);
-    expect(source).toContain(':revremark: Initial version\n');
+    expect(source).not.toContain(':revremark:');
   },
 );
 

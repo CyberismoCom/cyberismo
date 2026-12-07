@@ -298,7 +298,7 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
         const source = await readFile(join(project.path, 'out.pdf'), 'utf-8');
         // Titled by the exported card
         expect(source).toMatch(/^= Alpha\nName\n/);
-        expect(source).toContain(':revremark: Initial version\n');
+        expect(source).not.toContain(':revremark:');
 
         await stub(
           'cat > /dev/null\necho "asciidoctor: ERROR: /srv/secret/path" >&2\nexit 1\n',

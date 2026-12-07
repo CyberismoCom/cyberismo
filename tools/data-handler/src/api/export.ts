@@ -394,8 +394,8 @@ export class Export {
   /**
    * Renders the card(s) as a PDF, with its rendering warnings. An exported card
    * is the document, its sections and children the chapters. Unset document
-   * fields default to the card's title (or Title), Name, 1.0.0, Initial version
-   * and today. Hidden cards are left out unless includeHidden is set; then they
+   * fields default to the card's title (or Title), Name, 1.0.0 and today; the
+   * revision remark is left out unless given. Hidden cards are left out unless includeHidden is set; then they
    * are unnumbered and left out of the table of contents and bookmarks. Card
    * metadata is shown unless showMetadata is false, and the table of contents
    * lists five levels unless tocLevels says otherwise.
@@ -423,7 +423,6 @@ export class Export {
         'Title',
       name: options.name || 'Name',
       version: options.version || '1.0.0',
-      revremark: options.revremark || 'Initial version',
       includeHidden: options.includeHidden ?? false,
       showMetadata: options.showMetadata ?? true,
       tocLevels,
