@@ -51,6 +51,14 @@ jobs:
           submodules: recursive
           persist-credentials: false
           path: base
+      # The scripts of the workflow's own commit, not of the pull request's
+      # head: a branch from before they were added has none.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .pr-report
+          sparse-checkout: scripts/pr-report
+          persist-credentials: false
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Use Node.js
@@ -100,7 +108,7 @@ jobs:
       - name: Time commands
         run: |
           mkdir -p "$RUNNER_TEMP/perf"
-          node scripts/pr-report/perf.mjs base . 5 > "$RUNNER_TEMP/perf/perf.json"
+          node .pr-report/scripts/pr-report/perf.mjs base . 5 > "$RUNNER_TEMP/perf/perf.json"
       - uses: actions/upload-artifact@v7
         with:
           name: perf

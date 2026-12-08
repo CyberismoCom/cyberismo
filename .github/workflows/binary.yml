@@ -99,11 +99,19 @@ jobs:
           fi
           export CYBERISMO_BUILD_ID="${label}-${HEAD_SHA:0:9}"
           pnpm --filter @cyberismo/cli-bin run build:bin
+      # The scripts of the workflow's own commit, not of the pull request's
+      # head: a branch from before they were added has none.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .pr-report
+          sparse-checkout: scripts/pr-report
+          persist-credentials: false
       - name: Measure size
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/report"
-          node scripts/pr-report/sizes.mjs ${{ matrix.target }} \
+          node .pr-report/scripts/pr-report/sizes.mjs ${{ matrix.target }} \
             tools/cli-bin/dist-bin/cyberismo-dev > "$RUNNER_TEMP/report/sizes.json"
       # Kept longer than the binary: later pull requests compare with main's.
       - name: Upload size report
@@ -128,16 +136,19 @@ jobs:
           ../cyberismo-dev export site "$RUNNER_TEMP/site"
           test -f "$RUNNER_TEMP/site/index.html"
           # What `self try` opens: the app on the embedded module-test project.
-          ../cyberismo-dev self sample > "$RUNNER_TEMP/sample.log" 2>&1 &
-          for _ in $(seq 60); do
-            curl -sf http://localhost:3000/api/projects > "$RUNNER_TEMP/projects.json" && break
-            sleep 1
-          done
-          pkill -f cyberismo-dev || true
-          grep -q '"prefix":"test"' "$RUNNER_TEMP/projects.json" || {
-            cat "$RUNNER_TEMP/sample.log"
-            exit 1
-          }
+          # A branch from before `self sample` has none to test.
+          if ../cyberismo-dev self --help | grep -Eq '^ +sample( |$)'; then
+            ../cyberismo-dev self sample > "$RUNNER_TEMP/sample.log" 2>&1 &
+            for _ in $(seq 60); do
+              curl -sf http://localhost:3000/api/projects > "$RUNNER_TEMP/projects.json" && break
+              sleep 1
+            done
+            pkill -f cyberismo-dev || true
+            grep -q '"prefix":"test"' "$RUNNER_TEMP/projects.json" || {
+              cat "$RUNNER_TEMP/sample.log"
+              exit 1
+            }
+          fi
           mv "$RUNNER_TEMP/tools-hidden" "$GITHUB_WORKSPACE/tools"
       - name: Upload binary
         uses: actions/upload-artifact@v7
