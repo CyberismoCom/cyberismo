@@ -16,7 +16,7 @@
 # `cyberismo-dev self try 1234`, which sets CYBERISMO_DEV_NO_SWITCH=1 to
 # download the build without making it active, and CYBERISMO_DEV_BUILD_FILE to
 # a file the build's name is written to. CYBERISMO_DEV_YES=1 installs a pull
-# request of a bot or of someone without access without asking.
+# request of a bot without asking.
 
 set -eu
 
@@ -66,22 +66,22 @@ if [ "$target" = main ]; then
 else
   # Only branches of this repository are built; see binary.yml.
   pr=$(gh api "repos/$REPO/pulls/$target" -q '[.head.sha, .head.ref,
-    .head.repo.full_name // "", .user.login, .user.type, .author_association] | @tsv') ||
+    .head.repo.full_name // "", .user.login, .user.type] | @tsv') ||
     die "pull request $target not found in $REPO"
-  IFS="$(printf '\t')" read -r sha ref head_repo author author_type association <<EOF
+  IFS="$(printf '\t')" read -r sha ref head_repo author author_type <<EOF
 $pr
 EOF
   [ "$head_repo" = "$REPO" ] ||
     die "pull request $target comes from a fork; only pull requests from branches of $REPO are built"
   echo "Pull request $target by $author, at $(printf '%s' "$sha" | cut -c1-9)"
   # Installing runs the pull request's code. A branch here can also be pushed
-  # by a bot, such as Dependabot with a dependency update, or hold commits of
-  # someone without access, so ask before running those.
-  case "$author_type:$association" in
-    User:OWNER | User:MEMBER | User:COLLABORATOR) ;;
+  # by a bot, such as Dependabot with a dependency update, so ask before
+  # running those. Membership is not checked: GitHub hides private members.
+  case "$author_type" in
+    User) ;;
     *)
       [ "${CYBERISMO_DEV_YES:-}" = 1 ] || {
-        echo "$author is not a member of $REPO$([ "$author_type" = Bot ] && echo ' (a bot)'). Installing runs this pull request's code on this computer."
+        echo "$author is a bot. Installing runs this pull request's code on this computer."
         answer=
         if (: </dev/tty) 2>/dev/null; then
           printf 'Continue? [y/N] ' >/dev/tty
