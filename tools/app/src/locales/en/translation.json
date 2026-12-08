@@ -102,6 +102,14 @@
         "buttonLabel": "Button text",
         "buttonPlaceholder": "Enter button text"
       },
+      "buttonVariant": {
+        "label": "Button style",
+        "solid": "Solid",
+        "outlined": "Outlined",
+        "soft": "Soft",
+        "plain": "Plain",
+        "help": "Use a solid button for the main action of the page, and outlined buttons for the other actions. A soft button has a light fill, and a plain button has no fill or border. Use them for minor actions."
+      },
       "createLinks": {
         "title": "Create links",
         "linkTypeLabel": "Link type",

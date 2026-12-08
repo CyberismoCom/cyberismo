@@ -27,6 +27,11 @@
       "type": "string",
       "minLength": 1,
       "description": "Logic program that lists the items to pick from. Card rows need 'cardType'; external items need 'connector' and 'itemKey'."
+    },
+    "variant": {
+      "type": "string",
+      "enum": ["solid", "outlined", "soft", "plain"],
+      "description": "The look of the button. 'solid' (the default) is for the main action of a page. Use 'outlined', 'soft', or 'plain' for the other buttons."
     }
   },
   "required": ["linkType", "query"],

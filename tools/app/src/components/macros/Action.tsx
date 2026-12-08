@@ -4,7 +4,10 @@
 import { Button, Tooltip } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { ActionButtonOptions } from '@cyberismo/model';
+import {
+  DEFAULT_BUTTON_VARIANT,
+  type ActionButtonOptions,
+} from '@cyberismo/model';
 import type { MacroContext } from '.';
 import { ActionLostError, useCardMutations } from '@/lib/api';
 import { useCan } from '@/lib/auth';
@@ -48,6 +51,7 @@ export default function Action({
   cardKey,
   programs,
   preview,
+  variant = DEFAULT_BUTTON_VARIANT,
 }: ActionProps) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -101,13 +105,14 @@ export default function Action({
     // aria-disabled keeps the button focusable so the reason is reachable
     <Tooltip title={blocked ? t('permissions.notPermitted') : ''} describeChild>
       <Button
+        variant={variant}
         loading={running}
         aria-disabled={blocked || undefined}
         sx={(theme) =>
           blocked
             ? {
-                ...theme.variants.solidDisabled.primary,
-                '&:hover': theme.variants.solidDisabled.primary,
+                ...theme.variants[`${variant}Disabled`].primary,
+                '&:hover': theme.variants[`${variant}Disabled`].primary,
                 cursor: 'not-allowed',
               }
             : {}

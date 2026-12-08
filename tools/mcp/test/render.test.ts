@@ -222,6 +222,10 @@ describe('renderCard shows each content part as its source', () => {
           content:
             '{{#action}}"buttonLabel": "Go", "actions": [{{#quoted}}a.{{/quoted}}]{{/action}}',
         },
+        outlined: {
+          content:
+            '{{#action}}"buttonLabel": "Go", "actions": [{{#quoted}}a.{{/quoted}}], "variant": "outlined"{{/action}}',
+        },
       },
     });
     [host] = project.keys;
@@ -258,6 +262,15 @@ describe('renderCard shows each content part as its source', () => {
       '{{#action}}"buttonLabel":"Go","actions":["a."]{{/action}}',
     );
     expect(html).not.toContain(host);
+  });
+
+  test('keeps the variant of an action button in its source', async () => {
+    const html = await show(
+      '{{#report}}"name": "test/reports/outlined"{{/report}}',
+    );
+    expect(html).toContain(
+      '{{#action}}"buttonLabel":"Go","actions":["a."],"variant":"outlined"{{/action}}',
+    );
   });
 
   test('escapes the source', async () => {

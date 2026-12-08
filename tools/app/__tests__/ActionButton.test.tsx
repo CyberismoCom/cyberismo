@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom';
+import type { ButtonVariant } from '@cyberismo/model';
 
 const dispatch = vi.fn();
 const runAction = vi.fn();
@@ -75,7 +76,7 @@ import { ApiCallError } from '@/lib/swr';
 
 const PROGRAMS = ['transition(p_1, "Approve").', 'a.'];
 
-const renderButton = (preview = false) =>
+const renderButton = (preview = false, variant?: ButtonVariant) =>
   render(
     <Action
       buttonLabel="Approve"
@@ -83,6 +84,7 @@ const renderButton = (preview = false) =>
       programs={PROGRAMS}
       macroKey="p_1"
       preview={preview}
+      variant={variant}
     />,
   );
 const button = () => screen.getByRole('button', { name: 'Approve' });
@@ -262,6 +264,27 @@ describe('Action', () => {
     fireEvent.click(button());
     expect(runAction).not.toHaveBeenCalled();
     expect(notifications()).toEqual([]);
+  });
+
+  it('is a solid button without a variant', () => {
+    renderButton();
+    expect(button()).toHaveClass('MuiButton-variantSolid');
+  });
+
+  it('has the variant it is given', () => {
+    renderButton(false, 'outlined');
+    expect(button()).toHaveClass('MuiButton-variantOutlined');
+  });
+
+  // The disabled look follows the variant: a solid disabled button has a fill.
+  it.each([
+    [undefined, 'rgb(240, 244, 248)'],
+    ['outlined', 'rgba(0, 0, 0, 0)'],
+  ] as const)('is disabled in the look of the variant %s', (variant, fill) => {
+    canEdit = false;
+    renderButton(false, variant);
+    expect(button()).toHaveAttribute('aria-disabled', 'true');
+    expect(button()).toHaveStyle({ backgroundColor: fill });
   });
 
   it('has no reason and is not disabled for editors', () => {

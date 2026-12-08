@@ -16,6 +16,11 @@
         "maxLength": 65536
       },
       "description": "Logic programs run in order when the button is clicked. Each program's effects are applied before the next one is solved."
+    },
+    "variant": {
+      "type": "string",
+      "enum": ["solid", "outlined", "soft", "plain"],
+      "description": "The look of the button. 'solid' (the default) is for the main action of a page. Use 'outlined', 'soft', or 'plain' for the other buttons."
     }
   },
   "required": ["buttonLabel", "actions"],

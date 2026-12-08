@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
+  DEFAULT_BUTTON_VARIANT,
   FIELD_MACRO_DEFAULT_DISPLAY,
   fieldMacroDefaultShowLabel,
 } from '@cyberismo/model';
 import type {
+  ButtonVariant,
   FieldMacroDisplay,
   IncludeMacroOptions,
   XrefMacroOptions,
@@ -39,9 +41,14 @@ export const DEFAULT_FIELD_FORM_VALUES: {
   showLabel: fieldMacroDefaultShowLabel(FIELD_MACRO_DEFAULT_DISPLAY),
 };
 
-export const DEFAULT_CREATE_CARDS_FORM_VALUES = {
+export const DEFAULT_CREATE_CARDS_FORM_VALUES: {
+  buttonLabel: string;
+  template: string;
+  variant: ButtonVariant;
+} = {
   buttonLabel: '',
   template: '',
+  variant: DEFAULT_BUTTON_VARIANT,
 };
 
 export const DEFAULT_CREATE_LINKS_FORM_VALUES: {
@@ -49,12 +56,14 @@ export const DEFAULT_CREATE_LINKS_FORM_VALUES: {
   direction: 'inbound' | 'outbound';
   linkDescription: string;
   buttonLabel: string;
+  variant: ButtonVariant;
   query: string;
 } = {
   linkType: '',
   direction: 'outbound',
   linkDescription: '',
   buttonLabel: '',
+  variant: DEFAULT_BUTTON_VARIANT,
   query: '',
 };
 

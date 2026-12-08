@@ -294,6 +294,25 @@ describe('CreateLinks', () => {
     expect(screen.getByRole('dialog', { name: expected })).toBeInTheDocument();
   });
 
+  it('is a solid button without a variant', () => {
+    renderMacro();
+    expect(button()).toHaveClass('MuiButton-variantSolid');
+  });
+
+  // The disabled look follows the variant: a solid disabled button has a fill.
+  it.each([
+    [undefined, 'rgb(240, 244, 248)'],
+    ['outlined', 'rgba(0, 0, 0, 0)'],
+  ] as const)('is disabled in the look of the variant %s', (variant, fill) => {
+    canEdit = false;
+    renderMacro({ variant });
+    expect(button()).toHaveClass(
+      variant ? 'MuiButton-variantOutlined' : 'MuiButton-variantSolid',
+    );
+    expect(button()).toHaveAttribute('aria-disabled', 'true');
+    expect(button()).toHaveStyle({ backgroundColor: fill });
+  });
+
   it('only notifies in preview mode', () => {
     renderMacro({ preview: true });
     open();

@@ -26,8 +26,13 @@ function escapeHtml(text: string): string {
  */
 function macroOptions(part: MacroPart): object {
   if (part.macro !== 'action') return part.options;
-  const { buttonLabel, programs } = part.options as ActionButtonOptions;
-  return { buttonLabel, actions: programs } satisfies ActionMacroOptions;
+  const { buttonLabel, programs, variant } =
+    part.options as ActionButtonOptions;
+  return {
+    buttonLabel,
+    actions: programs,
+    ...(variant && { variant }),
+  } satisfies ActionMacroOptions;
 }
 
 /** The source text of a part, for an agent to read; empty for an unknown kind. */

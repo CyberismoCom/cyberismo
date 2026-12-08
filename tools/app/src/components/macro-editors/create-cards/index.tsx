@@ -19,6 +19,10 @@ import type {
 } from '@cyberismo/model';
 import { BaseMacroModal } from '../shared/MacroModal';
 import {
+  ButtonVariantField,
+  variantOption,
+} from '../shared/ButtonVariantField';
+import {
   DEFAULT_CREATE_CARDS_FORM_VALUES,
   type MacroModalProps,
 } from '../shared/types';
@@ -83,6 +87,7 @@ export function CreateCardsMacroModal({
     onInsert({
       template: data.template,
       buttonLabel: data.buttonLabel.trim(),
+      ...variantOption(data.variant),
     });
     onClose();
   });
@@ -142,6 +147,14 @@ export function CreateCardsMacroModal({
           )}
         />
       </FormControl>
+
+      <Controller
+        name="variant"
+        control={control}
+        render={({ field }) => (
+          <ButtonVariantField value={field.value} onChange={field.onChange} />
+        )}
+      />
     </BaseMacroModal>
   );
 }

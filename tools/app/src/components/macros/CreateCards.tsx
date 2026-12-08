@@ -8,13 +8,18 @@ import type { MacroContext } from '.';
 import { useAppDispatch, useAppRouter } from '@/lib/hooks';
 import { addNotification } from '@/lib/slices/notifications';
 import { useState } from 'react';
-import type { LinkDirection } from '@cyberismo/model';
+import {
+  DEFAULT_BUTTON_VARIANT,
+  type ButtonVariant,
+  type LinkDirection,
+} from '@cyberismo/model';
 import { useCan } from '@/lib/auth';
 
 export type CreateCardsProps = {
   buttonLabel: string;
   template: string;
   cardKey?: string;
+  variant?: ButtonVariant;
   link?: {
     linkType: string;
     direction: LinkDirection;
@@ -30,6 +35,7 @@ export default function CreateCards({
   macroKey,
   preview,
   link,
+  variant = DEFAULT_BUTTON_VARIANT,
 }: CreateCardsProps) {
   const canEdit = useCan('cards.write');
   const { t } = useTranslation();
@@ -46,6 +52,7 @@ export default function CreateCards({
     >
       <span>
         <Button
+          variant={variant}
           loading={loading}
           disabled={!canEdit || isUpdating()}
           onClick={async () => {

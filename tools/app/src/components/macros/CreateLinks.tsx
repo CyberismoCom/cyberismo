@@ -17,7 +17,11 @@ import {
   Typography,
 } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
-import type { CalculationLink, CreateLinksOptions } from '@cyberismo/model';
+import {
+  DEFAULT_BUTTON_VARIANT,
+  type CalculationLink,
+  type CreateLinksOptions,
+} from '@cyberismo/model';
 import type { MacroContext } from '.';
 import { useCard, useLinkCandidates, useLinkTypes } from '@/lib/api';
 import { useCanWriteCard } from '@/lib/auth';
@@ -43,6 +47,7 @@ export default function CreateLinks({
   query,
   macroKey,
   preview,
+  variant = DEFAULT_BUTTON_VARIANT,
 }: CreateLinksProps) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -76,12 +81,13 @@ export default function CreateLinks({
       {/* aria-disabled keeps the button focusable so the reason is reachable */}
       <Tooltip title={blocked ? reason : ''} describeChild>
         <Button
+          variant={variant}
           aria-disabled={blocked || undefined}
           sx={(theme) =>
             blocked
               ? {
-                  ...theme.variants.solidDisabled.primary,
-                  '&:hover': theme.variants.solidDisabled.primary,
+                  ...theme.variants[`${variant}Disabled`].primary,
+                  '&:hover': theme.variants[`${variant}Disabled`].primary,
                   cursor: 'not-allowed',
                 }
               : {}

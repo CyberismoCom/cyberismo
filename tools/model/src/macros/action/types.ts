@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { ButtonVariant } from '../button.js';
+
 /**
  * The most programs an action may have, and the most characters in one
  * program. They bound what one click asks the server to solve; the action
@@ -19,6 +21,10 @@ export interface ActionMacroOptions {
    * Logic programs run in order when the button is clicked
    */
   actions: string[];
+  /**
+   * Look of the button; solid if not given
+   */
+  variant?: ButtonVariant;
 }
 
 /** What the action button gets: the programs and the card they run on. */
@@ -35,4 +41,8 @@ export interface ActionButtonOptions {
    * Logic programs run in order when the button is clicked
    */
   programs: string[];
+  /**
+   * Look of the button; solid if not given
+   */
+  variant?: ButtonVariant;
 }
