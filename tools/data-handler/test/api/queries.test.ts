@@ -368,6 +368,44 @@ describe('queries.runLogicProgram', () => {
   });
 });
 
+describe('queries.solve', () => {
+  it('gives the atoms the program shows, whatever their predicate', async () => {
+    const { ws, keys } = await open(spec);
+
+    const answer = await ws.queries.solve(
+      `child(C) :- parent(C, ${keys[0]}).\n#show child/1.`,
+    );
+
+    expect(answer.shownCount).toBe(2);
+    expect(answer.truncated).toBe(false);
+    expect(answer.shown).toEqual([
+      {
+        predicate: 'child/1',
+        count: 2,
+        atoms: [`child(${keys[1]})`, `child(${keys[2]})`].sort(),
+      },
+    ]);
+  });
+
+  it('gives a #count aggregate', async () => {
+    const { ws } = await open(spec);
+
+    const answer = await ws.queries.solve(
+      'cards(N) :- N = #count { C : card(C) }.\n#show cards/1.',
+    );
+
+    expect(answer.shown).toEqual([
+      { predicate: 'cards/1', count: 1, atoms: ['cards(4)'] },
+    ]);
+  });
+
+  it('refuses a program that does not parse', async () => {
+    const { ws } = await open(spec);
+
+    await expect(ws.queries.solve('p(X :- ')).rejects.toThrow(/Parsing failed/);
+  });
+});
+
 describe('queries.linkCandidates', () => {
   it('gives cards as full candidates with their card type', async () => {
     const { ws, keys } = await open(spec);

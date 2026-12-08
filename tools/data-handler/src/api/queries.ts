@@ -24,8 +24,10 @@ import {
 } from '../domain/macros/index.js';
 import { hasCard } from '../domain/cards/index.js';
 import {
+  groupShownAtoms,
   registerClingoHelpers,
   renderGraph,
+  type ShownAtoms,
   toLinkCandidates,
   validateGraphOptions,
 } from '../domain/queries/index.js';
@@ -160,6 +162,25 @@ export class Queries {
       query,
       context,
       true,
+    );
+  }
+
+  /**
+   * Solves a logic program and gives every atom it shows, grouped by
+   * predicate. Unlike `runLogicProgram`, it reads no query language: what
+   * the program shows with `#show` is the answer. Large answers are cut
+   * short, and the counts stay complete.
+   * @param program Logic program to be solved; a mistake in it is invalid.
+   * @param options.context 'localApp' by default.
+   */
+  @requires('project.read')
+  @read
+  public async solve(
+    program: string,
+    { context = 'localApp' }: ContextOption = {},
+  ): Promise<ShownAtoms> {
+    return groupShownAtoms(
+      await this.checkout.calculationEngine.solveProgram(program, context),
     );
   }
 
