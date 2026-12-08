@@ -4,8 +4,6 @@
 import { Hono } from 'hono';
 import { createGraphViewSchema } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
-import { UserRole } from '../../types.js';
-import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
@@ -34,16 +32,11 @@ const router = new Hono();
  *       500:
  *         description: Server error
  */
-router.post(
-  '/',
-  requireRole(UserRole.Admin),
-  zValidator('json', createGraphViewSchema),
-  async (c) => {
-    const ws = c.get('ws');
-    const { identifier } = c.req.valid('json');
-    await ws.resources.create(identifier, 'graphViews', {});
-    return c.json({ message: 'Graph view created successfully' });
-  },
-);
+router.post('/', zValidator('json', createGraphViewSchema), async (c) => {
+  const ws = c.get('ws');
+  const { identifier } = c.req.valid('json');
+  await ws.resources.create(identifier, 'graphViews', {});
+  return c.json({ message: 'Graph view created successfully' });
+});
 
 export default router;

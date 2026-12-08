@@ -4,8 +4,6 @@
 import { Hono } from 'hono';
 import { createCalculationSchema } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
-import { UserRole } from '../../types.js';
-import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
@@ -39,19 +37,14 @@ function capitalize(str: string): string {
  *       500:
  *         description: Server error
  */
-router.post(
-  '/',
-  requireRole(UserRole.Admin, [UserRole.Connector]),
-  zValidator('json', createCalculationSchema),
-  async (c) => {
-    const ws = c.get('ws');
-    const { identifier } = c.req.valid('json');
+router.post('/', zValidator('json', createCalculationSchema), async (c) => {
+  const ws = c.get('ws');
+  const { identifier } = c.req.valid('json');
 
-    await ws.resources.create(identifier, 'calculations', {
-      displayName: capitalize(identifier),
-    });
-    return c.json({ message: 'Calculation created successfully' });
-  },
-);
+  await ws.resources.create(identifier, 'calculations', {
+    displayName: capitalize(identifier),
+  });
+  return c.json({ message: 'Calculation created successfully' });
+});
 
 export default router;

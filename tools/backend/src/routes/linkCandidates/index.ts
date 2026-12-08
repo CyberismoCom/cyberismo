@@ -4,8 +4,6 @@
 import { Hono } from 'hono';
 import { linkCandidatesSchema } from './schema.js';
 import { zValidator } from '../../middleware/zvalidator.js';
-import { UserRole } from '../../types.js';
-import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
@@ -33,16 +31,11 @@ const router = new Hono();
  *       500:
  *         description: The logic program failed
  */
-router.post(
-  '/',
-  requireRole(UserRole.Editor),
-  zValidator('json', linkCandidatesSchema),
-  async (c) => {
-    const ws = c.get('ws');
-    const { query } = c.req.valid('json');
-    const candidates = await ws.queries.linkCandidates(query);
-    return c.json({ candidates });
-  },
-);
+router.post('/', zValidator('json', linkCandidatesSchema), async (c) => {
+  const ws = c.get('ws');
+  const { query } = c.req.valid('json');
+  const candidates = await ws.queries.linkCandidates(query);
+  return c.json({ candidates });
+});
 
 export default router;

@@ -159,7 +159,7 @@ test.each(['/content', '/source'])(
       `/api/projects/decision/cards/decision_5${route}`,
       { headers: { cookie: `${MOCK_ROLE_COOKIE}=connector` } },
     );
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(404);
   },
 );
 

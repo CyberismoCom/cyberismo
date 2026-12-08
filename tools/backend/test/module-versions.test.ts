@@ -81,7 +81,7 @@ const call = (method: string, url: string, body?: unknown, role = 'admin') =>
   });
 
 describe('module version endpoints', () => {
-  // Mutation: requireRole(Admin) lowered to Editor or dropped on a route.
+  // Mutation: the operation's requirement lowered below configuration.write.
   test.each(['/modules/versions?module=modf', '/modules/update-plan'])(
     '%s is admin-only',
     async (url) => {

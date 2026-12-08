@@ -4,8 +4,6 @@
 import { Hono } from 'hono';
 import { isSSGContext } from 'hono/ssg';
 import { toConnectors } from './mapping.js';
-import { UserRole } from '../../types.js';
-import { requireRole } from '../../middleware/auth.js';
 
 const router = new Hono();
 
@@ -18,7 +16,7 @@ const router = new Hono();
  *       200:
  *         description: List of connectors with their display names
  */
-router.get('/', requireRole(UserRole.Reader), async (c) => {
+router.get('/', async (c) => {
   if (isSSGContext(c)) {
     return c.json([]);
   }

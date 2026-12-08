@@ -10,46 +10,38 @@ import {
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 import {
-  isReadOnly,
+  isInstanceReadOnly,
+  isProjectReadOnly,
   POLL_INTERVAL_MS,
   setPolicy,
   startPolicyPolling,
   writableProjects,
 } from '../src/overlay.js';
 
-describe('isReadOnly', () => {
+describe('isProjectReadOnly', () => {
   beforeEach(() => setPolicy({ readOnly: false, projects: {} }));
 
   it('is false with no policy', () => {
-    expect(isReadOnly('/api/projects/abc/cards')).toBe(false);
+    expect(isProjectReadOnly('abc')).toBe(false);
+    expect(isInstanceReadOnly()).toBe(false);
   });
 
-  it('applies an instance-wide freeze to every path', () => {
+  it('applies an instance-wide freeze to every project', () => {
     setPolicy({ readOnly: true, projects: {} });
-    expect(isReadOnly('/api/auth/me')).toBe(true);
-    expect(isReadOnly('/mcp')).toBe(true);
+    expect(isInstanceReadOnly()).toBe(true);
+    expect(isProjectReadOnly('abc')).toBe(true);
   });
 
   it('applies a project freeze only to that project', () => {
     setPolicy({ readOnly: false, projects: { abc: { readOnly: true } } });
-    expect(isReadOnly('/api/projects/abc/cards')).toBe(true);
-    expect(isReadOnly('/api/projects/abcd/cards')).toBe(false);
-    expect(isReadOnly('/api/auth/me')).toBe(false);
-  });
-
-  it('reads the prefix from a path with a query string', () => {
-    setPolicy({ readOnly: false, projects: { abc: { readOnly: true } } });
-    expect(isReadOnly('/api/projects/abc?raw=true')).toBe(true);
-  });
-
-  it('decodes an encoded prefix', () => {
-    setPolicy({ readOnly: false, projects: { 'a b': { readOnly: true } } });
-    expect(isReadOnly('/api/projects/a%20b/cards')).toBe(true);
+    expect(isProjectReadOnly('abc')).toBe(true);
+    expect(isProjectReadOnly('abcd')).toBe(false);
+    expect(isInstanceReadOnly()).toBe(false);
   });
 
   it('ignores a project entry that does not say readOnly', () => {
     setPolicy({ readOnly: false, projects: { abc: { readOnly: false } } });
-    expect(isReadOnly('/api/projects/abc/cards')).toBe(false);
+    expect(isProjectReadOnly('abc')).toBe(false);
   });
 });
 
@@ -102,7 +94,7 @@ describe('startPolicyPolling', () => {
   it('does nothing without a URL', async () => {
     stops.push(startPolicyPolling());
     await settle();
-    expect(isReadOnly('/api/auth/me')).toBe(false);
+    expect(isInstanceReadOnly()).toBe(false);
   });
 
   it('applies a fetched policy and sends the token', async () => {
@@ -114,10 +106,10 @@ describe('startPolicyPolling', () => {
     process.env.CYBERISMO_OVERLAY_TOKEN = 'secret';
 
     stops.push(startPolicyPolling());
-    await until(() => isReadOnly('/api/projects/abc/cards'));
+    await until(() => isProjectReadOnly('abc'));
 
     expect(seen.token).toBe('secret');
-    expect(isReadOnly('/api/projects/abc/cards')).toBe(true);
+    expect(isProjectReadOnly('abc')).toBe(true);
   });
 
   it('keeps the previous policy when the endpoint fails', async () => {
@@ -128,7 +120,7 @@ describe('startPolicyPolling', () => {
     stops.push(startPolicyPolling());
     await until(() => seen.requests > 0);
 
-    expect(isReadOnly('/api/auth/me')).toBe(true);
+    expect(isInstanceReadOnly()).toBe(true);
   });
 
   it('polls no more once stopped', async () => {
@@ -156,7 +148,7 @@ describe('startPolicyPolling', () => {
     stops.push(startPolicyPolling());
     await until(() => seen.requests > 0);
 
-    expect(isReadOnly('/api/auth/me')).toBe(false);
+    expect(isInstanceReadOnly()).toBe(false);
   });
 });
 
