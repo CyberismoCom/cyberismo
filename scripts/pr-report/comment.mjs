@@ -166,12 +166,7 @@ const body = render({
   expires,
   reports: reportsOf(runId),
   baseline,
-  author: {
-    login: pr.user.login,
-    member:
-      pr.user.type === 'User' &&
-      ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(pr.author_association),
-  },
+  author: { login: pr.user.login, bot: pr.user.type !== 'User' },
 });
 
 if (dryRun) {

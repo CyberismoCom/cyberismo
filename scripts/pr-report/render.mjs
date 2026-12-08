@@ -186,7 +186,7 @@ function date(iso) {
  * @param {Record<string, string>} input.expires When each target's binary expires (ISO).
  * @param {Record<string, object>} input.reports Size report of each target.
  * @param {{ref: string, sha: string, exact: boolean, reports: Record<string, object>}} [input.baseline]
- * @param {{login: string, member: boolean}} input.author Who opened the pull request.
+ * @param {{login: string, bot: boolean}} input.author Who opened the pull request.
  */
 export function render(input) {
   const { repo, number: pr, sha, runUrl, builds, expires, author } = input;
@@ -207,10 +207,12 @@ export function render(input) {
   if (built.length === 0) {
     lines.push(`No build of ${short}; see [the run](${runUrl}).`);
   } else {
-    if (!author.member) {
+    // Membership is not checked: the workflow's token cannot see private
+    // members of the organization.
+    if (author.bot) {
       lines.push(
         `> [!WARNING]`,
-        `> Opened by ${/^[\w-]+(\[bot\])?$/.test(author.login) ? `\`${author.login}\`` : 'someone'}, who is not a member of ${repo}. Trying it runs its code on your computer; read the changes first. \`self try\` asks before installing it.`,
+        `> Opened by ${/^[\w-]+(\[bot\])?$/.test(author.login) ? `\`${author.login}\`` : 'a bot'}, a bot. Trying it runs its code on your computer; read the changes first. \`self try\` asks before installing it.`,
         '',
       );
     }

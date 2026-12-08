@@ -101,7 +101,7 @@ export function registerSelf(
     .argument('[target]', 'Pull request number, or main', 'main')
     .option(
       '-y, --yes',
-      'Install a pull request of a bot or of someone without access to the repository without asking',
+      'Install a pull request opened by a bot without asking',
     )
     .action((target: string, options: { yes?: boolean }) => {
       const result = spawnSync('sh', ['-s', '--', target], {
@@ -146,7 +146,7 @@ export function registerSelf(
     .option('--fresh', 'Start from a new copy of the project')
     .option(
       '-y, --yes',
-      'Install a pull request of a bot or of someone without access to the repository without asking',
+      'Install a pull request opened by a bot without asking',
     )
     .action(
       (
