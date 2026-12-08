@@ -8,6 +8,7 @@ import CardPage from './pages/cards/card-view';
 import Configuration from './pages/configuration/configuration';
 import Resource from './pages/configuration/resource';
 import General from './pages/configuration/general';
+import InstanceSettingsPage from './pages/configuration/instance-settings';
 import ResourceOverviewPage from './pages/configuration/resource-overview';
 import Layout from './pages/layout';
 import ConfigLayout from './pages/configuration/layout';
@@ -122,6 +123,10 @@ export function createAppRouter() {
             {
               path: 'configuration/general',
               Component: General,
+            },
+            {
+              path: 'configuration/instance-settings',
+              Component: InstanceSettingsPage,
             },
             {
               path: 'configuration/:resourceType',

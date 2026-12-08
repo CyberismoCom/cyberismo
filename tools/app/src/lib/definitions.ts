@@ -27,12 +27,7 @@ export { type CardAttachment } from '@cyberismo/model';
 /**
  * App wide configuration which is static and should not be changed at runtime.
  */
-export type AppConfig = {
-  staticMode: boolean;
-  logoutUrl?: string;
-  defaultProject?: string;
-  extensionUrl?: string;
-};
+export type { AppConfig } from '@cyberismo/model';
 
 // Card usage mode.
 export enum CardMode {
