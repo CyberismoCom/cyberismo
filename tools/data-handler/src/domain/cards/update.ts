@@ -613,6 +613,20 @@ export interface LinkEnd {
   linkDescription?: string;
 }
 
+/**
+ * The card a link between `source` and `destination` is stored on: the end
+ * that is a card, the source when both are; none when neither is.
+ */
+export function linkHolder(
+  source: string,
+  destination: string,
+): string | undefined {
+  if (!isExternalItemKey(source)) {
+    return source;
+  }
+  return isExternalItemKey(destination) ? undefined : destination;
+}
+
 /** Source and destination of a link of `cardKey`. */
 export function linkEnds(cardKey: string, link: LinkEnd): [string, string] {
   return link.direction === 'inbound'

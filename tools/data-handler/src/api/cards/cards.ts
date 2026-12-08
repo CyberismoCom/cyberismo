@@ -13,32 +13,33 @@ import type {
   CardViewResult,
   MetadataContent,
   QueryResult,
-  TemplateCardTree,
 } from '@cyberismo/model';
-import type { Checkout } from '../state/checkout/checkout.js';
-import { read, write } from '../infra/tx/rw-lock.js';
-import { runAction } from '../domain/actions/index.js';
-import { performed, runHooks, type Visited } from '../domain/hooks/index.js';
-import type { CommitIdentity } from '../infra/tx/tx-record.js';
-import type { ContextOption } from './queries.js';
-import { demandOf, requires, type Permits } from './authorization.js';
-import { isExternalItemKey } from '../shared/utils/card-utils.js';
+import type { Checkout } from '../../state/checkout/checkout.js';
+import { read, write } from '../../infra/tx/rw-lock.js';
+import { runAction } from '../../domain/actions/index.js';
+import { performed, runHooks, type Visited } from '../../domain/hooks/index.js';
+import type { CommitIdentity } from '../../infra/tx/tx-record.js';
+import type { ContextOption } from '../queries.js';
+import { demandOf, requires, type Permits } from '../authorization.js';
+import type { CardWrites } from './writes.js';
 import {
   addAttachment,
+  addAttachments,
   removeAttachment,
   renameCardAttachment,
-} from '../domain/cards/index.js';
-import { removeCard } from '../domain/cards/index.js';
-import { importCsv } from '../domain/cards/index.js';
-import { addCards, createCard } from '../domain/cards/index.js';
+} from '../../domain/cards/index.js';
+import { containerOf, removeCard } from '../../domain/cards/index.js';
+import { importCsv } from '../../domain/cards/index.js';
+import { addCards, createCard } from '../../domain/cards/index.js';
 import {
   moveCard,
   rankAfter,
   rankAt,
   rankFirst,
-  rebalanceAll,
+  rebalanceProject,
+  rebalanceTemplates,
   rebalanceUnder,
-} from '../domain/cards/index.js';
+} from '../../domain/cards/index.js';
 import {
   attachment,
   attachments,
@@ -47,15 +48,14 @@ import {
   labels,
   listCards,
   rootCards,
-  templateCardTrees,
   visibleCardTree,
   type CardTreeOptions,
-} from '../domain/cards/index.js';
+} from '../../domain/cards/index.js';
 import {
   cardView,
   cardViews,
   performTransition,
-} from '../domain/cards/index.js';
+} from '../../domain/cards/index.js';
 import {
   addLabel,
   addLink,
@@ -65,31 +65,11 @@ import {
   removeLabel,
   removeLink,
   linkEnds,
+  linkHolder,
   type LinkEnd,
-} from '../domain/cards/index.js';
+} from '../../domain/cards/index.js';
 
 const TEMPLATES: ActionRequest = { action: 'configuration.write' };
-
-// Whether the card `key` is a template card, as far as the card cache knows
-// now. A template's cards define every card created from it, so writing one
-// changes the project's definition: it needs configuration.write on
-// templates instead of cards.write.
-function isTemplateCard(checkout: Checkout, key: string | undefined): boolean {
-  if (key === undefined) {
-    return false;
-  }
-  const tree = checkout.keyRegistry.ownerOf(key);
-  return tree !== undefined && tree.kind !== 'project';
-}
-
-// The card a link between `source` and `destination` is stored on: the end
-// that is a card, the source when both are; none when neither is.
-function linkHolder(source: string, destination: string): string | undefined {
-  if (!isExternalItemKey(source)) {
-    return source;
-  }
-  return isExternalItemKey(destination) ? undefined : destination;
-}
 
 /**
  * The checks of a call that writes the cards `keysOf` gives from its
@@ -109,7 +89,9 @@ function writesCards(
   keysOf: (...args: any[]) => (string | undefined)[],
 ) {
   const needs = (checkout: Checkout, args: unknown[]): ActionRequest =>
-    keysOf(...args).some((key) => isTemplateCard(checkout, key))
+    keysOf(...args).some(
+      (key) => key !== undefined && containerOf(checkout, key) === 'templates',
+    )
       ? TEMPLATES
       : { action: 'cards.write' };
   return {
@@ -152,7 +134,7 @@ const parent = writesCards((_: string, parentCardKey?: string) => [
  * Card operations of one handle. Writes through it are the handle's actor's.
  * Holds no state of its own.
  */
-export class Cards {
+export class Cards implements CardWrites {
   /** @internal */
   constructor(
     private readonly checkout: Checkout,
@@ -178,10 +160,7 @@ export class Cards {
     destination: string,
     index?: number,
   ): Promise<void> {
-    const moved = await moveCard(this.checkout, source, destination, index);
-    this.checkout.lock.currentTx()!.message ??= moved
-      ? `Move card ${source} to ${destination}`
-      : `Rank card ${source}`;
+    await moveCard(this.checkout, source, destination, index);
   }
 
   /**
@@ -237,7 +216,8 @@ export class Cards {
   @requires('configuration.write')
   @write(() => 'Rebalance project')
   public async rebalanceAll(): Promise<void> {
-    await rebalanceAll(this.checkout);
+    await rebalanceProject(this.checkout);
+    await rebalanceTemplates(this.checkout);
   }
 
   /**
@@ -460,9 +440,7 @@ export class Cards {
     cardKey: string,
     attachments: { name: string; buffer: Buffer }[],
   ): Promise<void> {
-    for (const { name, buffer } of attachments) {
-      await addAttachment(this.checkout, cardKey, name, buffer);
-    }
+    await addAttachments(this.checkout, cardKey, attachments);
   }
 
   /**
@@ -642,13 +620,6 @@ export class Cards {
   @read
   public async roots(): Promise<Card[]> {
     return rootCards(this.checkout);
-  }
-
-  /** The cards of every template, as hierarchies. */
-  @requires('project.read')
-  @read
-  public async templateCards(): Promise<TemplateCardTree[]> {
-    return templateCardTrees(this.checkout);
   }
 
   /** Attachments of every card in the project and its templates. */

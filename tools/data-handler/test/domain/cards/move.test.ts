@@ -95,7 +95,7 @@ describe('cards.move', () => {
 
     await ws.cards.move(t2, 'root', 1);
 
-    const [tree] = (await ws.cards.templateCards()).filter(
+    const [tree] = (await ws.templateCards.trees()).filter(
       (tree) => tree.name === 'test/templates/tpl',
     );
     // The template's cards are listed in no particular order.
@@ -247,7 +247,7 @@ describe('cards.move', () => {
     expect(await childKeys(ws, u1)).toEqual([t2]);
 
     await ws.cards.move(t1, 'root:other');
-    const trees = await ws.cards.templateCards();
+    const trees = await ws.templateCards.trees();
     const names = (name: string) =>
       trees.find((tree) => tree.name === name)?.cards.map((card) => card.key);
     expect(names('test/templates/tpl')).toEqual([]);

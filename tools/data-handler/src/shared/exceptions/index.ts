@@ -74,7 +74,8 @@ export function unreachable(
 
 /**
  * Thrown when a card is not in the project, or not in the named container.
- * @param container 'project' or a template's name; the project when omitted.
+ * @param container 'project', 'templates' (any template) or a template's
+ *   name; the project when omitted.
  */
 export class CardNotFoundError extends DomainError {
   readonly code = 'not-found';
@@ -82,7 +83,9 @@ export class CardNotFoundError extends DomainError {
     super(
       !container || container === 'project'
         ? `Card '${cardKey}' does not exist in the project`
-        : `Card '${cardKey}' is not part of template '${container}'`,
+        : container === 'templates'
+          ? `Card '${cardKey}' is not a template card`
+          : `Card '${cardKey}' is not part of template '${container}'`,
     );
     this.name = 'CardNotFoundError';
     this.details = { cardKey, ...(container && { container }) };
