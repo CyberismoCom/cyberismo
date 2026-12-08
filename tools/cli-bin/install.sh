@@ -101,6 +101,8 @@ dest="$VERSIONS_DIR/$build"
 
 if [ -x "$dest/cyberismo-dev" ]; then
   echo "$build is already downloaded"
+  # `self run` takes the build of a target touched last.
+  touch "$dest/cyberismo-dev"
 else
   # 4. For a pull request, the newest CI run for that commit on the pull
   #    request's own branch: a fork can open a pull request at the same
@@ -164,6 +166,8 @@ else
   unzip -q "$tmp/artifact.zip" -d "$tmp"
   rm "$tmp/artifact.zip"
   chmod +x "$tmp/cyberismo-dev"
+  # unzip keeps the time of the build; `self run` orders by download.
+  touch "$tmp/cyberismo-dev"
   "$tmp/cyberismo-dev" --version >/dev/null || die "the downloaded binary does not run"
   mv "$tmp" "$dest"
 fi

@@ -10,6 +10,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -32,10 +33,21 @@ function installedBuilds(): string[] {
     .sort();
 }
 
-/** The builds of a pull request number, or of `main`. */
+/** The builds of a pull request number, or of `main`, the most recently
+ * downloaded or tried last. A name ends in a commit, which says nothing of
+ * which build is newer, so the order is that of the binaries' modification
+ * times: install.sh touches a binary when it reuses the build. */
 function buildsOf(target: string): string[] {
   const prefix = target === 'main' ? 'main-' : `pr-${target}-`;
-  return installedBuilds().filter((name) => name.startsWith(prefix));
+  const mtime = (build: string) =>
+    statSync(join(versionsDir, build, 'cyberismo-dev'), {
+      throwIfNoEntry: false,
+    })?.mtimeMs ?? 0;
+  return installedBuilds()
+    .filter((name) => name.startsWith(prefix))
+    .map((name) => ({ name, time: mtime(name) }))
+    .sort((a, b) => a.time - b.time)
+    .map(({ name }) => name);
 }
 
 // The sample projects embedded by gen-assets.ts, in the order `self sample`

@@ -134,7 +134,9 @@ function sizeSection({ reports, baseline }) {
     ...rows,
   );
 
-  if (baseline) {
+  // Only when both runs measured the frontend: a missing report is not a
+  // chunk that was removed or added.
+  if (baseline?.reports['linux-x64'] && reports['linux-x64']) {
     const was = chunks(baseline.reports['linux-x64']);
     const is = chunks(reports['linux-x64']);
     const changed = [...new Set([...was.keys(), ...is.keys()])]
