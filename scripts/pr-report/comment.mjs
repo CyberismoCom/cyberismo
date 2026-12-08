@@ -113,10 +113,16 @@ if (pr.state !== 'open') {
 }
 
 /** The newest run of a workflow for the pull request's commit. */
+// The newest run of a workflow for the commit on the pull request's own
+// branch: a fork can open a pull request at the same commit, and its runs
+// must not be taken.
 function latestRun(workflow) {
   return api(
-    `repos/${repo}/actions/workflows/${workflow}/runs?head_sha=${run.head_sha}&event=pull_request&per_page=1`,
-  ).workflow_runs[0];
+    `repos/${repo}/actions/workflows/${workflow}/runs?head_sha=${run.head_sha}&event=pull_request&per_page=20`,
+  ).workflow_runs.find(
+    (r) =>
+      r.head_repository?.full_name === repo && r.head_branch === pr.head.ref,
+  );
 }
 
 // 2. The builds, and when their binaries expire.

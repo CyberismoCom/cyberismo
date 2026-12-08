@@ -167,11 +167,10 @@ function sizeSection({ reports, baseline }) {
 }
 
 // The same code timed twice on one runner differs by 1-3%, so smaller
-// changes stay out of the headline.
+// changes stay out of the headline. Peak memory moves more than that between
+// runs, so it is only in the table.
 const NOTABLE_TIME_RATIO = 0.05;
 const NOTABLE_MS = 50;
-const NOTABLE_RSS_RATIO = 0.05;
-const NOTABLE_RSS = 10e6;
 
 function numbers(values) {
   return (Array.isArray(values) ? values : [])
@@ -250,17 +249,8 @@ function speedSection({ perf, baseRef }) {
         `${dt > 0 ? '▲' : '▼'} ${name} **${signed(dt, ms)} (${percent(rt)})**`,
       );
     }
-    let memory = '–';
-    if (base.rss && head.rss) {
-      const dm = head.rss - base.rss;
-      const rm = dm / base.rss;
-      memory = `${mb(base.rss)} → ${mb(head.rss)}`;
-      if (Math.abs(dm) >= NOTABLE_RSS && Math.abs(rm) >= NOTABLE_RSS_RATIO) {
-        notable.push(
-          `${dm > 0 ? '▲' : '▼'} ${name} memory **${signed(dm, mb)} (${percent(rm)})**`,
-        );
-      }
-    }
+    const memory =
+      base.rss && head.rss ? `${mb(base.rss)} → ${mb(head.rss)}` : '–';
     return `| ${name} | ${ms(base.ms)} | ${ms(head.ms)} | ${signed(dt, ms)} (${percent(rt)}) | ${memory} |`;
   });
 
