@@ -148,8 +148,9 @@ The actions (`Action` in `@cyberismo/model`) are coarse:
   action, and a wrong pick, or a card that moves between the lookup and
   the write, fails as `CardNotFoundError` inside the lock.
 - `ws.cards` reads every card, and writes only project cards: its reads
-  (details, list, attachments, labels, `has`) need `project.read` and take
-  any card key, so hosts do not pick a facade to read. The templates' card
+  (details, list, attachments, labels, `has`, `containerOf`) need
+  `project.read` and take any card key, so hosts do not pick a facade to
+  read; `has` and `containerOf` take no lock. The templates' card
   trees are read with `ws.templateCards.trees()`.
 - The directory's own operations, and the functions hosts call on a
   handle without a directory, check with `demand`: `list` gives only the projects the

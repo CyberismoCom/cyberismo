@@ -22,7 +22,7 @@ import {
 import { useAppSelector } from '@/lib/hooks';
 import { useCard, useProject } from '@/lib/api';
 import { ExportCardModal } from '../modals/ExportCardModal';
-import { Gate } from '@/lib/auth';
+import { Gate, useCardWriteAction } from '@/lib/auth';
 
 interface CardContextMenuProps {
   cardKey: string;
@@ -46,6 +46,7 @@ export function CardContextMenu({
 
   const { project } = useProject();
   const { t } = useTranslation();
+  const writeAction = useCardWriteAction();
   const { deleteCard } = useCard(cardKey);
   const recentlyCreated = useAppSelector((state) => state.card.recentlyCreated);
 
@@ -78,7 +79,7 @@ export function CardContextMenu({
           </MenuButton>
         </Tooltip>
         <Menu>
-          <Gate action="cards.write">
+          <Gate action={writeAction}>
             {isModuleCard === false && (
               <MenuItem id="moveCardButton" onClick={openModal('move')}>
                 <Typography>{t('move')}</Typography>
@@ -100,7 +101,7 @@ export function CardContextMenu({
               </MenuItem>
             </>
           )}
-          <Gate action="cards.write">
+          <Gate action={writeAction}>
             <Divider />
             <MenuItem data-cy="deleteCardButton" onClick={handleDeleteClick}>
               <Typography color="danger">{t('deleteCard')}</Typography>

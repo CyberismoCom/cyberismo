@@ -26,7 +26,9 @@ export class EventsByProject {
     // Another request may have created them while this one waited.
     let events = this.events.get(prefix);
     if (!events) {
-      const held = new ProjectEvents(ws.changes);
+      const held = new ProjectEvents(ws.changes, (cardKey) =>
+        ws.cards.containerOf(cardKey),
+      );
       this.events.set(prefix, held);
       // An event names the project's prefix once its write is done, so a
       // rename is followed as the directory follows it.

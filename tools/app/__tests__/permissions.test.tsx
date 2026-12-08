@@ -2,11 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import type { ComponentType, ReactNode } from 'react';
 import { render, screen } from '@testing-library/react';
 import type { ProjectList } from '@cyberismo/model';
 
-import { listAllows, useCan, useCanInDirectory } from '@/lib/auth/useCan';
+import {
+  listAllows,
+  useCan,
+  useCanInDirectory,
+  useCanWriteCard,
+} from '@/lib/auth/useCan';
 import { Gate } from '@/lib/auth/Gate';
+import { CardWriteActionContext } from '@/lib/auth/cardWriteAction';
 
 const projectsMock = vi.fn(() => ({ data: undefined as unknown }));
 const paramsMock = vi.fn(() => ({}) as Record<string, string | undefined>);
@@ -46,11 +53,14 @@ beforeEach(() => {
   paramsMock.mockReturnValue({});
 });
 
-function probe(useAllowed: () => boolean) {
+function probe(
+  useAllowed: () => boolean,
+  wrapper?: ComponentType<{ children: ReactNode }>,
+) {
   function Probe() {
     return <span>{useAllowed() ? 'yes' : 'no'}</span>;
   }
-  const { unmount } = render(<Probe />);
+  const { unmount } = render(<Probe />, { wrapper });
   const text = screen.getByText(/^(yes|no)$/).textContent;
   unmount();
   return text === 'yes';
@@ -95,6 +105,27 @@ describe('useCan', () => {
     projectsMock.mockReturnValue({ data: LIST });
     paramsMock.mockReturnValue({ projectPrefix: 'other' });
     expect(probe(() => useCan('project.read'))).toBe(false);
+  });
+});
+
+describe('useCanWriteCard', () => {
+  it("asks cards.write in the route's project", () => {
+    paramsMock.mockReturnValue({ projectPrefix: 'edit' });
+    expect(probe(useCanWriteCard)).toBe(true);
+    paramsMock.mockReturnValue({ projectPrefix: 'read' });
+    expect(probe(useCanWriteCard)).toBe(false);
+  });
+
+  it('asks the action CardWriteActionContext gives', () => {
+    const asTemplate = ({ children }: { children: ReactNode }) => (
+      <CardWriteActionContext.Provider value="configuration.write">
+        {children}
+      </CardWriteActionContext.Provider>
+    );
+    paramsMock.mockReturnValue({ projectPrefix: 'edit' });
+    expect(probe(useCanWriteCard, asTemplate)).toBe(false);
+    paramsMock.mockReturnValue({ projectPrefix: 'admin' });
+    expect(probe(useCanWriteCard, asTemplate)).toBe(true);
   });
 });
 

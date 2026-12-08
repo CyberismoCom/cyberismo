@@ -8,6 +8,7 @@ import type {
   ProjectList,
 } from '@cyberismo/model';
 import { useAvailableProjects } from '@/lib/api';
+import { useCardWriteAction } from './cardWriteAction';
 
 /** Whether `list` says the user may take `action` in the project `prefix`. */
 export function listAllows(
@@ -48,10 +49,9 @@ export function useCanInDirectory(action: DirectoryAction): boolean {
 }
 
 /**
- * Whether the user may change the card being shown. Controls on a card ask
- * this rather than `useCan('cards.write')`, so that one place decides what
- * a card write needs: `cards.write` for project cards.
+ * Whether the user may change the cards being shown, with the action
+ * `CardWriteActionContext` says they need.
  */
 export function useCanWriteCard(): boolean {
-  return useCan('cards.write');
+  return useCan(useCardWriteAction());
 }
