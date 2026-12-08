@@ -143,10 +143,10 @@ GitHub release, or the package is published from a monorepo, read the
 changelog in the published package, or diff the two versions:
 
 ```bash
-mkdir -p /tmp/<pkg> && cd /tmp/<pkg>
+mkdir -p .tmp/<pkg> && cd .tmp/<pkg>
 curl -sL "$(pnpm view <pkg>@<old> dist.tarball)" | tar xz && mv package old
 curl -sL "$(pnpm view <pkg>@<new> dist.tarball)" | tar xz && mv package new
-diff -ru old new | less
+diff -ru old new > diff.txt
 ```
 
 Then check the behaviour where the package actually runs. The idea is the
@@ -255,25 +255,39 @@ other processes), and remove your worktrees with `git worktree remove`.
 
 Most alerts are in indirect dependencies, which Dependabot's version updates
 don't touch: the lockfile keeps what it resolved until something updates it.
+One worktree on `main` is enough here.
 
-- List the open alerts (`gh api repos/{owner}/{repo}/dependabot/alerts`) and
-  group them by package. Skip the ones an open Dependabot PR already fixes.
+- List the open alerts (`gh api repos/{owner}/{repo}/dependabot/alerts`, only
+  open ones) and group them by package. Skip the ones an open Dependabot PR
+  already fixes.
 - For each vulnerable version, find the parent that pulls it in and whether
   its range, in the version we have and in its latest, allows the patched
   version. Often the patch is only in a newer major the parent doesn't allow.
 - If the ranges already allow it, refreshing the lockfile for just those
-  packages fixes it, with no decision needed. Check that nothing but the
-  lockfile changed, and treat whatever else moved as indirect updates
-  (step 4).
+  packages fixes it (`pnpm update` reaches indirect packages too), with no
+  decision needed. Check that nothing but the lockfile changed. A refresh also
+  moves other packages, sometimes to a version already in the lockfile, which
+  a package list diff shows only as a removal: read the lockfile diff. Check
+  each moved package as an indirect update (step 4).
 - If only a newer parent allows it, that is a direct update to check as in
   step 4. If even the latest parent doesn't, or there is no patch, it is a
-  decision: wait, `pnpm.overrides`, or dismiss. To help decide, say how
-  exposed we are: does the package ship in the CLI or app, or only run in
-  builds or tests, and do we reach the vulnerable code?
-- Ask as in step 6, then open one PR from `main`. Its description is the
-  triage report: what moved and through which parent, how many alerts it
-  closes, and what stays open and why. Dependabot closes the alerts after the
-  merge.
+  decision. To help decide, find out:
+  - Whether upstream has a release, PR or issue on the way that moves to the
+    patched version.
+  - Whether we still need the parent at all; removing or replacing it may be
+    the best fix.
+  - How exposed we are: does the package ship in the CLI or app, or only run
+    in builds or tests, and do we reach the vulnerable code with untrusted
+    input? `devDependencies` don't ship, and node-clingo's `install` script
+    (node-gyp) is removed on publish (`scripts/manage-publish-manifest.js`).
+
+  The options are then: wait, our own change, `pnpm.overrides`, or dismiss.
+
+- Ask as in step 6, then open one PR from `main` for whatever can be fixed now,
+  even if every other alert waits. Its description is the triage report: what
+  moved and through which parent, how many alerts it closes, and what stays
+  open, why and what unblocks it. With nothing to fix, report that to the user
+  instead. Dependabot closes the alerts after the merge.
 
 ## Comparing the app in a browser
 
