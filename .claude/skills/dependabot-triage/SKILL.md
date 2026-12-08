@@ -69,14 +69,26 @@ Set up as `AGENTS.md` says (submodules before `pnpm install`), then `pnpm build`
   on it. A test that fails only in one browser often points at code that
   relied on a side effect of the old version.
 
-## 4. Check every major update, failing or not
+## 4. Check every update, failing or not
 
-- List the breaking changes from the release notes and migration guide.
-- Grep our code (`tools/*/src`) for each removed or changed API. Report the
-  ones we use and the ones we don't.
-- Name the behaviour our tests don't cover (for example dragging in the tree,
-  resizing panels, how a diagram renders) and check it by hand with Playwright
-  on `main` and on the PR. Note any new required peer dependency.
+Passing CI shows only that the tests still pass. Check each update in the
+group, at a depth that matches the risk:
+
+- **Major updates, and minor updates of `0.x` packages**, which semver
+  allows to break:
+  - List the breaking changes from the release notes and migration guide.
+  - Grep our code (`tools/*/src`) for each removed or changed API. Report the
+    ones we use and the ones we don't.
+  - Note any new required peer dependency.
+- **Other minor and patch updates:** read the release notes for changed
+  defaults, deprecations, and fixes to behaviour we might rely on. Patch
+  releases do change behaviour. Read sanitizers (dompurify) and parsers
+  (marked, node-html-parser) closely.
+- **Anything the app renders or runs in the browser** (editor, tree,
+  panels, diagrams, charts, forms), at any version step: name the behaviour
+  our tests don't cover, for example dragging in the tree, resizing panels or
+  how a diagram renders. Check it with Playwright on `main` and on the PR,
+  comparing what each shows: DOM state, screenshots and console errors.
 
 ## 5. Decide and prepare the fix
 
@@ -100,7 +112,7 @@ One block per PR:
 - The PR number and head commit, the updates (majors marked), and the CI state.
 - For each failure: its kind, the package that causes it (and how you know),
   and the fix with its local branch and commit, or why there is none.
-- Major-update notes from step 4.
+- What step 4 found for each update, including "nothing relevant", and what was checked by hand.
 - What the user decides: whether to push the fix onto the Dependabot branch,
   and whether to add an ignore rule or override.
 
