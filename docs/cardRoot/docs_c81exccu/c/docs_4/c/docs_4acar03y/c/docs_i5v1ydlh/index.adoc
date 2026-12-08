@@ -37,6 +37,22 @@ In the app, this macro produces a button to create a new page as a child card of
 
 NOTE: When you export content as a documentation site or in some other format, the ``createCards`` macro does not produce anything. Take this into account when writing any instructions along with this macro.
 
+== Button style
+
+The optional parameter `variant` sets the look of the button: `solid` (the default), `outlined`, `soft`, or `plain`. Use a solid button for the main action of the page, and outlined buttons for the other actions. To put several buttons in one row, see {{#xref}}"cardKey":"docs_x6k819z6"{{/xref}}.
+
+```
+{{#raw}}
+
+{{#createCards}}
+    "template": "base/templates/page",
+    "buttonLabel": "Create a new page",
+    "variant": "outlined"
+{{/createCards}}
+
+{{/raw}}
+```
+
 == Creating a link to the newly created card
 
 Sometimes it is useful to link the newly created cards automatically to an existing card. The `createCards` macro supports this with an optional `link` parameter.
@@ -55,6 +71,7 @@ The full notation of the `createCards` macro is as follows.
   "template": <the name of the template>,
   "buttonLabel": <the label on the button>,
   "cardKey": <the card under which the new card(s) will be created>,
+  "variant": <"solid", "outlined", "soft", or "plain">,
   "link": {
     "linkType": <the name of the link type that will be created>,
     "direction": <"inbound" or "outbound" from the point of view of the new card(s)>,
@@ -67,6 +84,7 @@ The full notation of the `createCards` macro is as follows.
 
 The parameters for the `createCards` macro must meet these criteria: 
 
+* `variant` is optional. If it is included, it must be `solid`, `outlined`, `soft`, or `plain`.
 * `link` object is optional.
 * If a link object is included, then it must include `linkType`, `direction`, and `cardKey`.
 * The `linkType` must exist.

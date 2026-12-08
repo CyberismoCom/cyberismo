@@ -76,6 +76,109 @@ Each top-level item is a step. A done step has a tick, the first open step is hi
 
 The steps show in the app and in the static site export. Exported documents (AsciiDoc and PDF) show an ordinary checklist.
 
+=== Content styles
+
+Roles on standard AsciiDoc blocks and words give content a status colour, a grid of cards, or a row of buttons. A module or a report can use them to show the status of its items. Content without the roles does not change.
+
+==== Tones
+
+A tone on an example block (`====`) or an open block (`--`) gives the block a soft fill. The tones are `primary`, `neutral`, `success`, `warning`, and `danger`. Use `primary` for the next step of the user, and the other tones for a status.
+
+[source,asciidoc]
+----
+[.danger]
+====
+*Manage high-level risks*
+
+One risk is not acceptable.
+====
+----
+
+[.danger]
+====
+*Manage high-level risks*
+
+One risk is not acceptable.
+====
+
+==== Badges
+
+A badge is a short status word in a coloured box. Put the role `badge` and a tone on bold text. Badges have the tones `success`, `warning`, `danger`, and `neutral`. There is no `primary` badge, because blue is the colour of buttons.
+
+[source,asciidoc]
+----
+[.badge.success]*OK* [.badge.warning]*In progress* [.badge.danger]*Not OK* [.badge.neutral]*Not started*
+----
+
+[.badge.success]*OK* [.badge.warning]*In progress* [.badge.danger]*Not OK* [.badge.neutral]*Not started*
+
+==== Cards
+
+The role `cards` on an open block puts the blocks inside it in a grid. Each column is at least 240 px wide, and the cards in one row have the same height.
+
+[source,asciidoc]
+----
+[.cards]
+--
+[.success]
+====
+[.badge.success]*OK*
+
+Document the product security context
+====
+
+[.warning]
+====
+[.badge.warning]*In progress*
+
+Write the security requirements
+====
+--
+----
+
+[.cards]
+--
+[.success]
+====
+[.badge.success]*OK*
+
+Document the product security context
+====
+
+[.warning]
+====
+[.badge.warning]*In progress*
+
+Write the security requirements
+====
+--
+
+==== Actions
+
+The role `actions` on an open block puts the buttons of the `createCards` and `action` macros inside it in one row. The row wraps on a narrow screen. Give the main action of the page a solid button, and the other buttons the option `"variant": "outlined"`. See {{#xref}}"cardKey":"docs_i5v1ydlh"{{/xref}}.
+
+[source,asciidoc]
+----
+{{#raw}}
+[.actions]
+--
+{{#createCards}}
+  "template": "base/templates/page",
+  "buttonLabel": "Create a page"
+{{/createCards}}
+{{#createCards}}
+  "template": "base/templates/page",
+  "buttonLabel": "Create a review",
+  "variant": "outlined"
+{{/createCards}}
+--
+{{/raw}}
+----
+
+==== Content styles in exports
+
+The static site export shows the content styles. Exported documents (AsciiDoc and PDF) show plain blocks, and a badge shows as bold text.
+
 == Managing attachments
 
 The attachments panel on the right side of the editor shows all files attached to the card. From here you can:

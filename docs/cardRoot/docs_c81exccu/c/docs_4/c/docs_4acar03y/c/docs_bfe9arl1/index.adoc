@@ -8,6 +8,7 @@ The `action` macro supports the following parameters:
 
 * `"buttonLabel"`: The label on the button (required).
 * `"actions"`: The logic programs that run when the user clicks the button (required). Give at least one. Write each program inside {{#raw}}`{{#quoted}}`{{/raw}} and separate the programs with commas. See <<Writing the programs>>.
+* `"variant"`: The look of the button (optional): `solid` (the default), `outlined`, `soft`, or `plain`. Use a solid button for the main action of the page, and outlined buttons for the other actions.
 
 If the parameters are not valid, the report shows a macro error that explains the problem.
 
