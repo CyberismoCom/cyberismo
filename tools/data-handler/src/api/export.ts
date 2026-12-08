@@ -26,7 +26,7 @@ import { read } from '../infra/tx/rw-lock.js';
 import { sortItems } from '../shared/utils/lexorank.js';
 import { findCard, visibleCardTree } from '../domain/cards/index.js';
 import { LogicUnavailableError } from '../infra/logic/logic-backend.js';
-import type { Permits } from './authorization.js';
+import { requires, type Permits } from './authorization.js';
 
 // The document the PDF is rendered from.
 type PdfDocument = Omit<ExportPdfOptions, 'date'> & { date?: Date };
@@ -403,6 +403,7 @@ export class Export {
    * @throws AsciidoctorPdfError when asciidoctor-pdf fails; its diagnostics
    *   stay off the message.
    */
+  @requires('project.read')
   @read
   public async pdf(options: ExportPdfOptions): Promise<ExportedPdf> {
     return this.renderPdf({
@@ -422,6 +423,7 @@ export class Export {
    * @param cardKey If not exporting the whole card tree, card key of parent card.
    * @param options.includeHidden Export the hidden cards too.
    */
+  @requires('project.read')
   @read
   public async adoc(
     cardKey?: string,

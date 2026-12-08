@@ -9,7 +9,7 @@ import { recordSettingsChange } from '../infra/tx/change-feed.js';
 import { read, write } from '../infra/tx/rw-lock.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
 import { DHValidationError } from '../shared/exceptions/index.js';
-import type { Permits } from './authorization.js';
+import { requires, type Permits } from './authorization.js';
 
 /** Project settings to change; those left out stay as they are. */
 export interface SettingsUpdate {
@@ -56,6 +56,7 @@ export class Hubs {
    * Adds a hub; it is stored as a directory URL.
    * @throws if the location is empty, not an HTTP(S) URL, or already a hub.
    */
+  @requires('configuration.write')
   @write((location) => `Add hub ${location}`)
   public async add(location: string): Promise<void> {
     await this.checkout.configuration.addHub(location);
@@ -66,6 +67,7 @@ export class Hubs {
    * Removes a hub, named by any spelling of its location.
    * @throws if the project has no such hub.
    */
+  @requires('configuration.write')
   @write((location) => `Remove hub ${location}`)
   public async remove(location: string): Promise<void> {
     await this.checkout.configuration.removeHub(location);
@@ -95,26 +97,31 @@ export class Settings {
   }
 
   /** Project name. */
+  @requires('project.read')
   get name(): string {
     return this.checkout.configuration.name;
   }
 
   /** Card key prefix of the project. */
+  @requires('project.read')
   get prefix(): string {
     return this.checkout.configuration.cardKeyPrefix;
   }
 
   /** Project category; may be empty or unset. */
+  @requires('project.read')
   get category(): string | undefined {
     return this.checkout.configuration.category;
   }
 
   /** Project description; empty when unset. */
+  @requires('project.read')
   get description(): string {
     return this.checkout.configuration.description;
   }
 
   /** Project information, with its modules and card count. */
+  @requires('project.read')
   @read
   public async info(): Promise<ProjectMetadata> {
     return projectInfo(this.checkout);
@@ -125,6 +132,7 @@ export class Settings {
    * @returns the URL ('' if none is set), or null if the project is not a
    *   git repo.
    */
+  @requires('project.read')
   @read
   public async gitRemoteUrl(): Promise<string | null> {
     if (!(await this.checkout.git.isRepo())) {
@@ -144,6 +152,7 @@ export class Settings {
    * @throws if the name is not valid, or a git remote URL is given for a
    *   project that is not a git repository; nothing is changed then.
    */
+  @requires('configuration.write')
   @write(() => 'Update project settings')
   public async update(changes: SettingsUpdate): Promise<void> {
     const { name, description, category, gitRemoteUrl } = changes;

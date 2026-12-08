@@ -30,7 +30,7 @@ import {
   validateGraphOptions,
 } from '../domain/queries/index.js';
 import { read } from '../infra/tx/rw-lock.js';
-import type { Permits } from './authorization.js';
+import { requires, type Permits } from './authorization.js';
 import { svgBase64 } from '../shared/utils/sanitize-svg.js';
 import { resourceName } from '../shared/utils/resource-utils.js';
 import {
@@ -76,6 +76,7 @@ export class Queries {
    * The project's whole logic program, with a named query first if given.
    * @throws if the query is not a known one.
    */
+  @requires('project.read')
   @read
   public async program(query?: string): Promise<string> {
     if (query && !(queries as readonly string[]).includes(query)) {
@@ -100,6 +101,7 @@ export class Queries {
    * @throws if a resource or the card does not exist, the parameters do not
    *   validate or the logic program fails.
    */
+  @requires('project.read')
   @read
   public async runGraph(
     request: GraphRequest,
@@ -124,6 +126,7 @@ export class Queries {
    *   'localApp' by default.
    * @returns base64-encoded sanitized SVG string.
    */
+  @requires('project.read')
   @read
   public async runWorkflowGraph(
     workflowName: string,
@@ -147,6 +150,7 @@ export class Queries {
    * @param options.context 'localApp' by default.
    * @returns parsed program output
    */
+  @requires('project.read')
   @read
   public async runLogicProgram(
     query: string,
@@ -160,10 +164,12 @@ export class Queries {
   }
 
   /**
-   * Runs a logic program and lists the card and connector rows it returns.
+   * Runs a logic program and lists the card and connector rows it returns:
+   * the candidates to link a card to. A read, as any logic program is.
    * @param query Logic program to be run
    * @throws DHValidationError if the query language rejects the program.
    */
+  @requires('project.read')
   @read
   public async linkCandidates(query: string): Promise<LinkCandidate[]> {
     const { results, error } = await this.runLogicProgram(query);
@@ -182,6 +188,7 @@ export class Queries {
    * @throws DHValidationError if the options do not fit the query.
    * @throws CardNotFoundError if a card in the options does not exist.
    */
+  @requires('project.read')
   @read
   public async runQuery<T extends QueryName>(
     queryName: T,
@@ -203,6 +210,7 @@ export class Queries {
    * The logic program of a resource.
    * @param name Full resource name.
    */
+  @requires('project.read')
   @read
   public async logicProgram(name: string): Promise<string> {
     return this.checkout.calculationEngine.resourceLogicProgram(
@@ -216,6 +224,7 @@ export class Queries {
    * @throws if the report does not exist, or the name, the parameters or
    *   their card key is missing.
    */
+  @requires('project.read')
   @read
   public async runReport(
     reportName: string,

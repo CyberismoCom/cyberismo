@@ -27,7 +27,13 @@ import { Workspace, type WorkspaceOptions } from '../workspace.js';
 import { createAndOpen } from './create-project.js';
 import type { ProjectDirectory } from './project-directory.js';
 import { renameProject } from './rename-project.js';
-import { PERMIT_ALL, PERMIT_READ, type Permits } from '../authorization.js';
+import {
+  allows,
+  demand,
+  PERMIT_READ,
+  permitsAnything,
+  type Permits,
+} from '../authorization.js';
 
 /**
  * The actor's handle over the project at `path`, on a checkout of its own
@@ -229,8 +235,13 @@ class LocalFolder implements ProjectDirectory {
     return this.checkout(prefix);
   }
 
-  async list(): Promise<ProjectSummary[]> {
-    return Array.from(this.checkouts.entries()).map(([prefix, checkout]) => {
+  async list(
+    permitsFor: (prefix: string) => Permits,
+  ): Promise<ProjectSummary[]> {
+    const listed = Array.from(this.checkouts.entries()).filter(([prefix]) =>
+      allows(permitsFor(prefix), { action: 'project.read' }),
+    );
+    return listed.map(([prefix, checkout]) => {
       const { name, category, description } = systemSettings(checkout);
       return {
         prefix,
@@ -247,11 +258,17 @@ class LocalFolder implements ProjectDirectory {
     permits: Permits,
     identity?: CommitIdentity,
   ): Promise<Workspace> {
+    // Refused like an unknown project, so a caller who may do nothing in a
+    // project does not learn that it exists. Writing needs no read: a
+    // caller that may only change the configuration opens the project.
+    if (!permitsAnything(permits)) {
+      throw new ProjectNotFoundError(prefix);
+    }
     return Workspace.over(await this.lookup(prefix), actor, permits, identity);
   }
 
   async openAsSystem(prefix: string): Promise<Workspace> {
-    return this.open(prefix, SYSTEM_ACTOR, PERMIT_ALL);
+    return this.open(prefix, SYSTEM_ACTOR, PERMIT_READ);
   }
 
   async create(
@@ -260,6 +277,7 @@ class LocalFolder implements ProjectDirectory {
     permits: Permits,
     identity?: CommitIdentity,
   ): Promise<CreateProjectResult> {
+    demand(permits, { action: 'projects.create' });
     const path = join(this.root, params.prefix);
     return this.serially(async () => {
       // A renamed project keeps its folder, which a create would write into.
@@ -278,8 +296,8 @@ class LocalFolder implements ProjectDirectory {
     });
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async clone(url: string, permits: Permits): Promise<CloneProjectResult> {
+    demand(permits, { action: 'projects.create' });
     const folders = await cloneProject(url, this.root);
 
     return this.serially(async () => {
@@ -322,6 +340,8 @@ class LocalFolder implements ProjectDirectory {
     identity?: CommitIdentity,
     { force = false }: { force?: boolean } = {},
   ): Promise<void> {
+    // Refused before either prefix is looked up.
+    demand(permits, { action: 'configuration.write' });
     await this.serially(async () => {
       const ws = await this.open(prefix, actor, permits, identity);
       if (newPrefix !== prefix && this.holds(newPrefix)) {

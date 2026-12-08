@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { localFolder } from '@cyberismo/data-handler';
+import { localFolder, PERMIT_READ } from '@cyberismo/data-handler';
 import { createServer } from './index.js';
 import { exportSite, formatExportWarnings } from './export.js';
 import { MockAuthProvider } from './auth/mock.js';
@@ -76,7 +76,7 @@ if (args.export) {
     failToStart(error);
   }
   const { directory, failed } = opened;
-  const projects = await directory.list();
+  const projects = await directory.list(() => PERMIT_READ);
   if (projects.length === 0 && failed.length === 0) {
     console.error('No projects found to export.');
     process.exit(1);

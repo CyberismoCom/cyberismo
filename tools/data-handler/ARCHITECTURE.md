@@ -10,8 +10,9 @@
 | `infra/`  | Plumbing that knows nothing of a project's state: git, locks and the change feed, replay log, clingo parsing, module sources, paths. |
 | `shared/` | Utilities, types, exceptions and interfaces with no layer of their own.                                                              |
 
-An API class binds an actor, takes the lock and commit frame, copies what
-it returns, and calls domain operations on the checkout.
+An API class binds an actor, checks the actor may take the operation's
+action, takes the lock and commit frame, copies what it returns, and calls
+domain operations on the checkout.
 
 ## Dependency rules
 
@@ -40,12 +41,106 @@ transitions per call.
   over the checkout. Expose it to consumers through the API class in `api/`
   and the concept's `index.ts` door.
 - A new method on `ws.<area>`: the API class in `api/<area>.ts`; keep it
-  thin (actor, lock, copy) and put the logic in `domain/`.
+  thin (action, actor, lock, copy) and put the logic in `domain/`. Every
+  public method and getter declares its action with `@requires`;
+  `test/api/authorization.test.ts` fails on one that does not.
 - Something that reads or writes the checkout's files or caches: `state/`.
 - Something that works without a project (git, locks, parsers, paths):
   `infra/`.
 - A helper several layers need and that touches no project: `shared/`.
 - Tests mirror the source path under `test/`.
+
+## Authorization
+
+data-handler decides what every operation needs; the host decides who may
+have it. A host authenticates the caller and opens the workspace with the
+caller's `Permits` (`directory.open`, `openProjectAt`, `Workspace.over`
+all require them): a function from an `ActionRequest` to yes or no, built
+from the host's policy. The CLI passes `PERMIT_ALL`; `openAsSystem` gives
+`PERMIT_READ`. Only `true` allows: a `Permits` that answers anything else,
+a Promise included, refuses.
+
+Permits gate the operations a caller may start, not everything those
+operations cause or reveal. The project is closely connected, and the
+checks do not follow an operation into the domain:
+
+- An operation's effects follow the domain's rules. Renaming or removing
+  a resource rewrites or removes what refers to it, in cards and in other
+  resources; removing a template card removes the links to it. Running an
+  action may set off hooks that any calculation defines.
+- Writing without reading gates what a caller may change; it does not keep
+  the project from it. What a write returns (the cards created) and its
+  errors (whether a card exists, whether a key is a template card's) tell
+  the caller about the project. The two operations that take a logic
+  program with the call and return what it gives (`cards.runAction`,
+  `resources.skillPreview`) need `project.read` too, but a caller that may
+  change calculations writes programs the project runs: hooks on the cards
+  it creates, and deny rules whose messages come back in refusals. A host
+  that must keep data from a caller must not let it write either.
+- Operations that take a location reach whatever the server can:
+  installing a module from a path or a `file:` URL copies that project's
+  configuration and template cards, `clone` takes any URL or local path,
+  and `publish` pushes to any remote, as does the origin a settings change
+  points to. A host that serves callers it does not trust with the
+  server's files and network must restrict those locations.
+- Holding a lock needs no action: `atomic` and `consistent` check each call
+  made in them, not the lock they take for it.
+- Host functions that work on a path, not a handle, check nothing:
+  `migrateProject`, and `Validate.validateWorkspace` (which reads through
+  the handle's checkout). Only the CLI calls them.
+
+The actions (`Action` in `@cyberismo/model`) are coarse:
+
+| Action                | What it covers                                                                                                                                                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `project.read`        | Reading the project: cards, resources, queries, reports, graphs, logic programs (any program, link candidates too), render, export, settings, installed modules.                                                                                                                                       |
+| `cards.write`         | Changing project cards: create from a template, edit, transition, move and rank, links, labels, attachments, remove, CSV import, running an action (also needs `project.read`; its effects and the hooks they set off change project cards only).                                                      |
+| `configuration.write` | Changing the project's definition: resources, template cards (any write to one, see below), modules, hubs, settings and prefix, versions, clean; and the lookups made to prepare that (hubs, importable modules, versions offered, update plans, skill previews (also need `project.read`), dry runs). |
+| `projects.create`     | Creating or cloning a project; checked by the directory, not a handle.                                                                                                                                                                                                                                 |
+
+- `@requires(action, resolve?)` on an API method or getter declares what
+  it needs and refuses a call the permits do not allow with
+  `ActionDeniedError` (code `permission-denied`), before the lock. The
+  refusal is thrown at the call, by async operations too; an awaiting
+  caller sees it as it would a rejection.
+- `resolve` gives what one call needs from the call's arguments, when that
+  is not the declared action: a write to a template card needs
+  `configuration.write`, not `cards.write`.
+- Every facade call is checked, also one an operation makes through
+  another facade (`resources.create` applies its change through
+  `changes.apply`), so an operation needs what the facade operations it
+  calls need. Domain code an operation runs is not checked.
+- A handle keeps its permits to itself. A host that reads the project
+  outside any operation (an event stream) checks with its own policy's
+  permits, `demand(permits, request)`.
+- Action names are dotted, and a grant of one covers those under it
+  (`actionCovers`): finer actions such as `cards.write.transition` can be
+  added later without changing what a grant of `cards.write` allows.
+- A template's cards define every card created from it, so every write to
+  a template card (content, fields including the card type, labels, links
+  stored on it, attachments, rank, move, remove, creating cards under it,
+  adding cards to a template) needs `configuration.write`, not
+  `cards.write`. Only the cards a call writes count, not those it
+  refers to: a link is stored on its source card (on the card end when
+  the other end is an external item), and a move or rank stays in the
+  card's own container. `Cards` resolves the request before the lock from
+  the card keys it is given, where a key no tree holds needs only
+  `cards.write` (a card that does not exist is the domain's to refuse,
+  with `CardNotFoundError`). Inside the write lock, where the cards cannot
+  change, it resolves the request again and checks it. `rebalanceAll`,
+  which rewrites the ranks of project and template cards, needs
+  `configuration.write`. Creating project cards from a template stays
+  `cards.write`.
+- The directory's own operations, and the functions hosts call on a
+  handle without a directory, check with `demand`: `list` gives only the projects the
+  caller's per-project permits let it read; `open` needs some permit on the
+  project (reading it, writing cards, or changing configuration), and refuses a project the
+  caller may do nothing in with the `ProjectNotFoundError` an unknown prefix
+  gets, so `open` tells it nothing of such projects (`create` and
+  `rename` still refuse a prefix in use, whoever holds it); `openAsSystem` (read-only) and `replace` need
+  no action; `create`, `clone` and `createProject` need `projects.create`;
+  `rename` and `renameProject` need `configuration.write` on the project,
+  `renameProject` from the permits of the handle it is given.
 
 ## Logic backend
 

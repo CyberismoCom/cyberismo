@@ -8,7 +8,11 @@ import { createTempTestData, cleanupTempTestData } from './test-utils.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { localFolder, type ProjectDirectory } from '@cyberismo/data-handler';
+import {
+  localFolder,
+  PERMIT_ALL,
+  type ProjectDirectory,
+} from '@cyberismo/data-handler';
 import {
   openTestWorkspace,
   directoryOf,
@@ -160,7 +164,9 @@ describe('POST /api/projects', () => {
     expect(result.prefix).toBe('newproj');
     expect(result.name).toBe('New Project');
     expect(result.category).toBe('Test');
-    expect((await registry.list()).map((p) => p.prefix)).toContain('newproj');
+    expect(
+      (await registry.list(() => PERMIT_ALL)).map((p) => p.prefix),
+    ).toContain('newproj');
 
     // Cleanup created project
     await rm(join(multiRoot, 'newproj'), { recursive: true, force: true });

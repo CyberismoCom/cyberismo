@@ -16,14 +16,16 @@ import type { ActorRef } from '@cyberismo/model';
 import { runWithCommitContext } from '../infra/tx/commit-context.js';
 import type { CommitIdentity, WriteFrame } from '../infra/tx/tx-record.js';
 import { setCheckout } from '../state/checkout/internal.js';
-import type { Permits } from './authorization.js';
+import { requires, type Permits } from './authorization.js';
 
 /** How a workspace's checkout is opened. */
 export type WorkspaceOptions = OpenOptions;
 
 /**
  * One actor's handle over a shared checkout. Writes through it are the
- * actor's. It holds no state of its own and is never disposed.
+ * actor's, and every operation through it is first checked against the
+ * host's permits for the actor. It holds no state of its own and is never
+ * disposed.
  */
 export class Workspace {
   readonly #checkout: Checkout;
@@ -175,13 +177,15 @@ export class Workspace {
    *    isCompatible - true if compatible; false otherwise
    *    message - optional message related to compatibility.
    */
+  @requires('project.read')
   public checkSchemaVersion(): { isCompatible: boolean; message?: string } {
     return this.#checkout.configuration.checkSchemaVersion();
   }
 
   /**
    * Execute multiple commands as a single atomic write transaction.
-   * All inner @write/@read calls reuse the same lock context.
+   * All inner @write/@read calls reuse the same lock context, and each is
+   * checked against the handle's permits.
    * Git commit fires once on success; rollback on any error.
    */
   public async atomic<T>(fn: () => Promise<T>, message: string): Promise<T> {
@@ -191,8 +195,8 @@ export class Workspace {
 
   /**
    * Execute multiple commands under a consistent read snapshot.
-   * All inner @read calls reuse the same lock context.
-   * Writers are blocked for the duration.
+   * All inner @read calls reuse the same lock context, and each is checked
+   * against the handle's permits. Writers are blocked for the duration.
    */
   public async consistent<T>(fn: () => Promise<T>): Promise<T> {
     return this.#checkout.lock.read(fn);

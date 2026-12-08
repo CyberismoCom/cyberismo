@@ -279,7 +279,9 @@ describe('rename', () => {
     );
 
     expect(await cli('rename p --force')).toBe(0);
-    expect(rename).toHaveBeenCalledExactlyOnceWith(ws, 'p', { force: true });
+    expect(rename).toHaveBeenCalledExactlyOnceWith(ws, 'p', {
+      force: true,
+    });
     expect(stdout).toBe(`Done\n\n${PUBLISHED_NOTE}\n`);
   });
 });

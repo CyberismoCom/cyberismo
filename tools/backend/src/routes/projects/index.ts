@@ -31,7 +31,7 @@ export function createProjectsRouter(
    */
   router.get('/', requireRole(UserRole.Reader), async (c) => {
     return c.json({
-      projects: (await directory.list()).map((project) => ({
+      projects: (await directory.list(() => PERMIT_ALL)).map((project) => ({
         ...project,
         readOnly: isProjectReadOnly(project.prefix),
       })),

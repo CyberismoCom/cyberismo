@@ -13,7 +13,7 @@ import {
   type CardContentOptions,
 } from '../domain/cards/index.js';
 import type { ContextOption } from './queries.js';
-import type { Permits } from './authorization.js';
+import { requires, type Permits } from './authorization.js';
 
 /** How a card's content is rendered for a view; see Render.card. */
 export type CardRenderOptions = Omit<CardContentOptions, 'context' | 'mode'> &
@@ -40,6 +40,7 @@ export class Render {
    * @param options.context 'localApp' by default.
    * @throws CardNotFoundError if the project does not hold the card.
    */
+  @requires('project.read')
   @read
   public async card(
     cardKey: string,
@@ -58,6 +59,7 @@ export class Render {
    * followed by the fallback instead, and the error message. A logic backend
    * that cannot answer now fails the call instead.
    */
+  @requires('project.read')
   @read
   public async macros(
     content: string,
@@ -72,6 +74,7 @@ export class Render {
    * plain text; an undefined set means the whole project.
    * @param options.onWarning Receives the warnings; console.warn by default.
    */
+  @requires('project.read')
   @read
   public async xrefs(
     content: string,
