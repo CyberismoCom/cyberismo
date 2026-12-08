@@ -15,7 +15,8 @@
 # `cyberismo-dev self install 1234` runs this script, and so does
 # `cyberismo-dev self try 1234`, which sets CYBERISMO_DEV_NO_SWITCH=1 to
 # download the build without making it active, and CYBERISMO_DEV_BUILD_FILE to
-# a file the build's name is written to.
+# a file the build's name is written to. CYBERISMO_DEV_YES=1 installs a pull
+# request of a bot or of someone without access without asking.
 
 set -eu
 
@@ -64,12 +65,35 @@ if [ "$target" = main ]; then
   run=${newest#* }
 else
   # Only branches of this repository are built; see binary.yml.
-  pr=$(gh pr view "$target" -R "$REPO" --json headRefOid,isCrossRepository \
-    -q '"\(.headRefOid) \(.isCrossRepository)"') ||
+  pr=$(gh api "repos/$REPO/pulls/$target" -q '[.head.sha, .head.ref,
+    .head.repo.full_name // "", .user.login, .user.type, .author_association] | @tsv') ||
     die "pull request $target not found in $REPO"
-  [ "${pr#* }" = false ] ||
+  IFS="$(printf '\t')" read -r sha ref head_repo author author_type association <<EOF
+$pr
+EOF
+  [ "$head_repo" = "$REPO" ] ||
     die "pull request $target comes from a fork; only pull requests from branches of $REPO are built"
-  sha=${pr% *}
+  echo "Pull request $target by $author, at $(printf '%s' "$sha" | cut -c1-9)"
+  # Installing runs the pull request's code. A branch here can also be pushed
+  # by a bot, such as Dependabot with a dependency update, or hold commits of
+  # someone without access, so ask before running those.
+  case "$author_type:$association" in
+    User:OWNER | User:MEMBER | User:COLLABORATOR) ;;
+    *)
+      [ "${CYBERISMO_DEV_YES:-}" = 1 ] || {
+        echo "$author is not a member of $REPO$([ "$author_type" = Bot ] && echo ' (a bot)'). Installing runs this pull request's code on this computer."
+        answer=
+        if (: </dev/tty) 2>/dev/null; then
+          printf 'Continue? [y/N] ' >/dev/tty
+          read -r answer </dev/tty || answer=
+        fi
+        case "$answer" in
+          y | Y | yes) ;;
+          *) die "not installed; pass --yes (or set CYBERISMO_DEV_YES=1) to install anyway" ;;
+        esac
+      }
+      ;;
+  esac
 fi
 short=$(printf '%s' "$sha" | cut -c1-9)
 build="$name-$short"
@@ -78,12 +102,15 @@ dest="$VERSIONS_DIR/$build"
 if [ -x "$dest/cyberismo-dev" ]; then
   echo "$build is already downloaded"
 else
-  # 4. For a pull request, the newest CI run for that commit. Then this
-  #    platform's binary from the run: a run can fail on the other platform
-  #    and still have the binary for this one.
+  # 4. For a pull request, the newest CI run for that commit on the pull
+  #    request's own branch: a fork can open a pull request at the same
+  #    commit, and its run must not be taken. Then this platform's binary
+  #    from the run: a run can fail on the other platform and still have the
+  #    binary for this one.
   if [ -z "$run" ]; then
-    latest=$(gh run list -R "$REPO" --workflow binary.yml --commit "$sha" --limit 1 \
-      --json databaseId,status -q '.[] | "\(.databaseId) \(.status)"')
+    latest=$(REPO="$REPO" REF="$ref" gh api \
+      "repos/$REPO/actions/workflows/binary.yml/runs?head_sha=$sha&event=pull_request&per_page=20" \
+      -q '[.workflow_runs[] | select(.head_repository.full_name == $ENV.REPO and .head_branch == $ENV.REF)][0] // empty | "\(.id) \(.status)"')
     [ -n "$latest" ] ||
       die "no build of $what at $short. One starts within a minute of a push, but only for pull requests into main that have no merge conflicts"
     run=${latest% *}

@@ -184,9 +184,10 @@ function date(iso) {
  * @param {Record<string, string>} input.expires When each target's binary expires (ISO).
  * @param {Record<string, object>} input.reports Size report of each target.
  * @param {{ref: string, sha: string, exact: boolean, reports: Record<string, object>}} [input.baseline]
+ * @param {{login: string, member: boolean}} input.author Who opened the pull request.
  */
 export function render(input) {
-  const { repo, number: pr, sha, runUrl, builds, expires } = input;
+  const { repo, number: pr, sha, runUrl, builds, expires, author } = input;
   const short = sha.slice(0, 9);
   const built = Object.entries(PLATFORMS).filter(
     ([target]) => builds[target] === 'success',
@@ -204,6 +205,13 @@ export function render(input) {
   if (built.length === 0) {
     lines.push(`No build of ${short}; see [the run](${runUrl}).`);
   } else {
+    if (!author.member) {
+      lines.push(
+        `> [!WARNING]`,
+        `> Opened by ${/^[\w-]+(\[bot\])?$/.test(author.login) ? `\`${author.login}\`` : 'someone'}, who is not a member of ${repo}. Trying it runs its code on your computer; read the changes first. \`self try\` asks before installing it.`,
+        '',
+      );
+    }
     lines.push(
       '```sh',
       `cyberismo-dev self try ${pr}`,

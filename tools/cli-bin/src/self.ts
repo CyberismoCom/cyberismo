@@ -74,6 +74,9 @@ export function registerSelf(
   const buildDir = dirname(realpathSync(process.execPath));
   const active = basename(buildDir);
 
+  const yesEnv = (options: { yes?: boolean }) =>
+    options.yes ? { CYBERISMO_DEV_YES: '1' } : {};
+
   const self = program
     .command('self')
     .description(`Manage this cyberismo-dev installation (build ${buildId})`);
@@ -84,10 +87,15 @@ export function registerSelf(
       'Switch to the CI build of a pull request or of main, downloading it if needed. Needs the GitHub CLI (gh).',
     )
     .argument('[target]', 'Pull request number, or main', 'main')
-    .action((target: string) => {
+    .option(
+      '-y, --yes',
+      'Install a pull request of a bot or of someone without access to the repository without asking',
+    )
+    .action((target: string, options: { yes?: boolean }) => {
       const result = spawnSync('sh', ['-s', '--', target], {
         input: installScript,
         stdio: ['pipe', 'inherit', 'inherit'],
+        env: { ...process.env, ...yesEnv(options) },
       });
       if (result.error) throw result.error;
       process.exitCode = result.status ?? 1;
@@ -124,47 +132,57 @@ export function registerSelf(
     .argument('[target]', 'Pull request number, or main', 'main')
     .option('--docs', 'Open the docs project instead of module-test')
     .option('--fresh', 'Start from a new copy of the project')
-    .action((target: string, options: { docs?: boolean; fresh?: boolean }) => {
-      const tmp = mkdtempSync(join(tmpdir(), 'cyberismo-dev-'));
-      const buildFile = join(tmp, 'build');
-      let build: string;
-      try {
-        const result = spawnSync('sh', ['-s', '--', target], {
-          input: installScript,
-          stdio: ['pipe', 'inherit', 'inherit'],
-          env: {
-            ...process.env,
-            CYBERISMO_DEV_NO_SWITCH: '1',
-            CYBERISMO_DEV_BUILD_FILE: buildFile,
-          },
-        });
-        if (result.error) throw result.error;
-        if (result.status !== 0 || !existsSync(buildFile)) {
-          process.exitCode = result.status || 1;
-          return;
+    .option(
+      '-y, --yes',
+      'Install a pull request of a bot or of someone without access to the repository without asking',
+    )
+    .action(
+      (
+        target: string,
+        options: { docs?: boolean; fresh?: boolean; yes?: boolean },
+      ) => {
+        const tmp = mkdtempSync(join(tmpdir(), 'cyberismo-dev-'));
+        const buildFile = join(tmp, 'build');
+        let build: string;
+        try {
+          const result = spawnSync('sh', ['-s', '--', target], {
+            input: installScript,
+            stdio: ['pipe', 'inherit', 'inherit'],
+            env: {
+              ...process.env,
+              ...yesEnv(options),
+              CYBERISMO_DEV_NO_SWITCH: '1',
+              CYBERISMO_DEV_BUILD_FILE: buildFile,
+            },
+          });
+          if (result.error) throw result.error;
+          if (result.status !== 0 || !existsSync(buildFile)) {
+            process.exitCode = result.status || 1;
+            return;
+          }
+          build = readFileSync(buildFile, 'utf8').trim();
+        } finally {
+          rmSync(tmp, { recursive: true, force: true });
         }
-        build = readFileSync(buildFile, 'utf8').trim();
-      } finally {
-        rmSync(tmp, { recursive: true, force: true });
-      }
-      const binary = join(versionsDir, build, 'cyberismo-dev');
-      const env = otherBuildEnv();
-      const help = spawnSync(binary, ['self', '--help'], {
-        encoding: 'utf8',
-        env,
-      });
-      if (!/^\s+sample\b/m.test(help.stdout ?? '')) {
-        program.error(
-          `${build} predates \`self sample\`${target === 'main' ? '' : '; update the pull request from main'}, or run \`cyberismo-dev self run ${target} -- app\` in a project`,
-        );
-      }
-      const args = ['self', 'sample'];
-      if (options.docs) args.push('--docs');
-      if (options.fresh) args.push('--fresh');
-      const result = spawnSync(binary, args, { stdio: 'inherit', env });
-      if (result.error) throw result.error;
-      process.exitCode = result.status ?? 1;
-    });
+        const binary = join(versionsDir, build, 'cyberismo-dev');
+        const env = otherBuildEnv();
+        const help = spawnSync(binary, ['self', '--help'], {
+          encoding: 'utf8',
+          env,
+        });
+        if (!/^\s+sample\b/m.test(help.stdout ?? '')) {
+          program.error(
+            `${build} predates \`self sample\`${target === 'main' ? '' : '; update the pull request from main'}, or run \`cyberismo-dev self run ${target} -- app\` in a project`,
+          );
+        }
+        const args = ['self', 'sample'];
+        if (options.docs) args.push('--docs');
+        if (options.fresh) args.push('--fresh');
+        const result = spawnSync(binary, args, { stdio: 'inherit', env });
+        if (result.error) throw result.error;
+        process.exitCode = result.status ?? 1;
+      },
+    );
 
   self
     .command('sample')

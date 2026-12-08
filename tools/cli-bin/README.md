@@ -64,7 +64,10 @@ the install takes the newest finished build.
 
 Installing a pull request means running its code, as checking it out and
 building it would. Nothing checks the binary beyond it coming from this
-repository's CI.
+repository's CI, from the pull request's own branch. The install prints who
+opened the pull request and its commit, and asks before installing one opened
+by a bot, such as Dependabot, or by someone who is not a member of the
+repository; `--yes` skips the question.
 
 ## Build locally
 

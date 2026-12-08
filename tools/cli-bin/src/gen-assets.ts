@@ -25,14 +25,16 @@ function walk(dir: string): string[] {
   );
 }
 
+// The files git tracks in a directory, without symbolic links: a link could
+// point anywhere on the machine that builds the binary.
 function tracked(dir: string): string[] {
-  return execFileSync('git', ['ls-files', '-z', '--', dir], {
+  return execFileSync('git', ['ls-files', '-s', '-z', '--', dir], {
     cwd: repoRoot,
     encoding: 'utf8',
   })
     .split('\0')
-    .filter(Boolean)
-    .map((file) => join(repoRoot, file));
+    .filter((entry) => entry && !entry.startsWith('120000 '))
+    .map((entry) => join(repoRoot, entry.slice(entry.indexOf('\t') + 1)));
 }
 
 const hash = createHash('sha256');

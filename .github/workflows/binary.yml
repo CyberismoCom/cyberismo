@@ -45,6 +45,7 @@ jobs:
       # the binary is the commit that its build id names.
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           submodules: recursive
       - name: Install pnpm

@@ -14,13 +14,18 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: binary-comment-${{ github.event.workflow_run.head_sha }}
-  cancel-in-progress: false
-
 jobs:
   comment:
-    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository
+    # Dependabot's runs get a token that cannot comment.
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.actor.login != 'dependabot[bot]'
+    # One comment job per branch at a time; it is set here, after the check
+    # above, so a fork's branch of the same name never takes a place in it.
+    concurrency:
+      group: binary-comment-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
