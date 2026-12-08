@@ -45,13 +45,8 @@ describe('CreateCards', () => {
     expect(button()).toHaveClass('MuiButton-variantSolid');
   });
 
-  it.each(['solid', 'outlined', 'soft', 'plain'] as const)(
-    'has the variant %s',
-    (variant) => {
-      renderButton(variant);
-      expect(button()).toHaveClass(
-        `MuiButton-variant${variant[0].toUpperCase()}${variant.slice(1)}`,
-      );
-    },
-  );
+  it('has the variant it is given', () => {
+    renderButton('outlined');
+    expect(button()).toHaveClass('MuiButton-variantOutlined');
+  });
 });

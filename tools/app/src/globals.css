@@ -732,18 +732,6 @@
   padding: 0.75rem 1rem;
   color: var(--joy-palette-text-primary, #171a1c);
 }
-.doc
-  :is(.exampleblock, .openblock):is(
-    .primary,
-    .neutral,
-    .success,
-    .warning,
-    .danger
-  )
-  > .content
-  > :first-child {
-  margin-top: 0;
-}
 .doc :is(.exampleblock, .openblock).primary > .content {
   background: var(--joy-palette-primary-softBg, #e3effb);
 }
@@ -759,7 +747,11 @@
 .doc :is(.exampleblock, .openblock).danger > .content {
   background: var(--joy-palette-danger-softBg, #fce4e4);
 }
-/* An outlined button keeps the page fill, so that its border shows on the tint */
+/*
+ * An outlined or soft button keeps the page fill, so that it shows on the
+ * tint. A soft button has the soft fill of its colour, the same as a block of
+ * that tone.
+ */
 .doc
   :is(.exampleblock, .openblock):is(
     .primary,
@@ -768,7 +760,7 @@
     .warning,
     .danger
   )
-  .MuiButton-variantOutlined:not(:hover, :active) {
+  :is(.MuiButton-variantOutlined, .MuiButton-variantSoft):not(:hover, :active) {
   background: var(--joy-palette-background-body, #fff);
 }
 .doc .badge:is(.neutral, .success, .warning, .danger) {
@@ -825,6 +817,10 @@
 }
 .doc .openblock.actions .MuiButton-root {
   margin-top: 0;
+}
+/* The site export has no buttons, so it leaves out the empty row */
+.doc .openblock.actions:not(:has(button)) {
+  display: none;
 }
 .doc .dlist .dlist,
 .doc .dlist .olist,
@@ -943,6 +939,10 @@
   clear: both;
 }
 .doc .exampleblock > .content > :first-child,
+.doc
+  .openblock:is(.primary, .neutral, .success, .warning, .danger)
+  > .content
+  > :first-child,
 .doc details > .content > :first-child {
   margin-top: 0;
 }

@@ -3,7 +3,6 @@
 
 import {
   act,
-  cleanup,
   fireEvent,
   render,
   screen,
@@ -272,14 +271,20 @@ describe('Action', () => {
     expect(button()).toHaveClass('MuiButton-variantSolid');
   });
 
-  it('has the variant it is given, also when disabled', () => {
+  it('has the variant it is given', () => {
     renderButton(false, 'outlined');
     expect(button()).toHaveClass('MuiButton-variantOutlined');
-    cleanup();
+  });
+
+  // The disabled look follows the variant: a solid disabled button has a fill.
+  it.each([
+    [undefined, 'rgb(240, 244, 248)'],
+    ['outlined', 'rgba(0, 0, 0, 0)'],
+  ] as const)('is disabled in the look of the variant %s', (variant, fill) => {
     canEdit = false;
-    renderButton(false, 'outlined');
-    expect(button()).toHaveClass('MuiButton-variantOutlined');
+    renderButton(false, variant);
     expect(button()).toHaveAttribute('aria-disabled', 'true');
+    expect(button()).toHaveStyle({ backgroundColor: fill });
   });
 
   it('has no reason and is not disabled for editors', () => {
