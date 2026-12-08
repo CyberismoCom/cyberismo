@@ -727,10 +727,10 @@
     .danger
   )
   > .content {
-  border: 0;
+  /* The border shows only in forced-colours mode, where the fill is gone */
+  border: 1px solid transparent;
   border-radius: var(--joy-radius-sm, 6px);
-  padding: 0.75rem 1rem;
-  color: var(--joy-palette-text-primary, #171a1c);
+  padding: calc(0.75rem - 1px) calc(1rem - 1px);
 }
 .doc :is(.exampleblock, .openblock).primary > .content {
   background: var(--joy-palette-primary-softBg, #e3effb);
@@ -746,6 +746,46 @@
 }
 .doc :is(.exampleblock, .openblock).danger > .content {
   background: var(--joy-palette-danger-softBg, #fce4e4);
+}
+/*
+ * Links in a tinted block are underlined. In the light theme they are darker
+ * than the link colour of Joy, which is less than 4.5:1 on the danger fill.
+ * Macro buttons are not links.
+ */
+.doc
+  :is(.exampleblock, .openblock):is(
+    .primary,
+    .neutral,
+    .success,
+    .warning,
+    .danger
+  )
+  a:not(.MuiButton-root) {
+  text-decoration: underline;
+}
+[data-joy-color-scheme='light']
+  .doc
+  :is(.exampleblock, .openblock):is(
+    .primary,
+    .neutral,
+    .success,
+    .warning,
+    .danger
+  )
+  a:not(.MuiButton-root) {
+  color: var(--joy-palette-primary-600, #185ea5);
+}
+[data-joy-color-scheme='light']
+  .doc
+  :is(.exampleblock, .openblock):is(
+    .primary,
+    .neutral,
+    .success,
+    .warning,
+    .danger
+  )
+  a:not(.MuiButton-root):hover {
+  color: var(--joy-palette-primary-softColor, #12467b);
 }
 /*
  * An outlined or soft button keeps the page fill, so that it shows on the
@@ -765,11 +805,13 @@
 }
 .doc .badge:is(.neutral, .success, .warning, .danger) {
   display: inline-block;
-  padding: 0 0.5rem;
+  /* The border shows only in forced-colours mode, where the fill is gone */
+  border: 1px solid transparent;
+  padding: 0 calc(0.5rem - 1px);
   border-radius: var(--joy-radius-sm, 6px);
   font-size: 0.75rem;
   font-weight: 500;
-  line-height: 1.25rem;
+  line-height: calc(1.25rem - 2px);
   color: #fff;
 }
 .doc .badge.neutral {

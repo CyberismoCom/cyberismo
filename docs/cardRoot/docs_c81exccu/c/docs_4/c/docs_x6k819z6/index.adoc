@@ -84,6 +84,8 @@ Roles on standard AsciiDoc blocks and words give content a status colour, a grid
 
 A tone on an example block (`====`) or an open block (`--`) gives the block a soft fill. The tones are `primary`, `neutral`, `success`, `warning`, and `danger`. Use `primary` for the next step of the user, and the other tones for a status.
 
+A tone must not be the only sign of a status. Some readers cannot see the colours, and some screens remove them. Also give the block a badge or words that tell the status, such as "Not OK".
+
 [source,asciidoc]
 ----
 [.danger]
