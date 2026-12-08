@@ -4,7 +4,15 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Workspace } from '../../../src/api/workspace.js';
-import { CardNotFoundError } from '../../../src/shared/exceptions/index.js';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import {
+  CardNotFoundError,
+  ContainerMismatchError,
+  DHValidationError,
+} from '../../../src/shared/exceptions/index.js';
+import { openTestWorkspace } from '../../helpers/open-test-workspace.js';
 import {
   expectRefused,
   git,
@@ -154,6 +162,104 @@ describe('cards.addLink', () => {
     const { cards, path, keys } = await open(spec);
 
     await expectRefused(path, () => operation(cards, keys), error);
+  });
+
+  it('refuses a link between a project card and a template card, either way', async () => {
+    const { cards, path, keys, templateKeys } = await open({
+      ...spec,
+      templates: [{ name: 'tpl', cards: [{}, {}] }],
+    });
+    const [t1] = templateKeys['test/templates/tpl'];
+
+    await expectRefused(
+      path,
+      () => cards.addLink(keys[1], t1, rel),
+      ContainerMismatchError,
+    );
+    await expectRefused(
+      path,
+      () => cards.addLink(t1, keys[1], rel),
+      ContainerMismatchError,
+    );
+  });
+
+  it('refuses such a link set as the links field, either way', async () => {
+    const { cards, path, keys, templateKeys } = await open({
+      ...spec,
+      templates: [{ name: 'tpl', cards: [{}, {}] }],
+    });
+    const [t1] = templateKeys['test/templates/tpl'];
+
+    await expectRefused(
+      path,
+      () => cards.editField(keys[1], 'links', [{ linkType: rel, cardKey: t1 }]),
+      ContainerMismatchError,
+    );
+    await expectRefused(
+      path,
+      () => cards.editField(t1, 'links', [{ linkType: rel, cardKey: keys[1] }]),
+      ContainerMismatchError,
+    );
+  });
+
+  it('keeps a stored such link, and adds no other one beside it', async () => {
+    const { path, keys, templateKeys } = await open({
+      ...spec,
+      templates: [{ name: 'tpl', cards: [{}, {}] }],
+    });
+    const [t1] = templateKeys['test/templates/tpl'];
+    // A link stored before links like it were refused.
+    const index = Object.keys(snapshot(path)).find((file) =>
+      file.endsWith(join(keys[1], 'index.json')),
+    )!;
+    const metadata = JSON.parse(await readFile(join(path, index), 'utf-8'));
+    const legacy = { linkType: rel, cardKey: t1 };
+    metadata.links = [legacy];
+    await writeFile(join(path, index), JSON.stringify(metadata, null, 4));
+    const { cards } = await openTestWorkspace(path);
+
+    await expectRefused(
+      path,
+      () =>
+        cards.editField(keys[1], 'links', [
+          legacy,
+          { linkType: described, cardKey: t1, linkDescription: 'new' },
+        ]),
+      ContainerMismatchError,
+    );
+    // A second copy of it is a new link.
+    await expectRefused(
+      path,
+      () => cards.editField(keys[1], 'links', [legacy, legacy]),
+      ContainerMismatchError,
+    );
+    // An empty description is the same as none.
+    await cards.editField(keys[1], 'links', [
+      { ...legacy, linkDescription: '' },
+      { linkType: rel, cardKey: keys[2] },
+    ]);
+  });
+
+  it('refuses a links field entry that is no link', async () => {
+    const { cards, path, keys } = await open(spec);
+
+    await expectRefused(
+      path,
+      () => cards.editField(keys[1], 'links', [null]),
+      DHValidationError,
+    );
+  });
+
+  it("links a template's cards to each other", async () => {
+    const { ws, templateKeys } = await open({
+      ...spec,
+      templates: [{ name: 'tpl', cards: [{}, {}] }],
+    });
+    const [t1, t2] = templateKeys['test/templates/tpl'];
+
+    await ws.cards.addLink(t1, t2, rel);
+
+    expect(await linksOf(ws, t1)).toEqual([{ linkType: rel, cardKey: t2 }]);
   });
 });
 
