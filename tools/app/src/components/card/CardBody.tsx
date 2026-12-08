@@ -34,6 +34,7 @@ import type { CardView } from '@/lib/api/types';
 import type { CardAttachment, RenderedParts } from '@cyberismo/model';
 import {
   addAttachment,
+  handleAttachmentDragOver,
   handleAttachmentDrop,
   useSaveKeymap,
 } from '@/lib/codemirror';
@@ -315,6 +316,7 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
                   }
                   extensions={editorExtensionsWithSave}
                   value={editContentRef.current}
+                  onDragOver={handleAttachmentDragOver}
                   onDrop={(e) =>
                     handleAttachmentDrop(
                       e,
