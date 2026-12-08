@@ -31,7 +31,7 @@ import type { Delivery } from '../src/routes/events/project-events.js';
 import { EventsByProject } from '../src/routes/events/events-by-project.js';
 import { UserRole } from '../src/types.js';
 import { defaultPolicy, type AccessPolicy } from '../src/auth/policy.js';
-import { setPolicy } from '../src/overlay.js';
+import { hostFreeze } from './helpers/freeze.js';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
 import {
   openTestWorkspace,
@@ -39,6 +39,7 @@ import {
 } from './helpers/open-test-workspace.js';
 
 let app: ReturnType<typeof createApp>;
+const freeze = hostFreeze();
 let tempTestDataPath: string;
 let ws: Workspace;
 let registry: ProjectDirectory;
@@ -52,7 +53,14 @@ beforeAll(async () => {
   tempTestDataPath = await createTempTestData('decision-records');
   ws = await openTestWorkspace(tempTestDataPath);
   registry = directoryOf(ws);
-  app = createApp(new MockAuthProvider({ roster: true }), registry);
+  app = createApp(
+    new MockAuthProvider({ roster: true }),
+    registry,
+    undefined,
+    undefined,
+    undefined,
+    freeze.policy,
+  );
 });
 afterEach(async () => {
   await Promise.all(readers.splice(0).map((reader) => reader.cancel()));
@@ -296,7 +304,7 @@ describe('project event stream over HTTP', () => {
     // An administrator keeps every action under a freeze.
     const { reader: admin } = await connect('alice');
     const { reader: editor } = await connect('bob');
-    setPolicy({ readOnly: false, projects: { decision: { readOnly: true } } });
+    freeze.freezeProject('decision');
     try {
       vi.advanceTimersByTime(30_000);
       expect(await drainEventNames(editor)).toEqual(['rotating']);
@@ -306,11 +314,11 @@ describe('project event stream over HTTP', () => {
       expect(ready.actions).toEqual(['project.read']);
       vi.advanceTimersByTime(30_000);
       expect(decode(await frozen.read())).toBe('event: hb\ndata: \n\n');
-      setPolicy({ readOnly: false, projects: {} });
+      freeze.thaw();
       vi.advanceTimersByTime(30_000);
       expect(await drainEventNames(frozen)).toEqual(['rotating']);
     } finally {
-      setPolicy({ readOnly: false, projects: {} });
+      freeze.thaw();
     }
   });
 
@@ -325,7 +333,7 @@ describe('project event stream over HTTP', () => {
       { userId: 'mock-user-alice', userName: 'Alice', mode: 'viewing' },
       { userId: 'mock-user-bob', userName: 'Bob', mode: 'editing' },
     ]);
-    setPolicy({ readOnly: false, projects: { decision: { readOnly: true } } });
+    freeze.freezeProject('decision');
     try {
       vi.advanceTimersByTime(30_000);
       expect((await drainEventNames(editor)).at(-1)).toBe('rotating');
@@ -338,14 +346,14 @@ describe('project event stream over HTTP', () => {
         { userId: 'mock-user-bob', userName: 'Bob', mode: 'viewing' },
       ]);
     } finally {
-      setPolicy({ readOnly: false, projects: {} });
+      freeze.thaw();
     }
   });
 
   test('a freeze takes identities, presence and editing from an open stream', async () => {
     const { reader: aliceStream, ready: aliceReady } = await connect('alice');
     const { reader: bobStream, ready: bobReady } = await connect('bob');
-    setPolicy({ readOnly: false, projects: { decision: { readOnly: true } } });
+    freeze.freezeProject('decision');
     try {
       expect(
         (
@@ -395,7 +403,7 @@ describe('project event stream over HTTP', () => {
       }
       expect(names).toEqual(['card.updated']);
     } finally {
-      setPolicy({ readOnly: false, projects: {} });
+      freeze.thaw();
     }
   });
 

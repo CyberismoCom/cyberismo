@@ -34,7 +34,6 @@ import treeMiddleware from './middleware/tree.js';
 import projectRouter from './routes/project/index.js';
 import { createMcpRouter } from './routes/mcp/index.js';
 import { defaultPolicy, withFreeze, type AccessPolicy } from './auth/policy.js';
-import { writableProjects } from './overlay.js';
 import { InstanceSettingsFreeze } from './instance-settings.js';
 import { createSettingsRouter } from './routes/settings/index.js';
 import { createNoticesRouter } from './routes/notices/index.js';
@@ -149,7 +148,6 @@ export function createApp(
       staticMode: exportMode,
       logoutUrl: process.env.APP_LOGOUT_URL || '',
       defaultProject: process.env.CYBERISMO_DEFAULT_PROJECT || undefined,
-      extensionUrl: process.env.APP_EXTENSION_URL || undefined,
       features: {
         settings: !exportMode && !!host.settings,
         notices: !exportMode && !!(host.settings || host.notices),
@@ -282,7 +280,7 @@ export function createApp(
   }
 
   // MCP endpoint for AI assistant integration
-  app.route('/mcp', createMcpRouter(writableProjects(directory), policy));
+  app.route('/mcp', createMcpRouter(directory, policy));
 
   app.use('*', serveFrontend(staticFrontendDirRelative));
 

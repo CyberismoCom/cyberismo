@@ -9,7 +9,6 @@
 
 import { actionCovers, type ActionRequest } from '@cyberismo/model';
 import type { Permits } from '@cyberismo/data-handler';
-import { isInstanceReadOnly, isProjectReadOnly } from '../overlay.js';
 import { UserRole, type UserInfo } from '../types.js';
 
 /** An action a role may take, or a group of them ('*' is every action). */
@@ -110,12 +109,7 @@ function permitsOf(role: UserRole): Permits {
 }
 
 /**
- * The open-source host's policy: what a user may do follows their role,
- * and a project, or the whole instance, that the overlay has frozen lets
- * only administrators change it. The freeze is read at each check, so it
- * applies as soon as the overlay reports it.
+ * The open-source host's policy: what a user may do follows their role.
+ * A host that freezes projects wraps it with `withFreeze`.
  */
-export const defaultPolicy: AccessPolicy = withFreeze(rolePolicy, {
-  instance: isInstanceReadOnly,
-  project: isProjectReadOnly,
-});
+export const defaultPolicy: AccessPolicy = rolePolicy;

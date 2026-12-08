@@ -9,7 +9,7 @@ import {
   withFreeze,
   type AccessPolicy,
 } from '../../src/auth/policy.js';
-import { setPolicy } from '../../src/overlay.js';
+import { hostFreeze } from '../helpers/freeze.js';
 import { UserRole, type UserInfo } from '../../src/types.js';
 
 const userOf = (role: UserRole): UserInfo => ({
@@ -29,7 +29,14 @@ const allowed = (role: UserRole, prefix = 'p') => {
   return [READ, CARDS, CONFIG].map(permits);
 };
 
-afterEach(() => setPolicy({ readOnly: false, projects: {} }));
+// defaultPolicy under a host's freeze.
+const freeze = hostFreeze();
+const frozenAllowed = (role: UserRole, prefix = 'p') => {
+  const permits = freeze.policy.project(userOf(role), prefix);
+  return [READ, CARDS, CONFIG].map(permits);
+};
+
+afterEach(() => freeze.thaw());
 
 describe('defaultPolicy', () => {
   it.each([
@@ -50,33 +57,36 @@ describe('defaultPolicy', () => {
     }
   });
 
-  it('lets only an admin create projects when the instance is frozen', () => {
-    setPolicy({ readOnly: true, projects: {} });
-    expect(defaultPolicy.directory(userOf(UserRole.Editor))(CREATE)).toBe(
-      false,
-    );
-    expect(defaultPolicy.directory(userOf(UserRole.Admin))(CREATE)).toBe(true);
-  });
-
-  it('leaves anyone but an admin only reading a frozen project', () => {
-    setPolicy({ readOnly: false, projects: { p: { readOnly: true } } });
-    expect(allowed(UserRole.Editor)).toEqual([true, false, false]);
-    expect(allowed(UserRole.Admin)).toEqual([true, true, true]);
-    // Only that project.
-    expect(allowed(UserRole.Editor, 'other')[1]).toBe(true);
-  });
-
   it('gives an unknown role nothing', () => {
     for (const role of ['auditor', '__proto__', 'constructor']) {
       expect(allowed(role as UserRole)).toEqual([false, false, false]);
     }
   });
+});
+
+describe('defaultPolicy under a freeze', () => {
+  it('lets only an admin create projects when the instance is frozen', () => {
+    freeze.freezeInstance();
+    expect(freeze.policy.directory(userOf(UserRole.Editor))(CREATE)).toBe(
+      false,
+    );
+    expect(freeze.policy.directory(userOf(UserRole.Admin))(CREATE)).toBe(true);
+  });
+
+  it('leaves anyone but an admin only reading a frozen project', () => {
+    freeze.freezeProject('p');
+    expect(frozenAllowed(UserRole.Editor)).toEqual([true, false, false]);
+    expect(frozenAllowed(UserRole.Admin)).toEqual([true, true, true]);
+    expect(frozenAllowed(UserRole.Connector)).toEqual([false, false, false]);
+    // Only that project.
+    expect(frozenAllowed(UserRole.Editor, 'other')[1]).toBe(true);
+  });
 
   it('freezes every project when the instance is read-only', () => {
-    const permits = defaultPolicy.project(userOf(UserRole.Editor), 'p');
+    const permits = freeze.policy.project(userOf(UserRole.Editor), 'p');
     expect(permits(CARDS)).toBe(true);
     // Read at each check, so a freeze applies to handles already open.
-    setPolicy({ readOnly: true, projects: {} });
+    freeze.freezeInstance();
     expect(permits(CARDS)).toBe(false);
     expect(permits(READ)).toBe(true);
   });

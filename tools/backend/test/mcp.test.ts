@@ -7,7 +7,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../src/app.js';
-import { setPolicy } from '../src/overlay.js';
+import { hostFreeze } from './helpers/freeze.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { UserRole, type UserInfo } from '../src/types.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
@@ -290,6 +290,7 @@ describe('MCP HTTP Endpoint', () => {
   describe('what a user may do follows their permits', () => {
     let role: UserRole;
     let roleApp: ReturnType<typeof createApp>;
+    const freeze = hostFreeze();
     let projectPath: string;
 
     beforeAll(async () => {
@@ -305,6 +306,10 @@ describe('MCP HTTP Endpoint', () => {
           }),
         },
         directoryOf(ws),
+        undefined,
+        undefined,
+        undefined,
+        freeze.policy,
       );
     });
 
@@ -390,12 +395,12 @@ describe('MCP HTTP Endpoint', () => {
     );
 
     test('only an admin connects while the instance is frozen', async () => {
-      setPolicy({ readOnly: true, projects: {} });
+      freeze.freezeInstance();
       try {
         expect((await initialize(UserRole.Editor)).status).toBe(403);
         expect((await initialize(UserRole.Admin)).status).toBe(200);
       } finally {
-        setPolicy({ readOnly: false, projects: {} });
+        freeze.thaw();
       }
     });
 
@@ -422,21 +427,34 @@ describe('MCP HTTP Endpoint', () => {
       );
     });
 
-    test('a frozen project is hidden, from an admin too', async () => {
-      setPolicy({
-        readOnly: false,
-        projects: { decision: { readOnly: true } },
-      });
+    test("a frozen project refuses an editor's changes, and is read", async () => {
+      freeze.freezeProject('decision');
       try {
-        const sessionId = await sessionAs(UserRole.Admin);
+        const sessionId = await sessionAs(UserRole.Editor);
         const read = await call(sessionId, 'get_card', {
           projectPrefix: 'decision',
           cardKey: 'decision_5',
         });
-        expect(read.isError).toBe(true);
-        expect(JSON.stringify(read.content)).toContain('No projects available');
+        expect(read.isError).toBeFalsy();
+        const label = await call(sessionId, 'create_label', {
+          projectPrefix: 'decision',
+          cardKey: 'decision_5',
+          label: 'while-frozen',
+        });
+        expect(label.isError).toBe(true);
+        expect(JSON.stringify(label.content)).toContain(
+          'Not permitted: cards.write',
+        );
+        // Those who lift freezes still change it.
+        const admin = await sessionAs(UserRole.Admin);
+        const byAdmin = await call(admin, 'create_label', {
+          projectPrefix: 'decision',
+          cardKey: 'decision_5',
+          label: 'by-admin-while-frozen',
+        });
+        expect(byAdmin.isError).toBeFalsy();
       } finally {
-        setPolicy({ readOnly: false, projects: {} });
+        freeze.thaw();
       }
     });
   });

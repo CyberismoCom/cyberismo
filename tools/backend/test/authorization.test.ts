@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Workspace } from '@cyberismo/data-handler';
 import { createApp } from '../src/app.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
-import { setPolicy } from '../src/overlay.js';
+import { hostFreeze } from './helpers/freeze.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
 import {
   directoryOf,
@@ -15,13 +15,21 @@ import {
 } from './helpers/open-test-workspace.js';
 
 let app: ReturnType<typeof createApp>;
+const freeze = hostFreeze();
 let ws: Workspace;
 let tempTestDataPath: string;
 
 beforeAll(async () => {
   tempTestDataPath = await createTempTestData('decision-records');
   ws = await openTestWorkspace(tempTestDataPath);
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = createApp(
+    new MockAuthProvider(),
+    directoryOf(ws),
+    undefined,
+    undefined,
+    undefined,
+    freeze.policy,
+  );
 });
 
 afterAll(async () => {
@@ -102,12 +110,12 @@ describe('data-handler decides, and the backend answers 403', () => {
   });
 
   test('a frozen project refuses an editor its writes, not an admin', async () => {
-    setPolicy({ readOnly: false, projects: { decision: { readOnly: true } } });
+    freeze.freezeProject('decision');
     try {
       expect((await editCard('editor')).status).toBe(403);
       expect((await editCard('admin')).status).toBe(204);
     } finally {
-      setPolicy({ readOnly: false, projects: {} });
+      freeze.thaw();
     }
   });
 
@@ -213,14 +221,14 @@ describe('data-handler decides, and the backend answers 403', () => {
   });
 
   test('a connector changes nothing in a frozen project', async () => {
-    setPolicy({ readOnly: false, projects: { decision: { readOnly: true } } });
+    freeze.freezeProject('decision');
     try {
       const created = await send('connector', '/calculations', 'POST', {
         identifier: 'frozen',
       });
       expect(created.status).toBe(404);
     } finally {
-      setPolicy({ readOnly: false, projects: {} });
+      freeze.thaw();
     }
   });
 

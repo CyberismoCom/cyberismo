@@ -10,20 +10,12 @@ import {
 import { UserRole } from '../../src/types.js';
 import type { UserInfo } from '../../src/types.js';
 import type { AuthProvider } from '../../src/auth/types.js';
-import { setPolicy } from '../../src/overlay.js';
 
 const adminUser: UserInfo = {
   id: 'admin-1',
   email: 'admin@example.com',
   name: 'Admin',
   role: UserRole.Admin,
-};
-
-const editorUser: UserInfo = {
-  id: 'editor-1',
-  email: 'editor@example.com',
-  name: 'Editor',
-  role: UserRole.Editor,
 };
 
 function mockProvider(user: UserInfo | null): AuthProvider {
@@ -39,20 +31,6 @@ describe('createAuthMiddleware', () => {
     const res = await app.request('/api/test');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(adminUser);
-  });
-
-  it('leaves the role as authenticated when the instance is read-only', async () => {
-    // The freeze is the policy's: it limits the permits, not the user.
-    setPolicy({ readOnly: true, projects: {} });
-    try {
-      const app = new Hono();
-      app.use('*', createAuthMiddleware(mockProvider(editorUser)));
-      app.get('/api/test', (c) => c.json(c.get('user')));
-      const res = await app.request('/api/test');
-      expect(await res.json()).toEqual(editorUser);
-    } finally {
-      setPolicy({ readOnly: false, projects: {} });
-    }
   });
 
   it('returns 401 for unauthenticated /api/* requests', async () => {

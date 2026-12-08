@@ -18,7 +18,6 @@ import {
 } from '@cyberismo/data-handler';
 
 import { createServer, type Server } from '../src/index.js';
-import type * as overlay from '../src/overlay.js';
 import * as utils from '../src/utils.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
@@ -29,13 +28,6 @@ vi.mock('@cyberismo/data-handler', async (importOriginal) => {
   return { ...original, localFolder: vi.fn(original.localFolder) };
 });
 const localFolder = vi.mocked(dataHandler.localFolder);
-
-// The policy polling, recording when the server stops it.
-const { stopPolling } = vi.hoisted(() => ({ stopPolling: vi.fn() }));
-vi.mock('../src/overlay.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof overlay>()),
-  startPolicyPolling: () => stopPolling,
-}));
 
 // The real listen, which a test can make fail.
 vi.mock('../src/utils.js', async (importOriginal) => {
@@ -100,7 +92,6 @@ describe('createServer', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     labels.length = 0;
     localFolder.mockClear();
-    stopPolling.mockClear();
   });
 
   afterEach(async () => {
@@ -150,25 +141,37 @@ describe('createServer', () => {
     expect(localFolder).not.toHaveBeenCalled();
   });
 
-  it('stops listening and polling the policy when closed', async () => {
+  it('stops listening when closed', async () => {
     const server = await createServer(
       { projectPath },
       { auth, directory: empty },
     );
-    expect(stopPolling).not.toHaveBeenCalled();
 
     await server.close();
 
-    expect(stopPolling).toHaveBeenCalledOnce();
     await expect(get(server, '/api/projects')).rejects.toThrow();
   });
 
-  it('stops polling the policy when it cannot listen', async () => {
+  it('fails when it cannot listen', async () => {
     listen.mockRejectedValueOnce(new Error('Cannot listen'));
 
     await expect(
       createServer({ projectPath }, { auth, directory: empty }),
     ).rejects.toThrow('Cannot listen');
-    expect(stopPolling).toHaveBeenCalledOnce();
+  });
+
+  it('serves with the policy it is given', async () => {
+    const server = await start(
+      { projectPath, multiProject: true },
+      {
+        auth,
+        directory: empty,
+        policy: {
+          project: () => () => false,
+          directory: () => () => false,
+        },
+      },
+    );
+    expect(await canCreateProjects(server)).toBe(false);
   });
 });

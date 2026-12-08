@@ -5,7 +5,7 @@ import { expect, test, describe, beforeEach, afterEach } from 'vitest';
 import { createApp } from '../src/app.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
 import type { AccessPolicy } from '../src/auth/policy.js';
-import { setPolicy } from '../src/overlay.js';
+import { hostFreeze } from './helpers/freeze.js';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -25,6 +25,7 @@ type ProjectsResponse = ProjectList;
 
 describe('GET /api/projects', () => {
   let app: ReturnType<typeof createApp>;
+  const freeze = hostFreeze();
   let tempTestDataPath: string;
 
   const listAs = async (target: ReturnType<typeof createApp>, role: string) =>
@@ -37,11 +38,18 @@ describe('GET /api/projects', () => {
   beforeEach(async () => {
     tempTestDataPath = await createTempTestData('decision-records');
     const ws = await openTestWorkspace(tempTestDataPath);
-    app = createApp(new MockAuthProvider(), directoryOf(ws));
+    app = createApp(
+      new MockAuthProvider(),
+      directoryOf(ws),
+      undefined,
+      undefined,
+      undefined,
+      freeze.policy,
+    );
   });
 
   afterEach(async () => {
-    setPolicy({ readOnly: false, projects: {} });
+    freeze.thaw();
     await cleanupTempTestData(tempTestDataPath);
   });
 
@@ -70,7 +78,7 @@ describe('GET /api/projects', () => {
   });
 
   test('a frozen project leaves an editor reading and an admin everything', async () => {
-    setPolicy({ readOnly: false, projects: { decision: { readOnly: true } } });
+    freeze.freezeProject('decision');
     expect((await listAs(app, 'editor')).projects[0].actions).toEqual([
       'project.read',
     ]);
@@ -109,7 +117,7 @@ describe('GET /api/projects', () => {
       undefined,
       tempTestDataPath,
     );
-    setPolicy({ readOnly: true, projects: {} });
+    freeze.freezeInstance();
     for (const role of ['reader', 'editor', 'admin']) {
       expect((await listAs(appWithRoot, role)).multiProject).toBe(true);
       expect((await listAs(app, role)).multiProject).toBe(false);
