@@ -46,9 +46,10 @@ Authorization).
   policy, `defaultPolicy` unless given.
 - `rolePolicy`: a reader may take `project.read`, an editor also
   `cards.write` and `projects.create`, and an admin every action. A
-  connector gets nothing from the policy: only on the two routes that
-  create and change calculations (`auth/connector.ts`) may it take
-  `configuration.write`.
+  connector may take `configuration.write`, but `attachProjectDirectory`
+  gives it the policy's permits only on the two routes that create and
+  change calculations (`auth/connector.ts`), and nothing elsewhere; so a
+  freeze stops it as it stops anyone else.
 - `withFreeze(policy, freeze)` wraps a policy: a project the freeze makes
   read-only, or every project while the whole instance is, lets anyone
   only read it, and outside any one project allows only reading. Those

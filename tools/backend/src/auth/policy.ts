@@ -35,9 +35,9 @@ export const ROLE_GRANTS: Record<UserRole, readonly Grant[]> = {
   [UserRole.Reader]: ['project.read'],
   [UserRole.Editor]: ['project.read', 'cards.write', 'projects.create'],
   [UserRole.Admin]: ['*'],
-  // Service accounts that keep calculations up to date: nothing here, only
-  // the two routes of auth/connector.ts.
-  [UserRole.Connector]: [],
+  // Service accounts that keep calculations up to date. They take it only
+  // on the two routes of auth/connector.ts, and have nothing elsewhere.
+  [UserRole.Connector]: ['configuration.write'],
 };
 
 /**

@@ -206,6 +206,26 @@ describe('with a settings store', () => {
     expect((await editCard(app, 'admin')).status).toBe(204);
   });
 
+  test('a project it makes read-only refuses a connector', async () => {
+    const app = appWith({
+      settings: memoryStore({
+        readOnly: false,
+        projects: { decision: { readOnly: true } },
+      }),
+    });
+    await vi.waitFor(async () => {
+      const created = await send(
+        app,
+        'connector',
+        '/api/projects/decision/calculations',
+        'POST',
+        { identifier: 'frozen' },
+      );
+      // It may do nothing there, so the project is unknown to it.
+      expect(created.status).toBe(404);
+    });
+  });
+
   test('a read-only instance lets an editor create no project', async () => {
     const store = memoryStore({ readOnly: true, projects: {} });
     const app = appWith({ settings: store });

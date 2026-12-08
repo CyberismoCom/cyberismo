@@ -4,14 +4,13 @@
 /**
  * Connectors keep a project's calculations up to date, through two routes
  * only, until they get an endpoint of their own: creating a calculation,
- * and changing one with an operation. Their role grants nothing (see
- * ROLE_GRANTS); on those two routes, and nowhere else, they may change the
- * configuration, unless the project is frozen.
+ * and changing one with an operation. On those two routes, and nowhere
+ * else, they have what the policy gives them in the project (by
+ * ROLE_GRANTS, 'configuration.write', and nothing while the project is
+ * frozen); elsewhere they have nothing.
  */
 
 import type { Context } from 'hono';
-import type { Permits } from '@cyberismo/data-handler';
-import { isProjectReadOnly } from '../overlay.js';
 
 // The routes, under the path a project's routes are mounted at.
 const CONNECTOR_ROUTES = [
@@ -25,10 +24,4 @@ export function isConnectorRoute(c: Context): boolean {
     c.req.method === 'POST' &&
     CONNECTOR_ROUTES.some((route) => route.test(c.req.path))
   );
-}
-
-/** What a connector may do on those routes in the project `prefix`. */
-export function connectorPermits(prefix: string): Permits {
-  return (request) =>
-    request.action === 'configuration.write' && !isProjectReadOnly(prefix);
 }

@@ -36,8 +36,8 @@ describe('defaultPolicy', () => {
     [UserRole.Reader, [true, false, false]],
     [UserRole.Editor, [true, true, false]],
     [UserRole.Admin, [true, true, true]],
-    // Only the routes of auth/connector.ts let a connector change anything.
-    [UserRole.Connector, [false, false, false]],
+    // Taken only on the routes of auth/connector.ts (commandManager).
+    [UserRole.Connector, [false, false, true]],
   ])('gives a %s their role in a project', (role, expected) => {
     expect(allowed(role)).toEqual(expected);
   });
