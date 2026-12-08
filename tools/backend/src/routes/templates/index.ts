@@ -108,7 +108,7 @@ router.post('/card', zValidator('json', addTemplateCardSchema), async (c) => {
   if (type !== 'templates') {
     throw new Error('Invalid template resource');
   }
-  const added = await ws.cards.addToTemplate(
+  const added = await ws.templateCards.add(
     cardType,
     identifier,
     parentKey,

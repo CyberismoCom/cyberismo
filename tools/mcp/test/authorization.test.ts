@@ -244,6 +244,49 @@ describe('data-handler refuses every tool what the permits do not allow', () => 
   );
 });
 
+describe('a template card is written as configuration', () => {
+  const TEMPLATE_CARD = 'decision_1';
+  const linkType = 'decision/linkTypes/test';
+  // Every tool that writes a card by its key, on a template card.
+  test.each([
+    ['edit_card_content', { cardKey: TEMPLATE_CARD, content: 'x' }],
+    [
+      'edit_card_metadata',
+      { cardKey: TEMPLATE_CARD, field: 'title', value: 'x' },
+    ],
+    ['move_card', { cardKey: TEMPLATE_CARD, destinationKey: 'root' }],
+    [
+      'create_link',
+      { sourceKey: 'x:y', destinationKey: TEMPLATE_CARD, linkType },
+    ],
+    [
+      'remove_link',
+      { sourceKey: TEMPLATE_CARD, destinationKey: 'decision_6', linkType },
+    ],
+    [
+      'create_attachment',
+      { cardKey: TEMPLATE_CARD, filename: 'a.txt', content: 'eA==' },
+    ],
+    ['remove_attachment', { cardKey: TEMPLATE_CARD, filename: 'a.txt' }],
+    ['remove_card', { cardKey: TEMPLATE_CARD }],
+    ['create_label', { cardKey: TEMPLATE_CARD, label: 'x' }],
+    ['remove_label', { cardKey: TEMPLATE_CARD, label: 'x' }],
+    ['rank_card_first', { cardKey: TEMPLATE_CARD }],
+    ['rank_card_after', { cardKey: TEMPLATE_CARD, afterCardKey: 'decision_3' }],
+    ['rank_card_by_index', { cardKey: TEMPLATE_CARD, index: 0 }],
+  ])('%s is refused to an editor', async (name, args) => {
+    const client = await connect(userWith(EDITOR));
+    const result = await client.callTool({
+      name,
+      arguments: { projectPrefix: 'decision', ...args },
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain(
+      'Not permitted: configuration.write',
+    );
+  });
+});
+
 describe('a project is listed to those who may read it', () => {
   const listings = async (permits: Permits) => {
     const client = await connect(userWith(permits));

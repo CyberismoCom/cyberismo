@@ -51,10 +51,15 @@ Authorization).
   `configuration.write`. A project the
   overlay freezes (`overlay.ts`), or every project when the instance is
   frozen, lets anyone but an admin only read; it is read at each check.
-- A route that reads an upload into memory (card attachments) refuses,
-  before reading the body, a caller who may take none of the actions the
-  operation could need, so a refusal does not hold the upload first;
-  data-handler still checks the card's own action.
+- A route that writes a card by its key picks the facade of the card's
+  container with `ws.cardsOf` (for a link, the card it is stored on), which
+  needs `project.read`: `ws.cards` for a project card, needing
+  `cards.write`, and `ws.templateCards` for a template card, needing
+  `configuration.write`.
+- A route that reads an upload into memory (card attachments) `demand`s
+  the action of the operation it will call (`requirementOf` the facade's
+  `addAttachments`) before reading the body, so a refusal does not hold
+  the upload first; data-handler still checks it.
 - A refusal is data-handler's `ActionDeniedError`, which
   `common/errors.ts` answers as 403 with code `permission-denied` and the
   action in `details`.

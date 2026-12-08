@@ -28,6 +28,7 @@ those live in data-handler.
 - The acting user comes from `McpUser` via `resolve-project.ts`; a tool never picks a project on its own.
 - Authorization is data-handler's. The host puts in `McpUser.permits` what the user may do in each project, and every handle is opened with it, so a call the user may not make fails as a tool error from data-handler's `ActionDeniedError`. Who may connect is the host's to decide (the backend lets in those who may change cards); every connected user is offered the same tools. Listings (`list_projects`, the projects resource, the unknown-project hint) show a project to a user who may read it (`listedProjects`); prompts leave out projects the user may not read.
 - Write tools go through the same Workspace operations as every other adapter, so they obey the same guards.
+- A tool that writes a card by its key picks the facade of the card's container with `ws.cardsOf` (for a link, the card it is stored on): `ws.cards` (`cards.write`) for a project card, `ws.templateCards` (`configuration.write`) for a template card. The lookup needs `project.read`, so such a tool needs `project.read` as well.
 - Adapter tests check mapping (input, Workspace call, rendered result), not domain behaviour.
 
 ## Testing

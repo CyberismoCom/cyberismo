@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Hono } from 'hono';
-import { allows, demand, linkEnds } from '@cyberismo/data-handler';
+import {
+  demand,
+  linkEnds,
+  linkHolder,
+  requirementOf,
+} from '@cyberismo/data-handler';
 import {
   getCardContent,
   getCardData,
@@ -278,7 +283,7 @@ router.put(
     const { key } = c.req.valid('param');
     const { content } = c.req.valid('json');
 
-    await ws.cards.edit(key, content);
+    await (await ws.cardsOf(key)).edit(key, content);
     return c.body(null, 204);
   },
 );
@@ -333,7 +338,7 @@ router.patch(
 
     const { field, value } = c.req.valid('json');
 
-    await ws.cards.editField(key, field, value);
+    await (await ws.cardsOf(key)).editField(key, field, value);
     return c.body(null, 204);
   },
 );
@@ -419,7 +424,7 @@ router.post(
     const { key } = c.req.valid('param');
     const { parent, index } = c.req.valid('json');
 
-    await ws.cards.move(key, parent, index);
+    await (await ws.cardsOf(key)).move(key, parent, index);
     return c.body(null, 204);
   },
 );
@@ -451,7 +456,7 @@ router.delete('/:key', async (c) => {
     return c.text('No search key', 400);
   }
 
-  await ws.cards.remove(key);
+  await (await ws.cardsOf(key)).remove(key);
   return new Response(null, { status: 204 });
 });
 
@@ -594,13 +599,9 @@ router.post('/:key/attachments', async (c) => {
   const ws = c.get('ws');
   const key = c.req.param('key');
   // Refused before the body is read: it is held in memory whole, and
-  // addAttachments would refuse only once it all had been. A caller who may
-  // change the configuration may attach to a template card, so only one
-  // who may do neither is refused here; addAttachments checks the card.
-  const permits = c.get('permits');
-  if (!allows(permits, { action: 'configuration.write' })) {
-    demand(permits, { action: 'cards.write' });
-  }
+  // addAttachments would refuse only once it all had been.
+  const cards = await ws.cardsOf(key);
+  demand(c.get('permits'), requirementOf(cards.addAttachments)!);
 
   const formData = await c.req.formData();
   const files = formData.getAll('files');
@@ -616,7 +617,7 @@ router.post('/:key/attachments', async (c) => {
         buffer: Buffer.from(await file.arrayBuffer()),
       })),
   );
-  await ws.cards.addAttachments(key, attachments);
+  await cards.addAttachments(key, attachments);
   return c.json({
     message: 'Attachments uploaded successfully',
     files: attachments.map(({ name }) => name),
@@ -651,7 +652,7 @@ router.delete('/:key/attachments/:filename', async (c) => {
   const ws = c.get('ws');
   const { key, filename } = c.req.param();
 
-  await ws.cards.removeAttachment(key, filename);
+  await (await ws.cardsOf(key)).removeAttachment(key, filename);
   return c.json({ message: 'Attachment removed successfully' });
 });
 
@@ -739,7 +740,9 @@ router.post('/:key/links', zValidator('json', createLinkSchema), async (c) => {
     linkType,
     direction,
   });
-  await ws.cards.addLink(source, destination, linkType, description, direction);
+  await (
+    await ws.cardsOf(linkHolder(source, destination))
+  ).addLink(source, destination, linkType, description, direction);
   return c.json({ message: 'Link created successfully' });
 });
 
@@ -787,13 +790,9 @@ router.delete(
       linkType,
       direction,
     });
-    await ws.cards.removeLink(
-      source,
-      destination,
-      linkType,
-      description,
-      direction,
-    );
+    await (
+      await ws.cardsOf(linkHolder(source, destination))
+    ).removeLink(source, destination, linkType, description, direction);
     return c.json({ message: 'Link removed successfully' });
   },
 );
@@ -854,16 +853,21 @@ router.put('/:key/links', zValidator('json', updateLinkSchema), async (c) => {
     previousDescription,
   } = c.req.valid('json');
 
-  await ws.cards.editLink(
-    key,
-    {
-      target: previousToCard,
-      linkType: previousLinkType,
-      direction: previousDirection,
-      linkDescription: previousDescription,
-    },
-    { target: toCard, linkType, direction, linkDescription: description },
-  );
+  const previous = {
+    target: previousToCard,
+    linkType: previousLinkType,
+    direction: previousDirection,
+    linkDescription: previousDescription,
+  };
+  // The facade of the card the link is stored on now.
+  await (
+    await ws.cardsOf(linkHolder(...linkEnds(key, previous)))
+  ).editLink(key, previous, {
+    target: toCard,
+    linkType,
+    direction,
+    linkDescription: description,
+  });
   return c.json({ message: 'Link updated successfully' });
 });
 

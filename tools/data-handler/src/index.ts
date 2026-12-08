@@ -61,11 +61,13 @@ export {
   PERMIT_READ,
   allows,
   demand,
+  requirementOf,
   type Permits,
 } from './api/authorization.js';
+export type { CardWrites } from './api/cards/writes.js';
 export type { SettingsUpdate } from './api/settings.js';
 export type { LinkEnd } from './domain/cards/index.js';
-export { linkEnds } from './domain/cards/index.js';
+export { linkEnds, linkHolder } from './domain/cards/index.js';
 export type { ContextOption, GraphRequest } from './api/queries.js';
 export {
   queryOptions,

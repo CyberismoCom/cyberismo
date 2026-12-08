@@ -131,6 +131,11 @@ The actions (`Action` in `@cyberismo/model`) are coarse:
   which rewrites the ranks of project and template cards, needs
   `configuration.write`. Creating project cards from a template stays
   `cards.write`.
+- Hosts that write a card by its key alone pick the facade of its
+  container with `ws.cardsOf(key)` (for a link, the card it is stored on):
+  `ws.templateCards` for a template card, `ws.cards` otherwise. The lookup
+  needs `project.read`, so such a host write needs `project.read` as well
+  as the write's own action.
 - The directory's own operations, and the functions hosts call on a
   handle without a directory, check with `demand`: `list` gives only the projects the
   caller's per-project permits let it read; `open` needs some permit on the

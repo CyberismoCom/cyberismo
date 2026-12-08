@@ -48,6 +48,16 @@ const editCard = (role: string) =>
   });
 const changeSettings = (role: string) =>
   send(role, '/project', 'PATCH', { description: `by ${role}` });
+// An attachment upload to a card.
+const upload = (role: string, card = 'decision_5') => {
+  const form = new FormData();
+  form.append('files', new File(['attached'], `by-${role}.txt`));
+  return new Request(`http://localhost${base}/cards/${card}/attachments`, {
+    method: 'POST',
+    headers: { cookie: `${MOCK_ROLE_COOKIE}=${role}` },
+    body: form,
+  });
+};
 
 describe('data-handler decides, and the backend answers 403', () => {
   test('a reader reads, and may not change a card', async () => {
@@ -60,8 +70,9 @@ describe('data-handler decides, and the backend answers 403', () => {
     });
   });
 
-  // A card write answers without the card, so it needs only cards.write.
-  test('a card write needs no read permit', async () => {
+  // The route looks up which container holds the card, which reads the
+  // project, before it writes the card.
+  test('a card write by key needs the read permit too', async () => {
     const writeOnly = createApp(
       new MockAuthProvider(),
       directoryOf(ws),
@@ -84,7 +95,10 @@ describe('data-handler decides, and the backend answers 403', () => {
         body: JSON.stringify({ field: 'title', value: 'by a writer' }),
       },
     );
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      details: { action: 'project.read' },
+    });
   });
 
   test('a frozen project refuses an editor its writes, not an admin', async () => {
@@ -95,6 +109,83 @@ describe('data-handler decides, and the backend answers 403', () => {
     } finally {
       setPolicy({ readOnly: false, projects: {} });
     }
+  });
+
+  // Every route that writes a card by its key, on the template card
+  // decision_1.
+  const templateCard = '/cards/decision_1';
+  const link = {
+    toCard: 'decision_6',
+    linkType: 'decision/linkTypes/test',
+    direction: 'outbound',
+  };
+  const TEMPLATE_CARD_WRITES: [string, (role: string) => Promise<Response>][] =
+    [
+      [
+        'PUT content',
+        (role) =>
+          send(role, `${templateCard}/content`, 'PUT', { content: 'x' }),
+      ],
+      [
+        'PATCH fields',
+        (role) =>
+          send(role, `${templateCard}/fields`, 'PATCH', {
+            field: 'title',
+            value: `by ${role}`,
+          }),
+      ],
+      [
+        'POST move',
+        (role) =>
+          send(role, `${templateCard}/move`, 'POST', { parent: 'root' }),
+      ],
+      ['DELETE card', (role) => send(role, templateCard, 'DELETE')],
+      [
+        'POST attachments',
+        async (role) => app.request(upload(role, 'decision_1')),
+      ],
+      [
+        'DELETE attachment',
+        (role) => send(role, `${templateCard}/attachments/a.txt`, 'DELETE'),
+      ],
+      [
+        'POST links',
+        (role) => send(role, `${templateCard}/links`, 'POST', link),
+      ],
+      [
+        'DELETE links',
+        (role) => send(role, `${templateCard}/links`, 'DELETE', link),
+      ],
+      [
+        'PUT links',
+        (role) =>
+          send(role, `${templateCard}/links`, 'PUT', {
+            ...link,
+            description: 'x',
+            previousToCard: link.toCard,
+            previousLinkType: link.linkType,
+            previousDirection: 'outbound',
+          }),
+      ],
+    ];
+
+  test.each(TEMPLATE_CARD_WRITES)(
+    '%s on a template card is refused to an editor as configuration',
+    async (_, write) => {
+      const denied = await write('editor');
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toMatchObject({
+        details: { action: 'configuration.write' },
+      });
+    },
+  );
+
+  test('an admin writes a template card', async () => {
+    const response = await send('admin', `${templateCard}/fields`, 'PATCH', {
+      field: 'title',
+      value: 'by admin',
+    });
+    expect(response.status).toBe(204);
   });
 
   test('a connector creates calculations, and reads nothing', async () => {
@@ -146,15 +237,6 @@ describe('data-handler decides, and the backend answers 403', () => {
   });
 
   test('an attachment is refused before its upload is read', async () => {
-    const upload = (role: string, card = 'decision_5') => {
-      const form = new FormData();
-      form.append('files', new File(['attached'], `by-${role}.txt`));
-      return new Request(`http://localhost${base}/cards/${card}/attachments`, {
-        method: 'POST',
-        headers: { cookie: `${MOCK_ROLE_COOKIE}=${role}` },
-        body: form,
-      });
-    };
     const refused = upload('reader');
     const denied = await app.request(refused);
     expect(denied.status).toBe(403);
@@ -167,7 +249,8 @@ describe('data-handler decides, and the backend answers 403', () => {
     expect((await app.request(request)).status).toBe(200);
     expect(request.bodyUsed).toBe(true);
 
-    // Changing the configuration without cards.write covers template cards.
+    // Changing the configuration without cards.write covers template cards;
+    // reading finds the card's container.
     const configuring = createApp(
       new MockAuthProvider(),
       directoryOf(ws),
@@ -175,12 +258,21 @@ describe('data-handler decides, and the backend answers 403', () => {
       undefined,
       undefined,
       {
-        project: () => (request) => request.action === 'configuration.write',
+        project: () => (request) =>
+          request.action === 'configuration.write' ||
+          request.action === 'project.read',
         directory: () => () => false,
       },
     );
     const toTemplate = upload('reader', 'decision_1');
     expect((await configuring.request(toTemplate)).status).toBe(200);
+    const toProject = upload('reader');
+    const refusedToProject = await configuring.request(toProject);
+    expect(refusedToProject.status).toBe(403);
+    expect(await refusedToProject.json()).toMatchObject({
+      details: { action: 'cards.write' },
+    });
+    expect(toProject.bodyUsed).toBe(false);
   });
 
   test.each(['/project/hubs', '/project/modules/importable'])(
