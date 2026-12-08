@@ -31,8 +31,8 @@ describe('multi-project routing', () => {
     await rm(folder, { recursive: true, force: true });
   });
 
-  test('GET /api/projects lists both projects', async () => {
-    const response = await app.request('/api/projects');
+  test('GET /api/workspaces lists both projects', async () => {
+    const response = await app.request('/api/workspaces');
     expect(response.status).toBe(200);
     const result = (await response.json()) as {
       projects: { prefix: string; name: string }[];
@@ -45,26 +45,26 @@ describe('multi-project routing', () => {
     expect(result.actions).toEqual(['projects.create']);
   });
 
-  test('GET /api/projects/:prefix/cards works for each project', async () => {
-    const decisionRes = await app.request('/api/projects/decision/cards');
+  test('GET /api/workspaces/:prefix/cards works for each project', async () => {
+    const decisionRes = await app.request('/api/workspaces/decision/cards');
     expect(decisionRes.status).toBe(200);
     const decisionData = (await decisionRes.json()) as { name: string };
     expect(decisionData.name).toBe('decision');
 
-    const miniRes = await app.request('/api/projects/mini/cards');
+    const miniRes = await app.request('/api/workspaces/mini/cards');
     expect(miniRes.status).toBe(200);
     const miniData = (await miniRes.json()) as { name: string };
     expect(miniData.name).toBe('minimal');
   });
 
-  test('GET /api/projects/:prefix/tree returns project-specific tree', async () => {
-    const decisionRes = await app.request('/api/projects/decision/tree');
+  test('GET /api/workspaces/:prefix/tree returns project-specific tree', async () => {
+    const decisionRes = await app.request('/api/workspaces/decision/tree');
     expect(decisionRes.status).toBe(200);
     const decisionTree = (await decisionRes.json()) as { key: string }[];
     expect(decisionTree.length).toBeGreaterThan(0);
     expect(decisionTree[0].key).toMatch(/^decision_/);
 
-    const miniRes = await app.request('/api/projects/mini/tree');
+    const miniRes = await app.request('/api/workspaces/mini/tree');
     expect(miniRes.status).toBe(200);
     const miniTree = (await miniRes.json()) as { key: string }[];
     // minimal project may have no cards
@@ -72,7 +72,7 @@ describe('multi-project routing', () => {
   });
 
   test('returns 404 for unknown project prefix', async () => {
-    const response = await app.request('/api/projects/nonexistent/cards');
+    const response = await app.request('/api/workspaces/nonexistent/cards');
     expect(response.status).toBe(404);
     const body = (await response.json()) as { error: string };
     expect(body.error).toContain('nonexistent');
@@ -81,13 +81,13 @@ describe('multi-project routing', () => {
   test('project data does not leak across prefixes', async () => {
     // Fetch a card from decision project
     const decisionCardRes = await app.request(
-      '/api/projects/decision/cards/decision_5',
+      '/api/workspaces/decision/cards/decision_5',
     );
     expect(decisionCardRes.status).toBe(200);
 
     // The same card key should not exist in the mini project
     const miniCardRes = await app.request(
-      '/api/projects/mini/cards/decision_5',
+      '/api/workspaces/mini/cards/decision_5',
     );
     // Card not found in this workspace — returned as 400 (bad request)
     expect([400, 404]).toContain(miniCardRes.status);
@@ -114,19 +114,23 @@ describe('multi-project export mode routing', () => {
   });
 
   test('routes work at concrete prefixes in export mode', async () => {
-    const decisionRes = await exportApp.request('/api/projects/decision/cards');
+    const decisionRes = await exportApp.request(
+      '/api/workspaces/decision/cards',
+    );
     expect(decisionRes.status).toBe(200);
     const decisionData = (await decisionRes.json()) as { name: string };
     expect(decisionData.name).toBe('decision');
 
-    const miniRes = await exportApp.request('/api/projects/mini/cards');
+    const miniRes = await exportApp.request('/api/workspaces/mini/cards');
     expect(miniRes.status).toBe(200);
     const miniData = (await miniRes.json()) as { name: string };
     expect(miniData.name).toBe('minimal');
   });
 
   test('returns 404 for unknown project prefix in export mode', async () => {
-    const response = await exportApp.request('/api/projects/nonexistent/cards');
+    const response = await exportApp.request(
+      '/api/workspaces/nonexistent/cards',
+    );
     expect(response.status).toBe(404);
   });
 });

@@ -10,12 +10,14 @@ const request = (method: string, path: string) =>
 
 describe('isConnectorRoute', () => {
   it.each([
+    ['POST', '/api/workspaces/p/calculations', true],
+    ['POST', '/api/workspaces/p/resources/p/calculations/c/operation', true],
     ['POST', '/api/projects/p/calculations', true],
     ['POST', '/api/projects/p/resources/p/calculations/c/operation', true],
-    ['GET', '/api/projects/p/calculations', false],
-    ['POST', '/api/projects/p/resources/p/cardTypes/c/operation', false],
-    ['POST', '/api/projects/p/cards/calculations', false],
-    ['DELETE', '/api/projects/p/resources/p/calculations/c', false],
+    ['GET', '/api/workspaces/p/calculations', false],
+    ['POST', '/api/workspaces/p/resources/p/cardTypes/c/operation', false],
+    ['POST', '/api/workspaces/p/cards/calculations', false],
+    ['DELETE', '/api/workspaces/p/resources/p/calculations/c', false],
   ])('%s %s: %s', (method, path, expected) => {
     expect(isConnectorRoute(request(method, path))).toBe(expected);
   });

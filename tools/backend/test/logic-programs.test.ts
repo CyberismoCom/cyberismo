@@ -28,7 +28,7 @@ beforeAll(async () => {
 
 test('/api/logicPrograms returns logic program for a valid card', async () => {
   const response = await app.request(
-    '/api/projects/decision/logicPrograms/decision/cards/decision_5',
+    '/api/workspaces/decision/logicPrograms/decision/cards/decision_5',
   );
   expect(response).not.toBe(null);
   expect(response.status).toBe(200);
@@ -41,7 +41,7 @@ test('/api/logicPrograms returns logic program for a valid card', async () => {
 
 test('/api/logicPrograms returns logic program for a valid card type resource', async () => {
   const response = await app.request(
-    '/api/projects/decision/logicPrograms/decision/cardTypes/decision',
+    '/api/workspaces/decision/logicPrograms/decision/cardTypes/decision',
   );
   expect(response).not.toBe(null);
   expect(response.status).toBe(200);
@@ -54,7 +54,7 @@ test('/api/logicPrograms returns logic program for a valid card type resource', 
 
 test('/api/logicPrograms returns error for non-existent card', async () => {
   const response = await app.request(
-    '/api/projects/decision/logicPrograms/decision/cards/nonexistent_card',
+    '/api/workspaces/decision/logicPrograms/decision/cards/nonexistent_card',
   );
   expect(response).not.toBe(null);
   expect(response.status).toBe(404);
@@ -66,7 +66,7 @@ test('/api/logicPrograms returns error for non-existent card', async () => {
 
 test('/api/logicPrograms returns error for non-existent resource', async () => {
   const response = await app.request(
-    '/api/projects/decision/logicPrograms/decision/cardTypes/nonexistent',
+    '/api/workspaces/decision/logicPrograms/decision/cardTypes/nonexistent',
   );
   expect(response).not.toBe(null);
   expect(response.status).toBe(500);

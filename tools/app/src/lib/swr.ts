@@ -14,7 +14,7 @@ import { addNotification, removeNotification } from './slices/notifications';
  */
 function resolveProjectPrefix(projectPrefix?: string): string {
   if (projectPrefix) return projectPrefix;
-  const match = window.location.pathname.match(/\/projects\/([^/]+)/);
+  const match = window.location.pathname.match(/\/workspaces\/([^/]+)/);
   if (!match) throw new Error('No project prefix found in URL');
   return decodeURIComponent(match[1]);
 }
@@ -22,9 +22,9 @@ function resolveProjectPrefix(projectPrefix?: string): string {
 /** Global API paths that are not project-scoped. */
 export const globalApiPaths = {
   config: () => '/api/config',
-  projects: () => '/api/projects',
-  createProject: () => '/api/projects',
-  cloneProject: () => '/api/projects/clone',
+  projects: () => '/api/workspaces',
+  createProject: () => '/api/workspaces',
+  cloneProject: () => '/api/workspaces/clone',
   user: () => '/api/auth/me',
   publicKey: () => '/api/public-key',
 };
@@ -34,7 +34,7 @@ export const globalApiPaths = {
  * If `projectPrefix` is omitted, it is resolved from `window.location.pathname`.
  */
 export function projectApiPaths(projectPrefix?: string) {
-  const base = `/api/projects/${encodeURIComponent(resolveProjectPrefix(projectPrefix))}`;
+  const base = `/api/workspaces/${encodeURIComponent(resolveProjectPrefix(projectPrefix))}`;
   return {
     cards: () => `${base}/cards`,
     card: (key: string) => `${base}/cards/${encodeURIComponent(key)}`,

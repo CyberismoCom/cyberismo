@@ -23,7 +23,7 @@ test.describe('Navigation', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveURL(/\/projects\//);
+    await expect(page).toHaveURL(/\/workspaces\//);
   });
 
   test('delete page and verify empty project', async ({ page }) => {
@@ -618,7 +618,7 @@ test.describe('Navigation', () => {
       ),
     ) as { localTemplateCardKey: string };
     const url = page.url();
-    const projectPrefix = url.split('/projects/')[1].split('/')[0];
+    const projectPrefix = url.split('/workspaces/')[1].split('/')[0];
     await page.goto(
       `/configuration/${projectPrefix}/cards/${keys.localTemplateCardKey}`,
     );
@@ -668,7 +668,7 @@ test.describe('Navigation', () => {
       ),
     ) as { localTemplateCardKey: string };
     const url = page.url();
-    const projectPrefix = url.split('/projects/')[1].split('/')[0];
+    const projectPrefix = url.split('/workspaces/')[1].split('/')[0];
     await page.goto(
       `/configuration/${projectPrefix}/cards/${keys.localTemplateCardKey}`,
     );
@@ -755,7 +755,7 @@ test.describe('Navigation', () => {
       ),
     ) as { localTemplateCardKey: string };
     const url = page.url();
-    const projectPrefix = url.split('/projects/')[1].split('/')[0];
+    const projectPrefix = url.split('/workspaces/')[1].split('/')[0];
     await page.goto(
       `/configuration/${projectPrefix}/cards/${keys.localTemplateCardKey}`,
     );
@@ -837,7 +837,7 @@ test.describe('Navigation', () => {
   }) => {
     // Intercept the card fetch and inject a fieldName into failures so the
     // "goToField" link renders, exercising the inline focus flow end-to-end.
-    await page.route('**/api/projects/*/cards/*', async (route) => {
+    await page.route('**/api/workspaces/*/cards/*', async (route) => {
       const response = await route.fetch();
       const body = await response.json().catch(() => null);
       if (
@@ -967,7 +967,7 @@ test.describe('Navigation', () => {
         .getByRole('button', { name: t.projectDialog.open })
         .click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
-      expect(page.url()).toContain('/projects/bat/cards');
+      expect(page.url()).toContain('/workspaces/bat/cards');
     });
   });
 });
@@ -987,7 +987,7 @@ test.describe('Hidden cards', () => {
     page,
   }) => {
     // The sidebar opens the selected card, so a visible child would show.
-    await page.goto(`/projects/bat/cards/${keys.exportStartKey}`);
+    await page.goto(`/workspaces/bat/cards/${keys.exportStartKey}`);
     await expect(
       page.getByRole('heading', { level: 1, name: 'Export start' }),
     ).toBeVisible();
@@ -998,7 +998,7 @@ test.describe('Hidden cards', () => {
     );
     await expect(treeNode(page, 'Hidden note')).toHaveCount(0);
 
-    await page.goto(`/projects/bat/cards/${keys.hiddenNoteKey}`);
+    await page.goto(`/workspaces/bat/cards/${keys.hiddenNoteKey}`);
     await expect(
       page.getByRole('heading', { level: 1, name: 'Hidden note' }),
     ).toBeVisible();
@@ -1038,7 +1038,7 @@ test.describe('Hidden cards', () => {
   });
 
   test('the link editor offers a hidden card as a target', async ({ page }) => {
-    await page.goto(`/projects/bat/cards/${keys.rootCardKey}`);
+    await page.goto(`/workspaces/bat/cards/${keys.rootCardKey}`);
     await expect(
       page.getByRole('heading', { level: 1, name: 'Untitled page content' }),
     ).toBeVisible();

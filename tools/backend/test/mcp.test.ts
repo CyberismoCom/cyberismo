@@ -128,7 +128,7 @@ describe('MCP HTTP Endpoint', () => {
             params: {
               name: 'edit_card_metadata',
               arguments: {
-                projectPrefix: 'test',
+                workspacePrefix: 'test',
                 cardKey: project.keys[0],
                 field: 'title',
                 value: 'Renamed',
@@ -232,7 +232,7 @@ describe('MCP HTTP Endpoint', () => {
           jsonrpc: '2.0',
           id: 3,
           method: 'tools/call',
-          params: { name: 'list_projects', arguments: {} },
+          params: { name: 'list_workspaces', arguments: {} },
         });
         expect(call.status).toBe(200);
         const message = JSON.parse(
@@ -406,13 +406,13 @@ describe('MCP HTTP Endpoint', () => {
         expect.arrayContaining(['get_card', 'create_card', 'create_card_type']),
       );
       const label = await call(sessionId, 'create_label', {
-        projectPrefix: 'decision',
+        workspacePrefix: 'decision',
         cardKey: 'decision_5',
         label: 'by-editor',
       });
       expect(label.isError).toBeFalsy();
       const cardType = await call(sessionId, 'create_card_type', {
-        projectPrefix: 'decision',
+        workspacePrefix: 'decision',
         name: 'by-editor',
         workflowName: 'decision/workflows/decision',
       });
@@ -430,11 +430,13 @@ describe('MCP HTTP Endpoint', () => {
       try {
         const sessionId = await sessionAs(UserRole.Admin);
         const read = await call(sessionId, 'get_card', {
-          projectPrefix: 'decision',
+          workspacePrefix: 'decision',
           cardKey: 'decision_5',
         });
         expect(read.isError).toBe(true);
-        expect(JSON.stringify(read.content)).toContain('No projects available');
+        expect(JSON.stringify(read.content)).toContain(
+          'No workspaces available',
+        );
       } finally {
         setPolicy({ readOnly: false, projects: {} });
       }

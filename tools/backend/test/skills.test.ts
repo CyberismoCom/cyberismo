@@ -14,7 +14,7 @@ let app: ReturnType<typeof createApp>;
 let tempTestDataPath: string;
 
 const PREVIEW_URL =
-  '/api/projects/decision/resources/decision/skills/test-skill/preview';
+  '/api/workspaces/decision/resources/decision/skills/test-skill/preview';
 
 beforeEach(async () => {
   tempTestDataPath = await createTempTestData('decision-records');
@@ -27,7 +27,7 @@ afterEach(async () => {
 });
 
 async function createSkill(identifier = 'test-skill') {
-  const response = await app.request('/api/projects/decision/skills', {
+  const response = await app.request('/api/workspaces/decision/skills', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ identifier }),
@@ -69,7 +69,7 @@ test('POST /api/skills creates a skill successfully', async () => {
 });
 
 test('POST /api/skills rejects an invalid identifier', async () => {
-  const response = await app.request('/api/projects/decision/skills', {
+  const response = await app.request('/api/workspaces/decision/skills', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ identifier: 'not a valid identifier!' }),
@@ -78,7 +78,7 @@ test('POST /api/skills rejects an invalid identifier', async () => {
 });
 
 test('POST /api/skills blocks non-admin roles', async () => {
-  const response = await app.request('/api/projects/decision/skills', {
+  const response = await app.request('/api/workspaces/decision/skills', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -91,7 +91,7 @@ test('POST /api/skills blocks non-admin roles', async () => {
 
 test('a created skill appears in the resource tree with its content files', async () => {
   await createSkill();
-  const response = await app.request('/api/projects/decision/resources/tree');
+  const response = await app.request('/api/workspaces/decision/resources/tree');
   expect(response.status).toBe(200);
 
   const tree = (await response.json()) as TreeNode[];
@@ -151,7 +151,7 @@ test('preview passes the card key to the template', async () => {
 test('preview returns 404 for an unknown skill', async () => {
   const response = await preview(
     { skillContent: 'anything' },
-    '/api/projects/decision/resources/decision/skills/does-not-exist/preview',
+    '/api/workspaces/decision/resources/decision/skills/does-not-exist/preview',
   );
   expect(response.status).toBe(404);
   expect(await response.json()).toMatchObject({

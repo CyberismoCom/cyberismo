@@ -14,7 +14,7 @@ const interpolate = (template: string, values: Record<string, string>) =>
 test.describe('Configuration landing page', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/configuration');
-    await expect(page).toHaveURL(/\/projects\/[^/]+\/configuration\/?$/);
+    await expect(page).toHaveURL(/\/workspaces\/[^/]+\/configuration\/?$/);
     await expect(
       page.getByRole('heading', { level: 1, name: t.configuration }),
     ).toBeVisible();
@@ -77,14 +77,14 @@ test.describe('Configuration landing page', () => {
 
   test('the sidebar links back to the project', async ({ page }) => {
     await page.getByText(t.configTree.backToProject).click();
-    await expect(page).toHaveURL(/\/projects\/[^/]+\/cards/);
+    await expect(page).toHaveURL(/\/workspaces\/[^/]+\/cards/);
   });
 });
 
 test('the landing page reports a resource tree that fails to load', async ({
   page,
 }) => {
-  await page.route('**/api/projects/*/resources/tree', (route) =>
+  await page.route('**/api/workspaces/*/resources/tree', (route) =>
     route.fulfill({ status: 500, body: 'Resource tree failed' }),
   );
   await page.goto('/configuration');

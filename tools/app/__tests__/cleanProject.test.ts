@@ -54,7 +54,7 @@ describe('cleanProject', () => {
     await cleanProject(true, 'TST');
 
     const { url, init } = lastRequest();
-    expect(url).toBe('/api/projects/TST/project/clean');
+    expect(url).toBe('/api/workspaces/TST/project/clean');
     expect(init.method).toBe('POST');
     // The backend requires the flag and only parses the body when the content
     // type says JSON, so a missing header would fail the request.
@@ -78,12 +78,12 @@ describe('cleanProject', () => {
     await cleanProject(false, 'TST');
 
     // Tree columns are calculated from the card field values the clean removed.
-    expect(mutate).toHaveBeenCalledWith('/api/projects/TST/tree');
+    expect(mutate).toHaveBeenCalledWith('/api/workspaces/TST/tree');
     const cardsPredicate = mutate.mock.calls
       .map(([key]) => key)
       .find((key) => typeof key === 'function');
-    expect(cardsPredicate('/api/projects/TST/cards/TST_1')).toBe(true);
-    expect(cardsPredicate('/api/projects/TST/workflows')).toBe(false);
+    expect(cardsPredicate('/api/workspaces/TST/cards/TST_1')).toBe(true);
+    expect(cardsPredicate('/api/workspaces/TST/workflows')).toBe(false);
   });
 
   it('invalidates nothing after a dry run', async () => {

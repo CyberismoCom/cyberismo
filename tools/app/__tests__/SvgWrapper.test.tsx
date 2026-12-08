@@ -140,13 +140,13 @@ describe('SvgWrapper', () => {
     // Regression: the absolute URL was pushed to the router as-is, which
     // resolved it relative to the current location.
     it('routes an absolute same-origin link as an origin-relative path', () => {
-      const href = `${window.location.origin}/projects/csecdev/cards/csecdev_6wccziw3`;
+      const href = `${window.location.origin}/workspaces/csecdev/cards/csecdev_6wccziw3`;
       render(withRouter(diagram(href)));
 
       fireEvent.click(screen.getByText('target card'));
 
       expect(push).toHaveBeenCalledWith(
-        '/projects/csecdev/cards/csecdev_6wccziw3',
+        '/workspaces/csecdev/cards/csecdev_6wccziw3',
       );
     });
 

@@ -11,7 +11,7 @@ import {
   directoryOf,
 } from './helpers/open-test-workspace.js';
 
-const P = '/api/projects/decision';
+const P = '/api/workspaces/decision';
 let app: ReturnType<typeof createApp>;
 let path: string;
 let ws: Workspace;

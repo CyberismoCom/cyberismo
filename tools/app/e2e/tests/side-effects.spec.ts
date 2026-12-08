@@ -11,7 +11,7 @@ test.describe('Transition side effects', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveURL(/\/projects\//);
+    await expect(page).toHaveURL(/\/workspaces\//);
   });
 
   test('approving a card cascades the transition to its descendants', async ({

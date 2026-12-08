@@ -22,7 +22,7 @@ import {
   updateProjectSettings,
 } from '@/lib/api/projectSettings';
 
-const base = '/api/projects/TST';
+const base = '/api/workspaces/TST';
 
 beforeEach(() => {
   callApi.mockClear();
@@ -64,7 +64,7 @@ describe('project settings writes', () => {
     const rename = renameProjectPrefix('new', 'TST');
 
     await vi.waitFor(() => expect(listed).toBeDefined());
-    expect(mutate.mock.calls.map(([key]) => key)).toEqual(['/api/projects']);
+    expect(mutate.mock.calls.map(([key]) => key)).toEqual(['/api/workspaces']);
     expect(await Promise.race([rename, Promise.resolve(pending)])).toBe(
       pending,
     );

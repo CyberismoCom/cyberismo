@@ -307,7 +307,7 @@ describe('render.card', () => {
     });
 
     expect(content).toBe(
-      'See link:/projects/decision/cards/decision_6[the decision].',
+      'See link:/workspaces/decision/cards/decision_6[the decision].',
     );
   });
 
@@ -331,7 +331,7 @@ describe('render.card', () => {
     const content = `${mermaid}\n\nSee xref:decision_6.adoc[Child].`;
 
     expect((await ws.render.card('decision_5', { content })).content).toBe(
-      `${mermaid}\n\nSee link:/projects/decision/cards/decision_6[Child].`,
+      `${mermaid}\n\nSee link:/workspaces/decision/cards/decision_6[Child].`,
     );
   });
 

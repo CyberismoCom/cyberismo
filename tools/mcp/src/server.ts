@@ -18,15 +18,15 @@ export interface McpServerOptions {
  * Create an MCP server with all Cyberismo resources and tools registered.
  * The caller is responsible for connecting a transport (stdio, HTTP, etc.)
  *
- * The AI must call list_projects to discover available projects and pass
- * projectPrefix to every tool call.
+ * The AI must call list_workspaces to discover available workspaces and pass
+ * workspacePrefix to every tool call.
  */
 export function createMcpServer(
   directory: ProjectDirectory,
   options?: McpServerOptions,
 ): McpServer {
   const instructions =
-    'Call list_projects to discover available projects. Pass projectPrefix to every tool call.';
+    'Call list_workspaces to discover available workspaces. Pass workspacePrefix to every tool call.';
 
   const server = new StrictMcpServer(
     {

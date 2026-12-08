@@ -86,7 +86,7 @@ export default function Action({
           type: 'success',
           links: created.slice(0, LINKS_SHOWN).map(({ key, title }) => ({
             label: title || key,
-            href: `/projects/${prefix}/cards/${key}`,
+            href: `/workspaces/${prefix}/cards/${key}`,
           })),
           ...(more > 0 && { more: t('action.more', { count: more }) }),
         }),

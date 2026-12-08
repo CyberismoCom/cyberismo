@@ -104,7 +104,9 @@ test.describe('Hubs', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.goto('/configuration/general');
-    await expect(page).toHaveURL(/\/projects\/[^/]+\/configuration\/general$/);
+    await expect(page).toHaveURL(
+      /\/workspaces\/[^/]+\/configuration\/general$/,
+    );
     await expect(
       page.getByRole('heading', { level: 2, name: t.general.hubsSection }),
     ).toBeVisible();

@@ -107,11 +107,11 @@ function setup(writeAction: ProjectAction = 'cards.write') {
     ({ card, mode }: { card: string; mode: 'viewing' | 'editing' }) => {
       const presence = usePresence(card, mode);
       useCardUpdates(card, mode, 'TST');
-      const { data } = useSWR<string>(`/api/projects/TST/cards/${card}`);
+      const { data } = useSWR<string>(`/api/workspaces/TST/cards/${card}`);
       const { data: content } = useSWR<string>(
-        `/api/projects/TST/cards/${card}/content`,
+        `/api/workspaces/TST/cards/${card}/content`,
       );
-      useSWR<string>(`/api/projects/TST/cards/${card}/source`);
+      useSWR<string>(`/api/workspaces/TST/cards/${card}/source`);
       useSWR<string>(projectApiPaths('TST').tree());
       // Another card the page shows, as a cross-card field macro does.
       useSWR<string>(projectApiPaths('TST').card('TST_2'));
@@ -371,7 +371,7 @@ describe('project events and presence', () => {
     );
     const hook = renderHook(() => usePresence('TST_1'), { wrapper });
     const first = FakeEventSource.instances[0];
-    expect(first.url).toBe('/api/projects/TST/events');
+    expect(first.url).toBe('/api/workspaces/TST/events');
     act(() => first.emit('ready', ready('one')));
     act(() =>
       first.emit('presence.updated', { cardKey: 'TST_1', users: [alice] }),
@@ -382,7 +382,7 @@ describe('project events and presence', () => {
     hook.rerender();
     expect(first.close).toHaveBeenCalledOnce();
     expect(FakeEventSource.instances.at(-1)!.url).toBe(
-      '/api/projects/OTHER/events',
+      '/api/workspaces/OTHER/events',
     );
     expect(hook.result.current).toEqual([]);
 
@@ -413,12 +413,12 @@ describe('project events and presence', () => {
       expect(hook.result.current.draft).toBe('Unsaved draft');
       // The other shown card's data too: it can be calculated from this card.
       expect(fetcher.mock.calls.map((call) => call[0]).sort()).toEqual([
-        '/api/projects/TST/cards/TST_1',
-        '/api/projects/TST/cards/TST_1/content',
-        '/api/projects/TST/cards/TST_1/source',
-        '/api/projects/TST/cards/TST_2',
-        '/api/projects/TST/cards/TST_2/content',
-        '/api/projects/TST/tree',
+        '/api/workspaces/TST/cards/TST_1',
+        '/api/workspaces/TST/cards/TST_1/content',
+        '/api/workspaces/TST/cards/TST_1/source',
+        '/api/workspaces/TST/cards/TST_2',
+        '/api/workspaces/TST/cards/TST_2/content',
+        '/api/workspaces/TST/tree',
       ]);
       expect(notifications()).toHaveLength(1);
       expect(notifications()[0]).toMatchObject({
@@ -447,11 +447,11 @@ describe('project events and presence', () => {
     await waitFor(() => expect(fetcher).toHaveBeenCalled());
     await flushPromises();
     expect(fetcher.mock.calls.map((call) => call[0]).sort()).toEqual([
-      '/api/projects/TST/cards/TST_1',
-      '/api/projects/TST/cards/TST_1/content',
-      '/api/projects/TST/cards/TST_1/source',
-      '/api/projects/TST/cards/TST_2',
-      '/api/projects/TST/cards/TST_2/content',
+      '/api/workspaces/TST/cards/TST_1',
+      '/api/workspaces/TST/cards/TST_1/content',
+      '/api/workspaces/TST/cards/TST_1/source',
+      '/api/workspaces/TST/cards/TST_2',
+      '/api/workspaces/TST/cards/TST_2/content',
     ]);
     expect(notifications()).toEqual([]);
   });
@@ -481,7 +481,7 @@ describe('project events and presence', () => {
     // Within the refresh delay.
     hook.rerender({ card: 'TST_1', mode: 'editing' });
     await waitFor(() =>
-      expect(fetcher).toHaveBeenCalledWith('/api/projects/TST/cards/TST_2'),
+      expect(fetcher).toHaveBeenCalledWith('/api/workspaces/TST/cards/TST_2'),
     );
   });
 

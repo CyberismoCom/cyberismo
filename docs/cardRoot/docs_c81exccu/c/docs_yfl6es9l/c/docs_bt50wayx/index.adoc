@@ -1,5 +1,11 @@
 The MCP server exposes the following tools, grouped by category.
 
+== Workspaces
+
+The server can serve several workspaces. Call `list_workspaces` to get their prefixes. Every other tool takes the prefix of the workspace that it acts on in the parameter `workspacePrefix`. The tables below do not repeat this parameter.
+
+The earlier names still work: the tool `list_projects` and the parameter `projectPrefix`. They are deprecated.
+
 == Card Operations
 
 [cols="1,3,2", options="header"]

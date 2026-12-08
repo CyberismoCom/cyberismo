@@ -30,13 +30,13 @@ test.describe('Field macro of a dependent card', () => {
     await resetProject();
     const context = await browser.newContext({ baseURL: backend.baseURL });
     try {
-      const listed = await context.request.get('/api/projects');
+      const listed = await context.request.get('/api/workspaces');
       const { prefix } = (
         (await listed.json()) as { projects: { prefix: string }[] }
       ).projects[0];
       const create = async (parent: string) => {
         const created = await context.request.post(
-          `/api/projects/${prefix}/cards/${parent}`,
+          `/api/workspaces/${prefix}/cards/${parent}`,
           { data: { template: 'test/templates/allDataTypes' } },
         );
         expect(created.ok()).toBeTruthy();
@@ -44,8 +44,8 @@ test.describe('Field macro of a dependent card', () => {
       };
       const parent = await create('root');
       const child = await create(parent);
-      parentPath = `/projects/${prefix}/cards/${parent}`;
-      parentApiPath = `/api/projects/${prefix}/cards/${parent}`;
+      parentPath = `/workspaces/${prefix}/cards/${parent}`;
+      parentApiPath = `/api/workspaces/${prefix}/cards/${parent}`;
       const patched = await context.request.put(`${parentApiPath}/content`, {
         data: {
           content: [

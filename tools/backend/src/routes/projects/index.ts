@@ -23,7 +23,7 @@ export function createProjectsRouter(
 
   /**
    * @swagger
-   * /api/projects:
+   * /api/workspaces:
    *   get:
    *     summary: List available projects
    *     description: Returns the projects the user may read with the actions the user may take in each, and the actions the user may take outside any one project
@@ -58,7 +58,7 @@ export function createProjectsRouter(
 
   /**
    * @swagger
-   * /api/projects:
+   * /api/workspaces:
    *   post:
    *     summary: Create a new project
    *     description: Creates a new project on disk, initializes git, adds default hub
@@ -99,7 +99,7 @@ export function createProjectsRouter(
 
   /**
    * @swagger
-   * /api/projects/clone:
+   * /api/workspaces/clone:
    *   post:
    *     summary: Clone a project from a git repository
    *     description: Clones a git repo and registers discovered projects

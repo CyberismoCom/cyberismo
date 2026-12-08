@@ -326,7 +326,7 @@ describe('Field macro', () => {
     // whichever card it edits.
     'saves to and labels $name',
     async ({ field, target, edit, save, args, cross }) => {
-      window.history.pushState({}, '', '/projects/TST/cards/k_1');
+      window.history.pushState({}, '', '/workspaces/TST/cards/k_1');
       render(<Body html={placeholder(field, true, 'row', target)} />);
 
       edit();

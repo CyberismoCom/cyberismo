@@ -205,26 +205,28 @@ function renderInCardsAt(pathname: string) {
 
 describe('useIsInCards', () => {
   test('is true in the card tree view', () => {
-    expect(renderInCardsAt('/projects/test/cards')).toBe('true');
+    expect(renderInCardsAt('/workspaces/test/cards')).toBe('true');
   });
 
   test('is true in a card view', () => {
-    expect(renderInCardsAt('/projects/test/cards/test_1')).toBe('true');
+    expect(renderInCardsAt('/workspaces/test/cards/test_1')).toBe('true');
   });
 
   test('is false in the configuration view', () => {
-    expect(renderInCardsAt('/projects/test/configuration')).toBe('false');
+    expect(renderInCardsAt('/workspaces/test/configuration')).toBe('false');
   });
 
   test('is false in a template card editor', () => {
     expect(
-      renderInCardsAt('/projects/test/configuration/test/cards/test_1'),
+      renderInCardsAt('/workspaces/test/configuration/test/cards/test_1'),
     ).toBe('false');
   });
 
   test('is false in a template editor', () => {
     expect(
-      renderInCardsAt('/projects/test/configuration/test/templates/mytemplate'),
+      renderInCardsAt(
+        '/workspaces/test/configuration/test/templates/mytemplate',
+      ),
     ).toBe('false');
   });
 });
@@ -236,7 +238,7 @@ describe('useConfigTemplateCreationContext', () => {
 
   test('returns template context on templates route', () => {
     mockedResourceTree = [];
-    renderAt('/projects/test/configuration/test/templates/mytemplate');
+    renderAt('/workspaces/test/configuration/test/templates/mytemplate');
 
     expect(screen.getByTestId('show').textContent).toBe('true');
     expect(screen.getByTestId('template').textContent).toBe(
@@ -262,7 +264,7 @@ describe('useConfigTemplateCreationContext', () => {
       } as unknown as AnyNode,
     ];
 
-    renderAt('/projects/test/configuration/test/cards/test_ic2n3e7w');
+    renderAt('/workspaces/test/configuration/test/cards/test_ic2n3e7w');
 
     expect(screen.getByTestId('show').textContent).toBe('true');
     expect(screen.getByTestId('template').textContent).toBe(
@@ -273,7 +275,7 @@ describe('useConfigTemplateCreationContext', () => {
 
   test('returns false outside configuration', () => {
     mockedResourceTree = [];
-    renderAt('/projects/test/cards');
+    renderAt('/workspaces/test/cards');
     expect(screen.getByTestId('show').textContent).toBe('false');
     expect(screen.getByTestId('template').textContent).toBe('');
     expect(screen.getByTestId('parent').textContent).toBe('');
@@ -281,7 +283,7 @@ describe('useConfigTemplateCreationContext', () => {
 
   test('returns false in other resources', () => {
     mockedResourceTree = [];
-    renderAt('/projects/test/configuration/test/fieldTypes/myfieldtype');
+    renderAt('/workspaces/test/configuration/test/fieldTypes/myfieldtype');
     expect(screen.getByTestId('show').textContent).toBe('false');
     expect(screen.getByTestId('template').textContent).toBe('');
     expect(screen.getByTestId('parent').textContent).toBe('');
@@ -311,7 +313,7 @@ describe('useConfigTemplateCreationContext', () => {
       } as unknown as AnyNode,
     ];
 
-    renderAt('/projects/test/configuration/test/cards/nested_card');
+    renderAt('/workspaces/test/configuration/test/cards/nested_card');
 
     expect(screen.getByTestId('show').textContent).toBe('true');
     expect(screen.getByTestId('template').textContent).toBe(

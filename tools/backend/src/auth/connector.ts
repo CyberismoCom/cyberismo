@@ -13,10 +13,10 @@ import type { Context } from 'hono';
 import type { Permits } from '@cyberismo/data-handler';
 import { isProjectReadOnly } from '../overlay.js';
 
-// The routes, under the path a project's routes are mounted at.
+// The routes, under either path that the routes of a workspace are mounted at.
 const CONNECTOR_ROUTES = [
-  /^\/api\/projects\/[^/]+\/calculations$/,
-  /^\/api\/projects\/[^/]+\/resources\/[^/]+\/calculations\/[^/]+\/operation$/,
+  /^\/api\/(?:workspaces|projects)\/[^/]+\/calculations$/,
+  /^\/api\/(?:workspaces|projects)\/[^/]+\/resources\/[^/]+\/calculations\/[^/]+\/operation$/,
 ];
 
 /** Whether the request is to one of the routes a connector may use. */

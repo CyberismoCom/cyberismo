@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 test('POST /api/graphViews creates a graph view successfully', async () => {
-  const response = await app.request('/api/projects/decision/graphViews', {
+  const response = await app.request('/api/workspaces/decision/graphViews', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

@@ -118,8 +118,8 @@ export async function resolveWorkspace(
     );
     throw new Error(
       available.length === 0
-        ? 'No projects available.'
-        : `Unknown project '${projectPrefix}'. Available projects: ${available.join(', ')}. Ask the user which project to use before retrying.`,
+        ? 'No workspaces available.'
+        : `Unknown workspace '${projectPrefix}'. Available workspaces: ${available.join(', ')}. Ask the user which workspace to use before retrying.`,
       { cause: error },
     );
   }

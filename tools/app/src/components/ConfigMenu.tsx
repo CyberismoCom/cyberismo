@@ -95,7 +95,7 @@ export default function ConfigMenu() {
     <BaseTreeComponent
       title={`Configuration - ${project?.name}`}
       linkTo="/configuration"
-      onBackClick={() => push(`/projects/${projectPrefix}/cards`)}
+      onBackClick={() => push(`/workspaces/${projectPrefix}/cards`)}
       backLabel={t('configTree.backToProject')}
       data={resourceTree}
       nodeRenderer={ConfigTreeNode}

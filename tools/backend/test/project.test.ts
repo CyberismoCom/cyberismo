@@ -105,7 +105,7 @@ afterEach(async () => {
 
 describe('Project endpoints', () => {
   test('GET /api/project returns project info', async () => {
-    const response = await app.request('/api/projects/test/project');
+    const response = await app.request('/api/workspaces/test/project');
     expect(response.status).toBe(200);
     const result = (await response.json()) as ProjectResponse;
 
@@ -115,7 +115,7 @@ describe('Project endpoints', () => {
   });
 
   test('PATCH /api/project updates the name and answers with no body', async () => {
-    const response = await app.request('/api/projects/test/project', {
+    const response = await app.request('/api/workspaces/test/project', {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ name: 'Updated Project Name' }),
@@ -123,7 +123,7 @@ describe('Project endpoints', () => {
 
     expect(response.status).toBe(204);
     expect(await response.text()).toBe('');
-    const project = await app.request('/api/projects/test/project');
+    const project = await app.request('/api/workspaces/test/project');
     expect(((await project.json()) as ProjectResponse).name).toBe(
       'Updated Project Name',
     );
@@ -132,20 +132,20 @@ describe('Project endpoints', () => {
   test.each([{ cardKeyPrefix: 'projtest' }, { unknown: 'x' }])(
     'PATCH /api/project refuses the unknown setting in %j',
     async (body) => {
-      const response = await app.request('/api/projects/test/project', {
+      const response = await app.request('/api/workspaces/test/project', {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
       expect(response.status).toBe(400);
-      expect((await app.request('/api/projects/test/project')).status).toBe(
+      expect((await app.request('/api/workspaces/test/project')).status).toBe(
         200,
       );
     },
   );
 
   test('PUT /api/project/prefix renames the prefix and answers with it only', async () => {
-    const response = await app.request('/api/projects/test/project/prefix', {
+    const response = await app.request('/api/workspaces/test/project/prefix', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ cardKeyPrefix: 'projtest' }),
@@ -160,7 +160,7 @@ describe('Project endpoints', () => {
     { cardKeyPrefix: '' },
     { cardKeyPrefix: 'other', name: 'Other' },
   ])('PUT /api/project/prefix refuses the body %j', async (body) => {
-    const response = await app.request('/api/projects/test/project/prefix', {
+    const response = await app.request('/api/workspaces/test/project/prefix', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -173,15 +173,18 @@ describe('Project endpoints', () => {
   test.each(['ab', 'ABC', 'abcdefghijk', 'test'])(
     'PUT /api/project/prefix refuses the prefix %j with 400, renaming nothing',
     async (cardKeyPrefix) => {
-      const response = await app.request('/api/projects/test/project/prefix', {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ cardKeyPrefix }),
-      });
+      const response = await app.request(
+        '/api/workspaces/test/project/prefix',
+        {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ cardKeyPrefix }),
+        },
+      );
 
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ code: 'validation' });
-      const project = await app.request('/api/projects/test/project');
+      const project = await app.request('/api/workspaces/test/project');
       expect(((await project.json()) as ProjectResponse).cardKeyPrefix).toBe(
         'test',
       );
@@ -189,17 +192,17 @@ describe('Project endpoints', () => {
   );
 
   test('a renamed project is served under its new prefix only', async () => {
-    const response = await app.request('/api/projects/test/project/prefix', {
+    const response = await app.request('/api/workspaces/test/project/prefix', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ cardKeyPrefix: 'projtest' }),
     });
     expect(response.status).toBe(200);
 
-    expect((await app.request('/api/projects/projtest/project')).status).toBe(
+    expect((await app.request('/api/workspaces/projtest/project')).status).toBe(
       200,
     );
-    const old = await app.request('/api/projects/test/project');
+    const old = await app.request('/api/workspaces/test/project');
     expect(old.status).toBe(404);
     expect(await old.json()).toEqual({
       error: "Workspace 'test' not found",
@@ -209,8 +212,8 @@ describe('Project endpoints', () => {
     });
   });
 
-  test('PATCH /api/projects/:projectPrefix/project updates description and category', async () => {
-    const response = await app.request('/api/projects/test/project', {
+  test('PATCH /api/workspaces/:projectPrefix/project updates description and category', async () => {
+    const response = await app.request('/api/workspaces/test/project', {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -221,20 +224,20 @@ describe('Project endpoints', () => {
 
     expect(response.status).toBe(204);
     const result = (await (
-      await app.request('/api/projects/test/project')
+      await app.request('/api/workspaces/test/project')
     ).json()) as ProjectResponse;
     expect(result.description).toBe('A project for testing');
     expect(result.category).toBe('Testing');
   });
 
-  test('PATCH /api/projects/:projectPrefix/project clears description and category with empty string', async () => {
-    await app.request('/api/projects/test/project', {
+  test('PATCH /api/workspaces/:projectPrefix/project clears description and category with empty string', async () => {
+    await app.request('/api/workspaces/test/project', {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ description: 'set', category: 'set' }),
     });
 
-    const response = await app.request('/api/projects/test/project', {
+    const response = await app.request('/api/workspaces/test/project', {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ description: '', category: '' }),
@@ -242,7 +245,7 @@ describe('Project endpoints', () => {
 
     expect(response.status).toBe(204);
     const result = (await (
-      await app.request('/api/projects/test/project')
+      await app.request('/api/workspaces/test/project')
     ).json()) as ProjectResponse;
     expect(result.description).toBe('');
     expect(result.category).toBe('');
@@ -250,7 +253,7 @@ describe('Project endpoints', () => {
 
   test('GET /api/project/modules/importable returns the importable modules', async () => {
     const response = await app.request(
-      '/api/projects/test/project/modules/importable',
+      '/api/workspaces/test/project/modules/importable',
     );
     expect(response.status).toBe(200);
     const result = await response.json();
@@ -258,7 +261,7 @@ describe('Project endpoints', () => {
   });
 
   test('POST /api/project/modules returns 400 for missing source', async () => {
-    const response = await app.request('/api/projects/test/project/modules', {
+    const response = await app.request('/api/workspaces/test/project/modules', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({}),
@@ -267,7 +270,7 @@ describe('Project endpoints', () => {
   });
 
   test('POST /api/project/modules returns 400 for non-git source', async () => {
-    const response = await app.request('/api/projects/test/project/modules', {
+    const response = await app.request('/api/workspaces/test/project/modules', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ source: 'not-a-git-url' }),
@@ -279,7 +282,7 @@ describe('Project endpoints', () => {
     const cardFile = path.join(tempTestDataPath, TEMPLATE_CARD_FILE);
     const before = await readFile(cardFile, 'utf-8');
 
-    const response = await app.request('/api/projects/test/project/clean', {
+    const response = await app.request('/api/workspaces/test/project/clean', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ dryRun: true }),
@@ -301,7 +304,7 @@ describe('Project endpoints', () => {
   test('POST /api/project/clean with dryRun false removes the unused values', async () => {
     const cardFile = path.join(tempTestDataPath, TEMPLATE_CARD_FILE);
 
-    const response = await app.request('/api/projects/test/project/clean', {
+    const response = await app.request('/api/workspaces/test/project/clean', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ dryRun: false }),
@@ -318,7 +321,7 @@ describe('Project endpoints', () => {
   });
 
   test('POST /api/project/clean returns 400 for a non-boolean dryRun', async () => {
-    const response = await app.request('/api/projects/test/project/clean', {
+    const response = await app.request('/api/workspaces/test/project/clean', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ dryRun: 'yes' }),
@@ -332,7 +335,7 @@ describe('Project endpoints', () => {
     const cardFile = path.join(tempTestDataPath, TEMPLATE_CARD_FILE);
     const before = await readFile(cardFile, 'utf-8');
 
-    const response = await app.request('/api/projects/test/project/clean', {
+    const response = await app.request('/api/workspaces/test/project/clean', {
       method: 'POST',
     });
 
@@ -341,7 +344,7 @@ describe('Project endpoints', () => {
   });
 
   test('POST /api/project/clean blocks Editor role', async () => {
-    const response = await app.request('/api/projects/test/project/clean', {
+    const response = await app.request('/api/workspaces/test/project/clean', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -354,7 +357,7 @@ describe('Project endpoints', () => {
   });
 
   test('POST /api/project/clean blocks Reader role', async () => {
-    const response = await app.request('/api/projects/test/project/clean', {
+    const response = await app.request('/api/workspaces/test/project/clean', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -381,7 +384,7 @@ describe('Hub endpoints', () => {
   }[];
 
   test('GET /api/project/hubs returns configured hubs with modules', async () => {
-    const response = await app.request('/api/projects/test/project/hubs');
+    const response = await app.request('/api/workspaces/test/project/hubs');
     expect(response.status).toBe(200);
     const result = (await response.json()) as HubResponse;
 
@@ -396,14 +399,14 @@ describe('Hub endpoints', () => {
     // Locations are stored as a directory URL, whichever form they arrive in.
     const stored = `${location}/`;
 
-    const addResponse = await app.request('/api/projects/test/project/hubs', {
+    const addResponse = await app.request('/api/workspaces/test/project/hubs', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ location }),
     });
     expect(addResponse.status).toBe(200);
 
-    const listResponse = await app.request('/api/projects/test/project/hubs');
+    const listResponse = await app.request('/api/workspaces/test/project/hubs');
     const hubs = (await listResponse.json()) as HubResponse;
     expect(hubs).toHaveLength(2);
     const addedHub = hubs.find((hub) => hub.location === stored);
@@ -412,13 +415,13 @@ describe('Hub endpoints', () => {
     expect(addedHub?.modules).toHaveLength(0);
 
     const deleteResponse = await app.request(
-      `/api/projects/test/project/hubs?location=${encodeURIComponent(location)}`,
+      `/api/workspaces/test/project/hubs?location=${encodeURIComponent(location)}`,
       { method: 'DELETE' },
     );
     expect(deleteResponse.status).toBe(200);
 
     const afterDelete = (await (
-      await app.request('/api/projects/test/project/hubs')
+      await app.request('/api/workspaces/test/project/hubs')
     ).json()) as HubResponse;
     expect(afterDelete).toHaveLength(1);
   });
@@ -428,7 +431,7 @@ describe('Hub endpoints', () => {
     ['a bare scheme', 'https://'],
     ['a string with no scheme', 'not-a-url'],
   ])('POST /api/project/hubs returns 400 for %s', async (_name, location) => {
-    const response = await app.request('/api/projects/test/project/hubs', {
+    const response = await app.request('/api/workspaces/test/project/hubs', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ location }),
@@ -437,7 +440,7 @@ describe('Hub endpoints', () => {
   });
 
   test('POST /api/project/hubs returns 500 for duplicate hub', async () => {
-    const response = await app.request('/api/projects/test/project/hubs', {
+    const response = await app.request('/api/workspaces/test/project/hubs', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -448,7 +451,7 @@ describe('Hub endpoints', () => {
   });
 
   test('DELETE /api/project/hubs returns 400 when location is missing', async () => {
-    const response = await app.request('/api/projects/test/project/hubs', {
+    const response = await app.request('/api/workspaces/test/project/hubs', {
       method: 'DELETE',
     });
     expect(response.status).toBe(400);
@@ -456,10 +459,10 @@ describe('Hub endpoints', () => {
 
   test('GET /api/project/hubs serves cached data without contacting the hub', async () => {
     // First read populates the cache; the ones after it must not go out again.
-    await app.request('/api/projects/test/project/hubs');
+    await app.request('/api/workspaces/test/project/hubs');
     hubFetch.mockClear();
 
-    const response = await app.request('/api/projects/test/project/hubs');
+    const response = await app.request('/api/workspaces/test/project/hubs');
     expect(response.status).toBe(200);
     const result = (await response.json()) as HubResponse;
     expect(result[0].modules).toHaveLength(HUB_PAYLOAD.modules.length);
@@ -468,7 +471,7 @@ describe('Hub endpoints', () => {
 
   test('an unreachable hub is reported but leaves the working ones usable', async () => {
     const broken = 'https://example.com/not-a-hub/';
-    const addResponse = await app.request('/api/projects/test/project/hubs', {
+    const addResponse = await app.request('/api/workspaces/test/project/hubs', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ location: broken }),
@@ -481,7 +484,7 @@ describe('Hub endpoints', () => {
 
     // The working hub still lists its modules...
     const hubs = (await (
-      await app.request('/api/projects/test/project/hubs')
+      await app.request('/api/workspaces/test/project/hubs')
     ).json()) as HubResponse;
     expect(hubs.find((hub) => hub.location === broken)?.modules).toHaveLength(
       0,
@@ -492,7 +495,7 @@ describe('Hub endpoints', () => {
 
     // ...and they are still importable, which the broken hub used to prevent.
     const importable = await app.request(
-      '/api/projects/test/project/modules/importable',
+      '/api/workspaces/test/project/modules/importable',
     );
     expect(importable.status).toBe(200);
     expect((await importable.json()) as unknown[]).toHaveLength(
@@ -500,7 +503,7 @@ describe('Hub endpoints', () => {
     );
 
     const fetchResponse = await app.request(
-      '/api/projects/test/project/hubs/fetch',
+      '/api/workspaces/test/project/hubs/fetch',
       { method: 'POST' },
     );
     expect(fetchResponse.status).toBe(200);
@@ -512,7 +515,7 @@ describe('Hub endpoints', () => {
 
   test('POST /api/project/hubs/fetch refetches hub data', async () => {
     const response = await app.request(
-      '/api/projects/test/project/hubs/fetch',
+      '/api/workspaces/test/project/hubs/fetch',
       { method: 'POST' },
     );
     expect(response.status).toBe(200);

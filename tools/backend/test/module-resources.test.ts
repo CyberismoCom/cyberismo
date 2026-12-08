@@ -12,7 +12,7 @@ import {
   directoryOf,
 } from './helpers/open-test-workspace.js';
 
-// The resource routes are mounted under /api/projects/:projectPrefix. A resource of
+// The resource routes are mounted under /api/workspaces/:projectPrefix. A resource of
 // a module has a prefix other than the project prefix, and the routes must
 // find it under its own prefix. The project 'test' has the resources of the
 // project 'decision-records' installed as the module 'decision'.
@@ -40,7 +40,7 @@ afterAll(async () => {
 
 test('the workflow graph of a module workflow renders', async () => {
   const response = await app.request(
-    '/api/projects/test/resources/decision/workflows/simple/graph',
+    '/api/workspaces/test/resources/decision/workflows/simple/graph',
   );
 
   expect(response.status).toBe(200);
@@ -52,7 +52,7 @@ test('the workflow graph of a module workflow renders', async () => {
 
 test('a module resource validates under its own prefix', async () => {
   const response = await app.request(
-    '/api/projects/test/resources/decision/workflows/simple/validate',
+    '/api/workspaces/test/resources/decision/workflows/simple/validate',
   );
 
   expect(response.status).toBe(200);
@@ -62,7 +62,7 @@ test('a module resource validates under its own prefix', async () => {
 
 test('the logic program of a module card type is found', async () => {
   const response = await app.request(
-    '/api/projects/test/logicPrograms/decision/cardTypes/decision',
+    '/api/workspaces/test/logicPrograms/decision/cardTypes/decision',
   );
 
   expect(response.status).toBe(200);
