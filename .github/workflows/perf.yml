@@ -1,0 +1,108 @@
+name: Performance
+
+# Times a few CLI commands of a pull request and of the commit it branches
+# off, both built with Node on the same runner (scripts/pr-report/perf.mjs),
+# and uploads the timings; binary-comment.yml puts them in the pull request's
+# comment. Like binary.yml, it runs only for pull requests from branches of
+# this repository. Separate from binary.yml so that the build, `self try` and
+# the comment do not wait for it, and a failure here does not fail the build.
+
+on:
+  pull_request:
+    branches:
+      - main
+      - temp-main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  perf:
+    name: Performance
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Find the commit the pull request branches off
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          sha=$(gh api "repos/$REPO/compare/$BASE_REF...$HEAD_SHA?per_page=1" --jq .merge_base_commit.sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # The head at the root, so the cache paths and keys below are those of
+      # the other workflows and their caches are shared; the base under base/,
+      # which the workspace does not include.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          submodules: recursive
+          persist-credentials: false
+          path: base
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Use Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ vars.NODE_VERSION }}
+          cache: 'pnpm'
+      - run: pnpm install --ignore-scripts
+      - name: Resolve clingo submodule SHA
+        id: clingo-sha
+        run: echo "sha=$(git -C tools/node-clingo/external/clingo rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # Same keys and paths as binary.yml and the build-and-test workflows.
+      - name: Cache node-clingo binding
+        id: cache-binding
+        uses: actions/cache@v6
+        with:
+          path: tools/node-clingo/build/Release
+          key: binding-${{ runner.os }}-${{ runner.arch }}-node${{ vars.NODE_VERSION }}-${{ steps.clingo-sha.outputs.sha }}-${{ hashFiles('tools/node-clingo/src/**', 'tools/node-clingo/patches/**', 'tools/node-clingo/binding.gyp', 'tools/node-clingo/package.json') }}
+      - name: Cache clingo static libs
+        if: steps.cache-binding.outputs.cache-hit != 'true'
+        id: cache-clingo
+        uses: actions/cache@v6
+        with:
+          path: tools/node-clingo/external/clingo/build/lib
+          key: clingo-libs-${{ runner.os }}-${{ runner.arch }}-node${{ vars.NODE_VERSION }}-${{ steps.clingo-sha.outputs.sha }}-${{ hashFiles('tools/node-clingo/scripts/build-clingo.cmake', 'tools/node-clingo/patches/**', 'tools/node-clingo/binding.gyp') }}
+      - name: Build clingo static libs
+        if: steps.cache-binding.outputs.cache-hit != 'true' && steps.cache-clingo.outputs.cache-hit != 'true'
+        run: pnpm --filter @cyberismo/node-clingo run build:clingo
+      - name: Build node-clingo native binding
+        if: steps.cache-binding.outputs.cache-hit != 'true'
+        run: pnpm --filter @cyberismo/node-clingo run build:binding
+      - run: pnpm build
+      # The base gets the head's binding when node-clingo is the same in
+      # both, which is almost always; otherwise it builds its own.
+      - name: Build the base
+        working-directory: base
+        run: |
+          pnpm install --ignore-scripts --frozen-lockfile
+          if [ "$(git rev-parse HEAD:tools/node-clingo)" = "$(git -C .. rev-parse HEAD:tools/node-clingo)" ]; then
+            mkdir -p tools/node-clingo/build
+            cp -r ../tools/node-clingo/build/Release tools/node-clingo/build/
+          else
+            pnpm --filter @cyberismo/node-clingo run build:clingo
+            pnpm --filter @cyberismo/node-clingo run build:binding
+          fi
+          pnpm build
+      - name: Time commands
+        run: |
+          mkdir -p "$RUNNER_TEMP/perf"
+          node scripts/pr-report/perf.mjs base . 5 > "$RUNNER_TEMP/perf/perf.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: perf
+          path: ${{ runner.temp }}/perf/perf.json
+          retention-days: 14

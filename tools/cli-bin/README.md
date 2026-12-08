@@ -32,7 +32,8 @@ cyberismo-dev self prune                  # remove all builds except the active 
 `try`, `run` and `remove` also take `main` in place of a number.
 
 Every pull request gets a comment from CI with its `self try` command, the
-state of its build and its size against `main`. The comment is edited in place
+state of its build, its size against `main`, and the timings of a few CLI
+commands against the commit it branches off (`.github/workflows/perf.yml`). The comment is edited in place
 on each push.
 
 ## Try a pull request
