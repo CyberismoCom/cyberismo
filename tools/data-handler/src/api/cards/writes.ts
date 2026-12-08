@@ -110,6 +110,14 @@ export const noCard = (): Keys => [];
 export const theCard = (cardKey: string): Keys => [cardKey];
 
 /**
+ * The parent card its second argument names, if any. An empty key is the
+ * root, as no key is.
+ */
+export const theParent = (_: string, parentCardKey?: string): Keys => [
+  parentCardKey || undefined,
+];
+
+/**
  * The template card its third argument names, that cards are added under.
  * An empty key is the template's root, as no key is.
  */

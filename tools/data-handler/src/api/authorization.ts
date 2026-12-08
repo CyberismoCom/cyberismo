@@ -84,15 +84,6 @@ export function demandOf(handle: object, request: ActionRequest): void {
 }
 
 /**
- * Gives what one call of an operation needs, from the call's arguments,
- * with `this` the facade called, when that is not the declared action:
- * e.g. a write to a template card needs configuration.write, not
- * cards.write. Undefined when the declared action is what the call needs.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Resolver = (this: any, ...args: any[]) => ActionRequest | undefined;
-
-/**
  * Declares the action a workspace operation needs, and refuses a call with
  * ActionDeniedError when the facade's permits do not allow it. The check runs
  * before the operation takes its lock, so it goes outermost, above
@@ -101,11 +92,9 @@ type Resolver = (this: any, ...args: any[]) => ActionRequest | undefined;
  * operation that needs a second action stacks a second `requires` under the
  * first; the outermost one is the action it declares.
  *
- * @param action What the operation needs in general.
- * @param resolve What one call needs, from the call's arguments (see
- *   Resolver); `action` when not given.
+ * @param action What the operation needs.
  */
-export function requires(action: Action, resolve?: Resolver) {
+export function requires(action: Action) {
   const request: ActionRequest = { action };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return function <Operation extends (this: object, ...args: any[]) => any>(
@@ -115,7 +104,7 @@ export function requires(action: Action, resolve?: Resolver) {
     // an async operation: no caller in the hosts relies on it rejecting,
     // and an awaiting caller sees the same error either way.
     const checked = function (this: object, ...args: unknown[]): unknown {
-      demand(permitsOf(this), callRequest(this, request, resolve, args));
+      demand(permitsOf(this), request);
       return target.apply(this, args);
     };
     Object.defineProperty(checked, REQUIREMENT, { value: request });
@@ -123,19 +112,9 @@ export function requires(action: Action, resolve?: Resolver) {
   };
 }
 
-// What one call needs: the request the resolver gives, or the declared one.
-function callRequest(
-  facade: object,
-  request: ActionRequest,
-  resolve: Resolver | undefined,
-  args: unknown[],
-): ActionRequest {
-  return resolve?.apply(facade, args) ?? request;
-}
-
 /**
  * What `requires` declared an operation (a method, or a getter's function)
- * needs in general, or undefined when it declared nothing.
+ * needs, or undefined when it declared nothing.
  */
 export function requirementOf(operation: unknown): ActionRequest | undefined {
   if (typeof operation !== 'function') {

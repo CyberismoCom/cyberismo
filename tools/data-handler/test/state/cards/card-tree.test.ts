@@ -1086,8 +1086,8 @@ describe('Card tree', () => {
       );
       await templateResource.create();
       checkoutOf(ws).resources.changed();
-      await ws.cards.addToTemplate('decision/cardTypes/decision', name);
-      await ws.cards.addToTemplate('decision/cardTypes/simplepage', name);
+      await ws.templateCards.add('decision/cardTypes/decision', name);
+      await ws.templateCards.add('decision/cardTypes/simplepage', name);
 
       // Verify cards from template are in cache
       const templateCards = templateResource.cardTree.cards();
@@ -1112,7 +1112,7 @@ describe('Card tree', () => {
       checkoutOf(ws).resources.changed();
 
       const template = checkoutOf(ws).resources.byType(name, 'templates');
-      await ws.cards.addToTemplate('decision/cardTypes/decision', name);
+      await ws.templateCards.add('decision/cardTypes/decision', name);
 
       const templateCards = template.cardTree.cards();
       const templateCardKeys = templateCards.map((card) => card.key);

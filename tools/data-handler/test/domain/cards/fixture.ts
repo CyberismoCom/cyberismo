@@ -28,7 +28,12 @@ export function projects() {
     const project = await buildProject(spec);
     const ws = await openTestWorkspace(project.path, options);
     cleanups.push(project.cleanup);
-    return { ws, cards: ws.cards, ...project };
+    return {
+      ws,
+      cards: ws.cards,
+      templateCards: ws.templateCards,
+      ...project,
+    };
   };
 }
 

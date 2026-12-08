@@ -151,7 +151,8 @@ async function cli(argv: string) {
 
 beforeEach(() => {
   ws.cards = {};
-  ws.templateCards = {};
+  // `rank rebalance` rebalances the templates after the project.
+  ws.templateCards = { rebalanceAll: vi.fn(async () => undefined) };
   ws.byKey = {};
   dir = mkdtempSync(join(tmpdir(), 'cyberismo-cards-'));
   program
@@ -209,6 +210,15 @@ describe('a link', () => {
 
     expect(await cli('create link x:y a t')).toBe(0);
     expect(cardsOf).toHaveBeenCalledExactlyOnceWith('a');
+  });
+});
+
+describe('rank rebalance', () => {
+  it('rebalances the templates too', async () => {
+    ws.cards.rebalanceAll = vi.fn(async () => undefined);
+
+    expect(await cli('rank rebalance')).toBe(0);
+    expect(ws.templateCards.rebalanceAll).toHaveBeenCalledExactlyOnceWith();
   });
 });
 

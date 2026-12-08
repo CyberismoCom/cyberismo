@@ -216,21 +216,21 @@ describe('guard skip paths', () => {
 
   it('template cards skip the editContent guard', async () => {
     const { ws, template, free } = await fixture(DENY_ALL);
-    await ws.cards.edit(template, 'changed');
+    await ws.templateCards.edit(template, 'changed');
     expect(findCard(checkoutOf(ws), template).content).toBe('changed');
     await denial(ws.cards.edit(free, 'changed'));
   });
 
   it('template cards skip the editField guard', async () => {
     const { ws, template, free } = await fixture(DENY_ALL);
-    await ws.cards.editField(template, 'title', 'Renamed');
+    await ws.templateCards.editField(template, 'title', 'Renamed');
     expect(findCard(checkoutOf(ws), template).metadata?.title).toBe('Renamed');
     await denial(ws.cards.editField(free, 'title', 'Renamed'));
   });
 
   it('template cards skip the delete guard', async () => {
     const { ws, template, free } = await fixture(DENY_ALL);
-    await ws.cards.remove(template);
+    await ws.templateCards.remove(template);
     expect(() => findCard(checkoutOf(ws), template)).toThrow();
     await denial(ws.cards.remove(free));
   });

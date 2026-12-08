@@ -480,6 +480,8 @@ router.delete('/:key', async (c) => {
  *         description: Card created successfully
  *       400:
  *         description: Error creating card or missing template
+ *       404:
+ *         description: The parent card is not a project card
  *       500:
  *         description: project_path not set
  */
