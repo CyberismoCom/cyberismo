@@ -12,6 +12,8 @@ import {
 } from '@testing-library/react';
 import type * as Utils from '@/lib/utils';
 import type * as HooksUtils from '@/lib/hooks/utils';
+import type * as Auth from '@/lib/auth';
+import type * as CardWriteAction from '@/lib/auth/cardWriteAction';
 
 // Regression coverage for INTDEV-1312: the dedicated, edit-first template card
 // editor. A single working draft is the source of truth, so every field is
@@ -23,7 +25,16 @@ import type * as HooksUtils from '@/lib/hooks/utils';
 vi.mock('@uiw/react-codemirror', () => ({ default: () => null }));
 vi.mock('@/components/AsciiDocToolbar', () => ({ default: () => null }));
 vi.mock('@/components/LabelEditor', () => ({ default: () => null }));
-vi.mock('@/components/toolbar/CardToolbar', () => ({ default: () => null }));
+// Shows which action the toolbar's writes ask.
+vi.mock('@/components/toolbar/CardToolbar', async () => {
+  const { useCardWriteAction } = await vi.importActual<typeof CardWriteAction>(
+    '@/lib/auth/cardWriteAction',
+  );
+  function CardToolbar() {
+    return <span data-cy="toolbarWriteAction">{useCardWriteAction()}</span>;
+  }
+  return { default: CardToolbar };
+});
 vi.mock('@/components/card/useAddAttachmentDialog', () => ({
   useAddAttachmentDialog: () => ({ open: () => {}, dialog: null }),
 }));
@@ -95,9 +106,12 @@ vi.mock('@/lib/hooks', async () => {
   };
 });
 
-vi.mock('@/lib/auth', () => ({
-  useCan: (action: string) => action === 'configuration.write',
-  useCanWriteCard: () => true,
+// What the project list says the user may do: an admin's by default.
+const ADMIN = ['project.read', 'cards.write', 'configuration.write'];
+let granted = ADMIN;
+vi.mock('@/lib/auth', async (orig) => ({
+  ...(await orig<typeof Auth>()),
+  useCan: (action: string) => granted.includes(action),
 }));
 
 const { PREVIEW_PARTS } = vi.hoisted(() => ({
@@ -353,6 +367,24 @@ describe('ConfigCardEditor (template card editor)', () => {
         .querySelector('[data-cy="metadataView"]')
         ?.contains(titleEditor),
     ).toBe(false);
+  });
+
+  it("asks configuration.write for the toolbar's writes", () => {
+    const { container } = renderEditor();
+    expect(
+      container.querySelector('[data-cy="toolbarWriteAction"]')?.textContent,
+    ).toBe('configuration.write');
+  });
+
+  it('is read-only for a user who may write only project cards', () => {
+    granted = ['project.read', 'cards.write'];
+    try {
+      const { container } = renderEditor();
+      expect(container.querySelector('[data-cy="fieldSaveButton"]')).toBeNull();
+      expect(container.querySelector('[data-cy="titleSaveButton"]')).toBeNull();
+    } finally {
+      granted = ADMIN;
+    }
   });
 
   it('is read-only for a read-only node (no save controls)', () => {

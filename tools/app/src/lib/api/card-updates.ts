@@ -4,7 +4,7 @@
 import { useContext, useEffect } from 'react';
 import { mutate } from 'swr';
 import { useTranslation } from 'react-i18next';
-import { useCan } from '@/lib/auth';
+import { useCan, useCardWriteAction } from '@/lib/auth';
 import {
   ProjectEventsContext,
   type PresenceEntry,
@@ -21,8 +21,8 @@ const REFRESH_DELAY_MS = 50;
 /** Refetches every mounted card's data, content and source after a remote
  * write, since any card's calculated values and the content that shows them
  * can depend on the written card, plus the tree when the write was to the
- * open card. Only users who may write the project's cards are told who made
- * it, as only they are shown who else is in the project. */
+ * open card. Only users who may write the card are told who made it, as only
+ * they are shown who else is in the project. */
 export function useCardUpdates(
   cardKey: string | null,
   mode: PresenceEntry['mode'],
@@ -30,7 +30,7 @@ export function useCardUpdates(
 ) {
   const { subscribeToCardUpdates } = useContext(ProjectEventsContext);
   const { user } = useUser();
-  const canEdit = useCan('cards.write', projectPrefix);
+  const canEdit = useCan(useCardWriteAction(), projectPrefix);
   const dispatch = useAppDispatch();
   const { t } = useTranslation();
   useEffect(() => {

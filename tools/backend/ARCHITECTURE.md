@@ -69,10 +69,12 @@ Authorization).
   only) need only a user; the projects list lists only the projects the
   policy lets the user read; the event stream and presence `demand`
   `project.read` of the user's permits in the project (the context's
-  `permits`), and show identities and presence to those who may take
-  `cards.write`. An open stream keeps those permits and asks them again
-  at each message, so a freeze takes identities, presence and editing
-  away at once, and losing `project.read` ends the stream; `/mcp` takes a user whose `policy.directory(...)` covers
+  `permits`), and show a card's identities and presence to those who may
+  change it: `cards.write` on a project card, `configuration.write` on a
+  template card. A card the project does not hold now (removed, or the
+  cards reloading) keeps the kind the stream last saw it have, and needs
+  both actions if it never saw one. An open stream keeps those permits and asks them again at each message, so a
+  freeze takes identities, presence and editing away at once, and losing `project.read` ends the stream; `/mcp` takes a user whose `policy.directory(...)` covers
   `cards.write` (editors and admins by `defaultPolicy`, only admins while
   the instance is frozen), hides frozen projects (`writableProjects` in
   `overlay.ts`) and offers every tool, and data-handler refuses each call

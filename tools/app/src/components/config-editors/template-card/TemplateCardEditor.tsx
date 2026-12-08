@@ -16,7 +16,7 @@ import type { AnyNode, CardView } from '@/lib/api/types';
 import type { RenderedCardContent } from '@cyberismo/model';
 import type { MetadataValue } from '@/lib/definitions';
 import { findCardParentInResourceTree, metadataValuesEqual } from '@/lib/utils';
-import { useCan } from '@/lib/auth';
+import { CardWriteActionContext, useCan } from '@/lib/auth';
 import { useAppDispatch, useAppRouter } from '@/lib/hooks';
 import { useSavedDraft, useSavedRecordDraft } from '@/lib/hooks/savedDraft';
 import { addNotification } from '@/lib/slices/notifications';
@@ -34,8 +34,20 @@ import { PreviewToggle } from './PreviewToggle';
  * held here is the single source of truth for both editing and Preview, so
  * per-field Cancel and tab toggles never desync. Title, labels, each field and
  * the content save independently. Template cards have no links.
+ *
+ * A template's cards define every card created from it, so writing one
+ * changes the configuration: the card's toolbar, menus and panels ask
+ * `configuration.write`.
  */
-export function TemplateCardEditor({
+export function TemplateCardEditor(props: { node: AnyNode; card: CardView }) {
+  return (
+    <CardWriteActionContext.Provider value="configuration.write">
+      <TemplateCardEditorBody {...props} />
+    </CardWriteActionContext.Provider>
+  );
+}
+
+function TemplateCardEditorBody({
   node,
   card,
 }: {
@@ -52,8 +64,6 @@ export function TemplateCardEditor({
     noSsr: true,
   });
 
-  // A template's cards are configuration: editing them needs
-  // configuration.write.
   const canConfigure = useCan('configuration.write');
   const editable = !node?.readOnly && canConfigure;
   const [isPreview, setIsPreview] = useState(false);

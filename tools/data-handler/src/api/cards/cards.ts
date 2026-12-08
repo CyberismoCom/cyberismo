@@ -49,12 +49,14 @@ import {
 import {
   attachment,
   attachments,
+  containerOf,
   findCard,
   hasCard,
   labels,
   listCards,
   rootCards,
   visibleCardTree,
+  type CardContainer,
   type CardTreeOptions,
 } from '../../domain/cards/index.js';
 import {
@@ -529,6 +531,15 @@ export class Cards implements CardWrites {
   @requires('project.read')
   public has(cardKey: string): boolean {
     return hasCard(this.checkout, cardKey);
+  }
+
+  /**
+   * Where the card is kept: 'project' or 'templates'; undefined when no tree
+   * holds it, also while the cards reload. Takes no lock.
+   */
+  @requires('project.read')
+  public containerOf(cardKey: string): CardContainer | undefined {
+    return containerOf(this.checkout, cardKey);
   }
 
   /** The project's root cards. */
