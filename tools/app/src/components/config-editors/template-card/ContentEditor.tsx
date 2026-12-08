@@ -18,6 +18,7 @@ import { asciidoc } from 'codemirror-asciidoc';
 import AsciiDocToolbar from '@/components/AsciiDocToolbar';
 import {
   addAttachment,
+  handleAttachmentDragOver,
   handleAttachmentDrop,
   useSaveKeymap,
 } from '@/lib/codemirror';
@@ -107,6 +108,7 @@ export const ContentEditor = forwardRef<
           editable={editable}
           readOnly={!editable}
           onChange={onChange}
+          onDragOver={handleAttachmentDragOver}
           onDrop={(e) =>
             handleAttachmentDrop(e, view, editor, attachments, cardKey)
           }
