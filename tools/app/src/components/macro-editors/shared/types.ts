@@ -56,12 +56,14 @@ export const DEFAULT_CREATE_LINKS_FORM_VALUES: {
   direction: 'inbound' | 'outbound';
   linkDescription: string;
   buttonLabel: string;
+  variant: ButtonVariant;
   query: string;
 } = {
   linkType: '',
   direction: 'outbound',
   linkDescription: '',
   buttonLabel: '',
+  variant: DEFAULT_BUTTON_VARIANT,
   query: '',
 };
 

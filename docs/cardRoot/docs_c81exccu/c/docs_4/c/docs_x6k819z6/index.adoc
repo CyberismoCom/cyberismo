@@ -155,7 +155,7 @@ Write the security requirements
 
 ==== Actions
 
-The role `actions` on an open block puts the buttons of the `createCards` and `action` macros inside it in one row. The row wraps on a narrow screen. Give the main action of the page a solid button, and the other buttons the option `"variant": "outlined"`. In a block with a tone, outlined and soft buttons have the background of the page. See {{#xref}}"cardKey":"docs_i5v1ydlh"{{/xref}}.
+The role `actions` on an open block puts the buttons of the `createCards`, `createLinks`, and `action` macros inside it in one row. The row wraps on a narrow screen. Give the main action of the page a solid button, and the other buttons the option `"variant": "outlined"`. In a block with a tone, outlined and soft buttons have the background of the page. See {{#xref}}"cardKey":"docs_i5v1ydlh"{{/xref}}.
 
 [source,asciidoc]
 ----

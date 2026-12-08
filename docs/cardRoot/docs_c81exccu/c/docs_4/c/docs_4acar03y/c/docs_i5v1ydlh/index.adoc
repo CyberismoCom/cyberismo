@@ -39,7 +39,7 @@ NOTE: When you export content as a documentation site or in some other format, t
 
 == Button style
 
-The optional parameter `variant` sets the look of the button: `solid` (the default), `outlined`, `soft`, or `plain`. Use a solid button for the main action of the page, and outlined buttons for the other actions. To put several buttons in one row, see {{#xref}}"cardKey":"docs_x6k819z6"{{/xref}}.
+The optional parameter `variant` sets the look of the button: `solid` (the default), `outlined`, `soft`, or `plain`. Use a solid button for the main action of the page, and outlined buttons for the other actions. A soft button has a light fill, and a plain button has no fill or border. Use them for minor actions. To put several buttons in one row, see {{#xref}}"cardKey":"docs_x6k819z6"{{/xref}}.
 
 ```
 {{#raw}}

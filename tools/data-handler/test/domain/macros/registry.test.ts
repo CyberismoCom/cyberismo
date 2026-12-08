@@ -251,6 +251,16 @@ ${q}
         });
       });
 
+      it('keeps the variant in the part', async () => {
+        const parts = new RenderParts();
+        const finished = parts.finish(
+          await run('inject', `${valid}, "variant": "outlined"`, query, parts),
+        );
+        expect(Object.values(finished.parts)).toMatchObject([
+          { macro: 'createLinks', options: { variant: 'outlined' } },
+        ]);
+      });
+
       it.each([
         [
           'unknown link type',
@@ -355,15 +365,16 @@ ${q}
         });
       });
 
-      it.each(['createCardsMacroSchema', 'actionMacroSchema'])(
-        'the %s lists the button variants',
-        (id) => {
-          const schema = schemas.find((schema) => schema.$id === id);
-          expect(schema?.properties).toMatchObject({
-            variant: { type: 'string', enum: [...BUTTON_VARIANTS] },
-          });
-        },
-      );
+      it.each([
+        'createCardsMacroSchema',
+        'createLinksMacroSchema',
+        'actionMacroSchema',
+      ])('the %s lists the button variants', (id) => {
+        const schema = schemas.find((schema) => schema.$id === id);
+        expect(schema?.properties).toMatchObject({
+          variant: { type: 'string', enum: [...BUTTON_VARIANTS] },
+        });
+      });
 
       it('action in card content is a validation error', async () => {
         await expect(run('validate')).rejects.toThrow(
