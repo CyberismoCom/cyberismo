@@ -801,9 +801,13 @@
 .doc .openblock.cards > .content > * {
   margin: 0;
 }
+/* The content fills the height that a block title above it leaves */
+.doc .openblock.cards > .content > :has(> .content) {
+  display: flex;
+  flex-direction: column;
+}
 .doc .openblock.cards > .content > * > .content {
-  box-sizing: border-box;
-  height: 100%;
+  flex: 1 0 auto;
 }
 /*
  * Actions: macro buttons in one row that wraps. The buttons of a report are
