@@ -57,3 +57,12 @@ export function useCanInDirectory(action: DirectoryAction): boolean {
 export function useCanWriteCard(): boolean {
   return useCan(useCardWriteAction());
 }
+
+/**
+ * Whether the user may see and change the instance settings: the server
+ * keeps them, and its policy lets the user take 'settings.write'.
+ */
+export function useCanManageInstanceSettings(): boolean {
+  const allowed = useCanInDirectory('settings.write');
+  return allowed && !!getConfig().features?.settings;
+}

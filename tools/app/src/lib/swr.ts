@@ -26,6 +26,11 @@ export const globalApiPaths = {
   cloneProject: () => '/api/projects/clone',
   user: () => '/api/auth/me',
   publicKey: () => '/api/public-key',
+  settings: () => '/api/settings',
+  notices: (project?: string) =>
+    project
+      ? `/api/notices?project=${encodeURIComponent(project)}`
+      : '/api/notices',
 };
 
 /**
