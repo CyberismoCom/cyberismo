@@ -166,6 +166,109 @@ function sizeSection({ reports, baseline }) {
   return lines;
 }
 
+// The same code timed twice on one runner differs by 1-3%, so smaller
+// changes stay out of the headline.
+const NOTABLE_TIME_RATIO = 0.05;
+const NOTABLE_MS = 50;
+const NOTABLE_RSS_RATIO = 0.05;
+const NOTABLE_RSS = 10e6;
+
+function median(values) {
+  const sorted = (Array.isArray(values) ? values : [])
+    .map(number)
+    .filter((n) => n !== undefined)
+    .sort((a, b) => a - b);
+  if (sorted.length === 0) return undefined;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2
+    ? sorted[mid]
+    : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+function mb(n) {
+  return `${Math.round(n / 1e6)} MB`;
+}
+
+function ms(n) {
+  return n >= 1000 ? `${(n / 1000).toFixed(2)} s` : `${n} ms`;
+}
+
+function stepName(name) {
+  return typeof name === 'string' && /^[\w ./`()-]{1,80}$/.test(name)
+    ? name
+    : undefined;
+}
+
+function speedSection({ perf, baseRef }) {
+  if (perf?.state === 'running') {
+    return [
+      '### Speed',
+      '',
+      'Timing the CLI; this comment is updated when it finishes.',
+    ];
+  }
+  if (perf?.state === 'failed') {
+    return [
+      '### Speed',
+      '',
+      `Timing the CLI failed; see [the run](${perf.url}).`,
+    ];
+  }
+  const steps = (Array.isArray(perf?.data?.steps) ? perf.data.steps : [])
+    .map((step) => ({
+      name: stepName(step?.name),
+      base: { ms: median(step?.base?.ms), rss: median(step?.base?.rss) },
+      head: { ms: median(step?.head?.ms), rss: median(step?.head?.rss) },
+    }))
+    .filter(
+      (step) =>
+        step.name && step.base.ms !== undefined && step.head.ms !== undefined,
+    );
+  if (steps.length === 0) {
+    return ['### Speed', '', 'No timings for this commit.'];
+  }
+
+  const notable = [];
+  const rows = steps.map(({ name, base, head }) => {
+    const dt = head.ms - base.ms;
+    const rt = base.ms ? dt / base.ms : 0;
+    if (Math.abs(dt) >= NOTABLE_MS && Math.abs(rt) >= NOTABLE_TIME_RATIO) {
+      notable.push(
+        `${dt > 0 ? '▲' : '▼'} ${name} **${signed(dt, ms)} (${percent(rt)})**`,
+      );
+    }
+    let memory = '–';
+    if (base.rss && head.rss) {
+      const dm = head.rss - base.rss;
+      const rm = dm / base.rss;
+      memory = `${mb(base.rss)} → ${mb(head.rss)}`;
+      if (Math.abs(dm) >= NOTABLE_RSS && Math.abs(rm) >= NOTABLE_RSS_RATIO) {
+        notable.push(
+          `${dm > 0 ? '▲' : '▼'} ${name} memory **${signed(dm, mb)} (${percent(rm)})**`,
+        );
+      }
+    }
+    return `| ${name} | ${ms(base.ms)} | ${ms(head.ms)} | ${signed(dt, ms)} (${percent(rt)}) | ${memory} |`;
+  });
+
+  const runs = number(perf.data.runs);
+  return [
+    '### Speed',
+    '',
+    notable.length ? notable.join(' · ') : 'No notable change.',
+    '',
+    '<details><summary>Details</summary>',
+    '',
+    `The CLI of this pull request and of the ${baseRef} commit it branches off, built with Node on the same runner and taking turns, on a copy of the docs project of that ${baseRef} commit. Median of ${runs ?? 'several'} runs ([run](${perf.url})). The same code timed twice this way differs by 1–3%, so the headline only names changes over ${NOTABLE_TIME_RATIO * 100}% and ${NOTABLE_MS} ms (memory: ${NOTABLE_RSS_RATIO * 100}% and ${mb(NOTABLE_RSS)}).`,
+    '',
+    `| Command | ${baseRef} | This pull request | Change | Peak memory |`,
+    '|---|--:|--:|--:|--:|',
+    ...rows,
+    '',
+    '</details>',
+  ];
+}
+
 function date(iso) {
   return new Date(iso).toLocaleDateString('en-GB', {
     day: 'numeric',
@@ -182,11 +285,14 @@ function date(iso) {
  * @param {number} input.number Pull request number.
  * @param {string} input.sha The pull request's head commit.
  * @param {string} input.runUrl The Binary workflow run.
- * @param {Record<string, string>} input.builds Conclusion of each target's build job.
+ * @param {Record<string, string>} input.builds Conclusion of each target's build job, or `pending`.
  * @param {Record<string, string>} input.expires When each target's binary expires (ISO).
  * @param {Record<string, object>} input.reports Size report of each target.
  * @param {{ref: string, sha: string, exact: boolean, reports: Record<string, object>}} [input.baseline]
  * @param {{login: string, bot: boolean}} input.author Who opened the pull request.
+ * @param {string} input.baseRef The branch the pull request goes into.
+ * @param {{state: 'running' | 'failed' | 'done', url: string, data?: object}} [input.perf]
+ *   The Performance run for the commit, and its timings from perf.mjs.
  */
 export function render(input) {
   const { repo, number: pr, sha, runUrl, builds, expires, author } = input;
@@ -197,7 +303,14 @@ export function render(input) {
   const status = Object.entries(PLATFORMS)
     .map(([target, platform]) => {
       const conclusion = builds[target];
-      const icon = conclusion === 'success' ? '✅' : conclusion ? '❌' : '–';
+      const icon =
+        conclusion === 'success'
+          ? '✅'
+          : conclusion === 'pending'
+            ? '⏳'
+            : conclusion
+              ? '❌'
+              : '–';
       return `${platform} ${icon}`;
     })
     .join(' · ');
@@ -205,7 +318,11 @@ export function render(input) {
 
   const lines = [MARKER, '### Try this pull request', ''];
   if (built.length === 0) {
-    lines.push(`No build of ${short}; see [the run](${runUrl}).`);
+    lines.push(
+      Object.values(builds).includes('pending')
+        ? `Building ${short}; this comment is updated when it finishes.`
+        : `No build of ${short}; see [the run](${runUrl}).`,
+    );
   } else {
     // Membership is not checked: the workflow's token cannot see private
     // members of the organization.
@@ -243,6 +360,8 @@ export function render(input) {
     `Build \`pr-${pr}-${short}\` · ${status}${expiry && built.length > 0 ? ` · download expires ${date(expiry)}` : ''}`,
     '',
     ...sizeSection(input),
+    '',
+    ...speedSection(input),
     '',
     `<sub>For ${short} · [Binary run](${runUrl})</sub>`,
   );

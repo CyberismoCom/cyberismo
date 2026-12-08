@@ -1,15 +1,16 @@
 name: Binary comment
 
-# After a Binary run of a pull request, writes or updates the pull request's
-# one comment: how to try its cyberismo-dev build, and its size against the
-# base branch (scripts/pr-report/comment.mjs). A separate workflow so that
-# the run of the pull request's own code never holds a token that can write
-# to it; this one runs the default branch's code only and reads the run's
-# artifacts as data.
+# After a Binary or Performance run of a pull request, writes or updates the
+# pull request's one comment: how to try its cyberismo-dev build, its size
+# against the base branch, and its CLI timings (scripts/pr-report/comment.mjs).
+# Each run shows what both workflows have for the commit so far. A separate
+# workflow so that the run of the pull request's own code never holds a token
+# that can write to it; this one runs the default branch's code only and
+# reads the runs' artifacts as data.
 
 on:
   workflow_run:
-    workflows: [Binary]
+    workflows: [Binary, Performance]
     types: [completed]
 
 permissions: {}
