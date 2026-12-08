@@ -3,7 +3,8 @@
 
 // Measures the size of a build, for the pull request comment that
 // comment.mjs writes: the frontend the browser loads first and in total, and
-// the cyberismo-dev binary. Run after `pnpm build`; prints JSON.
+// the cyberismo-dev binary. Run after `pnpm build`, in the checkout to
+// measure; prints JSON.
 //
 //   node scripts/pr-report/sizes.mjs <target> [<binary>]
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -16,7 +17,7 @@ if (!target) {
   process.exit(1);
 }
 
-const dist = resolve(import.meta.dirname, '../../tools/app/dist');
+const dist = resolve('tools/app/dist');
 
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
