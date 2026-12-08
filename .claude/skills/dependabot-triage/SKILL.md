@@ -143,47 +143,30 @@ curl -sL "$(pnpm view <pkg>@<new> dist.tarball)" | tar xz && mv package new
 diff -ru old new | less
 ```
 
-Then check the behaviour, cheapest first:
+Then check the behaviour where the package actually runs. The idea is the
+same everywhere: exercise the code that uses the package in the base and head
+worktrees and compare the results. Pick the check by where the package runs:
 
-1. **Parsers, sanitizers and renderers:** run both versions over real input
-   and diff the output, for example every `.md` file in the repo through both
-   versions of marked, from the base and head worktrees. This is faster and
-   more conclusive than a browser.
-2. **The nearest tests:** run the tests closest to where we call each updated
-   package (for example the vega or egress tests in data-handler).
-3. **Anything the app renders or runs in the browser** (tree, panels, editor,
-   diagrams, charts, forms, tables of contents): compare the base and head in
-   a browser, as below. Name what our tests don't cover, such as dragging in
-   the tree or resizing panels, and exercise it.
+| Where it runs                  | Examples                                                   | Check                                                                                                                                                                                                                                    |
+| ------------------------------ | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Types only                     | `@types/*`                                                 | `pnpm build` type-checks; nothing else to run.                                                                                                                                                                                           |
+| Build and bundling             | vite, rollup plugins, Babel, `@vitejs/plugin-react`        | Build both and compare: warnings, the file list and sizes of `tools/app/dist` and `tools/*/dist`, and generated files such as license lists.                                                                                             |
+| Lint and formatting            | eslint and its plugins, prettier                           | `pnpm lint` and `pnpm prettier-check` on the head. New warnings or files to reformat are fixes to commit with the update.                                                                                                                |
+| Test tooling                   | vitest, Playwright, jsdom, c8, Testing Library             | The suites still run the same number of tests as on the base; a runner update can skip tests silently.                                                                                                                                   |
+| Server and CLI code            | Hono, ajv, isomorphic-git, undici, jose, pino, the MCP SDK | The tests nearest the call sites. Then run real work through the CLI on a copy of the repo's `docs/` project in both worktrees and diff the output: `validate`, `export site`, `report`, `show`, `calc`. Read security releases closely. |
+| Parsers, sanitizers, renderers | marked, node-html-parser, dompurify, vega, mermaid         | Run both versions over real input and diff the output, for example every `.md` file in the repo through both versions of marked. Faster and more conclusive than a browser.                                                              |
+| The app in the browser         | react-arborist, react-resizable-panels, CodeMirror, MUI    | Compare base and head in a browser (see the end of this file), and exercise what our tests don't cover, such as dragging in the tree or resizing panels.                                                                                 |
+| Native builds                  | node-gyp, cmake                                            | `pnpm --filter node-clingo run build:native` in the head worktree, and the clingo tests.                                                                                                                                                 |
+| CI and release                 | GitHub Actions, packaging tools                            | Read the changes against the workflows that use them; CI on the PR is the test.                                                                                                                                                          |
 
-### Comparing the app in a browser
+For a copy of `docs/`, copy it into the worktree (for example `.tmp/docs`) and
+run `node <worktree>/tools/cli/bin/run migrate` inside it first. Never run
+commands or servers against the repo's own `docs/`: they write to the
+project.
 
-1. In each worktree, copy the repo's `docs/` folder to `.tmp/docs` and run
-   `node <worktree>/tools/cli/bin/run migrate` inside the copy. Never point a
-   server at the repo's own `docs/`: the app writes to the project.
-2. Start a server per worktree, on different ports, from its `tools/backend`:
-   `AUTH_MODE=mock PORT=<port> npm_config_project_path=<worktree>/.tmp/docs node dist/main.js &`.
-   Note each PID.
-3. Drive both with a small Node script that uses the worktree's own Playwright
-   (`createRequire('<worktree>/tools/app/package.json')('@playwright/test')`,
-   after `pnpm --filter app exec playwright install chromium firefox`). Set
-   `selectors.setTestIdAttribute('data-cy')` and a default timeout. Load each
-   page once to warm the server before comparing.
-4. Compare the DOM and page errors, not screenshots: screenshots differ by
-   timing and anti-aliasing alone. Useful parts: `.doc` (card content),
-   `.toc-menu`, `[role=treeitem]` with their `aria-*` state, SVGs and their
-   text, `[data-cy=markdownContent]`. Take screenshots only to look at
-   differences.
-5. Run it in Chromium and Firefox. Anything that writes (dragging cards,
-   editing) changes the project copy: recreate the copy before the next run.
-
-Where the UI packages show up: the card tree in the sidebar (react-arborist,
-drag to move), the divider between sidebar and content (react-resizable-panels),
-the card editor behind `[data-cy=editBodyButton]` (CodeMirror), `[mermaid]`
-blocks in card content (mermaid; add one to the copy if none exists), cards
-with the vega or graph macros, tables of contents (node-html-parser), and a
-skill's Markdown preview at `/configuration/.../skills/<name>/skillContent`
-behind `[data-cy=previewTab]` (marked).
+Stop when the result is clear. Most patch updates need only the release notes
+and the nearest tests; save the slower checks for updates whose notes touch
+behaviour we use.
 
 ## 5. Prepare the fixes
 
@@ -261,3 +244,30 @@ what is left open.
 
 Then stop the servers you started, by PID (never `pkill -f`, which can match
 other processes), and remove your worktrees with `git worktree remove`.
+
+## Comparing the app in a browser
+
+1. Make a migrated copy of `docs/` in each worktree, as in step 4.
+2. Start a server per worktree, on different ports, from its `tools/backend`:
+   `AUTH_MODE=mock PORT=<port> npm_config_project_path=<worktree>/.tmp/docs node dist/main.js &`.
+   Note each PID.
+3. Drive both with a small Node script that uses the worktree's own Playwright
+   (`createRequire('<worktree>/tools/app/package.json')('@playwright/test')`,
+   after `pnpm --filter app exec playwright install chromium firefox`). Set
+   `selectors.setTestIdAttribute('data-cy')` and a default timeout. Load each
+   page once to warm the server before comparing.
+4. Compare the DOM and page errors, not screenshots: screenshots differ by
+   timing and anti-aliasing alone. Useful parts: `.doc` (card content),
+   `.toc-menu`, `[role=treeitem]` with their `aria-*` state, SVGs and their
+   text, `[data-cy=markdownContent]`. Take screenshots only to look at
+   differences.
+5. Run it in Chromium and Firefox. Anything that writes (dragging cards,
+   editing) changes the project copy: recreate the copy before the next run.
+
+Where the UI packages show up: the card tree in the sidebar (react-arborist,
+drag to move), the divider between sidebar and content (react-resizable-panels),
+the card editor behind `[data-cy=editBodyButton]` (CodeMirror), `[mermaid]`
+blocks in card content (mermaid; add one to the copy if none exists), cards
+with the vega or graph macros, tables of contents (node-html-parser), and a
+skill's Markdown preview at `/configuration/.../skills/<name>/skillContent`
+behind `[data-cy=previewTab]` (marked).
