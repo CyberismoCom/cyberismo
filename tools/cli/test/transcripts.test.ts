@@ -139,6 +139,7 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
   "numberOfCards": 3
 }
 `);
+      expect(await cli('show', 'workspace')).toEqual(shown);
       expect(await cli('show', 'project')).toEqual(shown);
       const outside = await mkdtemp(join(tmpdir(), 'cyberismo-outside-'));
       try {
@@ -147,15 +148,18 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
             'No path defined with "-p" flag and could not find a workspace. Sorry.\n',
           ),
         );
-        const viaFlag = await spawn(outside, [
-          'show',
-          'project',
-          '-p',
-          project.path,
-        ]);
-        expect({ ...viaFlag, stdout: normalise(viaFlag.stdout) }).toEqual(
-          shown,
-        );
+        // The legacy --project-path keeps working next to the new flags.
+        for (const flag of ['-p', '--workspace-path', '--project-path']) {
+          const viaFlag = await spawn(outside, [
+            'show',
+            'workspace',
+            flag,
+            project.path,
+          ]);
+          expect({ ...viaFlag, stdout: normalise(viaFlag.stdout) }).toEqual(
+            shown,
+          );
+        }
         expect(await spawn(outside, ['show', 'project', '-p', 'nope'])).toEqual(
           fail("Input validation error: folder name 'nope' is invalid\n"),
         );

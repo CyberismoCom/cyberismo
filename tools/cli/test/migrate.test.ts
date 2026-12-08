@@ -4,7 +4,8 @@
 // 'migrate' end to end: output and exit code of the built binary.
 
 import { execFile } from 'node:child_process';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -75,6 +76,25 @@ describe('migrate', () => {
       await arrange();
 
       expect(await run(path, ['migrate', ...options])).toMatchSnapshot();
+    },
+    60_000,
+  );
+});
+
+// 'migrate' registers its path options apart from the other commands.
+describe('migrate path flags', () => {
+  it.each(['-p', '--workspace-path', '--project-path'])(
+    'migrates the workspace that %s names',
+    async (flag) => {
+      await setSchemaVersion(current - 1);
+      const outside = await mkdtemp(join(tmpdir(), 'cyberismo-outside-'));
+      try {
+        const result = await run(outside, ['migrate', flag, path]);
+        expect(result.code).toBe(0);
+        expect((await readConfig()).schemaVersion).toBe(current);
+      } finally {
+        await rm(outside, { recursive: true, force: true });
+      }
     },
     60_000,
   );
