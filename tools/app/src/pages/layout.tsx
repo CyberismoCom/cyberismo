@@ -3,6 +3,7 @@
 
 import AppToolbar from '../components/AppToolbar';
 import ExtensionSlot from '../components/ExtensionSlot';
+import NoticeBanner from '../components/NoticeBanner';
 import {
   useNavigationGuard,
   useOptionalKeyParam,
@@ -123,6 +124,7 @@ export default function Layout() {
           onMenuClick={() => setDrawerOpen(true)}
         />
         <ExtensionSlot />
+        <NoticeBanner />
         <AppModalsProvider
           value={{
             openCreateResourceModal,
