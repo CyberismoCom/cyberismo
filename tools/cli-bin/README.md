@@ -58,13 +58,13 @@ a pull request, or a newer build of `main`, removes the older one.
 For a pull request, the install takes the build of its newest commit. If that
 build has not finished, has failed, or has expired (after 14 days), it says so
 instead of installing an older one. Builds are made for pull requests into
-`main` that have no merge conflicts. For `main`, the install takes the newest
-finished build.
+`main` that have no merge conflicts, from branches of this repository: pull
+requests from forks are not built, and the install refuses them. For `main`,
+the install takes the newest finished build.
 
 Installing a pull request means running its code, as checking it out and
-building it would. That includes pull requests from forks, and nothing checks
-the binary beyond it coming from this repository's CI. Read the pull request
-first if you do not know its author.
+building it would. Nothing checks the binary beyond it coming from this
+repository's CI.
 
 ## Build locally
 

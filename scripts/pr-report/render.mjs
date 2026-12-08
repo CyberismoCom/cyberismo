@@ -77,9 +77,14 @@ function change(before, after) {
   return { delta, ratio, notable };
 }
 
+function percent(ratio) {
+  const abs = Math.abs(ratio * 100);
+  const sign = ratio > 0 ? '+' : ratio < 0 ? '−' : '±';
+  return `${sign}${abs.toFixed(abs < 10 ? 1 : 0)}%`;
+}
+
 function describe(c) {
-  const percent = `${c.ratio > 0 ? '+' : c.ratio < 0 ? '−' : '±'}${Math.abs(c.ratio * 100).toFixed(1)}%`;
-  return `${signed(c.delta, bytes)} (${percent})`;
+  return `${signed(c.delta, bytes)} (${percent(c.ratio)})`;
 }
 
 function sizeSection({ reports, baseline }) {
@@ -173,7 +178,6 @@ function date(iso) {
  * @param {string} input.repo owner/name
  * @param {number} input.number Pull request number.
  * @param {string} input.sha The pull request's head commit.
- * @param {boolean} input.fork Whether the pull request comes from a fork.
  * @param {string} input.runUrl The Binary workflow run.
  * @param {Record<string, string>} input.builds Conclusion of each target's build job.
  * @param {Record<string, string>} input.expires When each target's binary expires (ISO).
@@ -181,7 +185,7 @@ function date(iso) {
  * @param {{ref: string, sha: string, exact: boolean, reports: Record<string, object>}} [input.baseline]
  */
 export function render(input) {
-  const { repo, number: pr, sha, fork, runUrl, builds, expires } = input;
+  const { repo, number: pr, sha, runUrl, builds, expires } = input;
   const short = sha.slice(0, 9);
   const built = Object.entries(PLATFORMS).filter(
     ([target]) => builds[target] === 'success',
@@ -206,21 +210,14 @@ export function render(input) {
       '',
       'Starts the app of this pull request on a copy of the module-test project (add `--docs` for the docs project), without switching your active build.',
     );
-    if (fork) {
-      lines.push(
-        '',
-        '> [!WARNING]',
-        '> This pull request comes from a fork. Trying it runs its code: read it first if you do not know its author.',
-      );
-    }
     lines.push(
       '',
       '<details><summary>First time with cyberismo-dev?</summary>',
       '',
-      'Needs an authenticated [GitHub CLI](https://cli.github.com) (`gh auth login`). This installs the build of this pull request and opens it:',
+      'Needs an authenticated [GitHub CLI](https://cli.github.com) (`gh auth login`). This installs `cyberismo-dev` with the newest build of `main`, then tries this pull request:',
       '',
       '```sh',
-      `gh api repos/${repo}/contents/tools/cli-bin/install.sh -H 'Accept: application/vnd.github.raw' | sh -s -- ${pr} && ~/.local/bin/cyberismo-dev self sample`,
+      `gh api repos/${repo}/contents/tools/cli-bin/install.sh -H 'Accept: application/vnd.github.raw' | sh && ~/.local/bin/cyberismo-dev self try ${pr}`,
       '```',
       '',
       `More in [tools/cli-bin](https://github.com/${repo}/tree/main/tools/cli-bin#readme).`,

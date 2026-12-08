@@ -3,9 +3,13 @@ name: Binary
 # Builds the `cyberismo-dev` development binary (tools/cli-bin) of every pull
 # request and of main, and uploads it as a workflow artifact per platform.
 # Nothing is released; the artifacts are what tools/cli-bin/install.sh
-# downloads. Each run also uploads a size report per platform, and a pull
-# request's run its number; binary-comment.yml turns them into the pull
-# request's comment, and the reports of main are what it compares with.
+# downloads. Each run also uploads a size report per platform;
+# binary-comment.yml turns them into the pull request's comment, and the
+# reports of main are what it compares with.
+#
+# Pull requests from forks are not built: trying a build runs its code on a
+# developer's machine, so only branches of this repository, whose authors can
+# push here anyway, get one.
 
 on:
   push:
@@ -25,25 +29,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The run of a fork's pull request does not name the pull request, so the
-  # comment workflow reads its number from here.
-  pr:
-    name: Pull request
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - env:
-          NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          printf '{"number": %d}\n' "$NUMBER" > pr.json
-      - uses: actions/upload-artifact@v7
-        with:
-          name: pr
-          path: pr.json
-          retention-days: 1
-
   build:
     name: Build ${{ matrix.target }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:

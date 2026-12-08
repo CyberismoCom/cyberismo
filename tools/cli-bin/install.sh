@@ -63,8 +63,13 @@ if [ "$target" = main ]; then
   sha=${newest% *}
   run=${newest#* }
 else
-  sha=$(gh pr view "$target" -R "$REPO" --json headRefOid -q .headRefOid) ||
+  # Only branches of this repository are built; see binary.yml.
+  pr=$(gh pr view "$target" -R "$REPO" --json headRefOid,isCrossRepository \
+    -q '"\(.headRefOid) \(.isCrossRepository)"') ||
     die "pull request $target not found in $REPO"
+  [ "${pr#* }" = false ] ||
+    die "pull request $target comes from a fork; only pull requests from branches of $REPO are built"
+  sha=${pr% *}
 fi
 short=$(printf '%s' "$sha" | cut -c1-9)
 build="$name-$short"
@@ -148,7 +153,7 @@ else
   ln -sfn "$dest/cyberismo-dev" "$BIN_DIR/cyberismo-dev"
 fi
 for old in "$VERSIONS_DIR/$name-"*; do
-  [ "$old" = "$dest" ] || [ "$old" = "$active" ] || rm -rf "$old"
+  [ "$old" = "$dest" ] || [ "$old" -ef "$active" ] || rm -rf "$old"
 done
 [ -z "${CYBERISMO_DEV_BUILD_FILE:-}" ] || printf '%s\n' "$build" >"$CYBERISMO_DEV_BUILD_FILE"
 [ "${CYBERISMO_DEV_NO_SWITCH:-}" = 1 ] && exit 0

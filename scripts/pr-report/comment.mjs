@@ -8,11 +8,11 @@
 //
 //   REPO=owner/name RUN_ID=<Binary run> node scripts/pr-report/comment.mjs
 //
-// With --dry-run <pull request>, prints the comment instead of posting it.
+// With --dry-run, prints the comment instead of posting it.
 //
-// The run's artifacts were made by the pull request's code, so they are read
-// as data only, and the pull request number in them is checked against
-// GitHub before anything is posted.
+// Only pull requests from branches of this repository are built (see
+// binary.yml), so their authors can push here anyway. The run's artifacts are
+// still read as data only.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,17 +21,16 @@ import { join } from 'node:path';
 import { MARKER, render } from './render.mjs';
 
 const TARGETS = ['linux-x64', 'darwin-arm64'];
-// How many of the base branch's newest builds to look through for the one
-// nearest below where the pull request branches off.
-const BASELINE_CANDIDATES = 15;
+// How many commits below where the pull request branches off to look
+// through for a build of the base branch: a push to the branch cancels the
+// build of the one before, so the commit itself may have none.
+const BASELINE_DEPTH = 30;
 
 const repo = process.env.REPO;
 const runId = process.env.RUN_ID;
 const dryRun = process.argv[2] === '--dry-run';
-if (!repo || !/^\d+$/.test(runId ?? '') || (dryRun && !process.argv[3])) {
-  console.error(
-    'usage: REPO=owner/name RUN_ID=<run> comment.mjs [--dry-run <pull request>]',
-  );
+if (!repo || !/^\d+$/.test(runId ?? '')) {
+  console.error('usage: REPO=owner/name RUN_ID=<run> comment.mjs [--dry-run]');
   process.exit(1);
 }
 
@@ -50,7 +49,11 @@ function api(path, ...flags) {
 const work = mkdtempSync(join(tmpdir(), 'pr-report-'));
 process.on('exit', () => rmSync(work, { recursive: true, force: true }));
 
-/** Downloads the named artifacts of a run; false when there are none. */
+/**
+ * Downloads the artifacts of a run whose names match a pattern; each goes
+ * into its own directory under `dir`, named after the artifact. False when
+ * there are none.
+ */
 function download(run, pattern, dir) {
   try {
     gh(['run', 'download', String(run), '-R', repo, '-p', pattern, '-D', dir]);
@@ -83,23 +86,19 @@ function reportsOf(run) {
   return reports;
 }
 
-// 1. The pull request. Its number comes from the run's `pr` artifact, since
-//    GitHub leaves it out of the run of a fork's pull request.
+// 1. The pull request, which must still be open, come from a branch of this
+//    repository, and be at the commit the run built.
 const run = api(`repos/${repo}/actions/runs/${runId}`);
-let number;
-if (dryRun) {
-  number = process.argv[3];
-} else {
-  const dir = join(work, 'pr');
-  number = download(runId, 'pr', dir)
-    ? String(readJson(join(dir, 'pr.json'))?.number ?? '')
-    : '';
-}
-if (!/^\d+$/.test(number)) {
-  console.log('No pull request number in the run; nothing to do.');
+const number = run.pull_requests?.[0]?.number;
+if (!Number.isInteger(number)) {
+  console.log('Not the run of a pull request of this repository.');
   process.exit(0);
 }
 const pr = api(`repos/${repo}/pulls/${number}`);
+if (pr.head.repo?.full_name !== repo) {
+  console.log(`Pull request ${number} comes from a fork; nothing to do.`);
+  process.exit(0);
+}
 if (!dryRun && pr.head.sha !== run.head_sha) {
   console.log(
     `Pull request ${number} is at ${pr.head.sha}, not ${run.head_sha}; a newer run will comment.`,
@@ -126,41 +125,47 @@ for (const artifact of api(`repos/${repo}/actions/runs/${runId}/artifacts`)
   }
 }
 
-// 3. The baseline: the base branch's build where the pull request branches
-//    off, or the nearest built commit before it (a push to the branch
-//    cancels the build of the one before).
+// 3. The baseline: the successful build of the base branch at the commit the
+//    pull request branches off, or at the nearest commit below it that has
+//    one. Without it, the comment shows sizes without a comparison.
 function findBaseline() {
   const ref = pr.base.ref;
-  const mergeBase = api(`repos/${repo}/compare/${ref}...${pr.head.sha}`)
-    .merge_base_commit.sha;
-  const runs = api(
-    `repos/${repo}/actions/workflows/binary.yml/runs?branch=${encodeURIComponent(ref)}&event=push&per_page=50`,
-  ).workflow_runs.filter((r) => r.conclusion === 'success');
-  for (const candidate of runs.slice(0, BASELINE_CANDIDATES)) {
-    const exact = candidate.head_sha === mergeBase;
-    if (!exact) {
-      const { status } = api(
-        `repos/${repo}/compare/${candidate.head_sha}...${mergeBase}`,
-      );
-      if (status !== 'ahead') continue;
-    }
-    const reports = reportsOf(candidate.id);
+  const mergeBase = api(
+    `repos/${repo}/compare/${encodeURIComponent(ref)}...${pr.head.sha}?per_page=1`,
+  ).merge_base_commit.sha;
+  const commits = api(
+    `repos/${repo}/commits?sha=${mergeBase}&per_page=${BASELINE_DEPTH}`,
+  );
+  for (const { sha } of commits) {
+    // Filtered here rather than with `status=success`, which leaves out some
+    // finished runs (as install.sh notes).
+    const built = api(
+      `repos/${repo}/actions/workflows/binary.yml/runs?head_sha=${sha}&event=push&per_page=10`,
+    ).workflow_runs.find((r) => r.conclusion === 'success');
+    if (!built) continue;
+    const reports = reportsOf(built.id);
     if (Object.keys(reports).length === 0) return undefined;
-    return { ref, sha: candidate.head_sha, exact, reports };
+    return { ref, sha, exact: sha === mergeBase, reports };
   }
   return undefined;
 }
 
+let baseline;
+try {
+  baseline = findBaseline();
+} catch (error) {
+  console.log(`No baseline: ${error.message}`);
+}
+
 const body = render({
   repo,
-  number: Number(number),
+  number,
   sha: run.head_sha,
-  fork: pr.head.repo?.full_name !== repo,
   runUrl: run.html_url,
   builds,
   expires,
   reports: reportsOf(runId),
-  baseline: findBaseline(),
+  baseline,
 });
 
 if (dryRun) {
