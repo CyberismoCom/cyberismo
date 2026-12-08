@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeEach, describe, it } from 'vitest';
+import { afterEach, beforeEach, describe, it } from 'vitest';
 import type * as libHooksModule from '../src/lib/hooks';
 import type * as reactRouterModule from 'react-router';
 import { TreeMenu } from '../src/components/TreeMenu';
@@ -60,20 +60,29 @@ vi.mock('../src/lib/hooks', async (importOriginal) => {
   };
 });
 
-vi.mock('../src/lib/api/projects', () => ({
-  useAvailableProjects: vi.fn(() => ({
-    data: {
-      projects: [{ prefix: 'decision', name: 'Decision Records' }],
-      canCreateProjects: false,
+// An editor of the one project of a single-project server.
+const projectList = vi.hoisted(() => ({
+  projects: [
+    {
+      prefix: 'decision',
+      name: 'Decision Records',
+      actions: ['project.read', 'cards.write'],
     },
-  })),
+  ],
+  actions: [] as string[],
+  multiProject: false,
+}));
+
+vi.mock('../src/lib/api/projects', () => ({
+  useAvailableProjects: vi.fn(() => ({ data: projectList })),
+  useProjectMutations: vi.fn(() => ({})),
 }));
 
 vi.mock('@/lib/api', () => ({
   useUser: () => ({
-    user: { id: 'test', email: '', name: '', role: 'editor' },
+    user: { id: 'test', email: '', name: '' },
   }),
-  useAvailableProjects: () => ({ data: undefined }),
+  useAvailableProjects: () => ({ data: projectList }),
 }));
 
 vi.mock('@/lib/utils', async () => {
@@ -554,6 +563,36 @@ describe('SearchableTreeMenu', () => {
   beforeEach(() => {
     mockOnCardSelect.mockClear();
     mockOnMove.mockClear();
+  });
+
+  afterEach(() => {
+    projectList.multiProject = false;
+  });
+
+  const renderMenu = () =>
+    render(
+      <BrowserRouter>
+        <SearchableTreeMenu
+          selectedCardKey={null}
+          tree={treeQueryResult}
+          onCardSelect={mockOnCardSelect}
+        />
+      </BrowserRouter>,
+    );
+
+  it('shows the project switcher on a multi-project server, to a user who may not create projects', () => {
+    projectList.multiProject = true;
+    renderMenu();
+    expect(
+      screen.getByText('projectDialog.recentProjects'),
+    ).toBeInTheDocument();
+  });
+
+  it('hides the project switcher on a single-project server', () => {
+    renderMenu();
+    expect(
+      screen.queryByText('projectDialog.recentProjects'),
+    ).not.toBeInTheDocument();
   });
 
   it('renders with test data and displays search input', () => {

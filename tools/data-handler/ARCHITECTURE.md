@@ -62,7 +62,9 @@ caller's `Permits` (`directory.open`, `openProjectAt`, `Workspace.over`
 all require them): a function from an `ActionRequest` to yes or no, built
 from the host's policy. The CLI passes `PERMIT_ALL`; `openAsSystem` gives
 `PERMIT_READ`. Only `true` allows: a `Permits` that answers anything else,
-a Promise included, refuses.
+a Promise included, refuses. `allows` checks one action outside an
+operation, and `allowedActions` gives which of a list of actions the
+permits allow, for a host that tells its client what the user may do.
 
 Permits gate the operations a caller may start, not everything those
 operations cause or reveal. The project is closely connected, and the
@@ -146,8 +148,9 @@ The actions (`Action` in `@cyberismo/model`) are coarse:
   action, and a wrong pick, or a card that moves between the lookup and
   the write, fails as `CardNotFoundError` inside the lock.
 - `ws.cards` reads every card, and writes only project cards: its reads
-  (details, list, attachments, labels, `has`) need `project.read` and take
-  any card key, so hosts do not pick a facade to read. The templates' card
+  (details, list, attachments, labels, `has`, `containerOf`) need
+  `project.read` and take any card key, so hosts do not pick a facade to
+  read; `has` and `containerOf` take no lock. The templates' card
   trees are read with `ws.templateCards.trees()`.
 - The directory's own operations, and the functions hosts call on a
   handle without a directory, check with `demand`: `list` gives only the projects the

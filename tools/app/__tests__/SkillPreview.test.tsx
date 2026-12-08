@@ -28,10 +28,10 @@ vi.mock('@/lib/hooks', async () => {
   };
 });
 
-let isAdmin = true;
+let canConfigure = true;
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => isAdmin,
+  useCan: (action: string) => action === 'configuration.write' && canConfigure,
+  useCanWriteCard: () => canConfigure,
 }));
 
 vi.mock('@/lib/utils', async (orig) => ({
@@ -135,7 +135,7 @@ describe('SkillPreview', () => {
 describe('TextEditor preview toggle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    isAdmin = true;
+    canConfigure = true;
     previewSkill.mockResolvedValue('## Rendered\n');
   });
 
@@ -172,7 +172,7 @@ describe('TextEditor preview toggle', () => {
   });
 
   it('does not offer a preview to a non-admin, whose request would be denied', () => {
-    isAdmin = false;
+    canConfigure = false;
     render(<TextEditor node={skillFileNode} />);
 
     expect(

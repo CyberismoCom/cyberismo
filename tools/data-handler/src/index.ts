@@ -59,6 +59,7 @@ export type { WorkspaceOptions } from './api/workspace.js';
 export {
   PERMIT_ALL,
   PERMIT_READ,
+  allowedActions,
   allows,
   demand,
   requirementOf,
@@ -66,7 +67,7 @@ export {
 } from './api/authorization.js';
 export type { CardWrites } from './api/cards/writes.js';
 export type { SettingsUpdate } from './api/settings.js';
-export type { LinkEnd } from './domain/cards/index.js';
+export type { CardContainer, LinkEnd } from './domain/cards/index.js';
 export { linkEnds, linkHolder } from './domain/cards/index.js';
 export type { ContextOption, GraphRequest } from './api/queries.js';
 export {

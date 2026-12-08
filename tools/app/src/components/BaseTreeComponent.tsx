@@ -8,7 +8,6 @@ import type { NodeRendererProps, NodeApi, TreeApi } from 'react-arborist';
 import { Tree } from 'react-arborist';
 import { Link } from 'react-router';
 import { useResizeObserver } from '../lib/hooks';
-import { UserRole, useHasMinRole } from '@/lib/auth';
 
 export interface BaseTreeProps<T> {
   title?: string;
@@ -28,8 +27,6 @@ export interface BaseTreeProps<T> {
   onMove?: (dragIds: string[], parentId: string | null, index: number) => void;
   onNodeClick?: (node: NodeApi<T>) => void;
   openByDefault?: boolean;
-  /** Disable drag & drop regardless of the user's edit role. */
-  readOnly?: boolean;
 }
 
 export function BaseTreeComponent<T>({
@@ -46,13 +43,11 @@ export function BaseTreeComponent<T>({
   onMove,
   onNodeClick,
   openByDefault = false,
-  readOnly = false,
 }: BaseTreeProps<T>) {
   const treeRef = useRef(null);
   const openedId = useRef<string | null>(null);
   const { width, height, ref } = useResizeObserver();
   const { height: titleHeight, ref: titleRef } = useResizeObserver();
-  const canEdit = useHasMinRole(UserRole.Editor) && !readOnly;
 
   // Undefined until the container has been measured. react-arborist falls back
   // to a 500px viewport when height is missing, so the tree is only rendered
@@ -162,12 +157,12 @@ export function BaseTreeComponent<T>({
           selection={selectedId ?? undefined}
           openByDefault={openByDefault}
           disableDrag={
-            !canEdit || !onMove
+            !onMove
               ? true
               : (node: T) => (node as { readOnly?: boolean })?.readOnly === true
           }
           disableDrop={
-            !canEdit || !onMove
+            !onMove
               ? true
               : ({ parentNode }) =>
                   (parentNode?.data as { readOnly?: boolean })?.readOnly ===

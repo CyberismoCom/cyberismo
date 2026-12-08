@@ -6,11 +6,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { ActionRequest } from '@cyberismo/model';
+import {
+  DIRECTORY_ACTIONS,
+  PROJECT_ACTIONS,
+  type ActionRequest,
+} from '@cyberismo/model';
 
 import {
   PERMIT_ALL,
   PERMIT_READ,
+  allowedActions,
   requirementOf,
   requires,
   type Permits,
@@ -411,6 +416,35 @@ describe('a handle is refused what its permits do not allow', () => {
     expect(() => ws.settings.update({ description: 'x' })).toThrow(
       ActionDeniedError,
     );
+  });
+});
+
+describe('allowedActions', () => {
+  it('gives the actions the permits allow, in the order asked', () => {
+    expect(allowedActions(PERMIT_ALL, PROJECT_ACTIONS)).toEqual([
+      'project.read',
+      'cards.write',
+      'configuration.write',
+    ]);
+    expect(allowedActions(EDITOR, PROJECT_ACTIONS)).toEqual([
+      'project.read',
+      'cards.write',
+    ]);
+    expect(allowedActions(CONFIGURATION, PROJECT_ACTIONS)).toEqual([
+      'configuration.write',
+    ]);
+    expect(allowedActions(PERMIT_READ, PROJECT_ACTIONS)).toEqual([
+      'project.read',
+    ]);
+    expect(allowedActions(PERMIT_READ, DIRECTORY_ACTIONS)).toEqual([]);
+  });
+
+  it('allows only a true answer', () => {
+    const answers = ((request: ActionRequest) =>
+      request.action === 'project.read'
+        ? Promise.resolve(true)
+        : 'yes') as unknown as Permits;
+    expect(allowedActions(answers, PROJECT_ACTIONS)).toEqual([]);
   });
 });
 

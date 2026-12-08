@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Writes or updates the one comment on a pull request that says how to try
-// its cyberismo-dev build and what the build weighs against the base branch.
-// Run by .github/workflows/binary-comment.yml after a Binary run; needs `gh`
-// with a token that can read actions and write pull requests.
+// its cyberismo-dev build, what the build weighs against the base branch, and
+// how fast its CLI is against the commit it branches off. Run by
+// .github/workflows/binary-comment.yml after a Binary or Performance run; it
+// shows whatever the newest runs of both for the commit have so far. Needs
+// `gh` with a token that can read actions and write pull requests.
 //
-//   REPO=owner/name RUN_ID=<Binary run> node scripts/pr-report/comment.mjs
+//   REPO=owner/name RUN_ID=<Binary or Performance run> node scripts/pr-report/comment.mjs
 //
 // With --dry-run, prints the comment instead of posting it.
 //
@@ -110,22 +112,54 @@ if (pr.state !== 'open') {
   process.exit(0);
 }
 
-// 2. The run's builds, and when their binaries expire.
-const builds = {};
-for (const job of api(`repos/${repo}/actions/runs/${runId}/jobs`).jobs) {
-  const target = job.name.replace(/^Build /, '');
-  if (TARGETS.includes(target)) builds[target] = job.conclusion ?? 'pending';
+/** The newest run of a workflow for the pull request's commit. */
+// The newest run of a workflow for the commit on the pull request's own
+// branch: a fork can open a pull request at the same commit, and its runs
+// must not be taken.
+function latestRun(workflow) {
+  return api(
+    `repos/${repo}/actions/workflows/${workflow}/runs?head_sha=${run.head_sha}&event=pull_request&per_page=20`,
+  ).workflow_runs.find(
+    (r) =>
+      r.head_repository?.full_name === repo && r.head_branch === pr.head.ref,
+  );
 }
+
+// 2. The builds, and when their binaries expire.
+const binary = latestRun('binary.yml');
+const builds = {};
 const expires = {};
-for (const artifact of api(`repos/${repo}/actions/runs/${runId}/artifacts`)
-  .artifacts) {
-  const target = artifact.name.replace(/^cyberismo-dev-/, '');
-  if (TARGETS.includes(target) && !artifact.expired) {
-    expires[target] = artifact.expires_at;
+if (binary) {
+  for (const job of api(`repos/${repo}/actions/runs/${binary.id}/jobs`).jobs) {
+    const target = job.name.replace(/^Build /, '');
+    if (TARGETS.includes(target)) {
+      builds[target] = job.status === 'completed' ? job.conclusion : 'pending';
+    }
+  }
+  for (const artifact of api(
+    `repos/${repo}/actions/runs/${binary.id}/artifacts`,
+  ).artifacts) {
+    const target = artifact.name.replace(/^cyberismo-dev-/, '');
+    if (TARGETS.includes(target) && !artifact.expired) {
+      expires[target] = artifact.expires_at;
+    }
   }
 }
 
-// 3. The baseline: the successful build of the base branch at the commit the
+// 3. The timings, from the Performance run.
+function perfOf(timed) {
+  if (!timed) return undefined;
+  const url = timed.html_url;
+  if (timed.status !== 'completed') return { state: 'running', url };
+  if (timed.conclusion !== 'success') return { state: 'failed', url };
+  const dir = join(work, 'perf');
+  const data = download(timed.id, 'perf', dir)
+    ? readJson(join(dir, 'perf', 'perf.json'))
+    : undefined;
+  return data ? { state: 'done', url, data } : { state: 'failed', url };
+}
+
+// 4. The baseline: the successful build of the base branch at the commit the
 //    pull request branches off, or at the nearest commit below it that has
 //    one. Without it, the comment shows sizes without a comparison.
 function findBaseline() {
@@ -150,6 +184,14 @@ function findBaseline() {
   return undefined;
 }
 
+// A failed lookup costs only its section, not the comment.
+let perf;
+try {
+  perf = perfOf(latestRun('perf.yml'));
+} catch (error) {
+  console.log(`No timings: ${error.message}`);
+}
+
 let baseline;
 try {
   baseline = findBaseline();
@@ -161,12 +203,14 @@ const body = render({
   repo,
   number,
   sha: run.head_sha,
-  runUrl: run.html_url,
+  runUrl: (binary ?? run).html_url,
   builds,
   expires,
-  reports: reportsOf(runId),
+  reports: binary ? reportsOf(binary.id) : {},
   baseline,
   author: { login: pr.user.login, bot: pr.user.type !== 'User' },
+  baseRef: pr.base.ref,
+  perf,
 });
 
 if (dryRun) {
@@ -174,7 +218,7 @@ if (dryRun) {
   process.exit(0);
 }
 
-// 4. One comment per pull request, edited in place: an edit sends no
+// 5. One comment per pull request, edited in place: an edit sends no
 //    notification.
 const existing = api(
   `repos/${repo}/issues/${number}/comments?per_page=100`,

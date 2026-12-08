@@ -12,7 +12,7 @@ import type { ExpandedLinkType } from '@/lib/definitions';
 import type { CardView, Connector } from '@/lib/api/types';
 import type { CalculationLink, QueryResult } from '@cyberismo/model';
 import { findCard, getConfig, useModals } from '@/lib/utils';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCanWriteCard } from '@/lib/auth';
 import { useCard } from '@/lib/api';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks/redux';
 import { setLinkedCardsExpanded } from '@/lib/slices/pageState';
@@ -51,7 +51,7 @@ export default function LinkedCardsSection({
   const { t } = useTranslation();
   const { isUpdating } = useCard(card.key);
   const dispatch = useAppDispatch();
-  const canEdit = useHasMinRole(UserRole.Editor);
+  const canEdit = useCanWriteCard();
   const expanded = useAppSelector((state) => state.page.linkedCardsExpanded);
   const [editing, setEditing] = useState(false);
   const [deleteLinkData, setDeleteLinkData] = useState<CalculationLink | null>(

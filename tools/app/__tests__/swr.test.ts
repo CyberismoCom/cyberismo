@@ -1,11 +1,21 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { Cache } from 'swr';
+import type * as SwrLib from 'swr';
+
+const mutate = vi.fn();
+vi.mock('swr', async (importOriginal) => {
+  const actual = await importOriginal<typeof SwrLib>();
+  return { ...actual, mutate: (...args: unknown[]) => mutate(...args) };
+});
+
 import {
   ApiCallError,
+  callApi,
   createApiCallError,
+  fetcher,
   getSwrConfig,
   globalApiPaths,
   projectApiPaths,
@@ -168,5 +178,57 @@ describe('refresh failure notice', () => {
   ])('shows nothing when %s, since the view shows it', (_, key, error) => {
     fail(key, error);
     expect(notices()).toHaveLength(0);
+  });
+});
+
+describe('a refused request', () => {
+  const answer = (
+    status: number,
+    code: string,
+    details: Record<string, unknown> = { action: 'cards.write' },
+  ) =>
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(JSON.stringify({ error: 'refused', code, details }), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+
+  beforeEach(() => mutate.mockClear());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reloads the project list on a refusal by the policy, so the app stops offering what is refused', async () => {
+    answer(403, 'permission-denied');
+    await expect(
+      callApi('/api/projects/p/cards/p_1/content', 'PUT', { content: '' }),
+    ).rejects.toBeInstanceOf(ApiCallError);
+    expect(mutate).toHaveBeenCalledWith(globalApiPaths.projects());
+
+    mutate.mockClear();
+    await expect(fetcher('/api/projects/p/project/hubs')).rejects.toThrow(
+      'refused',
+    );
+    expect(mutate).toHaveBeenCalledWith(globalApiPaths.projects());
+  });
+
+  it("reloads nothing when the project's own rules refuse, e.g. a transition", async () => {
+    answer(403, 'permission-denied', { reasons: ['Not in this state'] });
+    await expect(
+      callApi('/api/projects/p/cards/p_1/transition', 'POST', {}),
+    ).rejects.toBeInstanceOf(ApiCallError);
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [403, 'read-only'],
+    [404, 'not-found'],
+  ])('reloads nothing on a %i with code %s', async (status, code) => {
+    answer(status, code);
+    await expect(fetcher('/api/projects/p/cards/p_9')).rejects.toBeInstanceOf(
+      ApiCallError,
+    );
+    expect(mutate).not.toHaveBeenCalled();
   });
 });

@@ -14,8 +14,7 @@ vi.mock('@/lib/api', () => ({
   }),
 }));
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => true,
+  useCan: () => true,
 }));
 vi.mock('@/lib/hooks', () => ({
   useAppDispatch: () => vi.fn(),

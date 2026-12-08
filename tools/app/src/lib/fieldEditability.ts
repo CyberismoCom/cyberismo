@@ -5,7 +5,7 @@ import i18n from 'i18next';
 import type { CardView } from '@/lib/api/types';
 
 /** Why a field cannot be edited here. */
-type FieldDisabledCause = 'readOnly' | 'role' | 'calculated' | 'denied';
+type FieldDisabledCause = 'readOnly' | 'permission' | 'calculated' | 'denied';
 
 export interface FieldEditability {
   disabled: boolean;
@@ -19,20 +19,20 @@ export interface FieldEditability {
 export function fieldEditability({
   card,
   fieldKey,
-  canEditRole,
+  canWrite,
   readOnly,
 }: {
   card: Pick<CardView, 'fields' | 'deniedOperations'>;
   fieldKey: string;
-  canEditRole: boolean;
+  canWrite: boolean;
   readOnly?: boolean;
 }): FieldEditability {
   if (readOnly) return { disabled: true, cause: 'readOnly' };
-  if (!canEditRole) {
+  if (!canWrite) {
     return {
       disabled: true,
-      cause: 'role',
-      reason: i18n.t('permissions.editorRequired'),
+      cause: 'permission',
+      reason: i18n.t('permissions.notPermitted'),
     };
   }
   const field = card.fields?.find((f) => f.key === fieldKey);

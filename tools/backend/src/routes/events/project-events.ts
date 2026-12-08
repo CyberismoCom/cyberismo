@@ -3,8 +3,18 @@
 
 import { randomUUID } from 'node:crypto';
 import type { SSEMessage } from 'hono/streaming';
-import type { ActorRef, ChangeEvent } from '@cyberismo/model';
-import { allows, type Permits } from '@cyberismo/data-handler';
+import {
+  PROJECT_ACTIONS,
+  type ActorRef,
+  type ChangeEvent,
+  type ProjectAction,
+} from '@cyberismo/model';
+import {
+  allowedActions,
+  allows,
+  type CardContainer,
+  type Permits,
+} from '@cyberismo/data-handler';
 
 const LEASE_MS = 90_000;
 const EXPIRY_INTERVAL_MS = 30_000;
@@ -50,23 +60,40 @@ export interface ChangeSource {
 /** The open subscriptions of one project and the presence leases they hold. */
 export class ProjectEvents {
   private connections = new Map<string, Connection>();
+  // Where each card looked up was kept, for when the project no longer
+  // knows: a removed card is announced after its key is released, and the
+  // cards reload. A key never moves between project and templates.
+  private containers = new Map<string, CardContainer>();
   private expiryTimer: ReturnType<typeof setInterval>;
   private unsubscribe: () => void;
 
-  /** Announces the cards each of `changes`' events names, whoever wrote them. */
-  constructor(changes?: ChangeSource) {
+  /**
+   * Announces the cards each of `changes`' events names, whoever wrote them.
+   * @param containerOf Where the project keeps a card, undefined when it
+   *   holds none: tells template cards from project cards, whose writers
+   *   collaborate on them. No card is known without it.
+   */
+  constructor(
+    changes?: ChangeSource,
+    private readonly containerOf: (
+      cardKey: string,
+    ) => CardContainer | undefined = () => undefined,
+  ) {
     this.expiryTimer = setInterval(() => this.expire(), EXPIRY_INTERVAL_MS);
     this.expiryTimer.unref();
     this.unsubscribe =
       changes?.subscribe((event) => this.changed(event)) ?? (() => {});
   }
 
+  /** @returns The connection's handle and the actions its `ready` reported. */
   connect(
     user: Connection['user'],
     permits: Permits,
     delivery: Delivery,
-  ): string {
+  ): { connectionId: string; actions: ProjectAction[] } {
     const connectionId = randomUUID();
+    // In the project list's order, as the app compares them with it.
+    const actions = allowedActions(permits, PROJECT_ACTIONS);
     this.connections.set(connectionId, {
       user,
       permits,
@@ -82,9 +109,9 @@ export class ProjectEvents {
     // way back with a connection handle.
     this.deliver(connectionId, {
       event: 'ready',
-      data: JSON.stringify({ connectionId }),
+      data: JSON.stringify({ connectionId, actions }),
     });
-    return connectionId;
+    return { connectionId, actions };
   }
 
   update(
@@ -101,7 +128,7 @@ export class ProjectEvents {
     // Monotonic per connection, so a delayed request cannot undo a newer one.
     if (sequence <= connection.sequence) return true;
     // Coerced rather than rejected: a fake editing warning deters others from editing.
-    if (!collaborates(connection)) mode = 'viewing';
+    if (!this.collaborates(connection, this.kindOf(cardKey))) mode = 'viewing';
     if (connection.cardKey === cardKey && connection.mode === mode) {
       connection.sequence = sequence;
       connection.expiresAt = Date.now() + LEASE_MS;
@@ -162,6 +189,9 @@ export class ProjectEvents {
         : [],
     );
     if (cardKeys.length > 0) this.cardsUpdated(cardKeys, event.actor);
+    for (const change of event.changes) {
+      if (change.kind === 'card.removed') this.containers.delete(change.key);
+    }
   }
 
   cardsUpdated(cardKeys: string[], actor: ActorRef): void {
@@ -172,11 +202,14 @@ export class ProjectEvents {
         userName: actor.name,
       });
       const withoutIdentity = this.encode('card.updated', { cardKey });
+      const container = this.kindOf(cardKey);
       // Project-wide, since a page can show fields of cards it is not on.
       for (const [connectionId, connection] of [...this.connections]) {
         this.deliver(
           connectionId,
-          collaborates(connection) ? withIdentity : withoutIdentity,
+          this.collaborates(connection, container)
+            ? withIdentity
+            : withoutIdentity,
         );
       }
     }
@@ -192,13 +225,18 @@ export class ProjectEvents {
     }
   }
 
-  private users(cardKey: string): PresenceEntry[] {
+  private users(
+    cardKey: string,
+    container: CardContainer | undefined,
+  ): PresenceEntry[] {
     const users = new Map<string, PresenceEntry>();
     for (const connection of this.connections.values()) {
       const { user, cardKey: key } = connection;
       if (key !== cardKey) continue;
       // An editing declaration lapses with the right to change cards.
-      const mode = collaborates(connection) ? connection.mode : 'viewing';
+      const mode = this.collaborates(connection, container)
+        ? connection.mode
+        : 'viewing';
       if (!users.has(user.id) || mode === 'editing') {
         users.set(user.id, { userId: user.id, userName: user.name, mode });
       }
@@ -209,7 +247,9 @@ export class ProjectEvents {
   }
 
   private presenceUpdated(cardKey: string): void {
-    const users = this.users(cardKey);
+    // Asked once, so every connection gets the same answer.
+    const container = this.kindOf(cardKey);
+    const users = this.users(cardKey, container);
     const serialized = JSON.stringify(users);
     const message = this.encode('presence.updated', { cardKey, users });
     for (const [connectionId, connection] of this.onCard(cardKey)) {
@@ -217,7 +257,7 @@ export class ProjectEvents {
       // user who may not change them has no use for it and is not told who
       // else is here. Such users still declare their own presence, which is
       // why users() keeps them: those who change cards see them.
-      if (!collaborates(connection)) continue;
+      if (!this.collaborates(connection, container)) continue;
       if (connection.lastSent === serialized) continue;
       this.deliver(connectionId, message);
       connection.lastSent = serialized;
@@ -260,6 +300,33 @@ export class ProjectEvents {
     }
   }
 
+  // Where the card is kept, as the project says now or, if it no longer
+  // holds the card, as it last said.
+  private kindOf(cardKey: string | null): CardContainer | undefined {
+    if (cardKey === null) return undefined;
+    const container = this.containerOf(cardKey);
+    if (container) this.containers.set(cardKey, container);
+    return container ?? this.containers.get(cardKey);
+  }
+
+  /**
+   * Whether the connection's user may change a card kept in `container`,
+   * which is what seeing who else is on it, and saying that they edit it,
+   * is for: `cards.write` on a project card, `configuration.write` on a
+   * template card. A card of no known kind needs both, so not knowing it
+   * never lets in someone the card's kind would not.
+   */
+  private collaborates(
+    connection: Connection,
+    container: CardContainer | undefined,
+  ) {
+    const may = (action: ProjectAction) =>
+      allows(connection.permits, { action });
+    if (container === 'project') return may('cards.write');
+    if (container === 'templates') return may('configuration.write');
+    return may('cards.write') && may('configuration.write');
+  }
+
   private closeQuietly(connection: Connection): void {
     if (connection.retired) return;
     try {
@@ -268,12 +335,4 @@ export class ProjectEvents {
       /* already closed */
     }
   }
-}
-
-/**
- * Whether the connection's user may change cards, which is what seeing who
- * else is on a card, and saying that they edit it, is for.
- */
-function collaborates(connection: Connection): boolean {
-  return allows(connection.permits, { action: 'cards.write' });
 }

@@ -24,7 +24,7 @@ import {
   useKeyboardShortcut,
   useConfigTemplateCreationContext,
 } from '@/lib/hooks';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 import type { ResourceName } from '@/lib/constants';
 import { RESOURCES } from '@/lib/constants';
 import { ThemeModeToggle } from './ThemeModeToggle';
@@ -117,9 +117,9 @@ export function CreateButton({
 export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
   const { t } = useTranslation();
   const inCards = useIsInCards();
-  const canEdit = useHasMinRole(UserRole.Editor);
-  const isAdmin = useHasMinRole(UserRole.Admin);
-  const canCreate = inCards ? canEdit : isAdmin;
+  const canEdit = useCan('cards.write');
+  const canConfigure = useCan('configuration.write');
+  const canCreate = inCards ? canEdit : canConfigure;
   useKeyboardShortcut(
     {
       key: 'c',

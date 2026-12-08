@@ -20,8 +20,8 @@ vi.mock('@/lib/api/attachments', () => ({
 }));
 vi.mock('@/lib/hooks', () => ({ useAppDispatch: () => () => {} }));
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => true,
+  useCan: (action: string) => action === 'cards.write',
+  useCanWriteCard: () => true,
 }));
 
 import { useAddAttachmentDialog } from '@/components/card/useAddAttachmentDialog';

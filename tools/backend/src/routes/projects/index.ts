@@ -3,11 +3,15 @@
 
 import { Hono } from 'hono';
 import { zValidator } from '../../middleware/zvalidator.js';
-import { allows, type ProjectDirectory } from '@cyberismo/data-handler';
+import { allowedActions, type ProjectDirectory } from '@cyberismo/data-handler';
+import {
+  DIRECTORY_ACTIONS,
+  PROJECT_ACTIONS,
+  type ProjectList,
+} from '@cyberismo/model';
 import type { AccessPolicy } from '../../auth/policy.js';
 import { errorBody } from '../../common/errors.js';
 import { actorOf } from '../../middleware/commandManager.js';
-import { isProjectReadOnly } from '../../overlay.js';
 import { createProjectSchema, cloneProjectSchema } from './schema.js';
 
 export function createProjectsRouter(
@@ -22,7 +26,7 @@ export function createProjectsRouter(
    * /api/projects:
    *   get:
    *     summary: List available projects
-   *     description: Returns the projects the user may read, and whether they may create projects
+   *     description: Returns the projects the user may read with the actions the user may take in each, and the actions the user may take outside any one project
    *     responses:
    *       200:
    *         description: List of projects
@@ -34,15 +38,22 @@ export function createProjectsRouter(
     const listed = await directory.list((prefix) =>
       policy.project(user, prefix),
     );
+    // Projects are created only in multi-project mode.
+    const actions = allowedActions(
+      policy.directory(user),
+      DIRECTORY_ACTIONS,
+    ).filter((action) => action !== 'projects.create' || !!multiProjectRoot);
     return c.json({
       projects: listed.map((project) => ({
         ...project,
-        readOnly: isProjectReadOnly(project.prefix),
+        actions: allowedActions(
+          policy.project(user, project.prefix),
+          PROJECT_ACTIONS,
+        ),
       })),
-      canCreateProjects:
-        !!multiProjectRoot &&
-        allows(policy.directory(user), { action: 'projects.create' }),
-    });
+      actions,
+      multiProject: !!multiProjectRoot,
+    } satisfies ProjectList);
   });
 
   /**

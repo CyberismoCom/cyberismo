@@ -12,7 +12,6 @@ const STATIC_READER_USER: User = {
   id: 'static-reader',
   email: '',
   name: '',
-  role: 'reader',
 };
 
 export const useUser = (options?: SWRConfiguration) => {

@@ -10,7 +10,7 @@ import {
 } from '@cyberismo/model';
 import type { MacroContext } from '.';
 import { ActionLostError, useCardMutations } from '@/lib/api';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks';
 import { addNotification } from '@/lib/slices/notifications';
 import { selectProjectPrefix } from '@/lib/slices/project';
@@ -55,7 +55,9 @@ export default function Action({
 }: ActionProps) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const canEdit = useHasMinRole(UserRole.Editor);
+  // An action changes project cards only, even when it is on a template
+  // card, so it needs what project card writes do.
+  const canEdit = useCan('cards.write');
   const prefix = useAppSelector(selectProjectPrefix);
   const { runAction, isUpdating } = useCardMutations(cardKey);
   const running = isUpdating('action');
@@ -101,10 +103,7 @@ export default function Action({
 
   return (
     // aria-disabled keeps the button focusable so the reason is reachable
-    <Tooltip
-      title={blocked ? t('permissions.editorRequired') : ''}
-      describeChild
-    >
+    <Tooltip title={blocked ? t('permissions.notPermitted') : ''} describeChild>
       <Button
         variant={variant}
         loading={running}

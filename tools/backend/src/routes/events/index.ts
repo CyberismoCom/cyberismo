@@ -4,7 +4,8 @@
 import { Hono } from 'hono';
 import { disableSSG } from 'hono/ssg';
 import { streamSSE, type SSEMessage } from 'hono/streaming';
-import { allows, demand } from '@cyberismo/data-handler';
+import { allowedActions, allows, demand } from '@cyberismo/data-handler';
+import { PROJECT_ACTIONS } from '@cyberismo/model';
 import { zValidator } from '../../middleware/zvalidator.js';
 import { computeLifetimeMs } from './lifetime.js';
 import { presenceSchema } from './schema.js';
@@ -47,23 +48,29 @@ router.get('/', disableSSG(), (c) => {
     stream.onAbort(stop);
     // The events ask the permits at each delivery, and end the stream once
     // they no longer let the user read the project.
-    const connectionId = events.connect(user, permits, {
+    const { connectionId, actions } = events.connect(user, permits, {
       send: (message) => void stream.writeSSE(message),
       close: stop,
       terminate,
     });
+    const opened = String(actions);
     release = () => events.disconnect(connectionId);
+    // The client reconnects, and its new `ready` brings the current actions
+    // and presence.
+    const rotateNow = () => {
+      events.retire(connectionId);
+      terminate({ event: 'rotating', data: '' });
+    };
     const heartbeat = setInterval(() => {
       if (!allows(permits, { action: 'project.read' })) return stop();
+      // What the user may do changed, e.g. a freeze: start over rather than
+      // patch what the client was told under the old actions.
+      if (String(allowedActions(permits, PROJECT_ACTIONS)) !== opened) {
+        return rotateNow();
+      }
       void stream.writeSSE({ event: 'hb', data: '' });
     }, HEARTBEAT_INTERVAL_MS);
-    const rotate = setTimeout(
-      () => {
-        events.retire(connectionId);
-        terminate({ event: 'rotating', data: '' });
-      },
-      computeLifetimeMs(c.get('tokenExp')),
-    );
+    const rotate = setTimeout(rotateNow, computeLifetimeMs(c.get('tokenExp')));
     try {
       await closed;
     } finally {
