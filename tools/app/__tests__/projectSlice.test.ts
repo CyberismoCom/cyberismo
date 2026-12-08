@@ -13,30 +13,33 @@ import projectReducer, {
 
 describe('deriveLastPath', () => {
   it('extracts the project-relative sub-path for a matching prefix', () => {
-    expect(deriveLastPath('/projects/decision/cards/DEC-5', 'decision')).toBe(
+    expect(deriveLastPath('/workspaces/decision/cards/DEC-5', 'decision')).toBe(
       '/cards/DEC-5',
     );
   });
 
   it('extracts a configuration sub-path', () => {
     expect(
-      deriveLastPath('/projects/decision/configuration/cardTypes', 'decision'),
+      deriveLastPath(
+        '/workspaces/decision/configuration/cardTypes',
+        'decision',
+      ),
     ).toBe('/configuration/cardTypes');
   });
 
   it('defaults to /cards for the bare project root', () => {
-    expect(deriveLastPath('/projects/decision', 'decision')).toBe('/cards');
+    expect(deriveLastPath('/workspaces/decision', 'decision')).toBe('/cards');
   });
 
   it('returns null for a path under a different project', () => {
     expect(
-      deriveLastPath('/projects/other/cards/DEC-5', 'decision'),
+      deriveLastPath('/workspaces/other/cards/DEC-5', 'decision'),
     ).toBeNull();
   });
 
   it('returns null for an unrecognized section (e.g. a 404 path shape)', () => {
     expect(
-      deriveLastPath('/projects/decision/not-a-real-section', 'decision'),
+      deriveLastPath('/workspaces/decision/not-a-real-section', 'decision'),
     ).toBeNull();
   });
 });
@@ -100,7 +103,7 @@ describe('rehydration from a state persisted before lastPathByPrefix existed', (
 
   it('projectEntryPath falls back to /cards', () => {
     expect(projectEntryPath('decision', undefined)).toBe(
-      '/projects/decision/cards',
+      '/workspaces/decision/cards',
     );
   });
 });
@@ -122,11 +125,11 @@ describe('selectors', () => {
 describe('projectEntryPath', () => {
   it('builds the stored path for a known prefix', () => {
     expect(projectEntryPath('decision', { decision: '/cards/DEC-5' })).toBe(
-      '/projects/decision/cards/DEC-5',
+      '/workspaces/decision/cards/DEC-5',
     );
   });
 
   it('falls back to /cards for a prefix with no stored path', () => {
-    expect(projectEntryPath('decision', {})).toBe('/projects/decision/cards');
+    expect(projectEntryPath('decision', {})).toBe('/workspaces/decision/cards');
   });
 });

@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 test('POST /api/fieldTypes creates a field type successfully', async () => {
-  const response = await app.request('/api/projects/decision/fieldTypes', {
+  const response = await app.request('/api/workspaces/decision/fieldTypes', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -58,7 +58,7 @@ test('POST /api/fieldTypes creates field type with different data types', async 
   ];
 
   for (const dataType of validDataTypes) {
-    const response = await app.request('/api/projects/decision/fieldTypes', {
+    const response = await app.request('/api/workspaces/decision/fieldTypes', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

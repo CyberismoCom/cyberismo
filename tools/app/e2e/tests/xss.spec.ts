@@ -34,15 +34,15 @@ const patchCardContent = async (
 ) => {
   const url = page.url();
   const cardKey = url.split('/cards/')[1];
-  const projectPrefix = url.split('/projects/')[1].split('/')[0];
+  const projectPrefix = url.split('/workspaces/')[1].split('/')[0];
   const res = await request.put(
-    `/api/projects/${projectPrefix}/cards/${cardKey}/content`,
+    `/api/workspaces/${projectPrefix}/cards/${cardKey}/content`,
     {
       data: { content },
     },
   );
   if (!res.ok()) throw new Error(`PUT failed: ${res.status()}`);
-  await page.goto(`/projects/${projectPrefix}/cards/${cardKey}`);
+  await page.goto(`/workspaces/${projectPrefix}/cards/${cardKey}`);
 };
 
 const scoreCardContent = (overrides: {
@@ -490,8 +490,8 @@ base.describe('Content parts', () => {
           'utf8',
         ),
       ) as { localTemplateCardKey: string };
-      await expect(page).toHaveURL(/\/projects\//);
-      const prefix = page.url().split('/projects/')[1].split('/')[0];
+      await expect(page).toHaveURL(/\/workspaces\//);
+      const prefix = page.url().split('/workspaces/')[1].split('/')[0];
       await page.goto(`/configuration/${prefix}/cards/${localTemplateCardKey}`);
 
       // Unsaved content: the Preview parses the draft.

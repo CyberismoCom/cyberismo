@@ -87,20 +87,20 @@ describe('mcp', () => {
     });
 
     it('lists the project of the folder', async () => {
-      const { data } = await call('list_projects');
-      expect(data.projects).toEqual([{ prefix: 'test', name: 'test' }]);
+      const { data } = await call('list_workspaces');
+      expect(data.workspaces).toEqual([{ prefix: 'test', name: 'test' }]);
     });
 
     it('runs the tools as the local git user', async () => {
       // A tool fails without an authenticated user, so a write proves that the
       // stdio server names one. With --autocommit, the commit shows which user.
       const { isError, data } = await call('create_card', {
-        projectPrefix: 'test',
+        workspacePrefix: 'test',
         template: 'test/templates/page',
       });
       expect(isError).toBeFalsy();
       expect(data.created).toHaveLength(1);
-      const listed = await call('list_cards', { projectPrefix: 'test' });
+      const listed = await call('list_cards', { workspacePrefix: 'test' });
       expect(JSON.stringify(listed.data)).toContain(data.created[0].key);
       const { stdout } = await run('git', ['log', '-1', '--format=%an <%ae>'], {
         cwd: project.path,
@@ -110,7 +110,7 @@ describe('mcp', () => {
     });
 
     it('keeps stderr empty for a valid project', async () => {
-      await call('list_projects');
+      await call('list_workspaces');
       expect(stderr).toBe('');
     });
   });
@@ -133,9 +133,9 @@ describe('mcp', () => {
       }),
     );
     try {
-      const result = await tildeClient.callTool({ name: 'list_projects' });
+      const result = await tildeClient.callTool({ name: 'list_workspaces' });
       const [content] = result.content as { type: string; text: string }[];
-      expect(JSON.parse(content.text).projects).toEqual([
+      expect(JSON.parse(content.text).workspaces).toEqual([
         { prefix: 'test', name: 'test' },
       ]);
     } finally {
@@ -174,7 +174,7 @@ describe('mcp', () => {
           jsonrpc: '2.0',
           id: 1,
           method: 'tools/call',
-          params: { name: 'list_projects', arguments: {} },
+          params: { name: 'list_workspaces', arguments: {} },
         },
       ];
       child.stdin.write(requests.map((r) => JSON.stringify(r) + '\n').join(''));

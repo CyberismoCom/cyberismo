@@ -23,8 +23,8 @@ import {
 import { store } from '@/lib/store';
 
 describe('globalApiPaths', () => {
-  it('returns /api/projects for projects()', () => {
-    expect(globalApiPaths.projects()).toBe('/api/projects');
+  it('returns /api/workspaces for projects()', () => {
+    expect(globalApiPaths.projects()).toBe('/api/workspaces');
   });
 
   it('returns /api/auth/me for user()', () => {
@@ -36,83 +36,85 @@ describe('projectApiPaths', () => {
   describe('with explicit prefix', () => {
     it('builds correct base path', () => {
       const paths = projectApiPaths('TST');
-      expect(paths.cards()).toBe('/api/projects/TST/cards');
+      expect(paths.cards()).toBe('/api/workspaces/TST/cards');
     });
 
     it('encodes special characters in prefix', () => {
       const paths = projectApiPaths('my project');
-      expect(paths.cards()).toBe('/api/projects/my%20project/cards');
+      expect(paths.cards()).toBe('/api/workspaces/my%20project/cards');
     });
 
     it('builds card path with key', () => {
       const paths = projectApiPaths('TST');
-      expect(paths.card('TST_1')).toBe('/api/projects/TST/cards/TST_1');
+      expect(paths.card('TST_1')).toBe('/api/workspaces/TST/cards/TST_1');
     });
 
     it('keeps a card key inside the cards path', () => {
       const paths = projectApiPaths('TST');
-      expect(paths.card('../../x')).toBe('/api/projects/TST/cards/..%2F..%2Fx');
+      expect(paths.card('../../x')).toBe(
+        '/api/workspaces/TST/cards/..%2F..%2Fx',
+      );
       expect(paths.cardContent('a/b')).toBe(
-        '/api/projects/TST/cards/a%2Fb/content',
+        '/api/workspaces/TST/cards/a%2Fb/content',
       );
       expect(paths.cardSource('a/b')).toBe(
-        '/api/projects/TST/cards/a%2Fb/source',
+        '/api/workspaces/TST/cards/a%2Fb/source',
       );
     });
 
     it('builds attachment path with encoding', () => {
       const paths = projectApiPaths('TST');
       expect(paths.attachment('TST_1', 'my file.png')).toBe(
-        '/api/projects/TST/cards/TST_1/a/my%20file.png',
+        '/api/workspaces/TST/cards/TST_1/a/my%20file.png',
       );
     });
 
     it('builds cardTypeFieldVisibility path with encoding', () => {
       const paths = projectApiPaths('TST');
       expect(paths.cardTypeFieldVisibility('my/type')).toBe(
-        '/api/projects/TST/cardTypes/my%2Ftype/field-visibility',
+        '/api/workspaces/TST/cardTypes/my%2Ftype/field-visibility',
       );
     });
 
     it('builds project event paths', () => {
       const paths = projectApiPaths('TST');
-      expect(paths.events()).toBe('/api/projects/TST/events');
-      expect(paths.presence()).toBe('/api/projects/TST/events/presence');
+      expect(paths.events()).toBe('/api/workspaces/TST/events');
+      expect(paths.presence()).toBe('/api/workspaces/TST/events/presence');
     });
 
     it('builds resource paths', () => {
       const paths = projectApiPaths('TST');
-      expect(paths.resourceTree()).toBe('/api/projects/TST/resources/tree');
+      expect(paths.resourceTree()).toBe('/api/workspaces/TST/resources/tree');
       expect(paths.resource('fieldTypes/myField')).toBe(
-        '/api/projects/TST/resources/fieldTypes/myField',
+        '/api/workspaces/TST/resources/fieldTypes/myField',
       );
       expect(paths.resourceOperation('fieldTypes/myField')).toBe(
-        '/api/projects/TST/resources/fieldTypes/myField/operation',
+        '/api/workspaces/TST/resources/fieldTypes/myField/operation',
       );
     });
 
     it('builds project clean path', () => {
       const paths = projectApiPaths('TST');
-      expect(paths.projectClean()).toBe('/api/projects/TST/project/clean');
+      expect(paths.projectClean()).toBe('/api/workspaces/TST/project/clean');
     });
 
     it('builds project module paths', () => {
       const paths = projectApiPaths('TST');
-      expect(paths.project()).toBe('/api/projects/TST/project');
+      expect(paths.project()).toBe('/api/workspaces/TST/project');
       expect(paths.projectModulesAdd()).toBe(
-        '/api/projects/TST/project/modules',
+        '/api/workspaces/TST/project/modules',
       );
       expect(paths.projectModulesUpdate()).toBe(
-        '/api/projects/TST/project/modules/update',
+        '/api/workspaces/TST/project/modules/update',
       );
       expect(paths.projectModuleUpdate('my-mod')).toBe(
-        '/api/projects/TST/project/modules/my-mod/update',
+        '/api/workspaces/TST/project/modules/my-mod/update',
       );
       expect(paths.projectModuleDelete('my-mod')).toBe(
-        '/api/projects/TST/project/modules/my-mod',
+        '/api/workspaces/TST/project/modules/my-mod',
       );
       expect(paths.projectModulesImportable()).toBe(
-        '/api/projects/TST/project/modules/importable',
+        '/api/workspaces/TST/project/modules/importable',
       );
     });
   });
@@ -122,8 +124,8 @@ describe('projectApiPaths', () => {
       const pathsA = projectApiPaths('AAA');
       const pathsB = projectApiPaths('BBB');
       expect(pathsA.cards()).not.toBe(pathsB.cards());
-      expect(pathsA.tree()).toBe('/api/projects/AAA/tree');
-      expect(pathsB.tree()).toBe('/api/projects/BBB/tree');
+      expect(pathsA.tree()).toBe('/api/workspaces/AAA/tree');
+      expect(pathsB.tree()).toBe('/api/workspaces/BBB/tree');
     });
   });
 });

@@ -15,16 +15,16 @@ let cardKey: string;
 test.beforeEach(async ({ page, resetProject }) => {
   await resetProject();
   await page.goto('/');
-  await expect(page).toHaveURL(/\/projects\//);
-  prefix = page.url().split('/projects/')[1].split('/')[0];
+  await expect(page).toHaveURL(/\/workspaces\//);
+  prefix = page.url().split('/workspaces/')[1].split('/')[0];
 
   const created = await page.request.post(
-    `/api/projects/${prefix}/cards/root`,
+    `/api/workspaces/${prefix}/cards/root`,
     { data: { template: 'test/templates/page' } },
   );
   expect(created.ok()).toBeTruthy();
   [{ key: cardKey }] = (await created.json()) as { key: string }[];
-  await page.goto(`/projects/${prefix}/cards/${cardKey}`);
+  await page.goto(`/workspaces/${prefix}/cards/${cardKey}`);
 
   await editPage(page);
   await page.locator('.cm-content').fill('Unsaved draft');
@@ -65,7 +65,7 @@ test('a failed refresh keeps the unsaved draft and says so', async ({
 }) => {
   // The card view's content and source reads. Its card read may go through
   // the batch endpoint instead, so it is not relied on.
-  const cardApi = `/api/projects/${prefix}/cards/${cardKey}`;
+  const cardApi = `/api/workspaces/${prefix}/cards/${cardKey}`;
   const isCardFetch = (url: URL) =>
     [`${cardApi}/content`, `${cardApi}/source`].includes(url.pathname);
   // SWR refetches on window focus, but drops refetches that come within its

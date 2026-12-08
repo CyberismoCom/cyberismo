@@ -55,17 +55,27 @@ const contentOf = (result: Record<string, unknown>) =>
   result.content as TextContent[];
 
 describe('Multi-project MCP', () => {
-  test('projectPrefix is required (no default) with multiple projects', async () => {
-    const tools = await client.listTools();
-    const listCards = tools.tools.find((t) => t.name === 'list_cards');
-    expect(listCards).toBeDefined();
+  test('a tool call needs a workspace prefix with multiple workspaces', async () => {
+    const result = await client.callTool({
+      name: 'list_cards',
+      arguments: {},
+    });
 
-    const schema = listCards!.inputSchema as {
-      required?: string[];
-      properties?: Record<string, unknown>;
-    };
-    // With multiple projects, projectPrefix should be required (no default)
-    expect(schema.required).toContain('projectPrefix');
+    expect(result.isError).toBe(true);
+    expect(contentOf(result)[0].text).toContain('workspacePrefix is required');
+  });
+
+  test('list_workspaces returns both workspaces', async () => {
+    const result = await client.callTool({
+      name: 'list_workspaces',
+      arguments: {},
+    });
+
+    expect(result.isError).toBeFalsy();
+    const parsed = JSON.parse(contentOf(result)[0].text);
+    expect(
+      parsed.workspaces.map((p: { prefix: string }) => p.prefix).sort(),
+    ).toEqual(['decision', 'other']);
   });
 
   test('list_projects returns both projects', async () => {
@@ -85,7 +95,7 @@ describe('Multi-project MCP', () => {
   test('tool call with valid prefix succeeds', async () => {
     const result = await client.callTool({
       name: 'list_cards',
-      arguments: { projectPrefix: 'decision' },
+      arguments: { workspacePrefix: 'decision' },
     });
 
     expect(result.isError).toBeFalsy();
@@ -97,23 +107,23 @@ describe('Multi-project MCP', () => {
   test('tool call with unknown prefix returns error', async () => {
     const result = await client.callTool({
       name: 'list_cards',
-      arguments: { projectPrefix: 'nonexistent' },
+      arguments: { workspacePrefix: 'nonexistent' },
     });
 
     expect(result.isError).toBe(true);
     const text = contentOf(result)[0].text;
-    expect(text).toContain("Unknown project 'nonexistent'");
+    expect(text).toContain("Unknown workspace 'nonexistent'");
   });
 
   test('tool call for fake project prefix returns error', async () => {
     const result = await client.callTool({
       name: 'list_cards',
-      arguments: { projectPrefix: 'other' },
+      arguments: { workspacePrefix: 'other' },
     });
 
     // 'other' is listed but does not open
     expect(result.isError).toBe(true);
     const text = contentOf(result)[0].text;
-    expect(text).toContain("Unknown project 'other'");
+    expect(text).toContain("Unknown workspace 'other'");
   });
 });

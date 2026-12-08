@@ -22,6 +22,11 @@ import { z } from 'zod';
  * asked. Here every tool's input schema is made strict instead, so the call
  * fails with the unknown key named, and the listed JSON schema gets
  * `additionalProperties: false`.
+ *
+ * A tool that declares `projectPrefix` lists it as `workspacePrefix`, its
+ * name since the card repository is called a workspace. It still accepts
+ * the earlier name `projectPrefix`, and its callback gets the prefix as
+ * `projectPrefix` either way.
  */
 export class StrictMcpServer extends McpServer {
   override registerTool<
@@ -39,7 +44,11 @@ export class StrictMcpServer extends McpServer {
     },
     cb: ToolCallback<InputArgs>,
   ): RegisteredTool {
-    const input = config.inputSchema;
+    let input = config.inputSchema;
+    if (isRawShape(input) && LEGACY_PREFIX in input) {
+      input = workspaceShape(input) as unknown as InputArgs;
+      cb = acceptLegacyPrefix(cb);
+    }
     const strictInput =
       input === undefined
         ? undefined // No arguments; the SDK ignores any given.
@@ -57,4 +66,53 @@ export class StrictMcpServer extends McpServer {
       cb,
     );
   }
+}
+
+// The earlier name of the parameter 'workspacePrefix'.
+const LEGACY_PREFIX = 'projectPrefix';
+
+function isRawShape(input: unknown): input is Record<string, unknown> {
+  return (
+    typeof input === 'object' &&
+    input !== null &&
+    !(input instanceof z.core.$ZodType)
+  );
+}
+
+// Both names are optional in the schema, so that a caller can use either;
+// acceptLegacyPrefix demands one of them.
+function workspaceShape(shape: Record<string, unknown>) {
+  return {
+    workspacePrefix: z
+      .string()
+      .optional()
+      .describe(
+        'Workspace prefix. Required. Call list_workspaces to see available workspaces.',
+      ),
+    ...shape,
+    [LEGACY_PREFIX]: z
+      .string()
+      .optional()
+      .describe('Deprecated: the earlier name of workspacePrefix.'),
+  };
+}
+
+function acceptLegacyPrefix<T>(cb: T): T {
+  const call = cb as (args: Record<string, unknown>, extra: unknown) => unknown;
+  return ((args: Record<string, unknown>, extra: unknown) => {
+    const { workspacePrefix, [LEGACY_PREFIX]: legacy, ...rest } = args;
+    const prefix = workspacePrefix ?? legacy;
+    if (typeof prefix !== 'string') {
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: 'Error: workspacePrefix is required. Call list_workspaces to see available workspaces.',
+          },
+        ],
+        isError: true as const,
+      };
+    }
+    return call({ ...rest, [LEGACY_PREFIX]: prefix }, extra);
+  }) as T;
 }

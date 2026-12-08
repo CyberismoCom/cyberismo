@@ -14,7 +14,7 @@ base.describe('Remember last visited page per project', () => {
       await page.goto('/');
       // Not `/cards$` — CardsPage forwards that to the first card within
       // ~100ms, so anchoring on the card list races the hop.
-      await expect(page).toHaveURL(/\/projects\/[^/]+\/cards/);
+      await expect(page).toHaveURL(/\/workspaces\/[^/]+\/cards/);
 
       await page.getByTestId('createNewButton').click();
       await page

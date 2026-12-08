@@ -28,14 +28,14 @@ export const initialState: ProjectState = {
 /**
  * Derives the project-relative sub-path (e.g. "/cards/DEC-5") to remember
  * for `prefix` from a full router pathname
- * (e.g. "/projects/decision/cards/DEC-5"). Returns null when the pathname
+ * (e.g. "/workspaces/decision/cards/DEC-5"). Returns null when the pathname
  * isn't under this project, or doesn't look like a known top-level section.
  */
 export function deriveLastPath(
   pathname: string,
   prefix: string,
 ): string | null {
-  const prefixRoot = `/projects/${prefix}`;
+  const prefixRoot = `/workspaces/${prefix}`;
   if (!pathname.startsWith(prefixRoot)) return null;
   const subPath = pathname.slice(prefixRoot.length) || '/cards';
   return KNOWN_SECTION_PATH.test(subPath) ? subPath : null;
@@ -46,7 +46,7 @@ export function projectEntryPath(
   prefix: string,
   lastPathByPrefix: Record<string, string> | undefined,
 ): string {
-  return `/projects/${prefix}${lastPathByPrefix?.[prefix] ?? '/cards'}`;
+  return `/workspaces/${prefix}${lastPathByPrefix?.[prefix] ?? '/cards'}`;
 }
 
 export const projectSlice = createSlice({

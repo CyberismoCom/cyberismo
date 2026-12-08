@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// POST /api/projects end to end: response, created files and commits,
+// POST /api/workspaces end to end: response, created files and commits,
 // offline, outside any repository.
 
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -34,7 +34,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-describe('POST /api/projects', { timeout: 30_000 }, () => {
+describe('POST /api/workspaces', { timeout: 30_000 }, () => {
   test.each([
     ['without autocommit', false],
     ['with autocommit', true],
@@ -48,7 +48,7 @@ describe('POST /api/projects', { timeout: 30_000 }, () => {
       root,
     );
 
-    const response = await app.request('/api/projects', {
+    const response = await app.request('/api/workspaces', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -87,10 +87,10 @@ describe('POST /api/projects', { timeout: 30_000 }, () => {
       });
 
     const create = { name: 'Reader Project', prefix: 'read' };
-    expect((await as('reader', '/api/projects', create)).status).toBe(403);
+    expect((await as('reader', '/api/workspaces', create)).status).toBe(403);
     expect(
       (
-        await as('reader', '/api/projects/clone', {
+        await as('reader', '/api/workspaces/clone', {
           url: 'https://example.com/repo.git',
         })
       ).status,
@@ -98,7 +98,7 @@ describe('POST /api/projects', { timeout: 30_000 }, () => {
     expect(await directory.list(() => PERMIT_ALL)).toEqual([]);
 
     const list = async (role: string) =>
-      (await (await as(role, '/api/projects')).json()).actions;
+      (await (await as(role, '/api/workspaces')).json()).actions;
     expect(await list('reader')).toEqual([]);
     expect(await list('editor')).toEqual(['projects.create']);
     expect(await list('admin')).toEqual(['projects.create']);
@@ -113,7 +113,7 @@ describe('POST /api/projects', { timeout: 30_000 }, () => {
       undefined,
       root,
     );
-    const response = await app.request('/api/projects', {
+    const response = await app.request('/api/workspaces', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

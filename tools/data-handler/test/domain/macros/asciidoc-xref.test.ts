@@ -67,7 +67,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         checkout,
         'inject',
       );
-      expect(out).toBe('See link:/projects/docs/cards/docs_12[Demo] please.');
+      expect(out).toBe('See link:/workspaces/docs/cards/docs_12[Demo] please.');
     });
 
     it('falls back to card title when label is empty', () => {
@@ -77,7 +77,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         'inject',
       );
       expect(out).toBe(
-        'Read link:/projects/docs/cards/docs_2[Getting started tutorial].',
+        'Read link:/workspaces/docs/cards/docs_2[Getting started tutorial].',
       );
     });
 
@@ -88,7 +88,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         'inject',
       );
       expect(out).toBe(
-        'Jump to link:/projects/docs/cards/docs_12#installation[Install].',
+        'Jump to link:/workspaces/docs/cards/docs_12#installation[Install].',
       );
     });
 
@@ -99,7 +99,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         'inject',
       );
       expect(out).toBe(
-        '* link:/projects/docs/cards/docs_12[Demo] * link:/projects/docs/cards/docs_2[Tutorial]',
+        '* link:/workspaces/docs/cards/docs_12[Demo] * link:/workspaces/docs/cards/docs_2[Tutorial]',
       );
     });
 
@@ -109,7 +109,9 @@ describe('rewriteAsciidocCardXrefs', () => {
         checkout,
         'inject',
       );
-      expect(out).toBe('cross: link:/projects/decision/cards/decision_5[ADR]');
+      expect(out).toBe(
+        'cross: link:/workspaces/decision/cards/decision_5[ADR]',
+      );
     });
   });
 
@@ -120,7 +122,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         checkout,
         'staticSite',
       );
-      expect(out).toBe('link:/projects/docs/cards/docs_12[Demo]');
+      expect(out).toBe('link:/workspaces/docs/cards/docs_12[Demo]');
     });
   });
 
@@ -222,7 +224,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         exported: undefined,
         input: 'See xref:docs_2.adoc[].',
         output:
-          'See link:/projects/docs/cards/docs_2[Getting started tutorial].',
+          'See link:/workspaces/docs/cards/docs_2[Getting started tutorial].',
         warns: false,
       },
       {
@@ -231,7 +233,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         exported,
         input: 'See xref:docs_2.adoc[].',
         output:
-          'See link:/projects/docs/cards/docs_2[Getting started tutorial].',
+          'See link:/workspaces/docs/cards/docs_2[Getting started tutorial].',
         warns: false,
       },
     ] as const)('$given', ({ mode, exported, input, output, warns }) => {
@@ -279,7 +281,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         const outside =
           mode === 'static'
             ? '<<docs_12,Demo>>'
-            : '/projects/docs/cards/docs_12[Demo]';
+            : '/workspaces/docs/cards/docs_12[Demo]';
         expect(out).toBe(
           `${literal}\n\nSee ${mode === 'static' ? '' : 'link:'}${outside}.\n\n${listing}`,
         );

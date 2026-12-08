@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 test('POST /api/reports creates a report successfully', async () => {
-  const response = await app.request('/api/projects/decision/reports', {
+  const response = await app.request('/api/workspaces/decision/reports', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

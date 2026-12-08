@@ -50,7 +50,7 @@ export function actorOf(user: UserInfo): ActorRef {
  * @param policy - What users may do.
  * @param fixedPrefix - When provided, used instead of the `:projectPrefix`
  *   route param. This is needed in export/SSG mode where routes are mounted
- *   at concrete paths (e.g. `/api/projects/decision/...`) with no dynamic
+ *   at concrete paths (e.g. `/api/workspaces/decision/...`) with no dynamic
  *   param.
  */
 export const attachProjectDirectory = (

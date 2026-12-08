@@ -42,7 +42,7 @@ field(Card, "workflowStateCategory", Category) :-
 
 % app-relative path for navigating to a card, e.g. as an href in a graph view.
 % Only project cards have one; template cards are viewed under /configuration.
-field(Card, "urlPath", @concatenate("/projects/", ProjectPrefix, "/cards/", Card)) :-
+field(Card, "urlPath", @concatenate("/workspaces/", ProjectPrefix, "/cards/", Card)) :-
     projectCard(Card),
     project(ProjectPrefix).
 

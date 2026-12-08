@@ -44,7 +44,7 @@ import {
 import { ApiCallError } from '@/lib/swr';
 import { useAttachments } from '@/lib/api/attachments';
 
-const base = '/api/projects/TST';
+const base = '/api/workspaces/TST';
 const card = `${base}/cards/TST_1`;
 const content = `${card}/content`;
 const source = `${card}/source`;
@@ -146,7 +146,7 @@ describe('card mutations', () => {
     expect(mounted(`${base}/cards/TST_2`)).toBe(true);
     expect(mounted(`${card}/action`)).toBe(false);
     expect(mounted(tree)).toBe(false);
-    expect(mounted('/api/projects/OTHER/cards/TST_1')).toBe(false);
+    expect(mounted('/api/workspaces/OTHER/cards/TST_1')).toBe(false);
   });
 
   it.each([

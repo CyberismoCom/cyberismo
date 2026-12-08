@@ -37,13 +37,13 @@ async function addPngAttachment(page: Page) {
 
 // Upload cyberismo.png to the open card through the API and reload.
 async function uploadPngAttachment(page: Page) {
-  const urlMatch = page.url().match(/\/projects\/([^/]+)\/cards\/([^/?#]+)/);
+  const urlMatch = page.url().match(/\/workspaces\/([^/]+)\/cards\/([^/?#]+)/);
   if (!urlMatch) {
-    throw new Error(`expected /projects/<prefix>/cards/<key>: ${page.url()}`);
+    throw new Error(`expected /workspaces/<prefix>/cards/<key>: ${page.url()}`);
   }
   const [, prefix, cardKey] = urlMatch;
   const response = await page.request.post(
-    `/api/projects/${prefix}/cards/${cardKey}/attachments`,
+    `/api/workspaces/${prefix}/cards/${cardKey}/attachments`,
     {
       multipart: {
         files: {
@@ -62,7 +62,7 @@ test.describe('Attachments', () => {
   test.beforeEach(async ({ page, resetProject }) => {
     await resetProject();
     await page.goto('/');
-    await expect(page).toHaveURL(/\/projects\//);
+    await expect(page).toHaveURL(/\/workspaces\//);
   });
 
   test('adds an attachment image to card', async ({ page }) => {
@@ -160,8 +160,8 @@ test.describe('Attachments', () => {
     const url = page
       .url()
       .replace(
-        /\/projects\/([^/]+)\/cards\/([^/?#]+).*$/,
-        '/api/projects/$1/cards/$2/a/cyberismo.png',
+        /\/workspaces\/([^/]+)\/cards\/([^/?#]+).*$/,
+        '/api/workspaces/$1/cards/$2/a/cyberismo.png',
       );
     await editor.evaluate((target, url) => {
       const dataTransfer = new DataTransfer();

@@ -61,7 +61,7 @@ describe('POST /api/test/reset', () => {
     await expect(
       ws.modules.install(`file:${goldenPath}`),
     ).rejects.toMatchObject({ code: 'workspace-disposed' });
-    const res = await app.request('/api/projects/decision/cards');
+    const res = await app.request('/api/workspaces/decision/cards');
     expect(res.status).toBe(200);
   });
 

@@ -340,7 +340,7 @@ export function useDocumentTitle(title: string) {
  */
 export function useIsInCards() {
   return (
-    useMatch({ path: '/projects/:projectPrefix/cards', end: false }) !== null
+    useMatch({ path: '/workspaces/:projectPrefix/cards', end: false }) !== null
   );
 }
 
@@ -357,7 +357,7 @@ export function useConfigTemplateCreationContext(): {
   const parts = location.pathname.split('/');
   const { resourceTree } = useResourceTree();
 
-  // Routes are nested under /projects/:projectPrefix/, so locate the
+  // Routes are nested under /workspaces/:projectPrefix/, so locate the
   // configuration segment instead of relying on a fixed index
   const configIndex = parts.indexOf('configuration');
   const inConfiguration = configIndex !== -1;

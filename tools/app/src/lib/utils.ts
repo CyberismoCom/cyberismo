@@ -799,3 +799,8 @@ export function downloadBlob(blob: Blob, filename: string) {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
+
+/** The path under '/workspaces/' for a path under the earlier '/projects/'. */
+export function legacyProjectPath(pathname: string): string {
+  return pathname.replace(/^\/projects(?=\/|$)/, '/workspaces');
+}

@@ -22,15 +22,15 @@ test('a content refresh keeps the text selection', async ({
 }) => {
   await resetProject();
   await page.goto('/');
-  await expect(page).toHaveURL(/\/projects\//);
-  const prefix = page.url().split('/projects/')[1].split('/')[0];
+  await expect(page).toHaveURL(/\/workspaces\//);
+  const prefix = page.url().split('/workspaces/')[1].split('/')[0];
   const created = await page.request.post(
-    `/api/projects/${prefix}/cards/root`,
+    `/api/workspaces/${prefix}/cards/root`,
     { data: { template: 'test/templates/page' } },
   );
   expect(created.ok()).toBeTruthy();
   const [card] = (await created.json()) as { key: string }[];
-  const cardApiPath = `/api/projects/${prefix}/cards/${card.key}`;
+  const cardApiPath = `/api/workspaces/${prefix}/cards/${card.key}`;
 
   const write = async (tail: string) => {
     const res = await page.request.put(`${cardApiPath}/content`, {
@@ -40,7 +40,7 @@ test('a content refresh keeps the text selection', async ({
   };
   await write('first ending');
 
-  await page.goto(`/projects/${prefix}/cards/${card.key}`);
+  await page.goto(`/workspaces/${prefix}/cards/${card.key}`);
   await expect(page.getByText('first ending')).toBeAttached();
 
   const target = page.getByText('Paragraph 6.3', { exact: false });

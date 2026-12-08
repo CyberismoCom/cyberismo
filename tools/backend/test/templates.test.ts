@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 test('POST /api/templates creates a template successfully', async () => {
-  const response = await app.request('/api/projects/test/templates', {
+  const response = await app.request('/api/workspaces/test/templates', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -43,7 +43,7 @@ test('POST /api/templates creates a template successfully', async () => {
 });
 
 test('POST /api/templates/card creates a template card successfully', async () => {
-  const response = await app.request('/api/projects/test/templates/card', {
+  const response = await app.request('/api/workspaces/test/templates/card', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -66,7 +66,7 @@ test('POST /api/templates/card creates a template card successfully', async () =
 test('POST /api/templates/card creates a template card with parent successfully', async () => {
   // First create a card to use as parent
   const createResponse = await app.request(
-    '/api/projects/test/templates/card',
+    '/api/workspaces/test/templates/card',
     {
       method: 'POST',
       headers: {
@@ -84,7 +84,7 @@ test('POST /api/templates/card creates a template card with parent successfully'
   const parentKey = createResult.cards[0];
 
   // Now create a child card
-  const response = await app.request('/api/projects/test/templates/card', {
+  const response = await app.request('/api/workspaces/test/templates/card', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -106,7 +106,7 @@ test('POST /api/templates/card creates a template card with parent successfully'
 });
 
 test('POST /api/templates/card creates multiple template cards with count property', async () => {
-  const response = await app.request('/api/projects/test/templates/card', {
+  const response = await app.request('/api/workspaces/test/templates/card', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

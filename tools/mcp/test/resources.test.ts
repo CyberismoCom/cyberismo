@@ -39,6 +39,7 @@ describe('MCP Resources via Client', () => {
     const result = await client.listResources();
     const names = result.resources.map((r) => r.name);
 
+    expect(names).toContain('workspaces');
     expect(names).toContain('projects');
   });
 
@@ -46,7 +47,8 @@ describe('MCP Resources via Client', () => {
     const result = await client.listResourceTemplates();
     const names = result.resourceTemplates.map((r) => r.name);
 
-    expect(names).toContain('project');
+    expect(names).toContain('workspace');
+    expect(names).toContain('workspace-legacy');
     expect(names).toContain('cards');
     expect(names).toContain('card-types');
     expect(names).toContain('workflows');
@@ -59,6 +61,29 @@ describe('MCP Resources via Client', () => {
     expect(names).toContain('graph-views');
   });
 
+  test('the earlier project URIs return the same contents', async () => {
+    for (const [legacy, current] of [
+      ['cyberismo:///projects', 'cyberismo:///workspaces'],
+      [
+        'cyberismo:///projects/decision/project',
+        'cyberismo:///workspaces/decision/workspace',
+      ],
+      [
+        'cyberismo:///projects/decision/cards',
+        'cyberismo:///workspaces/decision/cards',
+      ],
+      [
+        'cyberismo:///projects/decision/reports',
+        'cyberismo:///workspaces/decision/reports',
+      ],
+    ]) {
+      const text = async (uri: string) =>
+        ((await client.readResource({ uri })).contents[0] as { text: string })
+          .text;
+      expect(await text(legacy)).toEqual(await text(current));
+    }
+  });
+
   test('resource templates use cyberismo:// URI scheme', async () => {
     const result = await client.listResourceTemplates();
     for (const template of result.resourceTemplates) {
@@ -68,7 +93,7 @@ describe('MCP Resources via Client', () => {
 
   test('projects resource returns project list', async () => {
     const result = await client.readResource({
-      uri: 'cyberismo:///projects',
+      uri: 'cyberismo:///workspaces',
     });
 
     expect(result.contents).toHaveLength(1);
@@ -80,7 +105,7 @@ describe('MCP Resources via Client', () => {
 
   test('project resource returns valid JSON', async () => {
     const result = await client.readResource({
-      uri: 'cyberismo:///projects/decision/project',
+      uri: 'cyberismo:///workspaces/decision/workspace',
     });
 
     expect(result.contents).toHaveLength(1);
@@ -93,7 +118,7 @@ describe('MCP Resources via Client', () => {
 
   test('card-types resource returns array', async () => {
     const result = await client.readResource({
-      uri: 'cyberismo:///projects/decision/card-types',
+      uri: 'cyberismo:///workspaces/decision/card-types',
     });
 
     expect(result.contents).toHaveLength(1);
@@ -104,7 +129,7 @@ describe('MCP Resources via Client', () => {
 
   test('workflows resource returns array', async () => {
     const result = await client.readResource({
-      uri: 'cyberismo:///projects/decision/workflows',
+      uri: 'cyberismo:///workspaces/decision/workflows',
     });
 
     expect(result.contents).toHaveLength(1);
@@ -115,7 +140,7 @@ describe('MCP Resources via Client', () => {
 
   test('templates resource returns array', async () => {
     const result = await client.readResource({
-      uri: 'cyberismo:///projects/decision/templates',
+      uri: 'cyberismo:///workspaces/decision/templates',
     });
 
     expect(result.contents).toHaveLength(1);
@@ -125,7 +150,7 @@ describe('MCP Resources via Client', () => {
 
   test('field-types resource returns array', async () => {
     const result = await client.readResource({
-      uri: 'cyberismo:///projects/decision/field-types',
+      uri: 'cyberismo:///workspaces/decision/field-types',
     });
 
     expect(result.contents).toHaveLength(1);

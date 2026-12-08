@@ -133,7 +133,7 @@ export function registerPrompts(
         }
         if (result.status === 'card-not-found') {
           return textResult(
-            `Card '${cardKey}' does not exist in project '${prefix}'.`,
+            `Card '${cardKey}' does not exist in workspace '${prefix}'.`,
           );
         }
         if (result.status === 'not-enabled') {

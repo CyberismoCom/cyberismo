@@ -11,15 +11,15 @@ test.describe('Native AsciiDoc xref', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveURL(/\/projects\//);
+    await expect(page).toHaveURL(/\/workspaces\//);
   });
 
   test('renders xref:KEY.adoc[label] as a multi-project link and navigates to the target', async ({
     page,
   }) => {
-    const prefixMatch = page.url().match(/\/projects\/([^/]+)/);
+    const prefixMatch = page.url().match(/\/workspaces\/([^/]+)/);
     if (!prefixMatch) {
-      throw new Error(`expected /projects/<prefix> in URL: ${page.url()}`);
+      throw new Error(`expected /workspaces/<prefix> in URL: ${page.url()}`);
     }
     const prefix = prefixMatch[1];
 
@@ -35,7 +35,7 @@ test.describe('Native AsciiDoc xref', () => {
     expect(bKey, 'card B key').toMatch(/.+_.+/);
 
     // Navigate back to card A and edit its body to contain a native xref.
-    await page.goto(`/projects/${prefix}/cards/${aKey}`);
+    await page.goto(`/workspaces/${prefix}/cards/${aKey}`);
     await expect(
       page.getByRole('heading', { level: 1, name: /^Untitled page$/ }),
     ).toBeVisible();
@@ -51,7 +51,7 @@ test.describe('Native AsciiDoc xref', () => {
     await dismissSaveToast(page);
 
     // Assert the rendered HTML contains a link with the canonical multi-project href.
-    const expectedHref = `/projects/${prefix}/cards/${bKey}`;
+    const expectedHref = `/workspaces/${prefix}/cards/${bKey}`;
     const link = page.locator('.doc a[href]').first();
     await expect(link).toHaveAttribute('href', expectedHref);
     await expect(link).toHaveText('Go to B');

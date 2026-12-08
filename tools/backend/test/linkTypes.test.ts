@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 test('POST /api/linkTypes creates a link type successfully', async () => {
-  const response = await app.request('/api/projects/decision/linkTypes', {
+  const response = await app.request('/api/workspaces/decision/linkTypes', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

@@ -29,7 +29,7 @@ test.describe('Clear button of a field', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveURL(/\/projects\//);
+    await expect(page).toHaveURL(/\/workspaces\//);
     // Wait for the landing card to render so the initial client-side redirect
     // cannot override a later in-test navigation.
     await expect(

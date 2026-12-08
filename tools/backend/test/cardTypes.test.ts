@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 async function getCardType(name: string): Promise<CardTypeResponse> {
-  const response = await app.request('/api/projects/decision/cardTypes');
+  const response = await app.request('/api/workspaces/decision/cardTypes');
   expect(response.status).toBe(200);
   const cardTypes = (await response.json()) as CardTypeResponse[];
   const cardType = cardTypes.find((ct) => ct.name === name);
@@ -40,8 +40,8 @@ async function getCardType(name: string): Promise<CardTypeResponse> {
   return cardType;
 }
 
-test('POST /api/projects/:prefix/cardTypes creates a card type successfully', async () => {
-  const response = await app.request('/api/projects/decision/cardTypes', {
+test('POST /api/workspaces/:prefix/cardTypes creates a card type successfully', async () => {
+  const response = await app.request('/api/workspaces/decision/cardTypes', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -61,8 +61,8 @@ test('POST /api/projects/:prefix/cardTypes creates a card type successfully', as
   expect(result.message).toBe('Card type created successfully');
 });
 
-test('POST /api/projects/:prefix/cardTypes refuses a malformed workflow name', async () => {
-  const response = await app.request('/api/projects/decision/cardTypes', {
+test('POST /api/workspaces/:prefix/cardTypes refuses a malformed workflow name', async () => {
+  const response = await app.request('/api/workspaces/decision/cardTypes', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -80,7 +80,7 @@ test('POST /api/projects/:prefix/cardTypes refuses a malformed workflow name', a
   expect(result).toHaveProperty('error');
 });
 
-describe('PATCH /api/projects/:prefix/cardTypes/:cardTypeName/field-visibility', () => {
+describe('PATCH /api/workspaces/:prefix/cardTypes/:cardTypeName/field-visibility', () => {
   const cardTypeName = 'decision/cardTypes/decision';
   const fieldInAlways = 'decision/fieldTypes/admins';
   const fieldInHidden = 'decision/fieldTypes/responsible';
@@ -88,7 +88,7 @@ describe('PATCH /api/projects/:prefix/cardTypes/:cardTypeName/field-visibility',
   test('moves field to group with specific index', async () => {
     // Move a field from hidden to always at index 0
     const response = await app.request(
-      `/api/projects/decision/cardTypes/${encodeURIComponent(cardTypeName)}/field-visibility`,
+      `/api/workspaces/decision/cardTypes/${encodeURIComponent(cardTypeName)}/field-visibility`,
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -112,7 +112,7 @@ describe('PATCH /api/projects/:prefix/cardTypes/:cardTypeName/field-visibility',
 
   test('returns 400 for invalid group value', async () => {
     const response = await app.request(
-      `/api/projects/decision/cardTypes/${encodeURIComponent(cardTypeName)}/field-visibility`,
+      `/api/workspaces/decision/cardTypes/${encodeURIComponent(cardTypeName)}/field-visibility`,
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -128,7 +128,7 @@ describe('PATCH /api/projects/:prefix/cardTypes/:cardTypeName/field-visibility',
 
   test('returns 400 for missing fieldName', async () => {
     const response = await app.request(
-      `/api/projects/decision/cardTypes/${encodeURIComponent(cardTypeName)}/field-visibility`,
+      `/api/workspaces/decision/cardTypes/${encodeURIComponent(cardTypeName)}/field-visibility`,
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -143,7 +143,7 @@ describe('PATCH /api/projects/:prefix/cardTypes/:cardTypeName/field-visibility',
 
   test('returns 400 for missing group', async () => {
     const response = await app.request(
-      `/api/projects/decision/cardTypes/${encodeURIComponent(cardTypeName)}/field-visibility`,
+      `/api/workspaces/decision/cardTypes/${encodeURIComponent(cardTypeName)}/field-visibility`,
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
