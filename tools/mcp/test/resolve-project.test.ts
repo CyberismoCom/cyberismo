@@ -22,13 +22,18 @@ function makeDirectory(projects: { prefix: string; name: string }[]) {
     open: async (
       prefix: string,
       actor: ActorRef,
-      _permits: Permits,
+      permits: Permits,
       identity?: CommitIdentity,
     ) => {
       if (!projects.some((p) => p.prefix === prefix)) {
         throw new ProjectNotFoundError(prefix);
       }
-      return { path: pathOf(prefix), actor, identity } as unknown as Workspace;
+      return {
+        path: pathOf(prefix),
+        actor,
+        permits,
+        identity,
+      } as unknown as Workspace;
     },
     list: async () => projects,
   } as unknown as ProjectDirectory;
@@ -72,6 +77,27 @@ describe('resolveWorkspace', () => {
       name: TEST_USER.name,
       email: TEST_USER.email,
     });
+  });
+
+  test("opens the handle with the user's permits in the project", async () => {
+    const asked: string[] = [];
+    const permits = () => true;
+    const user = {
+      ...TEST_USER,
+      permits: (prefix: string) => {
+        asked.push(prefix);
+        return permits;
+      },
+    };
+    const directory = makeDirectory([{ prefix: 'abc', name: 'Project ABC' }]);
+    const result = await resolveWorkspace(
+      directory,
+      'abc',
+      { authInfo: { ...auth.authInfo, extra: { user } } },
+      server(),
+    );
+    expect(asked).toEqual(['abc']);
+    expect((result as unknown as { permits: unknown }).permits).toBe(permits);
   });
 
   test('refuses a request without an authenticated user', async () => {

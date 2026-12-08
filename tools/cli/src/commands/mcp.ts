@@ -4,7 +4,7 @@
 import { type Command } from 'commander';
 
 import { formatProjectErrors } from '@cyberismo/model';
-import { localFolder, PERMIT_READ } from '@cyberismo/data-handler';
+import { localFolder, PERMIT_ALL, PERMIT_READ } from '@cyberismo/data-handler';
 import { resolveTilde } from '@cyberismo/data-handler/utils/file-utils';
 import { serveStdio, type McpUser } from '@cyberismo/mcp';
 
@@ -76,6 +76,9 @@ export function registerMcp(program: Command) {
       name: git.name ?? DEFAULT_NAME,
       email: git.email ?? DEFAULT_EMAIL,
       kind: 'user',
+      // The server is the local user's own, as the CLI is: they may do
+      // anything in every project.
+      permits: () => PERMIT_ALL,
     };
     // The process ends when the client closes standard input.
     await serveStdio(directory, user);

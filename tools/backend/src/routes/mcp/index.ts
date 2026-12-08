@@ -65,20 +65,27 @@ const cleanupInterval = setInterval(() => {
 }, CLEANUP_INTERVAL_MS);
 cleanupInterval.unref();
 
-// The request's user, in the form the MCP server builds its handle from.
-function authInfoOf(user: UserInfo): AuthInfo {
-  const mcpUser: McpUser = {
+// The request's user, in the form the MCP server builds its handles from,
+// with the permits the policy gives them.
+function mcpUserOf(user: UserInfo, policy: AccessPolicy): McpUser {
+  return {
     id: user.id,
     name: user.name,
     email: user.email,
     kind: user.role === UserRole.Connector ? 'connector' : 'user',
+    permits: (prefix) => policy.project(user, prefix),
   };
-  return { token: '', clientId: user.id, scopes: [], extra: { user: mcpUser } };
+}
+
+function authInfoOf(user: McpUser): AuthInfo {
+  return { token: '', clientId: user.id, scopes: [], extra: { user } };
 }
 
 /**
  * Create an MCP HTTP router that serves the projects of the given directory.
- * A user connects only when the policy lets them change cards.
+ * A user connects only when the policy lets them change cards, and is
+ * offered every tool; what each call may do follows the user's permits in
+ * the project, which data-handler checks.
  */
 export function createMcpRouter(
   directory: ProjectDirectory,
@@ -91,9 +98,10 @@ export function createMcpRouter(
    * Supports POST (messages) and DELETE (session cleanup).
    */
   router.all('/', async (c) => {
-    const user = c.get('user')!;
+    const authenticated = c.get('user')!;
     // MCP is a tool for changing cards: who may not, may not connect.
-    demand(policy.directory(user), { action: 'cards.write' });
+    demand(policy.directory(authenticated), { action: 'cards.write' });
+    const user = mcpUserOf(authenticated, policy);
     const sessionId = c.req.header('mcp-session-id');
     // Another user's session is answered as if it did not exist.
     const found = sessionId ? sessions.get(sessionId) : undefined;
