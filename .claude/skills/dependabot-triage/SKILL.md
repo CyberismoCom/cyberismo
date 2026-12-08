@@ -254,80 +254,26 @@ other processes), and remove your worktrees with `git worktree remove`.
 ## Security alerts
 
 Most alerts are in indirect dependencies, which Dependabot's version updates
-don't touch: the lockfile keeps the version it resolved until something
-updates it. Many can be closed by refreshing the lockfile alone.
+don't touch: the lockfile keeps what it resolved until something updates it.
 
-1. **List the open alerts:**
-
-   ```bash
-   gh api 'repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100' --paginate \
-     -q '.[] | [.number, .security_advisory.severity, .dependency.package.name, .dependency.scope, .security_vulnerability.vulnerable_version_range, (.security_vulnerability.first_patched_version.identifier // "none"), .security_advisory.ghsa_id, .security_advisory.summary[:80]] | @tsv'
-   ```
-
-   Group them by package and vulnerable range: one package often has many
-   alerts with the same fix. Skip the ones an open Dependabot PR already
-   fixes, and say so in that PR's triage comment.
-
-2. **Find what holds each package back.** For each vulnerable version in the
-   lockfile, `pnpm why -r <pkg>` shows who pulls it in. For each parent, check
-   whether its range allows the patched version, in the version we have and in
-   its latest:
-
-   ```bash
-   pnpm view <parent>@<version> dependencies.<pkg>   # the range we have now
-   pnpm view <parent> version dependencies.<pkg>     # the parent's latest
-   pnpm dlx semver -r '<range>' <patched>            # prints the version if allowed
-   ```
-
-   A patched version only in a newer major (such as `glob` 14 when the parent
-   wants `^13`) is not allowed by a caret range.
-
-3. **Classify:**
-
-   | Case                                                    | Fix                                                                                                                    |
-   | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-   | Direct dependency                                       | Raise its range in `package.json`, as a Dependabot update would, and check it as in step 4. Usually a PR already does. |
-   | Indirect, the parent's range already allows it          | Refresh the lockfile (next step). No decision.                                                                         |
-   | Indirect, only a newer parent allows it                 | Update the parent, a direct update that gets the step 4 checks.                                                        |
-   | Blocked upstream: the parent's latest does not allow it | Needs a decision: wait for the parent, or `pnpm.overrides`. Check the parent's issue tracker for a release planned.    |
-   | No patched version                                      | Needs a decision: wait, replace the package, or dismiss.                                                               |
-
-   For each one that stays open, say how exposed we are: the alert's scope
-   (`runtime` or `development`), where the package actually runs (shipped in
-   the CLI or app, only during a build, only in tests), and whether we reach
-   the vulnerable code path at all. That is what the user needs to decide
-   between waiting, an override, and dismissing.
-
-4. **Refresh the lockfile** in a worktree on `origin/main`, naming only the
-   vulnerable packages:
-
-   ```bash
-   pnpm update -r --depth Infinity <pkg> <pkg> ...
-   ```
-
-   Check that only `pnpm-lock.yaml` changed (`git diff --stat`), and list what
-   moved with the `pkgs` diff from step 1: a refreshed package often brings its
-   own dependencies along. Check that every vulnerable version is gone from the
-   lockfile, then check the moved packages as indirect updates (step 4), and run
-   `pnpm build`, `pnpm lint`, `pnpm prettier-check` and the tests of the
-   packages that use them.
-
-5. **Ask** about everything that needs a decision, in one go, as in step 6.
-
-6. **Open one PR** for the refresh and any fixes, on a branch from `main`,
-   titled for example "Update vulnerable indirect dependencies". The body holds
-   what the triage comment would:
-
-   - A table: package, from, to, and what it comes in through.
-   - The other packages that moved with them.
-   - How many of the open alerts it should close.
-   - Not fixed, waiting on upstream: each package, its alert count, the parent
-     and version that hold it back, and where it runs.
-   - Testing: what was run and the result, including failures that happen on
-     `main` too.
-
-   Dependabot closes the alerts itself once the PR merges and it rescans
-   `main`. Report the PR and the alerts left open to the user.
+- List the open alerts (`gh api repos/{owner}/{repo}/dependabot/alerts`) and
+  group them by package. Skip the ones an open Dependabot PR already fixes.
+- For each vulnerable version, find the parent that pulls it in and whether
+  its range, in the version we have and in its latest, allows the patched
+  version. Often the patch is only in a newer major the parent doesn't allow.
+- If the ranges already allow it, refreshing the lockfile for just those
+  packages fixes it, with no decision needed. Check that nothing but the
+  lockfile changed, and treat whatever else moved as indirect updates
+  (step 4).
+- If only a newer parent allows it, that is a direct update to check as in
+  step 4. If even the latest parent doesn't, or there is no patch, it is a
+  decision: wait, `pnpm.overrides`, or dismiss. To help decide, say how
+  exposed we are: does the package ship in the CLI or app, or only run in
+  builds or tests, and do we reach the vulnerable code?
+- Ask as in step 6, then open one PR from `main`. Its description is the
+  triage report: what moved and through which parent, how many alerts it
+  closes, and what stays open and why. Dependabot closes the alerts after the
+  merge.
 
 ## Comparing the app in a browser
 
