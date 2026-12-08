@@ -190,8 +190,8 @@ describe('resources.tree', () => {
   it('gives a template its cards in rank order, an empty one none', async () => {
     const { ws, templateKeys } = await open(treeSpec);
     const [t1, , t1b, t2] = templateKeys['test/templates/tpl'];
-    await ws.cards.rankFirst(t2);
-    await ws.cards.rankFirst(t1b);
+    await ws.templateCards.rankFirst(t2);
+    await ws.templateCards.rankFirst(t1b);
 
     const tree = await ws.resources.tree();
     const cards = resource(tree, 'templates', 'test/templates/tpl')!

@@ -51,7 +51,11 @@ describe('edit card', () => {
       .cards();
     const firstCard = templateCards.at(0) as Card;
 
-    await freshCommands.cards.editField(firstCard.key, 'title', 'new name');
+    await freshCommands.templateCards.editField(
+      firstCard.key,
+      'title',
+      'new name',
+    );
 
     const changedCard = findCard(checkoutOf(freshCommands), firstCard.key);
     expect(changedCard.metadata?.title).to.equal('new name');
@@ -175,7 +179,7 @@ describe('edit card', () => {
     const templateCard = templateCards.at(0) as Card;
 
     await expect(
-      ws.cards.editField(
+      ws.templateCards.editField(
         templateCard.key,
         'decision/fieldTypes/obsoletedBy',
         'decision_999',
@@ -194,7 +198,7 @@ describe('edit card', () => {
         .at(0) as Card;
 
       await expect(
-        freshCommands.cards.editField(
+        freshCommands.templateCards.editField(
           templateCard.key,
           'decision/fieldTypes/obsoletedBy',
           'decision_999',
@@ -211,7 +215,7 @@ describe('edit card', () => {
       );
 
       await expect(
-        freshCommands.cards.editField(
+        freshCommands.templateCards.editField(
           templateCard.key,
           'decision/fieldTypes/obsoletedBy',
           null,

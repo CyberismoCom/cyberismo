@@ -87,7 +87,7 @@ describe('cards.remove', () => {
     const { ws, templateKeys } = await open(spec);
     const [parent, child] = templateKeys['test/templates/tpl'];
 
-    await ws.cards.remove(parent);
+    await ws.templateCards.remove(parent);
 
     expect([parent, child].map((key) => ws.cards.has(key))).toEqual([
       false,
@@ -106,18 +106,24 @@ describe('cards.remove', () => {
   });
 
   it.each([
-    ['a missing card', () => 'test_zzzzzzzz', CardNotFoundError],
+    [
+      'a missing card',
+      'cards' as const,
+      () => 'test_zzzzzzzz',
+      CardNotFoundError,
+    ],
     [
       'a card of an imported template',
+      'templateCards' as const,
       (_k: string[], t: Record<string, string[]>) => t['mod/templates/mt'][0],
       ReadOnlyContainerError,
     ],
-  ])('refuses to remove %s', async (_name, pick, error) => {
+  ])('refuses to remove %s', async (_name, facade, pick, error) => {
     const { ws, path, keys, templateKeys } = await open(spec);
 
     await expectRefused(
       path,
-      () => ws.cards.remove(pick(keys, templateKeys)),
+      () => ws[facade].remove(pick(keys, templateKeys)),
       error,
     );
   });

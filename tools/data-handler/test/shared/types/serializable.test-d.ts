@@ -94,7 +94,6 @@ export const cards: ApiSerializable<Cards> = {
   renameAttachment: true,
   create: true,
   importCsv: true,
-  addToTemplate: true,
   list: true,
   details: true,
   tree: true,

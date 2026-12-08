@@ -55,7 +55,10 @@ export function registerRank(program: Command) {
       await onProject(Object.assign({}, options, program.opts()), async (ws) =>
         cardKey
           ? (await ws.cardsOf(cardKey)).rebalance(cardKey)
-          : ws.cards.rebalanceAll(),
+          : ws.atomic(async () => {
+              await ws.cards.rebalanceAll();
+              await ws.templateCards.rebalanceAll();
+            }, 'Rebalance project'),
       );
       printResult();
     });

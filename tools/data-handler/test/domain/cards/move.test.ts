@@ -93,7 +93,7 @@ describe('cards.move', () => {
     });
     const [t1, t2, t3] = templateKeys['test/templates/tpl'];
 
-    await ws.cards.move(t2, 'root', 1);
+    await ws.templateCards.move(t2, 'root', 1);
 
     const [tree] = (await ws.templateCards.trees()).filter(
       (tree) => tree.name === 'test/templates/tpl',
@@ -242,11 +242,11 @@ describe('cards.move', () => {
     const [t1, t2] = templateKeys['test/templates/tpl'];
     const [u1] = templateKeys['test/templates/other'];
 
-    await ws.cards.move(t2, u1);
+    await ws.templateCards.move(t2, u1);
     expect((await ws.cards.details(t2)).parent).toBe(u1);
     expect(await childKeys(ws, u1)).toEqual([t2]);
 
-    await ws.cards.move(t1, 'root:other');
+    await ws.templateCards.move(t1, 'root:other');
     const trees = await ws.templateCards.trees();
     const names = (name: string) =>
       trees.find((tree) => tree.name === name)?.cards.map((card) => card.key);
@@ -262,7 +262,7 @@ describe('cards.move', () => {
     const { ws, path, templateKeys } = await open(spec);
     const [t1] = templateKeys['test/templates/tpl'];
 
-    await ws.cards.move(t1, 'root:nope');
+    await ws.templateCards.move(t1, 'root:nope');
 
     expect(existsSync(join(path, '.cards/local/templates/nope/c', t1))).toBe(
       true,
@@ -276,9 +276,11 @@ describe('cards.move', () => {
     cards: Workspace['cards'],
     keys: string[],
     templateKeys: Record<string, string[]>,
+    templateCards: Workspace['templateCards'],
   ) => Promise<unknown>;
   it.each<[string, Move, RegExp | (new (...args: never[]) => Error)]>([
-    ['the root', (c) => c.move('root', 'root'), /Cannot move "root"/],
+    // 'root' is no card of the project.
+    ['the root', (c) => c.move('root', 'root'), CardNotFoundError],
     ['itself', (c, k) => c.move(k[3], k[3]), /cannot be moved to itself/],
     ['its own descendant', (c, k) => c.move(k[0], k[1]), CycleError],
     [
@@ -303,22 +305,26 @@ describe('cards.move', () => {
     ],
     [
       'a template card into the project',
-      (c, k, t) => c.move(t['test/templates/tpl'][0], k[3]),
+      (_c, k, t, tc) => tc.move(t['test/templates/tpl'][0], k[3]),
       ContainerMismatchError,
     ],
     [
       'a template card to the project root',
-      (c, _k, t) => c.move(t['test/templates/tpl'][0], 'root:project'),
+      (_c, _k, t, tc) => tc.move(t['test/templates/tpl'][0], 'root:project'),
       ContainerMismatchError,
     ],
     [
       'a module template card',
-      (c, _k, t) => c.move(t['mod/templates/mt'][1], 'root'),
+      (_c, _k, t, tc) => tc.move(t['mod/templates/mt'][1], 'root'),
       ReadOnlyContainerError,
     ],
   ])('refuses to move %s', async (_name, move, error) => {
-    const { cards, path, keys, templateKeys } = await open(spec);
+    const { cards, templateCards, path, keys, templateKeys } = await open(spec);
 
-    await expectRefused(path, () => move(cards, keys, templateKeys), error);
+    await expectRefused(
+      path,
+      () => move(cards, keys, templateKeys, templateCards),
+      error,
+    );
   });
 });

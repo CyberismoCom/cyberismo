@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import type { CardWrites } from '../../../src/api/cards/writes.js';
 import type { Workspace } from '../../../src/api/workspace.js';
 import {
   CardNotFoundError,
@@ -108,7 +110,7 @@ describe('cards.rank, rankFirst, rankAt', () => {
     ],
     [
       'a card of an imported module',
-      (c, _k, _t, m) => c.rankFirst(m),
+      (_c, _k, _t, m, tc) => tc.rankFirst(m),
       ReadOnlyContainerError,
     ],
     [
@@ -128,10 +130,11 @@ describe('cards.rank, rankFirst, rankAt', () => {
       k: string[],
       t: string[],
       m: string,
+      tc: Workspace['templateCards'],
     ) => Promise<void>,
     RegExp | (new (...args: never[]) => Error),
   ][])('refuses to rank %s', async (_name, operation, error) => {
-    const { cards, path, keys, templateKeys } = await open(spec);
+    const { cards, templateCards, path, keys, templateKeys } = await open(spec);
 
     await expectRefused(
       path,
@@ -141,13 +144,14 @@ describe('cards.rank, rankFirst, rankAt', () => {
           keys,
           templateKeys['test/templates/tpl'],
           templateKeys['mod/templates/mt'][1],
+          templateCards,
         ),
       error,
     );
   });
 });
 
-describe('cards.rebalance, rebalanceAll', () => {
+describe('rebalance, rebalanceAll', () => {
   const crowded = {
     ...spec,
     cards: [
@@ -156,9 +160,17 @@ describe('cards.rebalance, rebalanceAll', () => {
     ],
   };
   // Squeezes the last three of four siblings between the first and second.
-  async function crowd(ws: Workspace, [, first, ...rest]: string[]) {
-    for (const key of rest.reverse()) await ws.cards.rank(key, first);
+  async function crowd(
+    ws: Workspace,
+    [, first, ...rest]: string[],
+    cards: CardWrites = ws.cards,
+  ) {
+    for (const key of rest.reverse()) await cards.rank(key, first);
   }
+  const crowdedTemplate = {
+    ...crowded,
+    templates: [{ name: 'tpl', cards: [{ children: [{}, {}, {}, {}] }] }],
+  };
   const ranks = (ws: Workspace, keys: string[]) =>
     Promise.all(keys.map(async (key) => (await metadataOf(ws, key)).rank));
   const longest = async (ws: Workspace, keys: string[]) =>
@@ -180,21 +192,37 @@ describe('cards.rebalance, rebalanceAll', () => {
     expect(await ranks(ws, qKeys.slice(1))).toEqual(qRanks);
   });
 
-  it('renumbers the project and its own templates, but not imported ones', async () => {
-    const { ws, path, keys } = await open(crowded);
+  it('renumbers every project card, and leaves template cards to templateCards', async () => {
+    const { ws, keys, templateKeys } = await open(crowdedTemplate);
+    const templateCards = templateKeys['test/templates/tpl'];
     await crowd(ws, keys.slice(0, 5));
-    const modules = Object.entries(snapshot(path)).filter(([name]) =>
-      name.startsWith('.cards/modules/'),
-    );
+    await crowd(ws, templateCards, ws.templateCards);
+    const templateRanks = await ranks(ws, templateCards);
 
     await ws.cards.rebalanceAll();
 
     expect(await longest(ws, keys.slice(2, 5))).toBeLessThan(5);
+    expect(await ranks(ws, templateCards)).toEqual(templateRanks);
+  });
+
+  it('renumbers the cards of its own templates, but not imported ones', async () => {
+    const { ws, path, templateKeys } = await open(crowdedTemplate);
+    const templateCards = templateKeys['test/templates/tpl'];
+    await crowd(ws, templateCards, ws.templateCards);
+    // Snapshot names use the platform's separator.
+    const unmodified = (name: string) =>
+      !name.startsWith(join('.cards', 'modules')) &&
+      !name.startsWith(join('.cards', 'local', 'templates'));
+    const others = Object.entries(snapshot(path)).filter(([name]) =>
+      unmodified(name),
+    );
+
+    await ws.templateCards.rebalanceAll();
+
+    expect(await longest(ws, templateCards.slice(2))).toBeLessThan(5);
     expect(
-      Object.entries(snapshot(path)).filter(([name]) =>
-        name.startsWith('.cards/modules/'),
-      ),
-    ).toEqual(modules);
+      Object.entries(snapshot(path)).filter(([name]) => unmodified(name)),
+    ).toEqual(others);
   });
 
   it('renumbers through ws.templateCards the templates, not the project', async () => {

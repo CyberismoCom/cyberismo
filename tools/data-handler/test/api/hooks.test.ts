@@ -675,7 +675,7 @@ describe('creation hooks', () => {
       `onTransitionSetField(X, "Create", Y, "title", "Hooked") :- field(X, "cardType", _), field(Y, "title", "C").`,
     );
 
-    await ws.cards.addToTemplate('test/cardTypes/page', 'test/templates/tpl');
+    await ws.templateCards.add('test/cardTypes/page', 'test/templates/tpl');
 
     expect((await metadataOf(ws, keys[2])).title).toBe('C');
   });

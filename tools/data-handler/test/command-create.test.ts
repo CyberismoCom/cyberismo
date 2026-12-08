@@ -76,7 +76,7 @@ describe('created cards and custom field values', () => {
   it('cards added to a template get no null placeholders', async () => {
     // 'decision/cardTypes/decision' declares eight non-calculated custom fields;
     // the empty template keeps this out of the way of the tests below.
-    const added = await ws.cards.addToTemplate(
+    const added = await ws.templateCards.add(
       'decision/cardTypes/decision',
       'decision/templates/empty',
     );
@@ -87,13 +87,13 @@ describe('created cards and custom field values', () => {
     expect(customFieldKeys).toEqual([]);
   });
 
-  it('reports a card the template does not hold as not part of it', async () => {
+  it('reports a parent that is not a template card', async () => {
     await expect(
-      ws.cards.addToTemplate(
+      ws.templateCards.add(
         'decision/cardTypes/decision',
         'decision/templates/decision',
         'idontexist',
       ),
-    ).rejects.toThrow("Card 'idontexist' is not part of template");
+    ).rejects.toThrow("Card 'idontexist' is not a template card");
   });
 });

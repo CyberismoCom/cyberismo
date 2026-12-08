@@ -165,7 +165,7 @@ describe('cards.addLink', () => {
   });
 
   it('refuses a link between a project card and a template card, either way', async () => {
-    const { cards, path, keys, templateKeys } = await open({
+    const { cards, templateCards, path, keys, templateKeys } = await open({
       ...spec,
       templates: [{ name: 'tpl', cards: [{}, {}] }],
     });
@@ -178,13 +178,13 @@ describe('cards.addLink', () => {
     );
     await expectRefused(
       path,
-      () => cards.addLink(t1, keys[1], rel),
+      () => templateCards.addLink(t1, keys[1], rel),
       ContainerMismatchError,
     );
   });
 
   it('refuses such a link set as the links field, either way', async () => {
-    const { cards, path, keys, templateKeys } = await open({
+    const { cards, templateCards, path, keys, templateKeys } = await open({
       ...spec,
       templates: [{ name: 'tpl', cards: [{}, {}] }],
     });
@@ -197,7 +197,10 @@ describe('cards.addLink', () => {
     );
     await expectRefused(
       path,
-      () => cards.editField(t1, 'links', [{ linkType: rel, cardKey: keys[1] }]),
+      () =>
+        templateCards.editField(t1, 'links', [
+          { linkType: rel, cardKey: keys[1] },
+        ]),
       ContainerMismatchError,
     );
   });
@@ -257,7 +260,7 @@ describe('cards.addLink', () => {
     });
     const [t1, t2] = templateKeys['test/templates/tpl'];
 
-    await ws.cards.addLink(t1, t2, rel);
+    await ws.templateCards.addLink(t1, t2, rel);
 
     expect(await linksOf(ws, t1)).toEqual([{ linkType: rel, cardKey: t2 }]);
   });
