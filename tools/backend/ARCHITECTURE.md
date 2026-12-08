@@ -87,7 +87,10 @@ Authorization).
   user. The app shows only what these allow; they decide nothing, since
   data-handler checks every request. A project the policy lets the user
   change but not read is not listed, so the app offers nothing there,
-  although the API takes those writes.
+  although the API takes those writes. The event stream keeps them
+  current: `ready` carries the user's actions in the project, and when the
+  heartbeat finds they changed it ends the stream with `rotating`, so the
+  client reconnects with the new actions and current presence.
 - The static export publishes what readers see. It builds the site with a
   policy that lets every project only be read and allows nothing outside
   them, so its project list says so. Routes that prepare a change to the

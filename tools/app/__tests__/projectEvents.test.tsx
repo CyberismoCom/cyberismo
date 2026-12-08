@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import type { ProjectAction } from '@cyberismo/model';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
-import useSWR, { SWRConfig, mutate } from 'swr';
+import useSWR, { SWRConfig, mutate, useSWRConfig } from 'swr';
 import { initConfig } from '@/lib/utils';
 import { ProjectEventsProvider } from '@/lib/contexts/ProjectEventsProvider';
 import { useCardUpdates } from '@/lib/api/card-updates';
@@ -21,6 +21,9 @@ import rootReducer from '@/lib/slices';
 const currentUser = vi.hoisted(() => ({ id: 'me', name: 'Me' }));
 // What the project list says the user may do in TST.
 let actions: string[] = [];
+// While set, the project list answers once it resolves, with the actions
+// of when it was asked.
+let listDelay: Promise<void> | undefined;
 vi.mock('@/lib/api/user', () => ({ useUser: () => ({ user: currentUser }) }));
 
 class FakeEventSource {
@@ -63,6 +66,7 @@ async function loadConfig(staticMode: boolean) {
 beforeEach(async () => {
   FakeEventSource.instances = [];
   actions = ['project.read', 'cards.write'];
+  listDelay = undefined;
   fetchMock.mockReset().mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal('EventSource', FakeEventSource);
   await loadConfig(false);
@@ -78,11 +82,16 @@ afterEach(async () => {
 function setup(writeAction: ProjectAction = 'cards.write') {
   const store = configureStore({ reducer: rootReducer });
   let saved = 'Saved';
-  const fetcher = vi.fn<(key: string) => Promise<unknown>>(async (key) =>
-    key === globalApiPaths.projects()
-      ? { projects: [{ prefix: 'TST', name: 'Test', actions }], actions: [] }
-      : saved,
-  );
+  const fetcher = vi.fn<(key: string) => Promise<unknown>>(async (key) => {
+    if (key !== globalApiPaths.projects()) return saved;
+    const listed = actions;
+    await listDelay;
+    return {
+      projects: [{ prefix: 'TST', name: 'Test', actions: listed }],
+      actions: [],
+      multiProject: false,
+    };
+  });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <Provider store={store}>
       <SWRConfig value={{ fetcher, dedupingInterval: 0 }}>
@@ -108,7 +117,8 @@ function setup(writeAction: ProjectAction = 'cards.write') {
       useSWR<string>(projectApiPaths('TST').card('TST_2'));
       useSWR<string>(projectApiPaths('TST').cardContent('TST_2'));
       const [draft, setDraft] = useSavedDraft(data ?? '');
-      return { presence, data, content, draft, setDraft };
+      const { cache } = useSWRConfig();
+      return { presence, data, content, draft, setDraft, cache };
     },
     {
       wrapper,
@@ -126,6 +136,8 @@ function setup(writeAction: ProjectAction = 'cards.write') {
   };
 }
 
+// What the stream opens with: the actions the project list gives.
+const ready = (connectionId: string) => ({ connectionId, actions });
 const lastBody = () => JSON.parse(fetchMock.mock.calls.at(-1)![1].body);
 const loaded = (hook: {
   result: { current: { data?: string; content?: string } };
@@ -138,7 +150,7 @@ async function flushPromises() {
 describe('project events and presence', () => {
   it('keeps one connection through card and editing changes', async () => {
     const { hook, source } = setup();
-    act(() => source.emit('ready', { connectionId: 'one' }));
+    act(() => source.emit('ready', ready('one')));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
 
     hook.rerender({ card: 'TST_2', mode: 'editing' });
@@ -162,7 +174,7 @@ describe('project events and presence', () => {
 
   it('replaces presence snapshots and clears on reconnect or disconnect', async () => {
     const { hook, source } = setup();
-    act(() => source.emit('ready', { connectionId: 'one' }));
+    act(() => source.emit('ready', ready('one')));
     act(() =>
       source.emit('presence.updated', { cardKey: 'TST_1', users: [alice] }),
     );
@@ -179,7 +191,7 @@ describe('project events and presence', () => {
     act(() =>
       source.emit('presence.updated', { cardKey: 'TST_1', users: [alice] }),
     );
-    act(() => source.emit('ready', { connectionId: 'two' }));
+    act(() => source.emit('ready', ready('two')));
     expect(hook.result.current.presence).toEqual([]);
 
     act(() =>
@@ -190,7 +202,7 @@ describe('project events and presence', () => {
 
     await act(async () => {});
     fetchMock.mockClear();
-    act(() => source.emit('ready', { connectionId: 'three' }));
+    act(() => source.emit('ready', ready('three')));
     await waitFor(() => expect(lastBody().connectionId).toBe('three'));
   });
 
@@ -204,7 +216,7 @@ describe('project events and presence', () => {
       );
       renderHook(() => usePresence('TST_1'), { wrapper });
       const source = FakeEventSource.instances[0];
-      act(() => source.emit('ready', { connectionId: 'one' }));
+      act(() => source.emit('ready', ready('one')));
       fetchMock.mockClear();
 
       act(() => vi.advanceTimersByTime(60_000));
@@ -231,7 +243,7 @@ describe('project events and presence', () => {
       );
       const hook = renderHook(() => usePresence('TST_1'), { wrapper });
       const source = FakeEventSource.instances[0];
-      act(() => source.emit('ready', { connectionId: 'one' }));
+      act(() => source.emit('ready', ready('one')));
       act(() =>
         source.emit('presence.updated', { cardKey: 'TST_1', users: [alice] }),
       );
@@ -243,7 +255,7 @@ describe('project events and presence', () => {
       expect(hook.result.current).toEqual([alice]);
 
       // A ready before the window elapses cancels the pending clear.
-      act(() => source.emit('ready', { connectionId: 'two' }));
+      act(() => source.emit('ready', ready('two')));
       act(() =>
         source.emit('presence.updated', { cardKey: 'TST_1', users: [bob] }),
       );
@@ -268,7 +280,7 @@ describe('project events and presence', () => {
       );
       renderHook(() => usePresence('TST_1'), { wrapper });
       const source = FakeEventSource.instances[0];
-      act(() => source.emit('ready', { connectionId: 'one' }));
+      act(() => source.emit('ready', ready('one')));
       fetchMock.mockClear();
 
       // A non-CLOSED error (the browser is retrying on its own) triggers
@@ -316,7 +328,7 @@ describe('project events and presence', () => {
       );
       renderHook(() => usePresence('TST_1'), { wrapper });
       const source = FakeEventSource.instances[0];
-      act(() => source.emit('ready', { connectionId: 'one' }));
+      act(() => source.emit('ready', ready('one')));
 
       source.readyState = FakeEventSource.CLOSED;
       act(() => source.emit('error'));
@@ -334,7 +346,7 @@ describe('project events and presence', () => {
 
   it("clears a left card's stale presence, but not on a same-card mode change", async () => {
     const { hook, source } = setup();
-    act(() => source.emit('ready', { connectionId: 'one' }));
+    act(() => source.emit('ready', ready('one')));
     act(() =>
       source.emit('presence.updated', { cardKey: 'TST_1', users: [alice] }),
     );
@@ -360,7 +372,7 @@ describe('project events and presence', () => {
     const hook = renderHook(() => usePresence('TST_1'), { wrapper });
     const first = FakeEventSource.instances[0];
     expect(first.url).toBe('/api/projects/TST/events');
-    act(() => first.emit('ready', { connectionId: 'one' }));
+    act(() => first.emit('ready', ready('one')));
     act(() =>
       first.emit('presence.updated', { cardKey: 'TST_1', users: [alice] }),
     );
@@ -568,7 +580,7 @@ describe('project events and presence', () => {
       );
       const hook = renderHook(() => useConnectionStatus(), { wrapper });
       const source = FakeEventSource.instances[0];
-      act(() => source.emit('ready', { connectionId: 'one', presence: {} }));
+      act(() => source.emit('ready', ready('one')));
       expect(hook.result.current).toBe(false);
 
       act(() => vi.advanceTimersByTime(90_000));
@@ -577,9 +589,7 @@ describe('project events and presence', () => {
       expect(FakeEventSource.instances).toHaveLength(2);
 
       const reconnected = FakeEventSource.instances[1];
-      act(() =>
-        reconnected.emit('ready', { connectionId: 'two', presence: {} }),
-      );
+      act(() => reconnected.emit('ready', ready('two')));
       expect(hook.result.current).toBe(false);
     } finally {
       vi.useRealTimers();
@@ -592,10 +602,12 @@ describe('project events and presence', () => {
     fetcher.mockClear();
 
     act(() => {
-      source.emit('ready', { connectionId: 'one' });
+      source.emit('ready', ready('one'));
       source.emit('error');
-      source.emit('ready', { connectionId: 'two' });
+      source.emit('ready', ready('two'));
     });
+    // A reload would start after the events.
+    await flushPromises();
     expect(fetcher).not.toHaveBeenCalled();
     expect(notifications()).toEqual([]);
 
@@ -607,5 +619,88 @@ describe('project events and presence', () => {
       }),
     );
     expect(notifications()[0].message).toBe('Bob updated this card');
+  });
+
+  describe('what the user may do', () => {
+    const listFetches = (fetcher: ReturnType<typeof setup>['fetcher']) =>
+      fetcher.mock.calls.filter(([key]) => key === globalApiPaths.projects())
+        .length;
+
+    // Sets up with the project list loaded, and forgets that fetch.
+    async function loadedList() {
+      const parts = setup();
+      await waitFor(() => expect(listFetches(parts.fetcher)).toBe(1));
+      await flushPromises();
+      parts.fetcher.mockClear();
+      return parts;
+    }
+
+    it('reloads nothing when the stream opens with the listed actions', async () => {
+      const { source, fetcher } = await loadedList();
+      act(() =>
+        source.emit('ready', {
+          connectionId: 'one',
+          actions: ['project.read', 'cards.write'],
+        }),
+      );
+      await flushPromises();
+      expect(listFetches(fetcher)).toBe(0);
+    });
+
+    it('reloads a project list still loading when the stream reports actions', async () => {
+      let answer!: () => void;
+      listDelay = new Promise((resolve) => (answer = resolve));
+      const { hook, source, fetcher } = setup();
+      await waitFor(() => expect(listFetches(fetcher)).toBe(1));
+      // A freeze lands after the list was computed, before it arrives.
+      actions = ['project.read'];
+      act(() =>
+        source.emit('ready', {
+          connectionId: 'one',
+          actions: ['project.read'],
+        }),
+      );
+      await waitFor(() => expect(listFetches(fetcher)).toBe(2));
+      answer();
+      await waitFor(() =>
+        expect(
+          hook.result.current.cache.get(globalApiPaths.projects())?.data,
+        ).toMatchObject({ projects: [{ actions: ['project.read'] }] }),
+      );
+    });
+
+    it('reloads the project list when the stream reconnects with other actions', async () => {
+      const { hook, source, fetcher, notifications, setSaved } =
+        await loadedList();
+      act(() =>
+        source.emit('ready', {
+          connectionId: 'one',
+          actions: ['project.read', 'cards.write'],
+        }),
+      );
+      // A freeze: the server reconnects the stream, and the editor may
+      // only read now.
+      actions = ['project.read'];
+      act(() =>
+        source.emit('ready', {
+          connectionId: 'two',
+          actions: ['project.read'],
+        }),
+      );
+      await waitFor(() => expect(listFetches(fetcher)).toBe(1));
+      await flushPromises();
+
+      // Told of a write as a reader is: without a toast.
+      setSaved('Remote edit');
+      act(() =>
+        source.emit('card.updated', {
+          cardKey: 'TST_1',
+          userId: 'bob',
+          userName: 'Bob',
+        }),
+      );
+      await waitFor(() => expect(hook.result.current.data).toBe('Remote edit'));
+      expect(notifications()).toEqual([]);
+    });
   });
 });
