@@ -173,6 +173,19 @@ const NOTABLE_MS = 50;
 const NOTABLE_RSS_RATIO = 0.05;
 const NOTABLE_RSS = 10e6;
 
+function numbers(values) {
+  return (Array.isArray(values) ? values : [])
+    .map(number)
+    .filter((n) => n !== undefined);
+}
+
+// Peak memory comes out at one of two levels from run to run (garbage
+// collection), so its median flips between them; the lowest is stable.
+function lowest(values) {
+  const all = numbers(values);
+  return all.length ? Math.min(...all) : undefined;
+}
+
 function median(values) {
   const sorted = (Array.isArray(values) ? values : [])
     .map(number)
@@ -217,8 +230,8 @@ function speedSection({ perf, baseRef }) {
   const steps = (Array.isArray(perf?.data?.steps) ? perf.data.steps : [])
     .map((step) => ({
       name: stepName(step?.name),
-      base: { ms: median(step?.base?.ms), rss: median(step?.base?.rss) },
-      head: { ms: median(step?.head?.ms), rss: median(step?.head?.rss) },
+      base: { ms: median(step?.base?.ms), rss: lowest(step?.base?.rss) },
+      head: { ms: median(step?.head?.ms), rss: lowest(step?.head?.rss) },
     }))
     .filter(
       (step) =>
@@ -259,7 +272,7 @@ function speedSection({ perf, baseRef }) {
     '',
     '<details><summary>Details</summary>',
     '',
-    `The CLI of this pull request and of the ${baseRef} commit it branches off, built with Node on the same runner and taking turns, on a copy of the docs project of that ${baseRef} commit. Median of ${runs ?? 'several'} runs ([run](${perf.url})). The same code timed twice this way differs by 1–3%, so the headline only names changes over ${NOTABLE_TIME_RATIO * 100}% and ${NOTABLE_MS} ms (memory: ${NOTABLE_RSS_RATIO * 100}% and ${mb(NOTABLE_RSS)}).`,
+    `Against the ${baseRef} commit this branches off, on the docs project: median time and lowest peak memory of ${runs ?? 'several'} runs ([run](${perf.url})).`,
     '',
     `| Command | ${baseRef} | This pull request | Change | Peak memory |`,
     '|---|--:|--:|--:|--:|',
