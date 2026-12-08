@@ -52,7 +52,8 @@ function metrics(reports) {
   }
   for (const [target, platform] of Object.entries(PLATFORMS)) {
     if (reports[target]) {
-      out.set(`Binary, ${platform}`, number(reports[target].binary));
+      const binary = number(reports[target].binary);
+      if (binary !== undefined) out.set(`Binary, ${platform}`, binary);
     }
   }
   return out;
@@ -123,7 +124,7 @@ function sizeSection({ reports, baseline }) {
   ];
   if (baseline) {
     lines.push(
-      `Compared with ${baseline.ref} at ${baseline.sha.slice(0, 9)}${baseline.exact ? ', where this pull request branches off' : ', the nearest built commit before where this pull request branches off'}.`,
+      `Against ${baseline.ref} at ${baseline.sha.slice(0, 9)}${baseline.exact ? '' : ', the nearest build below the branch point'}.`,
       '',
     );
   }
