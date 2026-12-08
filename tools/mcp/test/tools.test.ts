@@ -225,6 +225,7 @@ describe('MCP Tools via Client', () => {
     });
 
     expect(result.isError).toBe(true);
+    expect(contentOf(result)[0].text).toContain('Parsing failed');
   });
 
   test('run_query refuses options of the wrong type', async () => {

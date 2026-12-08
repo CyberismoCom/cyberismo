@@ -26,15 +26,19 @@ export interface ShownLimits {
   chars: number;
 }
 
-export const SHOWN_LIMITS: ShownLimits = { atoms: 500, chars: 30_000 };
+// What an answer may hold so that it fits in an agent's context with room
+// to spare: about 10k tokens.
+const SHOWN_LIMITS: ShownLimits = { atoms: 500, chars: 30_000 };
 
-/** The group of shown constants, strings, numbers and tuples. */
-export const TERMS_GROUP = '(terms)';
+// The group of shown constants, strings, numbers and tuples.
+const TERMS_GROUP = '(terms)';
 
 /**
  * Groups the shown atoms of a logic program's answer by predicate, both
- * sorted. Keeps at most `limits` of them, in that order; the counts stay
- * complete.
+ * sorted. Keeps at most `limits` of them, filling the smallest groups
+ * first, so a count or other single atom is kept when a large group is cut.
+ * Each group keeps the first of its atoms, and no atom is kept after the
+ * first one cut. The counts stay complete.
  * @param answers The answer's lines; a line may hold several atoms.
  */
 export function groupShownAtoms(
@@ -65,18 +69,22 @@ export function groupShownAtoms(
   let kept = 0;
   let chars = 0;
   let truncated = false;
-  for (const group of shown) {
-    const keep: string[] = [];
-    for (const atom of group.atoms.sort()) {
-      if (kept >= limits.atoms || chars + atom.length > limits.chars) {
+  for (const group of [...shown].sort((a, b) => a.count - b.count)) {
+    const sorted = group.atoms.sort();
+    group.atoms = [];
+    for (const atom of sorted) {
+      if (
+        truncated ||
+        kept >= limits.atoms ||
+        chars + atom.length > limits.chars
+      ) {
         truncated = true;
         break;
       }
-      keep.push(atom);
+      group.atoms.push(atom);
       kept++;
       chars += atom.length;
     }
-    group.atoms = keep;
   }
   return { shown, shownCount: atoms.size, truncated };
 }

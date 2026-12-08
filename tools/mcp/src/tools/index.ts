@@ -1247,7 +1247,8 @@ export function registerTools(
         'Returns only the atoms the program shows: add `#show name/arity.` for each predicate you want back, for example `open(C) :- field(C, "workflowState", "Open"). #show open/1.` ' +
         'Atoms come back grouped by predicate as `shown: [{ predicate, count, atoms }]`; `shownCount` is the total. ' +
         'Large answers are cut short (`truncated: true`), but every count stays complete, so `#show` a `#count` aggregate to count. ' +
-        'Card keys are unquoted constants (`parent(C, decision_5)`), field values are strings.',
+        'Card keys are unquoted constants (`parent(C, decision_5)`), field values are strings. ' +
+        'Use your own predicate names: result, childResult, childObject, order, queryError and field/4 belong to the query language, which shows them as well.',
       inputSchema: {
         projectPrefix: projectPrefixParam,
         query: z

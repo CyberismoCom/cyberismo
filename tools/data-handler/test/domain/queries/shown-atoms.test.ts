@@ -3,10 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  groupShownAtoms,
-  TERMS_GROUP,
-} from '../../../src/domain/queries/shown-atoms.js';
+import { groupShownAtoms } from '../../../src/domain/queries/shown-atoms.js';
 
 describe('groupShownAtoms', () => {
   it('groups atoms by name and arity, reading past strings and nested terms', () => {
@@ -36,7 +33,7 @@ describe('groupShownAtoms', () => {
 
     expect(shown).toEqual([
       {
-        predicate: TERMS_GROUP,
+        predicate: '(terms)',
         count: 4,
         atoms: ['"text"', '(a,b)', '42', 'decision_5'],
       },
@@ -47,19 +44,34 @@ describe('groupShownAtoms', () => {
     expect(groupShownAtoms(['p(a)', 'p(a)']).shownCount).toBe(1);
   });
 
-  it('keeps atoms up to the limits and the counts complete', () => {
+  it('keeps atoms up to the limits, smallest groups first, and the counts complete', () => {
     const answers = ['a(1)', 'a(2)', 'a(3)', 'b(1)'];
 
     const byAtoms = groupShownAtoms(answers, { atoms: 2, chars: 1000 });
     expect(byAtoms.truncated).toBe(true);
     expect(byAtoms.shownCount).toBe(4);
     expect(byAtoms.shown).toEqual([
-      { predicate: 'a/1', count: 3, atoms: ['a(1)', 'a(2)'] },
-      { predicate: 'b/1', count: 1, atoms: [] },
+      { predicate: 'a/1', count: 3, atoms: ['a(1)'] },
+      { predicate: 'b/1', count: 1, atoms: ['b(1)'] },
     ]);
 
     const byChars = groupShownAtoms(answers, { atoms: 100, chars: 9 });
     expect(byChars.truncated).toBe(true);
-    expect(byChars.shown[0].atoms).toEqual(['a(1)', 'a(2)']);
+    expect(byChars.shown).toEqual([
+      { predicate: 'a/1', count: 3, atoms: ['a(1)'] },
+      { predicate: 'b/1', count: 1, atoms: ['b(1)'] },
+    ]);
+  });
+
+  it('keeps no atom after the first one cut', () => {
+    const { shown } = groupShownAtoms(['a("long text")', 'b(1)', 'b(2)'], {
+      atoms: 100,
+      chars: 8,
+    });
+
+    expect(shown).toEqual([
+      { predicate: 'a/1', count: 1, atoms: [] },
+      { predicate: 'b/1', count: 2, atoms: [] },
+    ]);
   });
 });

@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DHValidationError } from '../../src/shared/exceptions/index.js';
+import { LogicInvalidError } from '../../src/infra/logic/logic-backend.js';
 import { projects } from '../domain/cards/fixture.js';
 
 const open = projects();
@@ -402,7 +403,10 @@ describe('queries.solve', () => {
   it('refuses a program that does not parse', async () => {
     const { ws } = await open(spec);
 
-    await expect(ws.queries.solve('p(X :- ')).rejects.toThrow(/Parsing failed/);
+    const solve = ws.queries.solve('p(X :- ');
+
+    await expect(solve).rejects.toThrow(/Parsing failed/);
+    await expect(solve).rejects.toBeInstanceOf(LogicInvalidError);
   });
 });
 
