@@ -36,14 +36,14 @@ jobs:
     steps:
       # The pull request's own head, not its merge with the base branch, so
       # the binary is the commit that its build id names.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           submodules: recursive
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Use Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ vars.NODE_VERSION }}
           cache: 'pnpm'
@@ -59,14 +59,14 @@ jobs:
       # Same keys as the build-and-test workflows, so the caches are shared.
       - name: Cache node-clingo binding
         id: cache-binding
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: tools/node-clingo/build/Release
           key: binding-${{ runner.os }}-${{ runner.arch }}-node${{ vars.NODE_VERSION }}-${{ steps.clingo-sha.outputs.sha }}-${{ hashFiles('tools/node-clingo/src/**', 'tools/node-clingo/patches/**', 'tools/node-clingo/binding.gyp', 'tools/node-clingo/package.json') }}
       - name: Cache clingo static libs
         if: steps.cache-binding.outputs.cache-hit != 'true'
         id: cache-clingo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: tools/node-clingo/external/clingo/build/lib
           key: clingo-libs-${{ runner.os }}-${{ runner.arch }}-node${{ vars.NODE_VERSION }}-${{ steps.clingo-sha.outputs.sha }}-${{ hashFiles('tools/node-clingo/scripts/build-clingo.cmake', 'tools/node-clingo/patches/**', 'tools/node-clingo/binding.gyp') }}
@@ -108,7 +108,7 @@ jobs:
           test -f "$RUNNER_TEMP/site/index.html"
           mv "$RUNNER_TEMP/tools-hidden" "$GITHUB_WORKSPACE/tools"
       - name: Upload binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cyberismo-dev-${{ matrix.target }}
           path: tools/cli-bin/dist-bin/cyberismo-dev

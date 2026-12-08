@@ -25,7 +25,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Scan image
-        uses: anchore/sbom-action@3ad7283483fc7af8ff2b4ea19663c2d5ca935e26 # v0.24.2
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         env:
           SYFT_FILE_METADATA_SELECTION: none
           SYFT_SELECT_CATALOGERS: +sbom-cataloger
@@ -47,7 +47,7 @@ jobs:
           path: cyberismo-*.cdx.json
 
       - name: Connect to Tailscale
-        uses: tailscale/github-action@6cae46e2d796f265265cfcf628b72a32b4d7cade # v3.3.0
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_SBOM_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_SBOM_OAUTH_SECRET }}

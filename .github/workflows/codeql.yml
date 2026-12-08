@@ -54,13 +54,13 @@ jobs:
         # your codebase is analyzed, see https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/codeql-code-scanning-for-compiled-languages
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         submodules: ${{ matrix.language == 'c-cpp' && 'recursive' || 'false' }}
 
     - name: Set up Node.js
       if: matrix.language == 'c-cpp'
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
         node-version: ${{ vars.NODE_VERSION }}
 
