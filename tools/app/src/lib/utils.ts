@@ -426,6 +426,25 @@ export function withoutHiddenCards(
 }
 
 /**
+ * Finds the card that navigation shows for a card: the card itself when it is
+ * visible, or else its lowest visible ancestor
+ * @param cardKey: card to search for
+ * @param tree: array of Cards with possible children Card arrays, hidden cards included
+ * @returns key of the card shown in navigation; cardKey when the card is not
+ * in the tree or has no visible ancestor
+ */
+export function visibleCardKey(
+  cardKey: string,
+  tree: QueryResult<'tree'>[],
+): string {
+  const path = findPathTo(cardKey, tree) ?? [];
+  // A hidden card hides its descendants, so stop at the first hidden card.
+  const firstHidden = path.findIndex((node) => node.isHidden);
+  const visiblePath = firstHidden === -1 ? path : path.slice(0, firstHidden);
+  return visiblePath.at(-1)?.key ?? cardKey;
+}
+
+/**
  * Flattens the Card tree into a single array of Cards
  * @param tree: array of Cards with possible children Card arrays
  * @returns array of all cards

@@ -1017,6 +1017,26 @@ test.describe('Hidden cards', () => {
     await expect(treeNode(page, 'Hidden note')).toHaveCount(0);
   });
 
+  test('the tree marks the lowest visible ancestor of a hidden card', async ({
+    page,
+  }) => {
+    // Start from a collapsed tree, so the ancestor must be opened and selected.
+    await page.goto(`/projects/bat/cards/${keys.rootCardKey}`);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Untitled page content' }),
+    ).toBeVisible();
+
+    await page.goto(`/projects/bat/cards/${keys.hiddenNoteKey}`);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Hidden note' }),
+    ).toBeVisible();
+    await expect(page.getByRole('treeitem', { selected: true })).toContainText(
+      'Export start',
+    );
+    await expect(treeNode(page, 'Export start')).toBeVisible();
+    await expect(treeNode(page, 'Hidden note')).toHaveCount(0);
+  });
+
   test('the link editor offers a hidden card as a target', async ({ page }) => {
     await page.goto(`/projects/bat/cards/${keys.rootCardKey}`);
     await expect(
