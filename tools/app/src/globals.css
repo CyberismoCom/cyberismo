@@ -919,7 +919,13 @@
 .doc details.result > .content {
   margin-left: -1rem;
 }
-.doc .exampleblock > .content,
+/* An example block has the shape of a tinted block, with a thin frame */
+.doc .exampleblock > .content {
+  background: var(--joy-palette-background-body, #fff);
+  border: 1px solid var(--joy-palette-neutral-outlinedBorder, #cdd7e1);
+  border-radius: var(--joy-radius-sm, 6px);
+  padding: calc(0.75rem - 1px) calc(1rem - 1px);
+}
 .doc details.result > .content {
   background: var(--joy-palette-background-body, #fff);
   border: 0.25rem solid var(--joy-palette-neutral-500, #5d5d5d);
