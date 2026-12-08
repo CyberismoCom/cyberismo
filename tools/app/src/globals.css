@@ -700,6 +700,128 @@
   > p:first-child {
   opacity: 0.6;
 }
+/*
+ * Content styles: roles that module content puts on standard AsciiDoc
+ * blocks and words. Without these rules the content shows as plain AsciiDoc,
+ * so a module can use the roles in any version of the app.
+ * - A tone (primary, neutral, success, warning, or danger) on an example
+ *   block (====) or an open block (--) gives the block a soft fill.
+ * - A badge is inline text with the role badge and a tone, such as
+ *   [.badge.danger]*Not OK*. There is no primary badge: blue is for actions.
+ * - The role cards on an open block puts its blocks in a grid.
+ * - The role actions on an open block puts its macro buttons in one row.
+ * Asciidoctor writes the name of a WARNING admonition as a class too
+ * (admonitionblock warning), so each rule names the block class.
+ */
+.doc .openblock:is(.primary, .neutral, .success, .warning, .danger),
+.doc .openblock.cards,
+.doc .openblock.actions {
+  margin-top: 1rem;
+}
+.doc
+  :is(.exampleblock, .openblock):is(
+    .primary,
+    .neutral,
+    .success,
+    .warning,
+    .danger
+  )
+  > .content {
+  border: 0;
+  border-radius: var(--joy-radius-sm, 6px);
+  padding: 0.75rem 1rem;
+  color: var(--joy-palette-text-primary, #171a1c);
+}
+.doc
+  :is(.exampleblock, .openblock):is(
+    .primary,
+    .neutral,
+    .success,
+    .warning,
+    .danger
+  )
+  > .content
+  > :first-child {
+  margin-top: 0;
+}
+.doc :is(.exampleblock, .openblock).primary > .content {
+  background: var(--joy-palette-primary-softBg, #e3effb);
+}
+.doc :is(.exampleblock, .openblock).neutral > .content {
+  background: var(--joy-palette-neutral-softBg, #f0f4f8);
+}
+.doc :is(.exampleblock, .openblock).success > .content {
+  background: var(--joy-palette-success-softBg, #e3fbe3);
+}
+.doc :is(.exampleblock, .openblock).warning > .content {
+  background: var(--joy-palette-warning-softBg, #fdf0e1);
+}
+.doc :is(.exampleblock, .openblock).danger > .content {
+  background: var(--joy-palette-danger-softBg, #fce4e4);
+}
+/* An outlined button keeps the page fill, so that its border shows on the tint */
+.doc
+  :is(.exampleblock, .openblock):is(
+    .primary,
+    .neutral,
+    .success,
+    .warning,
+    .danger
+  )
+  .MuiButton-variantOutlined:not(:hover, :active) {
+  background: var(--joy-palette-background-body, #fff);
+}
+.doc .badge:is(.neutral, .success, .warning, .danger) {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border-radius: var(--joy-radius-sm, 6px);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  color: #fff;
+}
+.doc .badge.neutral {
+  background: var(--joy-palette-neutral-solidBg, #636b74);
+}
+.doc .badge.success {
+  background: var(--joy-palette-success-solidBg, #1f7a1f);
+}
+.doc .badge.warning {
+  background: var(--joy-palette-warning-solidBg, #9a5b13);
+}
+.doc .badge.danger {
+  background: var(--joy-palette-danger-solidBg, #c41c1c);
+}
+/* Cards: a grid of blocks, and the blocks in one row have the same height */
+.doc .openblock.cards > .content {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1rem;
+}
+.doc .openblock.cards > .content > * {
+  margin: 0;
+}
+.doc .openblock.cards > .content > * > .content {
+  box-sizing: border-box;
+  height: 100%;
+}
+/*
+ * Actions: macro buttons in one row that wraps. The buttons of a report are
+ * inline, so they are in a paragraph.
+ */
+.doc .openblock.actions > .content,
+.doc .openblock.actions > .content > .paragraph > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.doc .openblock.actions > .content > * {
+  margin: 0;
+}
+.doc .openblock.actions .MuiButton-root {
+  margin-top: 0;
+}
 .doc .dlist .dlist,
 .doc .dlist .olist,
 .doc .dlist .ulist,
