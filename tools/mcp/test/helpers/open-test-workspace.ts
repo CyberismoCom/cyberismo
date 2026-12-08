@@ -4,6 +4,7 @@
 import type { ActorRef } from '@cyberismo/model';
 import {
   localFolder,
+  PERMIT_ALL,
   type CommitIdentity,
   type ProjectDirectory,
   type Workspace,
@@ -33,7 +34,7 @@ export async function openTestWorkspace(
   }
   const [project] = await directory.list();
   const ws = actor
-    ? await directory.open(project.prefix, actor, identity)
+    ? await directory.open(project.prefix, actor, PERMIT_ALL, identity)
     : await directory.openAsSystem(project.prefix);
   directories.set(ws, directory);
   return ws;

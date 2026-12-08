@@ -13,6 +13,7 @@ import {
   type CardContentOptions,
 } from '../domain/cards/index.js';
 import type { ContextOption } from './queries.js';
+import type { Permits } from './authorization.js';
 
 /** How a card's content is rendered for a view; see Render.card. */
 export type CardRenderOptions = Omit<CardContentOptions, 'context' | 'mode'> &
@@ -26,7 +27,10 @@ export type CardRenderOptions = Omit<CardContentOptions, 'context' | 'mode'> &
  */
 export class Render {
   /** @internal */
-  constructor(private readonly checkout: Checkout) {}
+  constructor(
+    private readonly checkout: Checkout,
+    private readonly permits: Permits,
+  ) {}
 
   /**
    * A card's content as AsciiDoc for a view: its macros evaluated, its

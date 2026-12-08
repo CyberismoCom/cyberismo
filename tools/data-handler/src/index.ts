@@ -29,6 +29,7 @@ export {
 };
 
 export {
+  ActionDeniedError,
   ActionFailedError,
   AttachmentNotFoundError,
   CardNotFoundError,
@@ -55,6 +56,12 @@ export {
 } from './domain/resources/changes/replay/replay.js';
 export { errorFunction } from './shared/utils/error-utils.js';
 export type { WorkspaceOptions } from './api/workspace.js';
+export {
+  PERMIT_ALL,
+  PERMIT_READ,
+  demand,
+  type Permits,
+} from './api/authorization.js';
 export type { SettingsUpdate } from './api/settings.js';
 export type { LinkEnd } from './domain/cards/index.js';
 export { linkEnds } from './domain/cards/index.js';

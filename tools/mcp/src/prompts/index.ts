@@ -11,6 +11,7 @@ import {
   type ListPromptsResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import {
+  PERMIT_ALL,
   ProjectNotFoundError,
   type ProjectDirectory,
   type Workspace,
@@ -37,7 +38,8 @@ async function listedWorkspace(
   server: McpServer,
 ): Promise<Workspace | undefined> {
   try {
-    return await directory.open(prefix, ...actorOf(auth, server));
+    const [actor, identity] = actorOf(auth, server);
+    return await directory.open(prefix, actor, PERMIT_ALL, identity);
   } catch (error) {
     if (error instanceof ProjectNotFoundError) {
       return undefined;

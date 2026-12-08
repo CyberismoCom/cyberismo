@@ -28,6 +28,7 @@ import { Checkout } from '../src/state/checkout/checkout.js';
 import type { HubSetting } from '@cyberismo/model';
 import type * as Undici from 'undici';
 import { SYSTEM_ACTOR } from '../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../src/api/authorization.js';
 
 // Hub requests go out through egressFetch, which uses undici's fetch rather
 // than the global one, so the stub belongs here.
@@ -60,7 +61,7 @@ describe('fetch command', () => {
     beforeEach(async () => {
       checkout = new Checkout(decisionRecordsPath);
       await checkout.populateCaches();
-      fetchCmd = Workspace.over(checkout, SYSTEM_ACTOR).modules;
+      fetchCmd = Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).modules;
       fetchStub.mockReset();
     });
 

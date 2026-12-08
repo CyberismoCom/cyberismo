@@ -9,6 +9,7 @@ import { Checkout } from '../../src/state/checkout/checkout.js';
 import { Workspace } from '../../src/api/workspace.js';
 import { buildProject, type BuiltProject } from '../helpers/project-builder.js';
 import { checkoutOf } from '../../src/state/checkout/internal.js';
+import { PERMIT_ALL } from '../../src/api/authorization.js';
 
 const ann = {
   actor: { kind: 'user', id: 'ann', name: 'Ann' },
@@ -32,8 +33,8 @@ afterEach(async () => {
 });
 
 it('shares the checkout and lock between handles; only the actor differs', () => {
-  const a = Workspace.over(checkout, ann.actor, ann.identity);
-  const b = Workspace.over(checkout, bob.actor, bob.identity);
+  const a = Workspace.over(checkout, ann.actor, PERMIT_ALL, ann.identity);
+  const b = Workspace.over(checkout, bob.actor, PERMIT_ALL, bob.identity);
 
   expect(checkoutOf(a)).toBe(checkoutOf(b));
   expect(checkoutOf(a).lock).toBe(checkoutOf(b).lock);
@@ -53,7 +54,7 @@ it('commits an API write as the actor of its handle', async () => {
   const other = await Checkout.open(built.path, { autocommit: true });
   try {
     const [parent, child] = built.keys;
-    await Workspace.over(other, bob.actor, bob.identity).cards.move(
+    await Workspace.over(other, bob.actor, PERMIT_ALL, bob.identity).cards.move(
       child,
       parent,
     );
@@ -72,14 +73,18 @@ it('commits an API write as the actor of its handle', async () => {
 
 it('commits each write as the actor of the handle it went through', async () => {
   const [key] = project.keys;
-  await Workspace.over(checkout, ann.actor, ann.identity).cards.addLabel(
-    key,
-    'first',
-  );
-  await Workspace.over(checkout, bob.actor, bob.identity).cards.addLabel(
-    key,
-    'second',
-  );
+  await Workspace.over(
+    checkout,
+    ann.actor,
+    PERMIT_ALL,
+    ann.identity,
+  ).cards.addLabel(key, 'first');
+  await Workspace.over(
+    checkout,
+    bob.actor,
+    PERMIT_ALL,
+    bob.identity,
+  ).cards.addLabel(key, 'second');
 
   const { stdout } = await promisify(execFile)(
     'git',

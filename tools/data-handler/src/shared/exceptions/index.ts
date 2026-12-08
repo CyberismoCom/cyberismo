@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ErrorObject } from 'ajv';
-import type { ErrorCode } from '@cyberismo/model';
+import type { ActionRequest, ErrorCode } from '@cyberismo/model';
 
 /**
  * An error the edges (HTTP, CLI) map by its 'code'. 'details' is wire-safe
@@ -215,6 +215,19 @@ export class ActionFailedError extends DomainError {
       ...(cause instanceof DomainError &&
         cause.details && { cause: cause.details }),
     };
+  }
+}
+
+/**
+ * Thrown when the host's policy does not let a handle's actor take the action
+ * an operation needs.
+ */
+export class ActionDeniedError extends DomainError {
+  readonly code = 'permission-denied';
+  constructor(public readonly request: ActionRequest) {
+    super(`Not permitted: ${request.action}`);
+    this.name = 'ActionDeniedError';
+    this.details = { ...request };
   }
 }
 

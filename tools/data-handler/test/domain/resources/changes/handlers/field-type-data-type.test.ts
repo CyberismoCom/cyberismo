@@ -16,6 +16,7 @@ import {
   SYSTEM_FRAME,
 } from '../../../../../src/infra/tx/tx-record.js';
 import { updateCardMetadata } from '../../../../../src/domain/cards/update.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-field-type-data-type');
@@ -45,7 +46,7 @@ describe('FieldTypeDataTypeHandler', () => {
   });
 
   it('converts values on every affected card and updates the field definition', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit' as const,
       target: resourceName(fieldName()),
       updateKey: { key: 'dataType' as const },
@@ -96,7 +97,7 @@ describe('FieldTypeDataTypeHandler', () => {
 
   it('rejects a conversion that is not allowed', async () => {
     await expect(
-      Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+      Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
         kind: 'edit' as const,
         target: resourceName(fieldName()),
         updateKey: { key: 'dataType' as const },

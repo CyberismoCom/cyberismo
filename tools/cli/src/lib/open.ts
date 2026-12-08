@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import {
   openProjectAt,
+  PERMIT_ALL,
   Validate,
   type Workspace,
   type WorkspaceOptions,
@@ -75,7 +76,14 @@ export async function openProject(
   if (open?.path !== projectPath) {
     open = undefined;
     const { actor, identity } = await gitAuthor(projectPath);
-    open = await openProjectAt(projectPath, actor, identity, checkoutOptions);
+    // The CLI is the local user's own: they may do anything in the project.
+    open = await openProjectAt(
+      projectPath,
+      actor,
+      PERMIT_ALL,
+      identity,
+      checkoutOptions,
+    );
   }
   return open;
 }

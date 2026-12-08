@@ -10,6 +10,7 @@ import { resourceName } from '../../../../../src/shared/utils/resource-utils.js'
 import { copyDir } from '../../../../../src/shared/utils/file-utils.js';
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const FIXTURE_PATH = join(
   import.meta.dirname,
@@ -40,7 +41,7 @@ describe('WorkflowRenameHandler', () => {
   it('apply rewrites the workflow reference in dependent card types', async () => {
     const oldName = 'decision/workflows/decision';
     const newName = 'decision/workflows/decision-v2';
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename',
       target: resourceName(oldName),
       newIdentifier: 'decision-v2',
@@ -65,7 +66,7 @@ describe('WorkflowRenameHandler', () => {
 
   it('throws when the workflow does not exist', async () => {
     await expect(
-      Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+      Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
         kind: 'rename',
         target: resourceName('decision/workflows/does-not-exist'),
         newIdentifier: 'whatever',

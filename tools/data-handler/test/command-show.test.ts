@@ -16,6 +16,7 @@ import { SYSTEM_ACTOR } from '../src/infra/tx/tx-record.js';
 import { checkoutOf } from '../src/state/checkout/internal.js';
 import { CardNotFoundError } from '../src/shared/exceptions/index.js';
 import { openTestWorkspace } from './helpers/open-test-workspace.js';
+import { PERMIT_ALL } from '../src/api/authorization.js';
 
 // validation tests do not modify the content - so they can use the original files
 const baseDir = getTestBaseDir(import.meta.dirname, import.meta.url);
@@ -41,6 +42,7 @@ describe('shows command', () => {
         checkout,
         SYSTEM_ACTOR,
         undefined,
+        PERMIT_ALL,
       ).attachment('decision_1', 'the-needle.heic');
       expect(result).not.toBe(null);
       expect(result.fileBuffer).not.toBe(null);
@@ -50,7 +52,7 @@ describe('shows command', () => {
       const checkout = getTestProject(decisionRecordsPath);
       await checkout.populateCaches();
       await expect(
-        new Cards(checkout, SYSTEM_ACTOR, undefined).attachment(
+        new Cards(checkout, SYSTEM_ACTOR, undefined, PERMIT_ALL).attachment(
           'invalid_key',
           'does-not-exist.png',
         ),
@@ -60,7 +62,7 @@ describe('shows command', () => {
       const checkout = getTestProject(decisionRecordsPath);
       await checkout.populateCaches();
       await expect(
-        new Cards(checkout, SYSTEM_ACTOR, undefined).attachment(
+        new Cards(checkout, SYSTEM_ACTOR, undefined, PERMIT_ALL).attachment(
           'decision_1',
           'does-not-exist.png',
         ),

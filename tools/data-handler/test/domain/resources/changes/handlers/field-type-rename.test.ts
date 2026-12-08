@@ -15,6 +15,7 @@ import {
   SYSTEM_ACTOR,
   SYSTEM_FRAME,
 } from '../../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-field-type-rename');
@@ -41,7 +42,7 @@ describe('FieldTypeRenameHandler', () => {
     await checkout.resources
       .byType(oldName, 'fieldTypes')
       .createFieldType('shortText');
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename' as const,
       target: resourceName(oldName),
       newIdentifier: 'spareRenamed',
@@ -87,11 +88,13 @@ describe('FieldTypeRenameHandler', () => {
     await moduleProject.resources
       .byType(oldName, 'fieldTypes')
       .createFieldType('shortText');
-    await Workspace.over(moduleProject, SYSTEM_ACTOR).changes.apply({
-      kind: 'rename' as const,
-      target: resourceName(oldName),
-      newIdentifier: 'spareRenamed',
-    });
+    await Workspace.over(moduleProject, SYSTEM_ACTOR, PERMIT_ALL).changes.apply(
+      {
+        kind: 'rename' as const,
+        target: resourceName(oldName),
+        newIdentifier: 'spareRenamed',
+      },
+    );
 
     expect(moduleProject.resources.exists(newName)).toBe(true);
     const moduleCardType = JSON.parse(
@@ -106,7 +109,7 @@ describe('FieldTypeRenameHandler', () => {
     // the resource.
     const oldName = `${checkout.projectPrefix}/fieldTypes/finished`;
     await expect(
-      Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+      Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
         kind: 'rename' as const,
         target: resourceName(oldName),
         newIdentifier: 'completed',

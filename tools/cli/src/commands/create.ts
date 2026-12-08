@@ -7,6 +7,7 @@ import { Argument, type Command } from 'commander';
 
 import {
   createProject,
+  PERMIT_ALL,
   validBumps,
   type Workspace,
   errorFunction,
@@ -87,6 +88,7 @@ async function createProjectAt(
       skipDefaultHub,
     },
     actor,
+    PERMIT_ALL,
     identity,
     {
       logLevel: options.logLevel,

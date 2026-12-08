@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import {
+  PERMIT_ALL,
   ProjectNotFoundError,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
@@ -168,7 +169,11 @@ describe('writableProjects', () => {
     ],
   } as unknown as ProjectDirectory;
   const open = (wrapped: ProjectDirectory, prefix: string) =>
-    wrapped.open(prefix, { kind: 'user', id: 'test', name: 'Test' });
+    wrapped.open(
+      prefix,
+      { kind: 'user', id: 'test', name: 'Test' },
+      PERMIT_ALL,
+    );
   const prefixes = async (wrapped: ProjectDirectory) =>
     (await wrapped.list()).map((p) => p.prefix);
 

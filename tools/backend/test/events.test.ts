@@ -13,6 +13,7 @@ import {
 } from 'vitest';
 import type { MockInstance } from 'vitest';
 import {
+  PERMIT_ALL,
   ProjectNotFoundError,
   type ProjectDirectory,
   type Workspace,
@@ -535,11 +536,12 @@ describe('presence bookkeeping', () => {
       const projects = new EventsByProject(directory);
       const first = await projects.for('decision');
 
-      await directory.rename('decision', 'renamed', {
-        kind: 'user',
-        id: 'test',
-        name: 'Test',
-      });
+      await directory.rename(
+        'decision',
+        'renamed',
+        { kind: 'user', id: 'test', name: 'Test' },
+        PERMIT_ALL,
+      );
 
       expect(await projects.for('renamed')).toBe(first);
       await expect(projects.for('decision')).rejects.toThrow(

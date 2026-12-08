@@ -12,6 +12,7 @@ import { expect, it } from 'vitest';
 import type { ChangeEvent } from '@cyberismo/model';
 import { localFolder } from '../../../src/api/directory/local-folder.js';
 import { folders } from './folder.js';
+import { PERMIT_ALL } from '../../../src/api/authorization.js';
 
 const folder = folders();
 
@@ -39,8 +40,8 @@ it('writes to two workspaces in turn: each commits and emits only its own change
       return directory;
     }),
   );
-  const alpha = await one.open('alpha', ann.actor, ann.identity);
-  const beta = await two.open('beta', bob.actor, bob.identity);
+  const alpha = await one.open('alpha', ann.actor, PERMIT_ALL, ann.identity);
+  const beta = await two.open('beta', bob.actor, PERMIT_ALL, bob.identity);
   const events: Record<string, ChangeEvent[]> = { alpha: [], beta: [] };
   alpha.changes.subscribe((event) => events.alpha.push(event));
   beta.changes.subscribe((event) => events.beta.push(event));
