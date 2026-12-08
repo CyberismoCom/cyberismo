@@ -4,12 +4,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import type { ProjectAction } from '@cyberismo/model';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import useSWR, { SWRConfig, mutate } from 'swr';
 import { initConfig } from '@/lib/utils';
 import { ProjectEventsProvider } from '@/lib/contexts/ProjectEventsProvider';
 import { useCardUpdates } from '@/lib/api/card-updates';
+import { CardWriteActionContext } from '@/lib/auth';
 import { usePresence } from '@/lib/api/presence';
 import { useConnectionStatus } from '@/lib/api/connectionStatus';
 import { useSavedDraft } from '@/lib/hooks/savedDraft';
@@ -73,7 +75,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function setup() {
+function setup(writeAction: ProjectAction = 'cards.write') {
   const store = configureStore({ reducer: rootReducer });
   let saved = 'Saved';
   const fetcher = vi.fn<(key: string) => Promise<unknown>>(async (key) =>
@@ -85,7 +87,9 @@ function setup() {
     <Provider store={store}>
       <SWRConfig value={{ fetcher, dedupingInterval: 0 }}>
         <ProjectEventsProvider projectPrefix="TST">
-          {children}
+          <CardWriteActionContext.Provider value={writeAction}>
+            {children}
+          </CardWriteActionContext.Provider>
         </ProjectEventsProvider>
       </SWRConfig>
     </Provider>
@@ -501,6 +505,34 @@ describe('project events and presence', () => {
     await waitFor(() => expect(hook.result.current.data).toBe('Remote edit'));
     expect(notifications()).toEqual([]);
   });
+
+  it.each([
+    { granted: ['project.read', 'cards.write'], told: false },
+    {
+      granted: ['project.read', 'cards.write', 'configuration.write'],
+      told: true,
+    },
+  ])(
+    'tells who wrote a template card only with configuration.write: $granted',
+    async ({ granted, told }) => {
+      actions = granted;
+      const { hook, source, notifications, setSaved } = setup(
+        'configuration.write',
+      );
+      await waitFor(() => expect(loaded(hook)).toBe('Saved/Saved'));
+      setSaved('Remote edit');
+
+      act(() =>
+        source.emit('card.updated', {
+          cardKey: 'TST_1',
+          userId: 'bob',
+          userName: 'Bob',
+        }),
+      );
+      await waitFor(() => expect(hook.result.current.data).toBe('Remote edit'));
+      expect(notifications()).toHaveLength(told ? 1 : 0);
+    },
+  );
 
   it('refreshes for a reader even when the server omits identity', async () => {
     actions = ['project.read'];

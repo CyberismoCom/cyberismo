@@ -373,6 +373,109 @@ describe('project event stream over HTTP', () => {
     },
   );
 
+  test('who may change only the configuration collaborates on every card', async () => {
+    // Its own project, so that its events stay out of the shared app's.
+    const ownPath = await createTempTestData('decision-records');
+    const own = await openTestWorkspace(ownPath);
+    // Carol may only read; Alice and Bob may change the configuration too.
+    const configurationOnly: AccessPolicy = {
+      project: (user) => (request) =>
+        request.action === 'project.read' ||
+        (request.action === 'configuration.write' &&
+          user.id !== 'mock-user-carol'),
+      directory: () => () => false,
+    };
+    const ownApp = createApp(
+      new MockAuthProvider({ roster: true }),
+      directoryOf(own),
+      undefined,
+      undefined,
+      undefined,
+      configurationOnly,
+    );
+    // Each declaration newer than the last: two in the same millisecond
+    // would otherwise be dropped as stale.
+    let sequence = 0;
+    const declare = (user: string, connectionId: string, cardKey: string) =>
+      ownApp.request(`${base}/events/presence`, {
+        method: 'PUT',
+        headers: {
+          'content-type': 'application/json',
+          cookie: `mock-user=${user}`,
+        },
+        body: JSON.stringify({
+          connectionId,
+          cardKey,
+          sequence: ++sequence,
+          mode: 'editing',
+        }),
+      });
+    try {
+      const { reader: aliceStream, ready: aliceReady } = await connect(
+        'alice',
+        ownApp,
+      );
+      const { ready: bobReady } = await connect('bob', ownApp);
+      const { reader: carolStream, ready: carolReady } = await connect(
+        'carol',
+        ownApp,
+      );
+
+      // A template card and a project card alike: presence, editing
+      // included.
+      for (const cardKey of ['decision_1', 'decision_5']) {
+        await declare('carol', carolReady.connectionId, cardKey);
+        await declare('bob', bobReady.connectionId, cardKey);
+        await declare('alice', aliceReady.connectionId, cardKey);
+        // Skips what the others' leaving the previous card sent.
+        let presence = await nextEvent(aliceStream, 'presence.updated');
+        while (presence.cardKey !== cardKey) {
+          presence = await nextEvent(aliceStream, 'presence.updated');
+        }
+        expect(presence).toEqual({
+          cardKey,
+          users: [
+            { userId: 'mock-user-alice', userName: 'Alice', mode: 'editing' },
+            { userId: 'mock-user-bob', userName: 'Bob', mode: 'editing' },
+            {
+              userId: 'mock-user-carol',
+              userName: 'Carol',
+              mode: 'viewing',
+            },
+          ],
+        });
+      }
+
+      // And who wrote a card.
+      await own.cards.edit('decision_5', 'Written');
+      expect(await nextEvent(aliceStream, 'card.updated')).toEqual({
+        cardKey: 'decision_5',
+        userId: 'cyberismo',
+        userName: 'Cyberismo Bot',
+      });
+
+      // The reader gets neither: only the write, without who made it.
+      const decoder = new TextDecoder();
+      let text = '';
+      const events: string[] = [];
+      while (events.length < 1) {
+        const { value, done } = await carolStream.read();
+        if (done) throw new Error('Stream closed');
+        text += decoder.decode(value, { stream: true });
+        const blocks = text.split('\n\n');
+        text = blocks.pop()!;
+        events.push(
+          ...blocks.filter((block) => !block.startsWith('event: hb')),
+        );
+      }
+      expect(events).toEqual([
+        'event: card.updated\ndata: {"cardKey":"decision_5"}',
+      ]);
+    } finally {
+      await cleanupTempTestData(ownPath);
+    }
+  });
+
   test('static generation skips the event stream', async () => {
     const response = await app.request(
       `${base}/events`,

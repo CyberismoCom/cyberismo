@@ -272,8 +272,15 @@ export class ProjectEvents {
 
 /**
  * Whether the connection's user may change cards, which is what seeing who
- * else is on a card, and saying that they edit it, is for.
+ * else is on a card, and saying that they edit it, is for. Either write
+ * action counts: `cards.write` changes project cards and
+ * `configuration.write` template cards, and the stream does not tell them
+ * apart, so a user who may change only the configuration sees presence in
+ * the template editor.
  */
 function collaborates(connection: Connection): boolean {
-  return allows(connection.permits, { action: 'cards.write' });
+  return (
+    allows(connection.permits, { action: 'cards.write' }) ||
+    allows(connection.permits, { action: 'configuration.write' })
+  );
 }

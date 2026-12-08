@@ -70,9 +70,9 @@ Authorization).
   policy lets the user read; the event stream and presence `demand`
   `project.read` of the user's permits in the project (the context's
   `permits`), and show identities and presence to those who may take
-  `cards.write`. An open stream keeps those permits and asks them again
-  at each message, so a freeze takes identities, presence and editing
-  away at once, and losing `project.read` ends the stream; `/mcp` takes a user whose `policy.directory(...)` covers
+  `cards.write` or `configuration.write`, since either changes cards
+  (project cards and template cards). An open stream keeps those permits and asks them again at each message, so a
+  freeze takes identities, presence and editing away at once, and losing `project.read` ends the stream; `/mcp` takes a user whose `policy.directory(...)` covers
   `cards.write` (editors and admins by `defaultPolicy`, only admins while
   the instance is frozen), hides frozen projects (`writableProjects` in
   `overlay.ts`) and offers every tool, and data-handler refuses each call

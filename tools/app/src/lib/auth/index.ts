@@ -8,3 +8,4 @@ export {
   useCanWriteCard,
 } from './useCan';
 export { Gate } from './Gate';
+export { CardWriteActionContext, useCardWriteAction } from './cardWriteAction';
