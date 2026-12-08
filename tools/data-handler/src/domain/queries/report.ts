@@ -157,10 +157,8 @@ export async function generateReportContent(
           { cause: error },
         );
       }
-      const { buttonLabel, actions } = validateMacroContent<ActionMacroOptions>(
-        actionMetadata,
-        input,
-      );
+      const { buttonLabel, actions, variant } =
+        validateMacroContent<ActionMacroOptions>(actionMetadata, input);
       return placeMacro(
         action,
         actionMetadata,
@@ -168,6 +166,7 @@ export async function generateReportContent(
           buttonLabel,
           cardKey: action.cardKey,
           programs: actions,
+          ...(variant && { variant }),
         } satisfies ActionButtonOptions,
         'inline',
       );

@@ -13,15 +13,25 @@ import {
 } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
 import { useTemplates } from '@/lib/api/templates';
-import type {
-  TemplateConfiguration,
-  CreateCardsOptions,
+import {
+  BUTTON_VARIANTS,
+  DEFAULT_BUTTON_VARIANT,
+  type ButtonVariant,
+  type TemplateConfiguration,
+  type CreateCardsOptions,
 } from '@cyberismo/model';
 import { BaseMacroModal } from '../shared/MacroModal';
 import {
   DEFAULT_CREATE_CARDS_FORM_VALUES,
   type MacroModalProps,
 } from '../shared/types';
+
+const VARIANT_LABELS: Record<ButtonVariant, string> = {
+  solid: 'asciiDocEditor.macros.createCards.variantSolid',
+  outlined: 'asciiDocEditor.macros.createCards.variantOutlined',
+  soft: 'asciiDocEditor.macros.createCards.variantSoft',
+  plain: 'asciiDocEditor.macros.createCards.variantPlain',
+};
 
 export function CreateCardsMacroModal({
   open,
@@ -83,6 +93,7 @@ export function CreateCardsMacroModal({
     onInsert({
       template: data.template,
       buttonLabel: data.buttonLabel.trim(),
+      ...(data.variant !== DEFAULT_BUTTON_VARIANT && { variant: data.variant }),
     });
     onClose();
   });
@@ -141,6 +152,31 @@ export function CreateCardsMacroModal({
             />
           )}
         />
+      </FormControl>
+
+      <FormControl>
+        <FormLabel>
+          {t('asciiDocEditor.macros.createCards.variantLabel')}
+        </FormLabel>
+        <Controller
+          name="variant"
+          control={control}
+          render={({ field }) => (
+            <Select
+              value={field.value}
+              onChange={(_, value) => value && field.onChange(value)}
+            >
+              {BUTTON_VARIANTS.map((variant) => (
+                <Option key={variant} value={variant}>
+                  {t(VARIANT_LABELS[variant])}
+                </Option>
+              ))}
+            </Select>
+          )}
+        />
+        <FormHelperText>
+          {t('asciiDocEditor.macros.createCards.variantHelp')}
+        </FormHelperText>
       </FormControl>
     </BaseMacroModal>
   );

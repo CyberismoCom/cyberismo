@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { ButtonVariant } from '../button.js';
+
 export interface CreateCardsOptions {
   /**
    * Label of the button
@@ -14,6 +16,10 @@ export interface CreateCardsOptions {
    * Allows forcing card creation under a certain card
    */
   cardKey?: string;
+  /**
+   * Look of the button; solid if not given
+   */
+  variant?: ButtonVariant;
 
   /**
    * Allows creating a link at the same time

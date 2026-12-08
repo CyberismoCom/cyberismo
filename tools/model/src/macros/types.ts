@@ -33,6 +33,12 @@ export type AnyMacroOption =
   | XrefMacroOptions;
 
 export {
+  BUTTON_VARIANTS,
+  DEFAULT_BUTTON_VARIANT,
+  type ButtonVariant,
+} from './button.js';
+
+export {
   MAX_ACTION_PROGRAM_LENGTH,
   MAX_ACTION_PROGRAMS,
 } from './action/types.js';

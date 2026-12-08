@@ -17,6 +17,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import Handlebars from 'handlebars';
 import { schemas } from '@cyberismo/assets';
 import {
+  BUTTON_VARIANTS,
   MAX_ACTION_PROGRAM_LENGTH,
   MAX_ACTION_PROGRAMS,
 } from '@cyberismo/model';
@@ -168,6 +169,32 @@ describe('macros', () => {
           context: 'localApp',
         });
         expect(result).not.toContain('cyberismo-part');
+      });
+      it('createCards inject keeps the variant', async () => {
+        const parts = new RenderParts();
+        const rendered = parts.finish(
+          await evaluateMacros(
+            '{{#createCards}}"buttonLabel": "b", "template": "t", "variant": "outlined"{{/createCards}}',
+            {
+              mode: 'inject',
+              checkout,
+              cardKey: '',
+              context: 'localApp',
+              parts,
+            },
+          ),
+        );
+        expect(Object.values(rendered.parts)).toMatchObject([
+          { macro: 'createCards', options: { variant: 'outlined' } },
+        ]);
+      });
+      it('createCards with an unknown variant is a validation error', async () => {
+        await expect(
+          evaluateMacros(
+            '{{#createCards}}"buttonLabel": "b", "template": "t", "variant": "large"{{/createCards}}',
+            { mode: 'validate', checkout, cardKey: '', context: 'localApp' },
+          ),
+        ).rejects.toThrow(/variant/);
       });
       it('createCards exportSite (success)', async () => {
         const result = await evaluateMacros(validAdoc, {
@@ -327,6 +354,16 @@ ${q}
           },
         });
       });
+
+      it.each(['createCardsMacroSchema', 'actionMacroSchema'])(
+        'the %s lists the button variants',
+        (id) => {
+          const schema = schemas.find((schema) => schema.$id === id);
+          expect(schema?.properties).toMatchObject({
+            variant: { type: 'string', enum: [...BUTTON_VARIANTS] },
+          });
+        },
+      );
 
       it('action in card content is a validation error', async () => {
         await expect(run('validate')).rejects.toThrow(

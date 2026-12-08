@@ -3,6 +3,7 @@
 
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -10,6 +11,7 @@ import {
 } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom';
+import type { ButtonVariant } from '@cyberismo/model';
 
 const dispatch = vi.fn();
 const runAction = vi.fn();
@@ -75,7 +77,7 @@ import { ApiCallError } from '@/lib/swr';
 
 const PROGRAMS = ['transition(p_1, "Approve").', 'a.'];
 
-const renderButton = (preview = false) =>
+const renderButton = (preview = false, variant?: ButtonVariant) =>
   render(
     <Action
       buttonLabel="Approve"
@@ -83,6 +85,7 @@ const renderButton = (preview = false) =>
       programs={PROGRAMS}
       macroKey="p_1"
       preview={preview}
+      variant={variant}
     />,
   );
 const button = () => screen.getByRole('button', { name: 'Approve' });
@@ -262,6 +265,21 @@ describe('Action', () => {
     fireEvent.click(button());
     expect(runAction).not.toHaveBeenCalled();
     expect(notifications()).toEqual([]);
+  });
+
+  it('is a solid button without a variant', () => {
+    renderButton();
+    expect(button()).toHaveClass('MuiButton-variantSolid');
+  });
+
+  it('has the variant it is given, also when disabled', () => {
+    renderButton(false, 'outlined');
+    expect(button()).toHaveClass('MuiButton-variantOutlined');
+    cleanup();
+    canEdit = false;
+    renderButton(false, 'outlined');
+    expect(button()).toHaveClass('MuiButton-variantOutlined');
+    expect(button()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('has no reason and is not disabled for editors', () => {

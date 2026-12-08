@@ -100,7 +100,13 @@
         "templateLabel": "Template",
         "templatePlaceholder": "Select a template",
         "buttonLabel": "Button text",
-        "buttonPlaceholder": "Enter button text"
+        "buttonPlaceholder": "Enter button text",
+        "variantLabel": "Button style",
+        "variantSolid": "Solid",
+        "variantOutlined": "Outlined",
+        "variantSoft": "Soft",
+        "variantPlain": "Plain",
+        "variantHelp": "Use a solid button for the main action of the page, and outlined buttons for the other actions."
       },
       "createLinks": {
         "title": "Create links",
