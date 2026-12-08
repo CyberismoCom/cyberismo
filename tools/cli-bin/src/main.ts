@@ -66,7 +66,7 @@ program.name('cyberismo-dev');
 (program as unknown as EventEmitter).prependListener('option:version', () =>
   console.log(`cyberismo-dev build: ${BUILD_ID}`),
 );
-registerSelf(program, BUILD_ID);
+registerSelf(program, BUILD_ID, join(assetsRoot, 'samples'));
 
 program.parseAsync(process.argv).catch((error: Error) => {
   console.error(error.message);

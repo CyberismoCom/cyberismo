@@ -1,0 +1,41 @@
+name: Binary comment
+
+# After a Binary run of a pull request, writes or updates the pull request's
+# one comment: how to try its cyberismo-dev build, and its size against the
+# base branch. A separate workflow because the run of a fork's pull request
+# cannot write to the pull request. This one runs the base branch's code
+# only; the run's artifacts are read as data (scripts/pr-report/comment.mjs).
+
+on:
+  workflow_run:
+    workflows: [Binary]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: binary-comment-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/pr-report
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ vars.NODE_VERSION }}
+      - run: node scripts/pr-report/comment.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}

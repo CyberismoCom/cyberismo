@@ -12,7 +12,10 @@
 # request's newest commit, or of its newest finished run on main. Builds are
 # kept in ~/.cyberismo-dev/versions, one directory per pull request and one
 # for main, and ~/.local/bin/cyberismo-dev links to the active one.
-# `cyberismo-dev self install 1234` runs this script.
+# `cyberismo-dev self install 1234` runs this script, and so does
+# `cyberismo-dev self try 1234`, which sets CYBERISMO_DEV_NO_SWITCH=1 to
+# download the build without making it active, and CYBERISMO_DEV_BUILD_FILE to
+# a file the build's name is written to.
 
 set -eu
 
@@ -133,12 +136,22 @@ else
   mv "$tmp" "$dest"
 fi
 
-# 6. Make it the active build, and drop older builds of the same pull request (or of main).
-mkdir -p "$BIN_DIR"
-ln -sfn "$dest/cyberismo-dev" "$BIN_DIR/cyberismo-dev"
+# 6. Make it the active build, unless asked not to, and drop older builds of
+#    the same pull request (or of main), except the active one.
+active=
+if [ "${CYBERISMO_DEV_NO_SWITCH:-}" = 1 ]; then
+  if link=$(readlink "$BIN_DIR/cyberismo-dev" 2>/dev/null); then
+    active=$(dirname "$link")
+  fi
+else
+  mkdir -p "$BIN_DIR"
+  ln -sfn "$dest/cyberismo-dev" "$BIN_DIR/cyberismo-dev"
+fi
 for old in "$VERSIONS_DIR/$name-"*; do
-  [ "$old" = "$dest" ] || rm -rf "$old"
+  [ "$old" = "$dest" ] || [ "$old" = "$active" ] || rm -rf "$old"
 done
+[ -z "${CYBERISMO_DEV_BUILD_FILE:-}" ] || printf '%s\n' "$build" >"$CYBERISMO_DEV_BUILD_FILE"
+[ "${CYBERISMO_DEV_NO_SWITCH:-}" = 1 ] && exit 0
 echo "cyberismo-dev is now $build"
 
 case ":$PATH:" in

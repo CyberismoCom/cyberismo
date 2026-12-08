@@ -3,7 +3,9 @@ name: Binary
 # Builds the `cyberismo-dev` development binary (tools/cli-bin) of every pull
 # request and of main, and uploads it as a workflow artifact per platform.
 # Nothing is released; the artifacts are what tools/cli-bin/install.sh
-# downloads.
+# downloads. Each run also uploads a size report per platform, and a pull
+# request's run its number; binary-comment.yml turns them into the pull
+# request's comment, and the reports of main are what it compares with.
 
 on:
   push:
@@ -23,6 +25,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The run of a fork's pull request does not name the pull request, so the
+  # comment workflow reads its number from here.
+  pr:
+    name: Pull request
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: printf '{"number": %d}\n' "$NUMBER" > pr.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pr
+          path: pr.json
+          retention-days: 1
+
   build:
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
@@ -91,6 +109,19 @@ jobs:
           fi
           export CYBERISMO_BUILD_ID="${label}-${HEAD_SHA:0:9}"
           pnpm --filter @cyberismo/cli-bin run build:bin
+      - name: Measure size
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          node scripts/pr-report/sizes.mjs ${{ matrix.target }} \
+            tools/cli-bin/dist-bin/cyberismo-dev > "$RUNNER_TEMP/report/sizes.json"
+      # Kept longer than the binary: later pull requests compare with main's.
+      - name: Upload size report
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-${{ matrix.target }}
+          path: ${{ runner.temp }}/report/sizes.json
+          retention-days: 90
       # From a copy outside the checkout, so a path baked in at build time
       # that only exists here still fails.
       - name: Smoke test
@@ -106,6 +137,17 @@ jobs:
           ../cyberismo-dev validate
           ../cyberismo-dev export site "$RUNNER_TEMP/site"
           test -f "$RUNNER_TEMP/site/index.html"
+          # What `self try` opens: the app on the embedded module-test project.
+          ../cyberismo-dev self sample > "$RUNNER_TEMP/sample.log" 2>&1 &
+          for _ in $(seq 60); do
+            curl -sf http://localhost:3000/api/projects > "$RUNNER_TEMP/projects.json" && break
+            sleep 1
+          done
+          pkill -f cyberismo-dev || true
+          grep -q '"prefix":"test"' "$RUNNER_TEMP/projects.json" || {
+            cat "$RUNNER_TEMP/sample.log"
+            exit 1
+          }
           mv "$RUNNER_TEMP/tools-hidden" "$GITHUB_WORKSPACE/tools"
       - name: Upload binary
         uses: actions/upload-artifact@v7
