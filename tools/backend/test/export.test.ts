@@ -279,6 +279,23 @@ describe('export module', () => {
       expect(await readFile(join(exported, 'notes.docx'))).toEqual(docx);
     });
 
+    test('publishes a project list that lets the reader only read', async () => {
+      const { directory: registry } = await localFolder(folder);
+
+      const { errors } = await exportSite(registry, tempDir);
+
+      expect(errors).toEqual([]);
+      const list = JSON.parse(
+        await readFile(join(tempDir, 'api', 'projects.json'), 'utf8'),
+      );
+      expect(list.actions).toEqual([]);
+      expect(list.multiProject).toBe(false);
+      expect(list.projects.length).toBeGreaterThan(0);
+      for (const project of list.projects) {
+        expect(project.actions).toEqual(['project.read']);
+      }
+    });
+
     test("writes the graph of each of a project's workflows", async () => {
       const { directory: registry } = await localFolder(folder);
 

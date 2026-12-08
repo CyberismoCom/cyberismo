@@ -12,6 +12,7 @@ import {
 } from '@cyberismo/data-handler';
 import { createApp } from './app.js';
 import { MockAuthProvider } from './auth/mock.js';
+import type { AccessPolicy } from './auth/policy.js';
 import { cp } from 'node:fs/promises';
 import { staticFrontendDirRelative } from './utils.js';
 import {
@@ -43,6 +44,15 @@ export function formatExportWarnings(
     'warnings',
   );
 }
+
+/**
+ * What the static site is built with: it publishes what a reader sees, so
+ * every project may only be read, and its project list says so.
+ */
+const EXPORT_POLICY: AccessPolicy = {
+  project: () => PERMIT_READ,
+  directory: () => () => false,
+};
 
 /** Routes exported per card: data, content and source. */
 const CARD_ROUTES_PER_KEY = 3;
@@ -206,7 +216,14 @@ export async function exportSite(
     process.env.CYBERISMO_DEFAULT_PROJECT = defaultProject;
   }
 
-  const app = createApp(new MockAuthProvider(), directory, opts, prefixes);
+  const app = createApp(
+    new MockAuthProvider(),
+    directory,
+    opts,
+    prefixes,
+    undefined,
+    EXPORT_POLICY,
+  );
 
   // copy whole frontend to the same directory
   await cp(staticFrontendDirRelative, exportDir, { recursive: true });
