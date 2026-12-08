@@ -7,13 +7,13 @@ It holds no project rules; the data-handler owns them.
 
 ## Structure
 
-| Folder        | What it is                                                                                                                                                 |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `routes/<x>/` | One route module per URL area: `index.ts` Hono router whose handlers call the Workspace, `schema.ts` zod contract, optional `mapping.ts`.                  |
-| `middleware/` | Authentication, project/workspace attach with the user's permits (`commandManager.ts`), tree, validation.                                                  |
-| `auth/`       | Providers behind the `AuthProvider` interface (`keycloak.ts`, `mock.ts`), and the authorization `AccessPolicy` (`policy.ts`).                              |
-| `common/`     | Shared request schemas and HTTP error mapping.                                                                                                             |
-| root files    | `app.ts` wires routers; `main.ts`/`index.ts` start and export; `export.ts` static site and its card list and caches; `overlay.ts`; `types.ts`; `utils.ts`. |
+| Folder        | What it is                                                                                                                                                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `routes/<x>/` | One route module per URL area: `index.ts` Hono router whose handlers call the Workspace, `schema.ts` zod contract, optional `mapping.ts`.                                                                              |
+| `middleware/` | Authentication, project/workspace attach with the user's permits (`commandManager.ts`), tree, validation.                                                                                                              |
+| `auth/`       | Providers behind the `AuthProvider` interface (`keycloak.ts`, `mock.ts`), and the authorization `AccessPolicy` (`policy.ts`).                                                                                          |
+| `common/`     | Shared request schemas and HTTP error mapping.                                                                                                                                                                         |
+| root files    | `app.ts` wires routers; `main.ts`/`index.ts` start and export; `export.ts` static site and its card list and caches; `overlay.ts`; `instance-settings.ts` the freeze of the instance settings; `types.ts`; `utils.ts`. |
 
 ## Dependencies
 
@@ -44,13 +44,35 @@ Authorization).
   with `policy.project(...)`; the projects router hands
   `policy.directory(...)` to `create` and `clone`. `createApp` takes the
   policy, `defaultPolicy` unless given.
-- `defaultPolicy`: a reader may take `project.read`, an editor also
+- `rolePolicy`: a reader may take `project.read`, an editor also
   `cards.write` and `projects.create`, and an admin every action. A
   connector gets nothing from the policy: only on the two routes that
   create and change calculations (`auth/connector.ts`) may it take
-  `configuration.write`. A project the
-  overlay freezes (`overlay.ts`), or every project when the instance is
-  frozen, lets anyone but an admin only read; it is read at each check.
+  `configuration.write`.
+- `withFreeze(policy, freeze)` wraps a policy: a project the freeze makes
+  read-only, or every project while the whole instance is, lets anyone
+  only read it, and outside any one project allows only reading. Those
+  the wrapped policy lets take `settings.write` outside any project keep
+  what it gives them: they are how a freeze gets lifted. The freeze is
+  asked at each check.
+- `defaultPolicy` is `rolePolicy` under the freeze the overlay reports
+  (`overlay.ts`).
+- Instance settings: a host gives `createApp` (and `createServer`) an
+  `InstanceSettingsStore` as `settings`. Then whatever policy is in use is
+  wrapped with `withFreeze` by the settings' read-only switches
+  (`instance-settings.ts`), which are read from the settings last seen:
+  again after each change through `PUT /api/settings`, and on a check once
+  they are older than ten seconds, keeping the last seen while the store
+  fails. `GET`/`PUT /api/settings` are mounted only with a store; data-handler
+  demands `settings.write` for both. The project list reports
+  `settings.write` only with a store.
+- Notices: `GET /api/notices[?project=]` is mounted when the host gives
+  `notices` (a `HostNoticeProvider`), a settings store, or both; any user
+  gets the instance's notices, and a project's only if the policy lets them
+  read it (data-handler's `noticesFor`). The app reloads them on focus and
+  every minute; nothing pushes them.
+- `/api/config` says which of these the server offers in `features`
+  (`settings`, `notices`; `AppConfig` in `@cyberismo/model`).
 - A route that writes a card by its key picks the facade of the card's
   container with `ws.cardsOf` (for a link, the card it is stored on), which
   needs `project.read`: `ws.cards` for a project card, needing

@@ -33,8 +33,11 @@ import type { AppVars, TreeOptions } from './types.js';
 import treeMiddleware from './middleware/tree.js';
 import projectRouter from './routes/project/index.js';
 import { createMcpRouter } from './routes/mcp/index.js';
-import { defaultPolicy, type AccessPolicy } from './auth/policy.js';
+import { defaultPolicy, withFreeze, type AccessPolicy } from './auth/policy.js';
 import { writableProjects } from './overlay.js';
+import { InstanceSettingsFreeze } from './instance-settings.js';
+import { createSettingsRouter } from './routes/settings/index.js';
+import { createNoticesRouter } from './routes/notices/index.js';
 import { createAuthRouter } from './routes/auth/index.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import type { AuthProvider } from './auth/types.js';
@@ -42,8 +45,11 @@ import { MockAuthProvider } from './auth/mock.js';
 import {
   AsciidoctorPdfError,
   PERMIT_READ,
+  type HostNoticeProvider,
+  type InstanceSettingsStore,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
+import type { AppConfig } from '@cyberismo/model';
 import { EventsByProject } from './routes/events/events-by-project.js';
 import { createProjectsRouter } from './routes/projects/index.js';
 import { simpleMcpAuthRouter } from '@hono/mcp';
@@ -78,6 +84,19 @@ function createProjectScopedRoutes(
   return projectScoped;
 }
 
+/** What a host adds to the server; nothing of it unless given. */
+export interface HostServices {
+  /**
+   * Where the instance settings are kept. With it, `/api/settings` is
+   * served, and a project the settings make read-only, or every project
+   * while the instance is, lets only those who may take 'settings.write'
+   * change it, whatever the policy.
+   */
+  settings?: InstanceSettingsStore;
+  /** The host's notices, served with the settings' announcements. */
+  notices?: HostNoticeProvider;
+}
+
 /**
  * Create the Hono app for the backend
  * @param authProvider - Authentication provider
@@ -86,6 +105,7 @@ function createProjectScopedRoutes(
  *   export mode
  * @param policy - What users may do; data-handler checks it on every
  *   operation.
+ * @param host - What the host adds: instance settings and notices.
  */
 export function createApp(
   authProvider: AuthProvider,
@@ -93,9 +113,17 @@ export function createApp(
   opts?: TreeOptions,
   exportPrefixes?: string[],
   multiProjectRoot?: string,
-  policy: AccessPolicy = defaultPolicy,
+  hostPolicy: AccessPolicy = defaultPolicy,
+  host: HostServices = {},
 ) {
   const app = new Hono<{ Variables: AppVars }>();
+  const settingsFreeze = host.settings
+    ? new InstanceSettingsFreeze(host.settings)
+    : undefined;
+  const policy = settingsFreeze
+    ? withFreeze(hostPolicy, settingsFreeze)
+    : hostPolicy;
+  void settingsFreeze?.refresh();
   const exportMode = exportPrefixes !== undefined;
   const events = new EventsByProject(directory);
 
@@ -122,7 +150,11 @@ export function createApp(
       logoutUrl: process.env.APP_LOGOUT_URL || '',
       defaultProject: process.env.CYBERISMO_DEFAULT_PROJECT || undefined,
       extensionUrl: process.env.APP_EXTENSION_URL || undefined,
-    });
+      features: {
+        settings: !exportMode && !!host.settings,
+        notices: !exportMode && !!(host.settings || host.notices),
+      },
+    } satisfies AppConfig);
   });
 
   // Mock-auth only: let `?role=` and, with the roster on, `?user=` set persistent
@@ -140,8 +172,25 @@ export function createApp(
   app.route('/api/auth', createAuthRouter());
   app.route(
     '/api/projects',
-    createProjectsRouter(directory, policy, multiProjectRoot),
+    createProjectsRouter(directory, policy, multiProjectRoot, !!host.settings),
   );
+  if (!exportMode && settingsFreeze && host.settings) {
+    app.route(
+      '/api/settings',
+      createSettingsRouter(host.settings, policy, (settings) =>
+        settingsFreeze.seen(settings),
+      ),
+    );
+  }
+  if (!exportMode && (host.settings || host.notices)) {
+    app.route(
+      '/api/notices',
+      createNoticesRouter(
+        { settings: host.settings, notices: host.notices },
+        policy,
+      ),
+    );
+  }
 
   // Test-mode reset endpoint: wipes the project dir, restores it from the
   // golden snapshot, and reopens its projects in place. Used by the

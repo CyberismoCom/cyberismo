@@ -7,7 +7,8 @@ import path from 'node:path';
 import { frontendFallback, serveFrontend } from './frontend.js';
 import { listen } from './utils.js';
 import { startPolicyPolling } from './overlay.js';
-import { createApp } from './app.js';
+import { createApp, type HostServices } from './app.js';
+import { defaultPolicy, type AccessPolicy } from './auth/policy.js';
 import type { AuthProvider } from './auth/types.js';
 import {
   localFolder,
@@ -21,6 +22,16 @@ export type { MockUserConfig } from './auth/mock.js';
 export type { AuthProvider, AuthResult } from './auth/types.js';
 export { KeycloakAuthProvider } from './auth/keycloak.js';
 export type { KeycloakConfig } from './auth/keycloak.js';
+export {
+  defaultPolicy,
+  rolePolicy,
+  withFreeze,
+  ROLE_GRANTS,
+  type AccessPolicy,
+  type Freeze,
+  type Grant,
+} from './auth/policy.js';
+export type { HostServices } from './app.js';
 export { UserRole } from './types.js';
 export type { UserInfo } from './types.js';
 export {
@@ -100,8 +111,10 @@ export interface ServerConfig {
 }
 
 /** What the server is composed of. */
-export interface ServerParts {
+export interface ServerParts extends HostServices {
   auth: AuthProvider;
+  /** What users may do; `defaultPolicy` when unset. */
+  policy?: AccessPolicy;
   /** The projects, opened already; when unset the server opens them. */
   directory?: ProjectDirectory;
   /** The logic backend of each project the server opens; clingo when unset. */
@@ -156,6 +169,8 @@ export async function createServer(
     undefined,
     undefined,
     config.multiProject ? config.projectPath : undefined,
+    parts.policy ?? defaultPolicy,
+    { settings: parts.settings, notices: parts.notices },
   );
   const stopPolling = startPolicyPolling(async () =>
     (await projects.list(() => PERMIT_READ)).map((p) => ({ prefix: p.prefix })),

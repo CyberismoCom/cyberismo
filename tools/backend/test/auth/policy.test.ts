@@ -3,7 +3,12 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ActionRequest } from '@cyberismo/model';
-import { defaultPolicy } from '../../src/auth/policy.js';
+import {
+  defaultPolicy,
+  rolePolicy,
+  withFreeze,
+  type AccessPolicy,
+} from '../../src/auth/policy.js';
 import { setPolicy } from '../../src/overlay.js';
 import { UserRole, type UserInfo } from '../../src/types.js';
 
@@ -74,5 +79,48 @@ describe('defaultPolicy', () => {
     setPolicy({ readOnly: true, projects: {} });
     expect(permits(CARDS)).toBe(false);
     expect(permits(READ)).toBe(true);
+  });
+});
+
+describe('withFreeze', () => {
+  // Everyone may do everything; 'lifter' also takes settings.write.
+  const open: AccessPolicy = {
+    project: () => () => true,
+    directory: (user) => (request) =>
+      request.action !== 'settings.write' || user.id === 'lifter',
+  };
+  const user = (id: string): UserInfo => ({ ...userOf(UserRole.Editor), id });
+  let frozen = { instance: false, projects: [] as string[] };
+  const policy = withFreeze(open, {
+    instance: () => frozen.instance,
+    project: (prefix) => frozen.instance || frozen.projects.includes(prefix),
+  });
+
+  afterEach(() => {
+    frozen = { instance: false, projects: [] };
+  });
+
+  it('leaves only reading a frozen project', () => {
+    frozen.projects = ['p'];
+    const permits = policy.project(user('other'), 'p');
+    expect([READ, CARDS, CONFIG].map(permits)).toEqual([true, false, false]);
+    expect(policy.project(user('other'), 'q')(CARDS)).toBe(true);
+  });
+
+  it('lets whoever may take settings.write change frozen projects', () => {
+    frozen.instance = true;
+    expect(policy.project(user('lifter'), 'p')(CONFIG)).toBe(true);
+    expect(policy.directory(user('lifter'))(CREATE)).toBe(true);
+    expect(policy.directory(user('other'))(CREATE)).toBe(false);
+  });
+
+  it('allows nothing the policy it wraps refuses', () => {
+    const frozenRoles = withFreeze(rolePolicy, {
+      instance: () => false,
+      project: () => false,
+    });
+    expect(frozenRoles.project(userOf(UserRole.Reader), 'p')(CARDS)).toBe(
+      false,
+    );
   });
 });

@@ -40,22 +40,73 @@ export const ROLE_GRANTS: Record<UserRole, readonly Grant[]> = {
   [UserRole.Connector]: [],
 };
 
-// What a frozen project still lets anyone but an administrator do.
+/**
+ * Which projects, or the whole instance, are read-only now. It is asked at
+ * each check, so a freeze applies to handles and streams already open.
+ */
+export interface Freeze {
+  /** Whether the whole instance is read-only. */
+  instance(): boolean;
+  /** Whether the project is read-only, by itself or with the instance. */
+  project(prefix: string): boolean;
+}
+
+// What a frozen project still lets anyone but those who lift freezes do.
 const FROZEN: readonly Grant[] = ['project.read'];
 
 function granted(grants: readonly Grant[], request: ActionRequest): boolean {
   return grants.some((action) => actionCovers(action, request.action));
 }
 
-// The grants of `role`, with those of FROZEN only while `frozen` says so.
-// Administrators keep theirs: they are how a freeze gets lifted.
-function permitsOf(role: UserRole, frozen: () => boolean): Permits {
+// `permits` while `frozen` says no; only FROZEN while it says yes, unless
+// `exempt`.
+function frozenPermits(
+  permits: Permits,
+  frozen: () => boolean,
+  exempt: () => boolean,
+): Permits {
+  return (request) =>
+    permits(request) === true &&
+    (!frozen() || granted(FROZEN, request) || exempt());
+}
+
+/**
+ * `policy`, under which a project `freeze` makes read-only, or every
+ * project while the instance is, lets anyone only read it. Those whom
+ * `policy` lets take 'settings.write' outside any one project are left
+ * as they are: they are how a freeze gets lifted. A host adds a freeze of
+ * its own by wrapping its policy, or `defaultPolicy`, with this.
+ */
+export function withFreeze(policy: AccessPolicy, freeze: Freeze): AccessPolicy {
+  const exempt = (user: UserInfo) => () =>
+    policy.directory(user)({ action: 'settings.write' }) === true;
+  return {
+    project: (user, prefix) =>
+      frozenPermits(
+        policy.project(user, prefix),
+        () => freeze.project(prefix),
+        exempt(user),
+      ),
+    directory: (user) =>
+      frozenPermits(
+        policy.directory(user),
+        () => freeze.instance(),
+        exempt(user),
+      ),
+  };
+}
+
+/** What a user may do by their role alone (`ROLE_GRANTS`). */
+export const rolePolicy: AccessPolicy = {
+  project: (user) => permitsOf(user.role),
+  directory: (user) => permitsOf(user.role),
+};
+
+function permitsOf(role: UserRole): Permits {
   const grants: readonly Grant[] = Object.hasOwn(ROLE_GRANTS, role)
     ? ROLE_GRANTS[role]
     : [];
-  return (request) =>
-    granted(grants, request) &&
-    (role === UserRole.Admin || !frozen() || granted(FROZEN, request));
+  return (request) => granted(grants, request);
 }
 
 /**
@@ -64,8 +115,7 @@ function permitsOf(role: UserRole, frozen: () => boolean): Permits {
  * only administrators change it. The freeze is read at each check, so it
  * applies as soon as the overlay reports it.
  */
-export const defaultPolicy: AccessPolicy = {
-  project: (user, prefix) =>
-    permitsOf(user.role, () => isProjectReadOnly(prefix)),
-  directory: (user) => permitsOf(user.role, isInstanceReadOnly),
-};
+export const defaultPolicy: AccessPolicy = withFreeze(rolePolicy, {
+  instance: isInstanceReadOnly,
+  project: isProjectReadOnly,
+});

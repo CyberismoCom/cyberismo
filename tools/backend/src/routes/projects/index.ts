@@ -18,6 +18,7 @@ export function createProjectsRouter(
   directory: ProjectDirectory,
   policy: AccessPolicy,
   multiProjectRoot?: string,
+  hasSettings = false,
 ) {
   const router = new Hono();
 
@@ -38,11 +39,16 @@ export function createProjectsRouter(
     const listed = await directory.list((prefix) =>
       policy.project(user, prefix),
     );
-    // Projects are created only in multi-project mode.
+    // Projects are created only in multi-project mode, and instance
+    // settings kept only where the host gives a store for them.
     const actions = allowedActions(
       policy.directory(user),
       DIRECTORY_ACTIONS,
-    ).filter((action) => action !== 'projects.create' || !!multiProjectRoot);
+    ).filter(
+      (action) =>
+        (action !== 'projects.create' || !!multiProjectRoot) &&
+        (action !== 'settings.write' || hasSettings),
+    );
     return c.json({
       projects: listed.map((project) => ({
         ...project,
