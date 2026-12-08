@@ -1,0 +1,47 @@
+name: Binary comment
+
+# After a Binary run of a pull request, writes or updates the pull request's
+# one comment: how to try its cyberismo-dev build, and its size against the
+# base branch (scripts/pr-report/comment.mjs). A separate workflow so that
+# the run of the pull request's own code never holds a token that can write
+# to it; this one runs the default branch's code only and reads the run's
+# artifacts as data.
+
+on:
+  workflow_run:
+    workflows: [Binary]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  comment:
+    # Dependabot's runs get a token that cannot comment.
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.actor.login != 'dependabot[bot]'
+    # One comment job per branch at a time; it is set here, after the check
+    # above, so a fork's branch of the same name never takes a place in it.
+    concurrency:
+      group: binary-comment-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/pr-report
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ vars.NODE_VERSION }}
+      - run: node scripts/pr-report/comment.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
