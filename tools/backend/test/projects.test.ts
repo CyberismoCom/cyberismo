@@ -21,7 +21,7 @@ import {
   directoryOf,
 } from './helpers/open-test-workspace.js';
 
-type ProjectsResponse = ProjectList & { canCreateProjects: boolean };
+type ProjectsResponse = ProjectList;
 
 describe('GET /api/projects', () => {
   let app: ReturnType<typeof createApp>;
@@ -56,7 +56,7 @@ describe('GET /api/projects', () => {
     await cleanupTempTestData(tempTestDataPath);
   });
 
-  test('returns a list of projects with canCreateProjects false (single-project mode)', async () => {
+  test('returns a list of projects', async () => {
     const response = await app.request('/api/projects');
 
     expect(response.status).toBe(200);
@@ -66,23 +66,6 @@ describe('GET /api/projects', () => {
     expect(result.projects.length).toBe(1);
     expect(result.projects[0]).toHaveProperty('prefix', 'decision');
     expect(result.projects[0]).toHaveProperty('name');
-    expect(result.canCreateProjects).toBe(false);
-  });
-
-  test('returns canCreateProjects true when multiProjectRoot is set', async () => {
-    const ws = await openTestWorkspace(tempTestDataPath);
-    const appWithRoot = createApp(
-      new MockAuthProvider(),
-      directoryOf(ws),
-      undefined,
-      undefined,
-      tempTestDataPath,
-    );
-
-    const response = await appWithRoot.request('/api/projects');
-    const result = (await response.json()) as ProjectsResponse;
-
-    expect(result.canCreateProjects).toBe(true);
   });
 
   test("gives each project's actions by role", async () => {
@@ -172,7 +155,6 @@ describe('GET /api/projects', () => {
     const result = (await response.json()) as ProjectsResponse;
     expect(result.projects).toBeInstanceOf(Array);
     expect(result.projects.length).toBe(0);
-    expect(result.canCreateProjects).toBe(false);
     expect(result.actions).toEqual([]);
     await rm(empty, { recursive: true, force: true });
   });

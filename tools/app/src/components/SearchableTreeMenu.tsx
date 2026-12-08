@@ -3,7 +3,7 @@
 
 import { useState, useMemo } from 'react';
 import type { NodeApi } from 'react-arborist';
-import type { QueryResult } from '@cyberismo/model';
+import type { ProjectListing, QueryResult } from '@cyberismo/model';
 import {
   Divider,
   Input,
@@ -25,7 +25,6 @@ import { TreeMenu } from './TreeMenu';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 import { useAvailableProjects } from '../lib/api/projects';
-import type { AvailableProject } from '../lib/projectUtils';
 import { ProjectSelectionModal } from './modals/ProjectSelectionModal';
 import { useAppSelector } from '../lib/hooks';
 import {
@@ -90,18 +89,17 @@ export const SearchableTreeMenu = ({
   const { projectPrefix: currentPrefix } = useParams();
   const { data } = useAvailableProjects();
   const projects = data?.projects;
-  const canCreateProjects = data?.canCreateProjects ?? false;
   const recentPrefixes = useAppSelector(selectRecentPrefixes);
   const lastPathByPrefix = useAppSelector(selectLastPathByPrefix);
 
-  // Single-project mode: only one project and can't create more
-  const isSingleProject = projects?.length === 1 && !canCreateProjects;
+  // Single-project mode: one project, and a server that serves no others
+  const isSingleProject = projects?.length === 1 && !data?.multiProject;
 
   // Recent projects: resolve prefixes to full project objects, exclude current
   const recentProjects = recentPrefixes
     .filter((p) => p !== currentPrefix)
     .map((prefix) => projects?.find((proj) => proj.prefix === prefix))
-    .filter((p): p is AvailableProject => p != null);
+    .filter((p): p is ProjectListing => p != null);
 
   const currentProject = projects?.find((p) => p.prefix === currentPrefix);
 

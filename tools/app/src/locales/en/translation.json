@@ -537,7 +537,7 @@
   },
   "passedPolicyChecks": "Passed policy checks",
   "permissions": {
-    "editorRequired": "You need editor permissions to do this"
+    "notPermitted": "You don't have permission to do this"
   },
   "placeholder": {
     "integer": "Enter number (integer)",

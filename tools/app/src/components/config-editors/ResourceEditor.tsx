@@ -26,13 +26,13 @@ import type { FieldType, Skill, Workflow } from '@cyberismo/model';
 import FieldRow from './fields/FieldRow';
 import { resourceFieldConfigs, type FieldConfig } from './resourceFieldConfigs';
 import { FORM_FIELD_MAX_WIDTH } from '@/lib/constants';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 
 export function ResourceEditor({ node }: { node: ResourceNode }) {
   const { t } = useTranslation();
   const { validateResource } = useValidateResource(node.name);
   const editor = useResourceEditorHelpers(node);
-  const isAdmin = useHasMinRole(UserRole.Admin);
+  const canConfigure = useCan('configuration.write');
 
   if (!isResourceNode(node) || !('data' in node)) {
     return (
@@ -44,7 +44,7 @@ export function ResourceEditor({ node }: { node: ResourceNode }) {
   const constrainedConfigs = fieldConfigs.filter((c) => !c.fullWidth);
   const fullWidthConfigs = fieldConfigs.filter((c) => c.fullWidth);
 
-  const isDisabled = Boolean(node.readOnly) || !isAdmin;
+  const isDisabled = Boolean(node.readOnly) || !canConfigure;
 
   const renderField = (fieldConfig: FieldConfig) => {
     const { key, type, label, options, staticOptions } = fieldConfig;

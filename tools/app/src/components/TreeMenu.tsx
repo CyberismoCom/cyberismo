@@ -48,7 +48,7 @@ export const TreeMenu = ({
         nodeRenderer={CardTreeNode}
         idAccessor={(node) => node.key}
         childrenAccessor={(node) => node.children ?? []}
-        onMove={handleMove}
+        onMove={onMove ? handleMove : undefined}
         onNodeClick={onCardSelect}
         openByDefault={openByDefault}
       />

@@ -9,7 +9,7 @@ import { useAppDispatch, useAppRouter } from '@/lib/hooks';
 import { addNotification } from '@/lib/slices/notifications';
 import { useState } from 'react';
 import type { LinkDirection } from '@cyberismo/model';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 
 export type CreateCardsProps = {
   buttonLabel: string;
@@ -31,7 +31,7 @@ export default function CreateCards({
   preview,
   link,
 }: CreateCardsProps) {
-  const canEdit = useHasMinRole(UserRole.Editor);
+  const canEdit = useCan('cards.write');
   const { t } = useTranslation();
   const { createCard, isUpdating } = useCard(cardKey || macroKey);
   const { createLink } = useCard(link?.cardKey || null);
@@ -41,7 +41,7 @@ export default function CreateCards({
 
   return (
     <Tooltip
-      title={t('permissions.editorRequired')}
+      title={t('permissions.notPermitted')}
       disableHoverListener={canEdit}
     >
       <span>

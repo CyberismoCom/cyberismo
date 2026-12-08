@@ -17,7 +17,7 @@ import { useVisibleTree } from '../../lib/api/tree';
 import { useCard } from '../../lib/api/card';
 import { CardTreeMenu } from '@/components/CardTreeMenu';
 import type { AppLayoutOutletContext } from '../layout';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 
 /**
  * Delay in milliseconds before hiding the loading overlay after a move operation.
@@ -29,7 +29,7 @@ export default function AppLayout() {
   const { project, loadError: error, isLoading, moveCard } = useProject();
   const { tree, isLoading: isLoadingTree, error: treeError } = useVisibleTree();
   const { card } = useCard(key);
-  const canEdit = useHasMinRole(UserRole.Editor);
+  const canEdit = useCan('cards.write');
   const router = useAppRouter();
   const { drawerOpen, setDrawerOpen } =
     useOutletContext<AppLayoutOutletContext>();
@@ -83,10 +83,7 @@ export default function AppLayout() {
           tree={tree}
           selectedCardKey={key ?? null}
           onClose={() => setDrawerOpen(false)}
-          onMove={async (cardKey: string, newParent: string, index: number) => {
-            if (!canEdit) return;
-            await moveCard(cardKey, newParent, index);
-          }}
+          onMove={canEdit ? moveCard : undefined}
           onCardSelect={(node) => {
             if (node.data.key) {
               router.push(`/cards/${node.data.key}`);

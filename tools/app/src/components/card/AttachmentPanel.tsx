@@ -27,7 +27,7 @@ import InsertDriveFile from '@mui/icons-material/InsertDriveFile';
 
 import { useAttachments } from '@/lib/api/attachments';
 import { projectApiPaths } from '@/lib/swr';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCanWriteCard } from '@/lib/auth';
 import { LeadingSlot } from '@/components/CountBadge';
 import { SidebarPanelAccordion } from './SidebarPanelAccordion';
 import type { CardAttachment } from '@cyberismo/model';
@@ -156,7 +156,7 @@ export const AttachmentPanel: React.FC<AttachmentPanelProps> = ({
 }) => {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(initialExpanded);
-  const canEdit = useHasMinRole(UserRole.Editor);
+  const canEdit = useCanWriteCard();
   const apiPaths = projectApiPaths();
 
   if (attachments.length === 0 && !canEdit) return null;

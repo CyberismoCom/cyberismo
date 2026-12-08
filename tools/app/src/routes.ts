@@ -24,13 +24,13 @@ import {
 } from './lib/slices/project.js';
 import { PROJECT_NOT_FOUND_ROUTE_ID } from './lib/constants.js';
 import { fetchAvailableProjects } from './lib/projectUtils.js';
-import type { AvailableProject } from './lib/projectUtils.js';
+import type { ProjectListing } from '@cyberismo/model';
 import { getConfig } from './lib/utils.js';
 
 // Resolve which project to use: try the given prefix first, then persisted, then first available
 async function resolveProject(urlPrefix?: string) {
   const projects = await fetchAvailableProjects().catch(
-    () => [] as AvailableProject[],
+    () => [] as ProjectListing[],
   );
   const prefixes = projects.map((p) => p.prefix);
   const lastActive = selectProjectPrefix(store.getState());

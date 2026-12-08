@@ -5,10 +5,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, configure } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
-let isEditor = false;
+let canWrite = false;
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => isEditor,
+  useCan: (action: string) => action === 'cards.write' && canWrite,
+  useCanWriteCard: () => canWrite,
 }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (s: string) => s }),
@@ -43,7 +43,7 @@ describe('AttachmentPanel', () => {
       can: true,
     },
   ])('$name: add/delete/insert controls', ({ editor, insert, can }) => {
-    isEditor = editor;
+    canWrite = editor;
     render(
       <AttachmentPanel
         variant="inline"
@@ -66,7 +66,7 @@ describe('AttachmentPanel', () => {
   it.each(['inline', 'sidebar'] as const)(
     '%s toggles open on click',
     (variant) => {
-      isEditor = false;
+      canWrite = false;
       render(
         <AttachmentPanel
           variant={variant}
@@ -87,7 +87,7 @@ describe('AttachmentPanel', () => {
   ])(
     'with no attachments renders $rendered for editor=$editor',
     ({ editor, rendered }) => {
-      isEditor = editor;
+      canWrite = editor;
       render(
         <AttachmentPanel
           variant="inline"

@@ -6,13 +6,6 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { BrowserRouter } from 'react-router';
 import type { NodeRendererProps, NodeApi } from 'react-arborist';
 
-vi.mock('@/lib/api', () => ({
-  useUser: () => ({
-    user: { id: 'test', email: '', name: '', role: 'editor' },
-  }),
-  useAvailableProjects: () => ({ data: undefined }),
-}));
-
 vi.mock('@/lib/hooks', () => ({
   useResizeObserver: () => ({ width: 400, height: 400, ref: vi.fn() }),
 }));

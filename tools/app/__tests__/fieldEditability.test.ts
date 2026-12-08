@@ -22,10 +22,10 @@ const denied = [{ fieldName: 'f', errorMessage: 'Locked by policy' }];
 describe('fieldEditability', () => {
   it.each([
     {
-      name: 'role below Editor',
+      name: 'not permitted to write',
       card: card(field(false, false)),
-      canEditRole: false,
-      expected: { disabled: true, cause: 'role' },
+      canWrite: false,
+      expected: { disabled: true, cause: 'permission' },
     },
     {
       name: 'calculated, not overridable',
@@ -53,7 +53,7 @@ describe('fieldEditability', () => {
       card: card(field(false, false)),
       expected: { disabled: false },
     },
-    // The order is the real logic: readOnly, then role, calculated, denied.
+    // The order is the real logic: readOnly, then permission, calculated, denied.
     {
       name: 'readOnly wins over denied',
       card: card(field(false, false), denied),
@@ -61,10 +61,10 @@ describe('fieldEditability', () => {
       expected: { disabled: true, cause: 'readOnly' },
     },
     {
-      name: 'role wins over calculated',
+      name: 'permission wins over calculated',
       card: card(field(true, false)),
-      canEditRole: false,
-      expected: { disabled: true, cause: 'role' },
+      canWrite: false,
+      expected: { disabled: true, cause: 'permission' },
     },
     {
       name: 'calculated wins over denied',
@@ -75,7 +75,7 @@ describe('fieldEditability', () => {
     const result = fieldEditability({
       card: c.card,
       fieldKey: 'f',
-      canEditRole: c.canEditRole ?? true,
+      canWrite: c.canWrite ?? true,
       readOnly: c.readOnly,
     });
     expect(result.disabled).toBe(expected.disabled);
