@@ -4,17 +4,14 @@
 
 ### Highlights
 
-The server now checks every request against an access policy that the data-handler enforces, and the app shows only what the policy allows. Changing template cards now needs the right to change the configuration (admins under the default policy), over the REST API and MCP alike. Card content gets content styles, macro buttons a `variant` option, and Configuration a landing page. The schema version is now 9, so run `cyberismo migrate` on existing projects; it changes no files.
+The server now checks every request against an access policy that the data-handler enforces, and the app shows only what the policy allows. Changing template cards now needs the right to change the configuration (admins under the default policy), in the app and over MCP. Card content gets content styles, macro buttons a `variant` option, and Configuration a landing page. The schema version is now 9, so run `cyberismo migrate` on existing projects; it changes no files.
 
 ### Breaking changes
 
 - Schema version 9: the `action`, `createCards` and `createLinks` macros take an optional `variant` option, and Cyberismo 1.5.0 and older can no longer open projects or modules at schema version 9; run `cyberismo migrate` to upgrade (no files change), and upgrade every user of a shared project or module before committing the bump (#1829)
-- Writing template cards (content, fields, links stored on them, attachments, rank, move, delete, cards created under them) needs `configuration.write`, so under the default policy editors can no longer do it, over REST or MCP; MCP also refuses editors the other configuration tools that REST already refused them (#1765, #1802, #1804, #1805, #1806)
+- Under the default policy, only admins can change template cards (content, fields, links stored on them, attachments, rank, move, delete, cards created under them) or look up hubs and importable modules; over MCP, editors are also refused the configuration tools the app already kept from them (#1764, #1765, #1802, #1804, #1805, #1806)
 - Links between a project card and a template card are refused, and an existing one can no longer be edited, only removed (#1790)
-- REST API: refusals are 403 with code `permission-denied` and the action in `details`; hubs and importable modules can be looked up by admins only; connectors may change only calculations, on their two routes (#1764)
-- REST API: `PATCH /cards/:key` is split into `PUT …/content`, `PATCH …/fields`, `POST …/transition` and `POST …/move`, which answer 204 with no body; `PATCH /project` sets settings only and the prefix is renamed with `PUT /project/prefix` (#1717, #1718)
-- REST API: `GET /api/projects` gives the user's `actions` per project and `multiProject` instead of `readOnly` and `canCreateProjects` (#1801)
-- Card reads no longer carry disk paths: `path` is gone from `/source`, the static site's `source.json`, attachment lists, MCP `get_card` and CLI JSON output; CLI `edit <cardKey> [file]` sets the content from a file or stdin instead of opening an editor (#1753)
+- CLI `edit <cardKey> [file]` sets the card's content from a file or stdin instead of opening an editor; CLI JSON output and MCP `get_card` no longer carry disk paths (#1753)
 - MCP: `delete_resource` takes plural resource types, and `get_card` no longer returns `calculations` (#1752, #1756)
 
 ### Features
@@ -41,6 +38,7 @@ The server now checks every request against an access policy that the data-handl
 
 ### Internal
 
+- The backend API the app uses: one route per card write, a route of its own for the prefix rename, the user's actions in the project list, and `permission-denied` refusals (#1717, #1718, #1801)
 - The backend's routes call one data-handler operation each, and its pass-through services are gone; several writes became single writes (#1719, #1720, #1721, #1722, #1758, #1760, #1761)
 - Pull request builds: timing of CLI commands, a comment on how to try the `cyberismo-dev` build, report scripts for older branches, bot detection, and the node-clingo smoke tests (#1815, #1816, #1824, #1825, #1828)
 - Dependabot updates GitHub Actions; the docs site builds with CLI 1.5.0 (#1791, #1795)
