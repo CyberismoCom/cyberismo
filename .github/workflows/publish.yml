@@ -409,7 +409,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if [ ! -f CHANGELOG.md ]; then
-            echo "::error::CHANGELOG.md is missing. Run /release-notes and commit the new section before merging the version bump." >&2
+            echo "::error::CHANGELOG.md is missing. Open the release PR with the /release skill, which writes the new section." >&2
             exit 1
           fi
 
