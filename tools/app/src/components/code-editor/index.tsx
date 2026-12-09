@@ -5,9 +5,24 @@
 // opens, so reading cards does not download them. Import editors from here,
 // not from the modules this file loads.
 
-import { lazy, type ComponentProps } from 'react';
+import {
+  forwardRef,
+  lazy,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ComponentProps,
+} from 'react';
 import { Box, CircularProgress } from '@mui/joy';
+import type { EditorView } from '@codemirror/view';
+import type { CardAttachment } from '@cyberismo/model';
 import { LoadOnDemand } from '@/components/LoadOnDemand';
+import type {
+  AsciiDocEditorHandle,
+  AsciiDocEditorProps,
+} from './AsciiDocEditor';
 
 const LazyAsciiDocEditor = lazy(() =>
   import('./asciiDocEditing').then((m) => ({ default: m.AsciiDocEditor })),
@@ -17,10 +32,7 @@ const LazyAsciiDocToolbar = lazy(() =>
 );
 const LazyCodeEditor = lazy(() => import('./CodeEditor'));
 
-export type {
-  AsciiDocEditorHandle,
-  AsciiDocEditorProps,
-} from './AsciiDocEditor';
+export type { AsciiDocEditorHandle, AsciiDocEditorProps };
 
 function EditorFallback() {
   return (
@@ -30,15 +42,58 @@ function EditorFallback() {
   );
 }
 
-export function AsciiDocEditor(
-  props: ComponentProps<typeof LazyAsciiDocEditor>,
-) {
+/**
+ * The AsciiDoc editor. An attachment inserted before the editor has loaded
+ * and mounted is inserted once it has.
+ */
+export const AsciiDocEditor = forwardRef<
+  AsciiDocEditorHandle,
+  AsciiDocEditorProps
+>(function AsciiDocEditor({ onViewChange, ...props }, ref) {
+  const editorRef = useRef<AsciiDocEditorHandle>(null);
+  const pending = useRef<CardAttachment[]>([]);
+  const [mounted, setMounted] = useState(false);
+
+  const handleViewChange = useCallback(
+    (view: EditorView | null) => {
+      setMounted(!!view);
+      onViewChange?.(view);
+    },
+    [onViewChange],
+  );
+
+  useEffect(() => {
+    if (!mounted || !editorRef.current) return;
+    for (const attachment of pending.current) {
+      editorRef.current.insertAttachment(attachment);
+    }
+    pending.current = [];
+  }, [mounted]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      insertAttachment: (attachment: CardAttachment) => {
+        if (mounted && editorRef.current) {
+          editorRef.current.insertAttachment(attachment);
+        } else {
+          pending.current.push(attachment);
+        }
+      },
+    }),
+    [mounted],
+  );
+
   return (
     <LoadOnDemand fallback={<EditorFallback />}>
-      <LazyAsciiDocEditor {...props} />
+      <LazyAsciiDocEditor
+        {...props}
+        ref={editorRef}
+        onViewChange={handleViewChange}
+      />
     </LoadOnDemand>
   );
-}
+});
 
 export function CodeEditor(props: ComponentProps<typeof LazyCodeEditor>) {
   return (
