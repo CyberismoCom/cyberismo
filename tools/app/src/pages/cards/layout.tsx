@@ -13,7 +13,8 @@ import {
   useOptionalKeyParam,
   useDocumentTitle,
 } from '../../lib/hooks';
-import { useVisibleTree } from '../../lib/api/tree';
+import { useTree, useVisibleTree } from '../../lib/api/tree';
+import { visibleCardKey } from '../../lib/utils';
 import { useCard } from '../../lib/api/card';
 import { CardTreeMenu } from '@/components/CardTreeMenu';
 import type { AppLayoutOutletContext } from '../layout';
@@ -28,6 +29,8 @@ export default function AppLayout() {
   const key = useOptionalKeyParam();
   const { project, loadError: error, isLoading, moveCard } = useProject();
   const { tree, isLoading: isLoadingTree, error: treeError } = useVisibleTree();
+  // Hidden cards are in the full tree, so it gives the visible ancestors.
+  const { tree: fullTree } = useTree();
   const { card } = useCard(key);
   const canEdit = useCan('cards.write');
   const router = useAppRouter();
@@ -81,7 +84,9 @@ export default function AppLayout() {
         <SearchableTreeMenu
           titleRightSlot={<CardTreeMenu />}
           tree={tree}
-          selectedCardKey={key ?? null}
+          selectedCardKey={
+            key && fullTree ? visibleCardKey(key, fullTree) : (key ?? null)
+          }
           onClose={() => setDrawerOpen(false)}
           onMove={canEdit ? moveCard : undefined}
           onCardSelect={(node) => {
