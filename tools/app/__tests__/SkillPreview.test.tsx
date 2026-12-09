@@ -6,8 +6,10 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type * as Utils from '@/lib/utils';
 import type * as HooksUtils from '@/lib/hooks/utils';
 
-vi.mock('@uiw/react-codemirror', () => ({
-  default: ({ value }: { value: string }) => (
+// The editor loads lazily; a synchronous stand-in keeps these tests about
+// TextEditor.
+vi.mock('@/components/code-editor', () => ({
+  CodeEditor: ({ value }: { value: string }) => (
     <div data-testid="codemirror">{value}</div>
   ),
 }));

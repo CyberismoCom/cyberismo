@@ -7,6 +7,8 @@ import t from '../src/locales/en/translation.json' with { type: 'json' };
 /** Click the "Edit body" button. */
 export async function editPage(page: Page) {
   await page.getByTestId('editBodyButton').click();
+  // The editor and its toolbar load on demand.
+  await page.locator('.cm-content').first().waitFor();
 }
 
 /** Create a card from the "Page" template via the toolbar dialog. */

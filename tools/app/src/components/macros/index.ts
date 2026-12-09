@@ -5,10 +5,9 @@ import type { MacroName } from '@cyberismo/model';
 import Action from './Action';
 import CreateCards from './CreateCards';
 import CreateLinks from './CreateLinks';
-import Mermaid from './Mermaid';
 import Field from './Field';
 import type { ReactElement } from 'react';
-import Vega from './Vega';
+import { Mermaid, Vega } from './lazy';
 
 export interface MacroContext {
   /**

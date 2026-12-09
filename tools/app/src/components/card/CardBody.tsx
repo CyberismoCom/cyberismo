@@ -6,7 +6,6 @@ import React, {
   useCallback,
   useEffect,
   useImperativeHandle,
-  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -25,35 +24,21 @@ import EditIcon from '@mui/icons-material/Edit';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 
 import { useAppDispatch, useAppSelector } from '@/lib/hooks';
-import { useIsDarkMode } from '@/lib/hooks/theme';
 import { isEdited } from '@/lib/slices/pageState';
 import { addNotification } from '@/lib/slices/notifications';
 
 import { renderCardHtml } from '@/components/card/renderCardContent';
 import type { CardView } from '@/lib/api/types';
 import type { CardAttachment, RenderedParts } from '@cyberismo/model';
+import type { EditorView } from '@codemirror/view';
 import {
-  addAttachment,
-  handleAttachmentDragOver,
-  handleAttachmentDrop,
-  useSaveKeymap,
-} from '@/lib/codemirror';
-import AsciiDocToolbar from '@/components/AsciiDocToolbar';
-import type { ReactCodeMirrorRef } from '@uiw/react-codemirror';
-import CodeMirror from '@uiw/react-codemirror';
-import { StreamLanguage } from '@codemirror/language';
-import { EditorView, lineNumbers } from '@codemirror/view';
-import { asciidoc } from 'codemirror-asciidoc';
-import { CODE_MIRROR_BASE_PROPS, CODE_MIRROR_THEMES } from '@/lib/constants';
+  AsciiDocEditor,
+  AsciiDocToolbar,
+  type AsciiDocEditorHandle,
+} from '@/components/code-editor';
 import { useTranslation } from 'react-i18next';
 import { parseContent } from '@/lib/api/actions/card.js';
 import { adocToHtml } from '@/lib/asciidoc';
-
-const editorExtensions = [
-  StreamLanguage.define(asciidoc),
-  EditorView.lineWrapping,
-  lineNumbers(),
-];
 
 type CardBodyProps = {
   card: CardView;
@@ -82,14 +67,13 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
 
     const dispatch = useAppDispatch();
     const { t } = useTranslation();
-    const isDarkMode = useIsDarkMode();
     const canWrite = useCanWriteCard();
 
     // Inline editing state
     const [editing, setEditing] = useState(false);
     const editContentRef = useRef(card.rawContent || '');
     const [cmView, setCmView] = useState<EditorView | null>(null);
-    const [cmEditor, setCmEditor] = useState<HTMLDivElement | null>(null);
+    const editorRef = useRef<AsciiDocEditorHandle>(null);
     const [previewing, setPreviewing] = useState(false);
     const [previewHtml, setPreviewHtml] = useState<{
       html: string;
@@ -106,8 +90,7 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
       ref,
       () => ({
         insertAttachment: (attachment: CardAttachment) => {
-          if (!cmView) return;
-          addAttachment(cmView, attachment, card.key);
+          editorRef.current?.insertAttachment(attachment);
         },
         enterEdit: () => {
           if (!canEdit) return;
@@ -116,18 +99,8 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
           setEditing(true);
         },
       }),
-      [cmView, card.key, canEdit, editing, card.rawContent],
+      [canEdit, editing, card.rawContent],
     );
-
-    const setCmRef = useCallback((cmRef: ReactCodeMirrorRef) => {
-      if (!cmRef?.view || !cmRef?.editor) {
-        setCmView(null);
-        setCmEditor(null);
-        return;
-      }
-      setCmView(cmRef.view);
-      setCmEditor(cmRef.editor as HTMLDivElement);
-    }, []);
 
     const handleEditButtonClick = (e: React.MouseEvent) => {
       e.stopPropagation();
@@ -181,17 +154,6 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
         dispatch(addNotification({ message: t('error'), type: 'error' }));
       }
     };
-
-    // Cmd/Ctrl+S (and Cmd/Ctrl+Enter) saves; Escape cancels — scoped to the
-    // CodeMirror editor.
-    const saveExtension = useSaveKeymap(cmView, {
-      onSave: handleSave,
-      onCancel: handleCancel,
-    });
-    const editorExtensionsWithSave = useMemo(
-      () => [...editorExtensions, saveExtension],
-      [saveExtension],
-    );
 
     // scroll to last title on first render and when tab is changed
     useEffect(() => {
@@ -306,26 +268,15 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
                   )}
                 </Box>
               ) : (
-                <CodeMirror
-                  {...CODE_MIRROR_BASE_PROPS}
-                  ref={setCmRef}
-                  theme={
-                    isDarkMode
-                      ? CODE_MIRROR_THEMES.dark
-                      : CODE_MIRROR_THEMES.light
-                  }
-                  extensions={editorExtensionsWithSave}
+                // Cmd/Ctrl+S (and Cmd/Ctrl+Enter) saves; Escape cancels.
+                <AsciiDocEditor
+                  ref={editorRef}
                   value={editContentRef.current}
-                  onDragOver={handleAttachmentDragOver}
-                  onDrop={(e) =>
-                    handleAttachmentDrop(
-                      e,
-                      cmView,
-                      cmEditor,
-                      card.attachments,
-                      card.key,
-                    )
-                  }
+                  cardKey={card.key}
+                  attachments={card.attachments}
+                  onSave={handleSave}
+                  onCancel={handleCancel}
+                  onViewChange={setCmView}
                   onChange={(value: string) => {
                     if (!isEditedValue) {
                       dispatch(isEdited(true));

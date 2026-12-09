@@ -1,36 +1,16 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import {
-  forwardRef,
-  useCallback,
-  useImperativeHandle,
-  useMemo,
-  useState,
-} from 'react';
+import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import { Box, Button, Stack } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
-import type { ReactCodeMirrorRef } from '@uiw/react-codemirror';
-import CodeMirror from '@uiw/react-codemirror';
-import { StreamLanguage } from '@codemirror/language';
-import { EditorView, lineNumbers } from '@codemirror/view';
-import { asciidoc } from 'codemirror-asciidoc';
-import AsciiDocToolbar from '@/components/AsciiDocToolbar';
+import type { EditorView } from '@codemirror/view';
 import {
-  addAttachment,
-  handleAttachmentDragOver,
-  handleAttachmentDrop,
-  useSaveKeymap,
-} from '@/lib/codemirror';
-import { useIsDarkMode } from '@/lib/hooks';
-import { CODE_MIRROR_BASE_PROPS, CODE_MIRROR_THEMES } from '@/lib/constants';
+  AsciiDocEditor,
+  AsciiDocToolbar,
+  type AsciiDocEditorHandle,
+} from '@/components/code-editor';
 import type { CardView } from '@/lib/api/types';
-
-const extensions = [
-  StreamLanguage.define(asciidoc),
-  EditorView.lineWrapping,
-  lineNumbers(),
-];
 
 type Attachment = CardView['attachments'][number];
 
@@ -55,36 +35,18 @@ export const ContentEditor = forwardRef<
   ref,
 ) {
   const { t } = useTranslation();
-  const isDarkMode = useIsDarkMode();
   const [view, setView] = useState<EditorView | null>(null);
-  const [editor, setEditor] = useState<HTMLDivElement | null>(null);
-
-  // Cmd/Ctrl+S (and Cmd/Ctrl+Enter) saves the content when dirty.
-  const saveExtension = useSaveKeymap(view, { onSave, canSave: dirty });
-  const cmExtensions = useMemo(
-    () => [...extensions, saveExtension],
-    [saveExtension],
-  );
+  const editorRef = useRef<AsciiDocEditorHandle>(null);
 
   useImperativeHandle(
     ref,
     () => ({
       insertAttachment: (attachment: Attachment) => {
-        if (view) addAttachment(view, attachment, cardKey);
+        editorRef.current?.insertAttachment(attachment);
       },
     }),
-    [view, cardKey],
+    [],
   );
-
-  const setCmRef = useCallback((cmRef: ReactCodeMirrorRef) => {
-    if (!cmRef?.view || !cmRef?.editor) {
-      setView(null);
-      setEditor(null);
-      return;
-    }
-    setView(cmRef.view);
-    setEditor(cmRef.editor as HTMLDivElement);
-  }, []);
 
   return (
     <Box
@@ -97,21 +59,17 @@ export const ContentEditor = forwardRef<
     >
       <Stack spacing={1}>
         {editable && <AsciiDocToolbar view={view} cardKey={cardKey} />}
-        <CodeMirror
-          {...CODE_MIRROR_BASE_PROPS}
-          ref={setCmRef}
-          theme={
-            isDarkMode ? CODE_MIRROR_THEMES.dark : CODE_MIRROR_THEMES.light
-          }
-          extensions={cmExtensions}
+        {/* Cmd/Ctrl+S (and Cmd/Ctrl+Enter) saves the content when dirty. */}
+        <AsciiDocEditor
+          ref={editorRef}
           value={value}
           editable={editable}
-          readOnly={!editable}
+          cardKey={cardKey}
+          attachments={attachments}
           onChange={onChange}
-          onDragOver={handleAttachmentDragOver}
-          onDrop={(e) =>
-            handleAttachmentDrop(e, view, editor, attachments, cardKey)
-          }
+          onSave={onSave}
+          canSave={dirty}
+          onViewChange={setView}
         />
         {editable && (
           <Stack direction="row" spacing={0.5} justifyContent="flex-end">
