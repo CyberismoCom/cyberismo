@@ -16,7 +16,7 @@ import { PART_REFERENCE, type RenderedParts } from '@cyberismo/model';
 
 import type { UIMacroName } from '@/components/macros';
 import { macros as UImacros } from '@/components/macros';
-import Mermaid from '@/components/macros/Mermaid';
+import { Mermaid } from '@/components/macros/lazy';
 import SvgWrapper from '@/components/SvgWrapper';
 import { PART_ID_ATTRIBUTE } from '@/lib/constants';
 import { appRoutePath } from '@/lib/utils';

@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import CodeMirror from '@uiw/react-codemirror';
 import { Stack } from '@mui/joy';
 import type { FileNode } from '@/lib/api/types';
 import { useCallback, useEffect, useState } from 'react';
@@ -11,9 +10,8 @@ import { isEdited } from '@/lib/slices/pageState';
 import { useAppDispatch } from '@/lib/hooks';
 import { useSavedDraft } from '@/lib/hooks/savedDraft';
 import { useTranslation } from 'react-i18next';
-import { CODE_MIRROR_CONFIG_PROPS, CODE_MIRROR_THEMES } from '@/lib/constants';
+import { CodeEditor } from '@/components/code-editor';
 import { useResource } from '@/lib/api';
-import { useIsDarkMode } from '@/lib/hooks';
 import { useCan } from '@/lib/auth';
 import SkillPreview from './SkillPreview';
 import { PreviewToggle } from './template-card/PreviewToggle';
@@ -21,7 +19,6 @@ import { PreviewToggle } from './template-card/PreviewToggle';
 export function TextEditor({ node }: { node: FileNode }) {
   const dispatch = useAppDispatch();
   const { t } = useTranslation();
-  const isDarkMode = useIsDarkMode();
   const canConfigure = useCan('configuration.write');
   // Follows a save made elsewhere, unless there is unsaved typing here.
   const [content, setContent] = useSavedDraft(node.data.content);
@@ -93,11 +90,7 @@ export function TextEditor({ node }: { node: FileNode }) {
         {canPreview && isPreview ? (
           <SkillPreview resourceName={node.resourceName} content={content} />
         ) : (
-          <CodeMirror
-            {...CODE_MIRROR_CONFIG_PROPS}
-            theme={
-              isDarkMode ? CODE_MIRROR_THEMES.dark : CODE_MIRROR_THEMES.light
-            }
+          <CodeEditor
             readOnly={node.readOnly || !canConfigure}
             value={content}
             onChange={(value: string) => setContent(value)}
