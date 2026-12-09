@@ -1021,12 +1021,12 @@ test.describe('Hidden cards', () => {
     page,
   }) => {
     // Start from a collapsed tree, so the ancestor must be opened and selected.
-    await page.goto(`/projects/bat/cards/${keys.rootCardKey}`);
+    await page.goto(`/workspaces/bat/cards/${keys.rootCardKey}`);
     await expect(
       page.getByRole('heading', { level: 1, name: 'Untitled page content' }),
     ).toBeVisible();
 
-    await page.goto(`/projects/bat/cards/${keys.hiddenNoteKey}`);
+    await page.goto(`/workspaces/bat/cards/${keys.hiddenNoteKey}`);
     await expect(
       page.getByRole('heading', { level: 1, name: 'Hidden note' }),
     ).toBeVisible();
