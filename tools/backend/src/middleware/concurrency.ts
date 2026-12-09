@@ -7,6 +7,11 @@ import type { MiddlewareHandler } from 'hono';
  * Lets at most `limit` requests run at once. The other requests wait in a
  * queue and run in the order they came.
  *
+ * A request gives up its place when its handler returns, not when the
+ * response body has been read. A route whose body is a stream that does its
+ * work lazily is therefore not limited. Keep such routes out of the export,
+ * or hold the place until the stream ends.
+ *
  * The static site export uses it in place of the pool of `toSSG`. That pool
  * polls with a timer, and each poll adds a promise to the request that
  * waits. When requests are slow, such as when a logic program takes minutes
@@ -16,7 +21,9 @@ import type { MiddlewareHandler } from 'hono';
  */
 export function concurrencyLimit(limit: number): MiddlewareHandler {
   let running = 0;
-  const waiting: (() => void)[] = [];
+  let waiting: (() => void)[] = [];
+  // Index of the next request to run; the entries before it have run.
+  let head = 0;
   return async (_c, next) => {
     if (running < limit) {
       running++;
@@ -27,8 +34,13 @@ export function concurrencyLimit(limit: number): MiddlewareHandler {
     try {
       await next();
     } finally {
-      const nextRequest = waiting.shift();
-      if (nextRequest) {
+      if (head < waiting.length) {
+        const nextRequest = waiting[head++];
+        // Drop the entries that have run once they are half the array.
+        if (head * 2 >= waiting.length) {
+          waiting = waiting.slice(head);
+          head = 0;
+        }
         nextRequest();
       } else {
         running--;
