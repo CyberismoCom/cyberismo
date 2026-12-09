@@ -28,6 +28,7 @@ import os from 'node:os';
 import path, { join } from 'node:path';
 import resourcesRouter from './routes/resources/index.js';
 import logicProgramsRouter from './routes/logicPrograms/index.js';
+import { concurrencyLimit } from './middleware/concurrency.js';
 import { isSSGContext } from 'hono/ssg';
 import type { AppVars, TreeOptions } from './types.js';
 import treeMiddleware from './middleware/tree.js';
@@ -78,6 +79,9 @@ function createProjectScopedRoutes(
   return projectScoped;
 }
 
+/** The number of requests a static site export runs at once. */
+const EXPORT_CONCURRENCY = 5;
+
 /**
  * Create the Hono app for the backend
  * @param authProvider - Authentication provider
@@ -98,6 +102,11 @@ export function createApp(
   const app = new Hono<{ Variables: AppVars }>();
   const exportMode = exportPrefixes !== undefined;
   const events = new EventsByProject(directory);
+
+  // First, so that every route of the export waits here.
+  if (exportMode) {
+    app.use(concurrencyLimit(EXPORT_CONCURRENCY));
+  }
 
   // Public — no auth middleware (MCP clients call this before they have a token)
   // RFC 9728 resource metadata & OAuth authorization server metadata via @hono/mcp
