@@ -288,7 +288,7 @@ describe('export module', () => {
 
       expect(errors).toEqual([]);
       const list = JSON.parse(
-        await readFile(join(tempDir, 'api', 'projects.json'), 'utf8'),
+        await readFile(join(tempDir, 'api', 'workspaces.json'), 'utf8'),
       );
       expect(list.actions).toEqual([]);
       expect(list.multiProject).toBe(false);
