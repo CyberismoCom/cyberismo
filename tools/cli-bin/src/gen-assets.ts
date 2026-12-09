@@ -3,15 +3,21 @@
 
 // Generates embedded-assets.gen.ts: one `type: 'file'` import per static
 // asset, so `bun build --compile` embeds them and we know each logical path.
+// The sample projects that `self sample` opens are embedded the same way,
+// from the files git tracks, so local scratch files stay out.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
 const here = import.meta.dirname;
+const repoRoot = resolve(here, '../../..');
 const roots: [prefix: string, dir: string][] = [
   ['static', resolve(here, '../../assets/dist/static')],
   ['public', resolve(here, '../../backend/dist/public')],
 ];
+// Keep in step with `samples` in self.ts.
+const sampleProjects = ['module-test', 'docs'];
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -19,19 +25,44 @@ function walk(dir: string): string[] {
   );
 }
 
+// The files git tracks in a directory, without symbolic links: a link could
+// point anywhere on the machine that builds the binary.
+function tracked(dir: string): string[] {
+  return execFileSync('git', ['ls-files', '-s', '-z', '--', dir], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+  })
+    .split('\0')
+    .filter((entry) => entry && !entry.startsWith('120000 '))
+    .map((entry) => join(repoRoot, entry.slice(entry.indexOf('\t') + 1)));
+}
+
 const hash = createHash('sha256');
 const imports: string[] = [];
 const entries: string[] = [];
-for (const [prefix, dir] of roots) {
-  for (const file of walk(dir).sort()) {
-    const logical = `${prefix}/${relative(dir, file)}`;
-    hash.update(logical).update(readFileSync(file));
-    const id = `f${imports.length}`;
-    imports.push(
-      `import ${id} from ${JSON.stringify(relative(here, file))} with { type: 'file' };`,
-    );
-    entries.push(`  [${JSON.stringify(logical)}, ${id}],`);
-  }
+const files: [logical: string, file: string][] = [
+  ...roots.flatMap(([prefix, dir]) =>
+    walk(dir)
+      .sort()
+      .map((file): [string, string] => [
+        `${prefix}/${relative(dir, file)}`,
+        file,
+      ]),
+  ),
+  ...sampleProjects.flatMap((name) =>
+    tracked(name).map((file): [string, string] => [
+      `samples/${relative(repoRoot, file)}`,
+      file,
+    ]),
+  ),
+];
+for (const [logical, file] of files) {
+  hash.update(logical).update(readFileSync(file));
+  const id = `f${imports.length}`;
+  imports.push(
+    `import ${id} from ${JSON.stringify(relative(here, file))} with { type: 'file' };`,
+  );
+  entries.push(`  [${JSON.stringify(logical)}, ${id}],`);
 }
 
 writeFileSync(

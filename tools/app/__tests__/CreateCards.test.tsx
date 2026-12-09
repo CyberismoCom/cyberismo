@@ -1,0 +1,51 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import '@testing-library/jest-dom';
+import type { ButtonVariant } from '@cyberismo/model';
+
+vi.mock('@/lib/api', () => ({
+  useCard: () => ({
+    createCard: vi.fn(),
+    createLink: vi.fn(),
+    isUpdating: () => false,
+  }),
+}));
+vi.mock('@/lib/auth', () => ({
+  useCan: () => true,
+}));
+vi.mock('@/lib/hooks', () => ({
+  useAppDispatch: () => vi.fn(),
+  useAppRouter: () => ({ push: vi.fn() }),
+}));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (s: string) => s }),
+}));
+
+import CreateCards from '@/components/macros/CreateCards';
+
+const renderButton = (variant?: ButtonVariant) =>
+  render(
+    <CreateCards
+      buttonLabel="Create a review"
+      template="test/templates/review"
+      macroKey="p_1"
+      preview={false}
+      variant={variant}
+    />,
+  );
+const button = () => screen.getByRole('button', { name: 'Create a review' });
+
+describe('CreateCards', () => {
+  it('is a solid button without a variant', () => {
+    renderButton();
+    expect(button()).toHaveClass('MuiButton-variantSolid');
+  });
+
+  it('has the variant it is given', () => {
+    renderButton('outlined');
+    expect(button()).toHaveClass('MuiButton-variantOutlined');
+  });
+});

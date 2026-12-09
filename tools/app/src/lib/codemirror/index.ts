@@ -146,6 +146,18 @@ export function addAttachment(
 }
 
 /**
+ * Marks the editor as a drop target for attachments dragged from the
+ * attachment panel. Browsers fire `drop` only where `dragover` was cancelled;
+ * Firefox does not accept a `text/uri-list` drag on a contenteditable without it.
+ * @param event The drag event from CodeMirror's onDragOver prop
+ */
+export function handleAttachmentDragOver(event: DragEvent<HTMLDivElement>) {
+  if (!event.dataTransfer.types.includes('text/uri-list')) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'copy';
+}
+
+/**
  * Handles a drag-and-drop event whose payload is an attachment URL coming
  * from the attachment panel. Inserts the matching attachment into the editor
  * at the position closest to the drop coordinates.

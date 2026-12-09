@@ -1,6 +1,6 @@
 {
   "name": "@cyberismo/backend",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Express backend for Cyberismo",
   "main": "dist/index.js",
   "scripts": {
@@ -37,7 +37,7 @@
     "@types/mime-types": "^3.0.1",
     "dotenv": "^18.0.10",
     "hono": "^4.13.23",
-    "jose": "^6.2.18",
+    "jose": "^6.2.19",
     "mime-types": "^3.0.2",
     "zod": "^4.6.7"
   },

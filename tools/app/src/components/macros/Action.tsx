@@ -4,10 +4,13 @@
 import { Button, Tooltip } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { ActionButtonOptions } from '@cyberismo/model';
+import {
+  DEFAULT_BUTTON_VARIANT,
+  type ActionButtonOptions,
+} from '@cyberismo/model';
 import type { MacroContext } from '.';
 import { ActionLostError, useCardMutations } from '@/lib/api';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks';
 import { addNotification } from '@/lib/slices/notifications';
 import { selectProjectPrefix } from '@/lib/slices/project';
@@ -48,10 +51,13 @@ export default function Action({
   cardKey,
   programs,
   preview,
+  variant = DEFAULT_BUTTON_VARIANT,
 }: ActionProps) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const canEdit = useHasMinRole(UserRole.Editor);
+  // An action changes project cards only, even when it is on a template
+  // card, so it needs what project card writes do.
+  const canEdit = useCan('cards.write');
   const prefix = useAppSelector(selectProjectPrefix);
   const { runAction, isUpdating } = useCardMutations(cardKey);
   const running = isUpdating('action');
@@ -97,18 +103,16 @@ export default function Action({
 
   return (
     // aria-disabled keeps the button focusable so the reason is reachable
-    <Tooltip
-      title={blocked ? t('permissions.editorRequired') : ''}
-      describeChild
-    >
+    <Tooltip title={blocked ? t('permissions.notPermitted') : ''} describeChild>
       <Button
+        variant={variant}
         loading={running}
         aria-disabled={blocked || undefined}
         sx={(theme) =>
           blocked
             ? {
-                ...theme.variants.solidDisabled.primary,
-                '&:hover': theme.variants.solidDisabled.primary,
+                ...theme.variants[`${variant}Disabled`].primary,
+                '&:hover': theme.variants[`${variant}Disabled`].primary,
                 cursor: 'not-allowed',
               }
             : {}

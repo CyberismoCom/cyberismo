@@ -13,7 +13,7 @@ import { findResourceNodeByName } from '@/lib/utils';
 import { useAppRouter } from '@/lib/hooks';
 import { resolveConfigTreeMove } from '@/lib/configTreeMove';
 import { addNotification } from '@/lib/slices/notifications';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 import type { NodeApi } from 'react-arborist';
 import type { AnyNode } from '@/lib/api/types';
 import { RESOURCES } from '@/lib/constants';
@@ -52,7 +52,7 @@ export default function ConfigMenu() {
       ? findResourceNodeByName(resourceTree, selectedName)?.id
       : undefined;
   const { push } = useAppRouter();
-  const isAdmin = useHasMinRole(UserRole.Admin);
+  const canConfigure = useCan('configuration.write');
 
   const handleMove = useCallback(
     async (dragIds: string[], parentId: string | null, index: number) => {
@@ -102,8 +102,7 @@ export default function ConfigMenu() {
       selectedId={selectedId}
       idAccessor="id"
       childrenAccessor="children"
-      onMove={handleMove}
-      readOnly={!isAdmin}
+      onMove={canConfigure ? handleMove : undefined}
       onNodeClick={(node) => {
         if (node.data.type === 'general') {
           push('/configuration/general');

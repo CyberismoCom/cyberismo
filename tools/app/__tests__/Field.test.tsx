@@ -29,7 +29,7 @@ const notifyError = vi.fn();
 let cards: Record<string, Card>;
 let errors: Record<string, Error>;
 let mutations: Record<string, Mutations>;
-let isEditor = true;
+let canWrite = true;
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
@@ -57,8 +57,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   }),
 }));
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => isEditor,
+  useCan: (action: string) => action === 'cards.write' && canWrite,
+  useCanWriteCard: () => canWrite,
 }));
 vi.mock('@/lib/hooks', async (importOriginal) => ({
   ...(await importOriginal<typeof HooksModule>()),
@@ -145,7 +145,7 @@ describe('Field macro', () => {
 
   beforeEach(() => {
     notifyError.mockReset();
-    isEditor = true;
+    canWrite = true;
     cards = { k_1: cardOf('k_1', 'Card'), k_2: cardOf('k_2', 'Target') };
     mutations = { k_1: spies(), k_2: spies() };
     errors = {};
@@ -181,7 +181,7 @@ describe('Field macro', () => {
   ])(
     'shows an empty unlabelled row to $role as "$text"',
     ({ editor, text, editable }) => {
-      isEditor = editor;
+      canWrite = editor;
       cards.k_1.fields = [textField('m/fieldTypes/a', '')];
       render(<Body html={placeholder('m/fieldTypes/a', false)} />);
 
@@ -225,7 +225,7 @@ describe('Field macro', () => {
   });
 
   it('explains a disabled state selector to a reader', async () => {
-    isEditor = false;
+    canWrite = false;
     render(<Body html={placeholder('workflowState')} />);
     const button = screen.getByRole('button', { name: /Draft/ });
 
@@ -236,7 +236,7 @@ describe('Field macro', () => {
 
     expect(button).toBeDisabled();
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'permissions.editorRequired',
+      'permissions.notPermitted',
     );
   });
 

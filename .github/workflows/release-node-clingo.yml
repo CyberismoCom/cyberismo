@@ -201,10 +201,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest,  label: linux-glibc  }
-          - { os: macos-15-intel, label: darwin-x64   }
-          - { os: macos-latest,   label: darwin-arm64 }
-          - { os: windows-latest, label: win32-x64    }
+          - { os: ubuntu-latest,  label: linux-glibc,  native: linux-x64-gnu }
+          - { os: macos-15-intel, label: darwin-x64,   native: darwin-x64    }
+          - { os: macos-latest,   label: darwin-arm64, native: darwin-arm64  }
+          - { os: windows-latest, label: win32-x64,    native: win32-x64     }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/setup-node@v7
@@ -218,12 +218,16 @@ jobs:
           mkdir -p smoke && cd smoke
           npm init -y >/dev/null
           npm pkg set type=module >/dev/null
-          for i in 1 2 3 4 5 6 7 8; do
-            npm view "@cyberismo/node-clingo@${VERSION}" version >/dev/null 2>&1 && break
-            [ "$i" -eq 8 ] && { echo "umbrella not on npm" >&2; exit 1; }
-            sleep 10
+          # The umbrella can be installable before the native package is,
+          # which then fails the import: wait for both.
+          for pkg in "@cyberismo/node-clingo" "@cyberismo/node-clingo-${{ matrix.native }}"; do
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              npm view "${pkg}@${VERSION}" version --prefer-online >/dev/null 2>&1 && break
+              [ "$i" -eq 12 ] && { echo "${pkg}@${VERSION} not on npm" >&2; exit 1; }
+              sleep 10
+            done
           done
-          npm install "@cyberismo/node-clingo@${VERSION}"
+          npm install --prefer-online "@cyberismo/node-clingo@${VERSION}"
           node --input-type=module -e "import { ClingoContext } from '@cyberismo/node-clingo'; const c = new ClingoContext(); console.log(await c.solve('a. b :- a.'));"
 
   smoke-alpine:
@@ -239,14 +243,18 @@ jobs:
           mkdir -p smoke && cd smoke
           npm init -y >/dev/null
           npm pkg set type=module >/dev/null
-          i=1
-          while [ "$i" -le 8 ]; do
-            npm view "@cyberismo/node-clingo@${VERSION}" version >/dev/null 2>&1 && break
-            [ "$i" -eq 8 ] && { echo "umbrella not on npm" >&2; exit 1; }
-            sleep 10
-            i=$((i + 1))
+          # The umbrella can be installable before the native package is,
+          # which then fails the import: wait for both.
+          for pkg in "@cyberismo/node-clingo" "@cyberismo/node-clingo-linux-x64-musl"; do
+            i=1
+            while [ "$i" -le 12 ]; do
+              npm view "${pkg}@${VERSION}" version --prefer-online >/dev/null 2>&1 && break
+              [ "$i" -eq 12 ] && { echo "${pkg}@${VERSION} not on npm" >&2; exit 1; }
+              sleep 10
+              i=$((i + 1))
+            done
           done
-          npm install "@cyberismo/node-clingo@${VERSION}"
+          npm install --prefer-online "@cyberismo/node-clingo@${VERSION}"
           node --input-type=module -e "import { ClingoContext } from '@cyberismo/node-clingo'; const c = new ClingoContext(); console.log(await c.solve('a. b :- a.'));"
 
   tag:

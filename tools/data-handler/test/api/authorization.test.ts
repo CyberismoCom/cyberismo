@@ -6,11 +6,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { ActionRequest } from '@cyberismo/model';
+import {
+  DIRECTORY_ACTIONS,
+  PROJECT_ACTIONS,
+  type ActionRequest,
+} from '@cyberismo/model';
 
 import {
   PERMIT_ALL,
   PERMIT_READ,
+  allowedActions,
   requirementOf,
   requires,
   type Permits,
@@ -78,7 +83,7 @@ interface Member {
 }
 
 // The public members (methods, accessors and properties, arrow functions
-// included) of each class declared in src/api and src/api/directory, by
+// included) of each class declared in src/api and its folders, by
 // class name. TypeScript's `private` is not seen at run time, so the source
 // says which members are public.
 async function apiClasses(): Promise<Map<string, Map<string, Member>>> {
@@ -153,6 +158,12 @@ function operation(instance: object, name: string): unknown {
 // Members of the handle itself, which are not operations on the project.
 const HANDLE_MEMBERS = ['atomic', 'consistent', 'path'];
 
+// The card facades, each with the action every write of it needs.
+const CARD_FACADES: Record<string, string> = {
+  Cards: 'cards.write',
+  TemplateCards: 'configuration.write',
+};
+
 // The directory's operations, and how each is authorized; they are checked
 // by `demand`, not `requires`, and the tests below the coverage pin it.
 const DIRECTORY: Record<string, Record<string, string>> = {
@@ -175,6 +186,10 @@ describe('every public operation declares what it requires', () => {
     const visited = new Set<string>();
     const missing: string[] = [];
     const weakWrites: string[] = [];
+    // Card writes that skip the container check, or need another action
+    // than their facade's.
+    const unchecked: string[] = [];
+    const misdeclared: string[] = [];
     let writes = 0;
 
     const visit = (instance: object) => {
@@ -200,14 +215,22 @@ describe('every public operation declares what it requires', () => {
           if (kind === 'property' && typeof value !== 'function') continue;
         }
         const requirement = requirementOf(operation(instance, member));
-        if (decorators.includes('write')) writes++;
+        const writing =
+          decorators.includes('write') || decorators.includes('writes');
+        if (writing) writes++;
         if (!requirement) {
           missing.push(`${name}.${member}`);
-        } else if (
-          decorators.includes('write') &&
-          requirement.action === 'project.read'
-        ) {
+        } else if (writing && requirement.action === 'project.read') {
           weakWrites.push(`${name}.${member}`);
+        }
+        if (name in CARD_FACADES) {
+          if (decorators.includes('write')) unchecked.push(`${name}.${member}`);
+          if (
+            decorators.includes('writes') &&
+            requirement?.action !== CARD_FACADES[name]
+          ) {
+            misdeclared.push(`${name}.${member}`);
+          }
         }
       }
     };
@@ -217,6 +240,10 @@ describe('every public operation declares what it requires', () => {
     // A write never needs only reading.
     expect(writes).toBeGreaterThan(0);
     expect(weakWrites).toEqual([]);
+    // A card write takes its lock with `writes`, which checks that its cards
+    // are in its facade's container, and needs that facade's action.
+    expect(unchecked).toEqual([]);
+    expect(misdeclared).toEqual([]);
     // Every class in src/api with public members is a facade walked here,
     // or one of the directory's.
     expect([...classes.keys()].sort()).toEqual(
@@ -246,6 +273,11 @@ describe('a handle is refused what its permits do not allow', () => {
       name: 'cards.has',
       needs: { action: 'project.read' },
       run: (ws) => ws.cards.has(PROJECT_CARD),
+    },
+    {
+      name: 'templateCards.trees',
+      needs: { action: 'project.read' },
+      run: (ws) => ws.templateCards.trees(),
     },
     {
       name: 'queries.runLogicProgram',
@@ -297,14 +329,6 @@ describe('a handle is refused what its permits do not allow', () => {
       needs: { action: 'cards.write' },
       run: (ws) =>
         ws.cards.runAction(PROJECT_CARD, ['rankFirst(C) :- actionCard(C).']),
-    },
-    {
-      // Its effects change project cards only, so a template card it runs
-      // on needs no more.
-      name: 'cards.runAction on a template card',
-      needs: { action: 'cards.write' },
-      run: (ws) =>
-        ws.cards.runAction(TEMPLATE_CARD, ['addLabel(decision_5, "x").']),
     },
     {
       name: 'resources.create',
@@ -395,6 +419,35 @@ describe('a handle is refused what its permits do not allow', () => {
   });
 });
 
+describe('allowedActions', () => {
+  it('gives the actions the permits allow, in the order asked', () => {
+    expect(allowedActions(PERMIT_ALL, PROJECT_ACTIONS)).toEqual([
+      'project.read',
+      'cards.write',
+      'configuration.write',
+    ]);
+    expect(allowedActions(EDITOR, PROJECT_ACTIONS)).toEqual([
+      'project.read',
+      'cards.write',
+    ]);
+    expect(allowedActions(CONFIGURATION, PROJECT_ACTIONS)).toEqual([
+      'configuration.write',
+    ]);
+    expect(allowedActions(PERMIT_READ, PROJECT_ACTIONS)).toEqual([
+      'project.read',
+    ]);
+    expect(allowedActions(PERMIT_READ, DIRECTORY_ACTIONS)).toEqual([]);
+  });
+
+  it('allows only a true answer', () => {
+    const answers = ((request: ActionRequest) =>
+      request.action === 'project.read'
+        ? Promise.resolve(true)
+        : 'yes') as unknown as Permits;
+    expect(allowedActions(answers, PROJECT_ACTIONS)).toEqual([]);
+  });
+});
+
 describe('requests given to the permits', () => {
   it('are frozen, so permits cannot change what a later check sees', async () => {
     const ws = await open((request) => {
@@ -405,18 +458,13 @@ describe('requests given to the permits', () => {
   });
 });
 
-describe('template cards', () => {
-  const TEMPLATES: ActionRequest = { action: 'configuration.write' };
+describe('ws.cards writes project cards only', () => {
   const OTHER_TEMPLATE_CARD = 'decision_3';
   const link = (target: string) => ({ target, linkType: 'causes' });
 
-  // Every write to a template card, or into a template.
+  // Every write of ws.cards that names a card, on a template card.
   const writes: { name: string; run: (ws: Workspace) => unknown }[] = [
     { name: 'move', run: (ws) => ws.cards.move(TEMPLATE_CARD, 'root') },
-    {
-      name: 'move to a template card',
-      run: (ws) => ws.cards.move(OTHER_TEMPLATE_CARD, TEMPLATE_CARD),
-    },
     {
       name: 'rank',
       run: (ws) => ws.cards.rank(TEMPLATE_CARD, OTHER_TEMPLATE_CARD),
@@ -424,24 +472,19 @@ describe('template cards', () => {
     { name: 'rankFirst', run: (ws) => ws.cards.rankFirst(TEMPLATE_CARD) },
     { name: 'rankAt', run: (ws) => ws.cards.rankAt(TEMPLATE_CARD, 0) },
     { name: 'rebalance', run: (ws) => ws.cards.rebalance(TEMPLATE_CARD) },
-    { name: 'rebalanceAll', run: (ws) => ws.cards.rebalanceAll() },
     { name: 'edit', run: (ws) => ws.cards.edit(TEMPLATE_CARD, 'x') },
     {
       name: 'editField',
       run: (ws) => ws.cards.editField(TEMPLATE_CARD, 'title', 'x'),
     },
     {
-      name: 'editField of the card type',
-      run: (ws) =>
-        ws.cards.editField(
-          TEMPLATE_CARD,
-          'cardType',
-          'decision/cardTypes/simplepage',
-        ),
-    },
-    {
       name: 'transition',
       run: (ws) => ws.cards.transition(TEMPLATE_CARD, 'Approve'),
+    },
+    {
+      name: 'runAction',
+      run: (ws) =>
+        ws.cards.runAction(TEMPLATE_CARD, ['addLabel(decision_5, "x").']),
     },
     { name: 'remove', run: (ws) => ws.cards.remove(TEMPLATE_CARD) },
     { name: 'addLabel', run: (ws) => ws.cards.addLabel(TEMPLATE_CARD, 'x') },
@@ -472,6 +515,18 @@ describe('template cards', () => {
         ws.cards.editLink(TEMPLATE_CARD, link(PROJECT_CARD), link('x:y')),
     },
     {
+      name: 'editLink to an inbound link stored on a template card',
+      run: (ws) =>
+        ws.cards.editLink(PROJECT_CARD, link('x:y'), {
+          ...link(TEMPLATE_CARD),
+          direction: 'inbound',
+        }),
+    },
+    {
+      name: 'removeLink stored on a template card',
+      run: (ws) => ws.cards.removeLink(TEMPLATE_CARD, PROJECT_CARD, 'causes'),
+    },
+    {
       name: 'addAttachment',
       run: (ws) =>
         ws.cards.addAttachment(TEMPLATE_CARD, 'a.txt', Buffer.from('a')),
@@ -500,13 +555,158 @@ describe('template cards', () => {
       name: 'importCsv under a template card',
       run: (ws) => ws.cards.importCsv('title\n', TEMPLATE_CARD),
     },
+  ];
+
+  it.each(writes)(
+    '$name is refused as a card not in the project',
+    async ({ run }) => {
+      const ws = await open(PERMIT_ALL);
+      const before = await ws.cards.details(TEMPLATE_CARD);
+      const projectCard = await ws.cards.details(PROJECT_CARD);
+      const error = await refusal(() => run(ws));
+      expect(error).toBeInstanceOf(CardNotFoundError);
+      expect((error as CardNotFoundError).details).toEqual({
+        cardKey: TEMPLATE_CARD,
+        container: 'project',
+      });
+      expect(await ws.cards.details(TEMPLATE_CARD)).toEqual(before);
+      expect(await ws.cards.details(PROJECT_CARD)).toEqual(projectCard);
+    },
+  );
+
+  it.each(writes)('$name needs cards.write', async ({ run }) => {
+    const asked: ActionRequest[] = [];
+    const ws = await open((request) => {
+      asked.push(request);
+      return false;
+    });
+    const denied = await refusal(() => run(ws));
+    expect(denied).toBeInstanceOf(ActionDeniedError);
+    expect(asked).toEqual([{ action: 'cards.write' }]);
+  });
+
+  it('an editor writing a card that does not exist gets not found', async () => {
+    const ws = await open(EDITOR);
+    await expect(async () =>
+      ws.cards.edit('decision_unknown', 'x'),
+    ).rejects.toBeInstanceOf(CardNotFoundError);
+  });
+
+  // The MCP server's create_card takes an empty parentKey.
+  it('creates and imports under an empty parent key at the root, as under none', async () => {
+    const ws = await open(PERMIT_ALL);
+    const [created] = await ws.cards.create(
+      'decision/templates/simplepage',
+      '',
+    );
+    const [imported] = await ws.cards.importCsv(
+      'title,template\nimported,decision/templates/decision\n',
+      '',
+    );
+    const roots = (await ws.cards.roots()).map((card) => card.key);
+    expect(roots).toEqual(expect.arrayContaining([created.key, imported]));
+    await ws.cards.remove(created.key);
+    await ws.cards.remove(imported);
+  });
+
+  it('an editor creates project cards from a template', async () => {
+    const ws = await open(EDITOR);
+    const [created] = await ws.cards.create(
+      'decision/templates/simplepage',
+      PROJECT_CARD,
+    );
+    await ws.cards.remove(created.key);
+  });
+});
+
+describe('the template cards facade', () => {
+  const TEMPLATES: ActionRequest = { action: 'configuration.write' };
+  const OTHER_TEMPLATE_CARD = 'decision_3';
+  const link = (target: string) => ({ target, linkType: 'causes' });
+
+  // Every write of ws.templateCards, on a template card.
+  const writes: { name: string; run: (ws: Workspace) => unknown }[] = [
     {
-      name: 'addToTemplate',
+      name: 'add',
       run: (ws) =>
-        ws.cards.addToTemplate(
+        ws.templateCards.add(
           'decision/cardTypes/decision',
           'decision/templates/decision',
+          TEMPLATE_CARD,
         ),
+    },
+    { name: 'move', run: (ws) => ws.templateCards.move(TEMPLATE_CARD, 'root') },
+    {
+      name: 'rank',
+      run: (ws) => ws.templateCards.rank(TEMPLATE_CARD, OTHER_TEMPLATE_CARD),
+    },
+    {
+      name: 'rankFirst',
+      run: (ws) => ws.templateCards.rankFirst(TEMPLATE_CARD),
+    },
+    { name: 'rankAt', run: (ws) => ws.templateCards.rankAt(TEMPLATE_CARD, 0) },
+    {
+      name: 'rebalance',
+      run: (ws) => ws.templateCards.rebalance(TEMPLATE_CARD),
+    },
+    { name: 'rebalanceAll', run: (ws) => ws.templateCards.rebalanceAll() },
+    { name: 'edit', run: (ws) => ws.templateCards.edit(TEMPLATE_CARD, 'x') },
+    {
+      name: 'editField',
+      run: (ws) => ws.templateCards.editField(TEMPLATE_CARD, 'title', 'x'),
+    },
+    { name: 'remove', run: (ws) => ws.templateCards.remove(TEMPLATE_CARD) },
+    {
+      name: 'addLabel',
+      run: (ws) => ws.templateCards.addLabel(TEMPLATE_CARD, 'x'),
+    },
+    {
+      name: 'removeLabel',
+      run: (ws) => ws.templateCards.removeLabel(TEMPLATE_CARD, 'x'),
+    },
+    {
+      name: 'addLink',
+      run: (ws) =>
+        ws.templateCards.addLink(TEMPLATE_CARD, PROJECT_CARD, 'causes'),
+    },
+    {
+      name: 'removeLink',
+      run: (ws) =>
+        ws.templateCards.removeLink(TEMPLATE_CARD, PROJECT_CARD, 'causes'),
+    },
+    {
+      name: 'editLink',
+      run: (ws) =>
+        ws.templateCards.editLink(
+          TEMPLATE_CARD,
+          link(PROJECT_CARD),
+          link('x:y'),
+        ),
+    },
+    {
+      name: 'addAttachment',
+      run: (ws) =>
+        ws.templateCards.addAttachment(
+          TEMPLATE_CARD,
+          'a.txt',
+          Buffer.from('a'),
+        ),
+    },
+    {
+      name: 'addAttachments',
+      run: (ws) =>
+        ws.templateCards.addAttachments(TEMPLATE_CARD, [
+          { name: 'a.txt', buffer: Buffer.from('a') },
+        ]),
+    },
+    {
+      name: 'removeAttachment',
+      run: (ws) => ws.templateCards.removeAttachment(TEMPLATE_CARD, 'a.txt'),
+    },
+    {
+      name: 'renameAttachment',
+      run: (ws) =>
+        ws.templateCards.renameAttachment(TEMPLATE_CARD, 'a.txt', 'b.txt'),
     },
   ];
 
@@ -522,90 +722,142 @@ describe('template cards', () => {
     expect(asked).toEqual([TEMPLATES]);
   });
 
+  // The writes that name a card, on a project card.
+  const onProjectCards: { name: string; run: (ws: Workspace) => unknown }[] = [
+    { name: 'edit', run: (ws) => ws.templateCards.edit(PROJECT_CARD, 'x') },
+    {
+      name: 'addLabel',
+      run: (ws) => ws.templateCards.addLabel(PROJECT_CARD, 'x'),
+    },
+    {
+      name: 'move',
+      run: (ws) => ws.templateCards.move(PROJECT_CARD, 'root'),
+    },
+    {
+      name: 'addLink stored on a project card',
+      run: (ws) =>
+        ws.templateCards.addLink(PROJECT_CARD, TEMPLATE_CARD, 'causes'),
+    },
+    {
+      name: 'editLink changed to be stored on a project card',
+      run: (ws) =>
+        ws.templateCards.editLink(TEMPLATE_CARD, link(PROJECT_CARD), {
+          ...link(PROJECT_CARD),
+          direction: 'inbound',
+        }),
+    },
+    {
+      name: 'add under a project card',
+      run: (ws) =>
+        ws.templateCards.add(
+          'decision/cardTypes/decision',
+          'decision/templates/decision',
+          PROJECT_CARD,
+        ),
+    },
+    {
+      name: 'edit of a card that does not exist',
+      run: (ws) => ws.templateCards.edit('decision_unknown', 'x'),
+    },
+  ];
+
+  it.each(onProjectCards)(
+    '$name is refused as not a template card',
+    async ({ run }) => {
+      const ws = await open(PERMIT_ALL);
+      const before = await ws.cards.details(PROJECT_CARD);
+      const error = await refusal(() => run(ws));
+      expect(error).toBeInstanceOf(CardNotFoundError);
+      expect((error as CardNotFoundError).details).toMatchObject({
+        container: 'templates',
+      });
+      expect(await ws.cards.details(PROJECT_CARD)).toEqual(before);
+    },
+  );
+
+  it('checks the container inside the write lock, as the cards are then', async () => {
+    const ws = await open(PERMIT_ALL);
+    const { keyRegistry, cardTree } = checkoutOf(ws);
+    let release!: () => void;
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => (locked = resolve));
+    const held = ws.atomic(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+          locked();
+        }),
+      'Hold the lock',
+    );
+    await holding;
+    // Until the lock is free, the card looks like a project card.
+    const ownerOf = vi
+      .spyOn(keyRegistry, 'ownerOf')
+      .mockImplementation(() => cardTree);
+    const edit = refusal(() => ws.templateCards.edit(TEMPLATE_CARD, 'locked'));
+    ownerOf.mockRestore();
+    release();
+    await held;
+
+    expect(await edit).toBeUndefined();
+    expect((await ws.cards.details(TEMPLATE_CARD)).content).toBe('locked');
+  });
+
   it('an editor may not change a template card', async () => {
     const ws = await open(EDITOR);
     await expect(async () =>
-      ws.cards.addLabel(TEMPLATE_CARD, 'editor'),
-    ).rejects.toBeInstanceOf(ActionDeniedError);
-    await expect(async () =>
-      ws.cards.edit(TEMPLATE_CARD, 'editor'),
+      ws.templateCards.addLabel(TEMPLATE_CARD, 'editor'),
     ).rejects.toBeInstanceOf(ActionDeniedError);
     expect(
       (await ws.cards.details(TEMPLATE_CARD)).metadata?.labels ?? [],
     ).not.toContain('editor');
   });
 
-  it('an editor writing a card that does not exist gets not found', async () => {
-    const ws = await open(EDITOR);
-    await expect(async () =>
-      ws.cards.edit('decision_unknown', 'x'),
-    ).rejects.toBeInstanceOf(CardNotFoundError);
-  });
-
-  // rebalanceAll and addToTemplate always need configuration.write.
-  const classified = writes.filter(
-    ({ name }) => name !== 'rebalanceAll' && name !== 'addToTemplate',
-  );
-
-  it.each(classified)(
-    '$name refuses a template card the check before the lock could not see',
-    async ({ run }) => {
-      const ws = await open(EDITOR);
-      const { keyRegistry } = checkoutOf(ws);
-      // As if another write were reloading the cards at the first check: the
-      // first look at each card finds nothing, the one inside the lock does.
-      const real = keyRegistry.ownerOf.bind(keyRegistry);
-      const seen = new Set<string>();
-      const ownerOf = vi
-        .spyOn(keyRegistry, 'ownerOf')
-        .mockImplementation((key: string) => {
-          if (seen.has(key)) return real(key);
-          seen.add(key);
-          return undefined;
-        });
-      try {
-        const denied = await refusal(() => run(ws));
-        expect(denied).toBeInstanceOf(ActionDeniedError);
-        expect((denied as ActionDeniedError).request).toEqual(TEMPLATES);
-        expect(seen.size).toBeGreaterThan(0);
-      } finally {
-        ownerOf.mockRestore();
-      }
-    },
-  );
-
-  it('leaves a template card the check before the lock could not see unchanged', async () => {
-    const ws = await open(EDITOR);
-    const { keyRegistry } = checkoutOf(ws);
-    const ownerOf = vi
-      .spyOn(keyRegistry, 'ownerOf')
-      .mockReturnValueOnce(undefined);
-    try {
-      await expect(async () =>
-        ws.cards.edit(TEMPLATE_CARD, 'unseen'),
-      ).rejects.toBeInstanceOf(ActionDeniedError);
-    } finally {
-      ownerOf.mockRestore();
-    }
-    expect((await ws.cards.details(TEMPLATE_CARD)).content).not.toBe('unseen');
-  });
-
-  it('whoever may change configuration changes template cards, without cards.write', async () => {
-    const ws = await open(actions('project.read', 'configuration.write'));
-    await ws.cards.addLabel(TEMPLATE_CARD, 'configured');
-    await ws.cards.removeLabel(TEMPLATE_CARD, 'configured');
+  it('whoever may change configuration writes template cards with it', async () => {
+    const ws = await open(CONFIGURATION);
     await expect(async () =>
       ws.cards.addLabel(PROJECT_CARD, 'configured'),
     ).rejects.toBeInstanceOf(ActionDeniedError);
+    await ws.templateCards.addLabel(TEMPLATE_CARD, 'configured');
+    await ws.templateCards.removeLabel(TEMPLATE_CARD, 'configured');
+    const [added] = await ws.templateCards.add(
+      'decision/cardTypes/decision',
+      'decision/templates/decision',
+      TEMPLATE_CARD,
+    );
+    await ws.templateCards.remove(added);
   });
 
-  it('an editor creates project cards from a template', async () => {
-    const ws = await open(EDITOR);
-    const [created] = await ws.cards.create(
-      'decision/templates/simplepage',
-      PROJECT_CARD,
+  it('adds under an empty card key to the template root, as under none', async () => {
+    const ws = await open(PERMIT_ALL);
+    const template = 'decision/templates/decision';
+    const [added] = await ws.templateCards.add(
+      'decision/cardTypes/decision',
+      template,
+      '',
     );
-    await ws.cards.remove(created.key);
+    const [tree] = (await ws.templateCards.trees()).filter(
+      (tree) => tree.name === template,
+    );
+    expect(tree.cards.map((card) => card.key)).toContain(added);
+    await ws.templateCards.remove(added);
+  });
+
+  describe('cardsOf', () => {
+    it.each([
+      ['a template card', TEMPLATE_CARD, 'templateCards'],
+      ['a project card', PROJECT_CARD, 'cards'],
+      ['a card that does not exist', 'decision_unknown', 'cards'],
+      ['no card', undefined, 'cards'],
+    ] as const)('gives for %s ws.%s', async (_, key, facade) => {
+      const ws = await open(PERMIT_ALL);
+      expect(await ws.cardsOf(key)).toBe(ws[facade]);
+    });
+
+    it('needs project.read', async () => {
+      const ws = await open(CONFIGURATION);
+      expect(() => ws.cardsOf(TEMPLATE_CARD)).toThrow(ActionDeniedError);
+    });
   });
 });
 
@@ -703,11 +955,7 @@ describe('project card writes', () => {
     });
     const error = await refusal(() => run(ws));
     expect(error).not.toBeInstanceOf(ActionDeniedError);
-    // Once before the lock, and again inside it if the call gets there.
-    expect(asked.length).toBeGreaterThan(0);
-    for (const request of asked) {
-      expect(request).toEqual({ action: 'cards.write' });
-    }
+    expect(asked).toEqual([{ action: 'cards.write' }]);
   });
 
   it('an editor removes a link to a card that is gone', async () => {

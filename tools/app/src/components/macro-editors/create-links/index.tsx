@@ -21,6 +21,10 @@ import { useLinkTypes } from '@/lib/api/linkTypes';
 import type { CreateLinksOptions } from '@cyberismo/model';
 import { BaseMacroModal } from '../shared/MacroModal';
 import {
+  ButtonVariantField,
+  variantOption,
+} from '../shared/ButtonVariantField';
+import {
   DEFAULT_CREATE_LINKS_FORM_VALUES,
   type MacroModalProps,
 } from '../shared/types';
@@ -40,6 +44,7 @@ export function toCreateLinksOptions(
     direction: data.direction,
     ...(allowsDescription && linkDescription ? { linkDescription } : {}),
     ...(buttonLabel ? { buttonLabel } : {}),
+    ...variantOption(data.variant),
     query: data.query,
   };
 }
@@ -164,6 +169,14 @@ export function CreateLinksMacroModal({
           render={({ field }) => <Input {...field} />}
         />
       </FormControl>
+
+      <Controller
+        name="variant"
+        control={control}
+        render={({ field }) => (
+          <ButtonVariantField value={field.value} onChange={field.onChange} />
+        )}
+      />
 
       <FormControl required>
         <FormLabel>{queryLabel}</FormLabel>

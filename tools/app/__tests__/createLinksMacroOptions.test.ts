@@ -10,6 +10,7 @@ describe('toCreateLinksOptions', () => {
     direction: 'inbound' as const,
     linkDescription: ' why ',
     buttonLabel: ' Pick ',
+    variant: 'solid' as const,
     query: 'q',
   };
 
@@ -42,6 +43,17 @@ describe('toCreateLinksOptions', () => {
       { ...form, linkDescription: ' ', buttonLabel: ' ' },
       true,
       { linkType: 'm/linkTypes/l', direction: 'inbound', query: 'q' },
+    ],
+    [
+      'keeps a variant other than solid',
+      { ...form, buttonLabel: ' ', variant: 'outlined' as const },
+      false,
+      {
+        linkType: 'm/linkTypes/l',
+        direction: 'inbound',
+        variant: 'outlined',
+        query: 'q',
+      },
     ],
   ])('%s', (_, data, allowsDescription, expected) => {
     expect(toCreateLinksOptions(data, allowsDescription)).toEqual(expected);

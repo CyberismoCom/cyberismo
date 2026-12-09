@@ -25,8 +25,8 @@ export function registerMove(program: Command) {
       destination: string,
       options: MoveCommandOptions,
     ) => {
-      await onProject(Object.assign({}, options, program.opts()), (ws) =>
-        ws.cards.move(source, destination),
+      await onProject(Object.assign({}, options, program.opts()), async (ws) =>
+        (await ws.cardsOf(source)).move(source, destination),
       );
       printResult();
     },

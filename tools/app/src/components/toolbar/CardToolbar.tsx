@@ -24,7 +24,7 @@ import BaseToolbar from './BaseToolbar';
 import { CardContextMenu } from '@/components/context-menus';
 import PresenceIndicator from '@/components/PresenceIndicator';
 import SvgViewerModal from '@/components/modals/svgViewerModal';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCanWriteCard } from '@/lib/auth';
 
 interface CardToolbarProps {
   cardKey: string;
@@ -53,7 +53,7 @@ export function CardToolbar({
   useCardUpdates(cardKey, presenceMode);
 
   const dispatch = useAppDispatch();
-  const canEdit = useHasMinRole(UserRole.Editor);
+  const canEdit = useCanWriteCard();
 
   const workflow =
     project && card ? findWorkflowForCardType(card.cardType, project) : null;

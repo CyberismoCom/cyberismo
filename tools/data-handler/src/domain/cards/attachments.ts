@@ -68,6 +68,21 @@ export async function addAttachment(
   await createCardAttachment(checkout, cardKey, attachment, buffer);
 }
 
+/**
+ * Adds attachments to a card, in order.
+ * @param attachments attachment names, each with its data; the base name of
+ *   a name names its file
+ */
+export async function addAttachments(
+  checkout: Checkout,
+  cardKey: string,
+  attachments: { name: string; buffer: Buffer }[],
+) {
+  for (const { name, buffer } of attachments) {
+    await addAttachment(checkout, cardKey, name, buffer);
+  }
+}
+
 // Removes attachment from template or project card
 export async function removeAttachment(
   checkout: Checkout,

@@ -7,6 +7,7 @@ import { Argument, type Command } from 'commander';
 
 import {
   createProject,
+  linkHolder,
   PERMIT_ALL,
   validBumps,
   type Workspace,
@@ -136,7 +137,7 @@ export function registerCreate(program: Command) {
         await onProject(
           Object.assign({}, options, program.opts()),
           async (ws) =>
-            ws.cards.addAttachment(
+            (await ws.cardsOf(cardKey)).addAttachment(
               cardKey,
               filename,
               await readFile(filename).catch(() => {
@@ -249,8 +250,10 @@ export function registerCreate(program: Command) {
         labelName: string,
         options: CreateCommandOptions,
       ) => {
-        await onProject(Object.assign({}, options, program.opts()), (ws) =>
-          ws.cards.addLabel(cardKey, labelName),
+        await onProject(
+          Object.assign({}, options, program.opts()),
+          async (ws) =>
+            (await ws.cardsOf(cardKey)).addLabel(cardKey, labelName),
         );
         printResult();
       },
@@ -289,8 +292,15 @@ export function registerCreate(program: Command) {
           linkType,
           description,
         ].filter(Boolean) as string[];
-        await onProject(Object.assign({}, options, program.opts()), (ws) =>
-          ws.cards.addLink(from, to, type, linkDescription),
+        await onProject(
+          Object.assign({}, options, program.opts()),
+          async (ws) =>
+            (await ws.cardsOf(linkHolder(from, to))).addLink(
+              from,
+              to,
+              type,
+              linkDescription,
+            ),
         );
         printResult();
       },

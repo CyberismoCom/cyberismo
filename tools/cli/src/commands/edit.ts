@@ -61,7 +61,7 @@ Empty stdin is refused; to clear the content, name an empty file.`,
       options: EditCommandOptions,
     ) => {
       await onProject(Object.assign({}, options, program.opts()), async (ws) =>
-        ws.cards.edit(cardKey, await readContent(file)),
+        (await ws.cardsOf(cardKey)).edit(cardKey, await readContent(file)),
       );
       printResult();
     },

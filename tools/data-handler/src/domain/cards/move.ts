@@ -116,7 +116,6 @@ function staysUnderParent(
  *   own container, or 'root:project' / 'root:<template>'.
  * @param index Position among the destination's cards as they are now; 0 is
  *   first. A card staying under its parent counts itself among them.
- * @returns Whether the card moved to another parent.
  * @throws DHValidationError if the position is not a whole number, is
  *   negative or is past the end.
  */
@@ -125,7 +124,7 @@ export async function moveCard(
   source: string,
   destination: string,
   index?: number,
-): Promise<boolean> {
+): Promise<void> {
   const target = moveTarget(checkout, source, destination);
   const { targetTree, newParent } = target;
   const staying = staysUnderParent(target, source);
@@ -141,7 +140,13 @@ export async function moveCard(
   if (step) {
     await takeRankStep(checkout, source, step);
   }
-  return !staying;
+  // Names the write, unless its caller has: a move, or only a rank.
+  const tx = checkout.lock.currentTx();
+  if (tx) {
+    tx.message ??= staying
+      ? `Rank card ${source}`
+      : `Move card ${source} to ${destination}`;
+  }
 }
 
 // What ranking a card at a position takes: ranking it first, after a
@@ -250,11 +255,23 @@ export async function rebalanceUnder(
 }
 
 /**
- * Rebalances the ranks of the cards in the whole project, including templates
- * Can be used even if the ranks do not exist
+ * Rebalances the ranks of every project card. Can be used even if the ranks
+ * do not exist.
  */
-export async function rebalanceAll(checkout: Checkout) {
-  for (const tree of [checkout.cardTree, ...checkout.templateTrees()]) {
+export async function rebalanceProject(checkout: Checkout) {
+  await refreshRanked(
+    checkout,
+    checkout.cardTree,
+    await checkout.cardTree.rebalanceAll(),
+  );
+}
+
+/**
+ * Rebalances the ranks of the cards of every template the project can
+ * write; module templates are left as they are.
+ */
+export async function rebalanceTemplates(checkout: Checkout) {
+  for (const tree of checkout.templateTrees()) {
     if (tree.writable) {
       await refreshRanked(checkout, tree, await tree.rebalanceAll());
     }

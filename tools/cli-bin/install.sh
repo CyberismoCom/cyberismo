@@ -12,7 +12,11 @@
 # request's newest commit, or of its newest finished run on main. Builds are
 # kept in ~/.cyberismo-dev/versions, one directory per pull request and one
 # for main, and ~/.local/bin/cyberismo-dev links to the active one.
-# `cyberismo-dev self install 1234` runs this script.
+# `cyberismo-dev self install 1234` runs this script, and so does
+# `cyberismo-dev self try 1234`, which sets CYBERISMO_DEV_NO_SWITCH=1 to
+# download the build without making it active, and CYBERISMO_DEV_BUILD_FILE to
+# a file the build's name is written to. CYBERISMO_DEV_YES=1 installs a pull
+# request of a bot without asking.
 
 set -eu
 
@@ -60,8 +64,36 @@ if [ "$target" = main ]; then
   sha=${newest% *}
   run=${newest#* }
 else
-  sha=$(gh pr view "$target" -R "$REPO" --json headRefOid -q .headRefOid) ||
+  # Only branches of this repository are built; see binary.yml.
+  pr=$(gh api "repos/$REPO/pulls/$target" -q '[.head.sha, .head.ref,
+    .head.repo.full_name // "", .user.login, .user.type] | @tsv') ||
     die "pull request $target not found in $REPO"
+  IFS="$(printf '\t')" read -r sha ref head_repo author author_type <<EOF
+$pr
+EOF
+  [ "$head_repo" = "$REPO" ] ||
+    die "pull request $target comes from a fork; only pull requests from branches of $REPO are built"
+  echo "Pull request $target by $author, at $(printf '%s' "$sha" | cut -c1-9)"
+  # Installing runs the pull request's code. A branch here can also be pushed
+  # by a bot, such as Dependabot with a dependency update, so ask before
+  # running those. Membership is not checked: GitHub hides private members.
+  case "$author_type" in
+    User) ;;
+    *)
+      [ "${CYBERISMO_DEV_YES:-}" = 1 ] || {
+        echo "$author is a bot. Installing runs this pull request's code on this computer."
+        answer=
+        if (: </dev/tty) 2>/dev/null; then
+          printf 'Continue? [y/N] ' >/dev/tty
+          read -r answer </dev/tty || answer=
+        fi
+        case "$answer" in
+          y | Y | yes) ;;
+          *) die "not installed; pass --yes (or set CYBERISMO_DEV_YES=1) to install anyway" ;;
+        esac
+      }
+      ;;
+  esac
 fi
 short=$(printf '%s' "$sha" | cut -c1-9)
 build="$name-$short"
@@ -69,13 +101,18 @@ dest="$VERSIONS_DIR/$build"
 
 if [ -x "$dest/cyberismo-dev" ]; then
   echo "$build is already downloaded"
+  # `self run` takes the build of a target touched last.
+  touch "$dest/cyberismo-dev"
 else
-  # 4. For a pull request, the newest CI run for that commit. Then this
-  #    platform's binary from the run: a run can fail on the other platform
-  #    and still have the binary for this one.
+  # 4. For a pull request, the newest CI run for that commit on the pull
+  #    request's own branch: a fork can open a pull request at the same
+  #    commit, and its run must not be taken. Then this platform's binary
+  #    from the run: a run can fail on the other platform and still have the
+  #    binary for this one.
   if [ -z "$run" ]; then
-    latest=$(gh run list -R "$REPO" --workflow binary.yml --commit "$sha" --limit 1 \
-      --json databaseId,status -q '.[] | "\(.databaseId) \(.status)"')
+    latest=$(REPO="$REPO" REF="$ref" gh api \
+      "repos/$REPO/actions/workflows/binary.yml/runs?head_sha=$sha&event=pull_request&per_page=20" \
+      -q '[.workflow_runs[] | select(.head_repository.full_name == $ENV.REPO and .head_branch == $ENV.REF)][0] // empty | "\(.id) \(.status)"')
     [ -n "$latest" ] ||
       die "no build of $what at $short. One starts within a minute of a push, but only for pull requests into main that have no merge conflicts"
     run=${latest% *}
@@ -129,16 +166,28 @@ else
   unzip -q "$tmp/artifact.zip" -d "$tmp"
   rm "$tmp/artifact.zip"
   chmod +x "$tmp/cyberismo-dev"
+  # unzip keeps the time of the build; `self run` orders by download.
+  touch "$tmp/cyberismo-dev"
   "$tmp/cyberismo-dev" --version >/dev/null || die "the downloaded binary does not run"
   mv "$tmp" "$dest"
 fi
 
-# 6. Make it the active build, and drop older builds of the same pull request (or of main).
-mkdir -p "$BIN_DIR"
-ln -sfn "$dest/cyberismo-dev" "$BIN_DIR/cyberismo-dev"
+# 6. Make it the active build, unless asked not to, and drop older builds of
+#    the same pull request (or of main), except the active one.
+active=
+if [ "${CYBERISMO_DEV_NO_SWITCH:-}" = 1 ]; then
+  if link=$(readlink "$BIN_DIR/cyberismo-dev" 2>/dev/null); then
+    active=$(dirname "$link")
+  fi
+else
+  mkdir -p "$BIN_DIR"
+  ln -sfn "$dest/cyberismo-dev" "$BIN_DIR/cyberismo-dev"
+fi
 for old in "$VERSIONS_DIR/$name-"*; do
-  [ "$old" = "$dest" ] || rm -rf "$old"
+  [ "$old" = "$dest" ] || [ "$old" -ef "$active" ] || rm -rf "$old"
 done
+[ -z "${CYBERISMO_DEV_BUILD_FILE:-}" ] || printf '%s\n' "$build" >"$CYBERISMO_DEV_BUILD_FILE"
+[ "${CYBERISMO_DEV_NO_SWITCH:-}" = 1 ] && exit 0
 echo "cyberismo-dev is now $build"
 
 case ":$PATH:" in

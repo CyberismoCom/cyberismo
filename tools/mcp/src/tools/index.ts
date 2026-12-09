@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
+  linkHolder,
   queryOptions,
   resourceName,
   type ProjectDirectory,
@@ -152,7 +153,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.edit(cardKey, content);
+        await (await ws.cardsOf(cardKey)).edit(cardKey, content);
         return toolResult({ cardKey });
       } catch (error) {
         return toolError('editing content', error);
@@ -191,7 +192,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.editField(cardKey, field, value);
+        await (await ws.cardsOf(cardKey)).editField(cardKey, field, value);
         return toolResult({ cardKey, field, value });
       } catch (error) {
         return toolError('editing metadata', error);
@@ -247,7 +248,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.move(cardKey, destinationKey);
+        await (await ws.cardsOf(cardKey)).move(cardKey, destinationKey);
         return toolResult({ cardKey, newParent: destinationKey });
       } catch (error) {
         return toolError('moving card', error);
@@ -283,12 +284,9 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.addLink(
-          sourceKey,
-          destinationKey,
-          linkType,
-          description,
-        );
+        await (
+          await ws.cardsOf(linkHolder(sourceKey, destinationKey))
+        ).addLink(sourceKey, destinationKey, linkType, description);
         return toolResult({ sourceKey, destinationKey, linkType });
       } catch (error) {
         return toolError('creating link', error);
@@ -324,12 +322,9 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.removeLink(
-          sourceKey,
-          destinationKey,
-          linkType,
-          linkDescription,
-        );
+        await (
+          await ws.cardsOf(linkHolder(sourceKey, destinationKey))
+        ).removeLink(sourceKey, destinationKey, linkType, linkDescription);
         return toolResult({
           sourceKey,
           destinationKey,
@@ -362,7 +357,9 @@ export function registerTools(
           server,
         );
         const buffer = Buffer.from(content, 'base64');
-        await ws.cards.addAttachment(cardKey, filename, buffer);
+        await (
+          await ws.cardsOf(cardKey)
+        ).addAttachment(cardKey, filename, buffer);
         return toolResult({ cardKey, filename });
       } catch (error) {
         return toolError('creating attachment', error);
@@ -387,7 +384,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.remove(cardKey);
+        await (await ws.cardsOf(cardKey)).remove(cardKey);
         return toolResult({ removed: cardKey });
       } catch (error) {
         return toolError('removing card', error);
@@ -413,7 +410,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.addLabel(cardKey, label);
+        await (await ws.cardsOf(cardKey)).addLabel(cardKey, label);
         return toolResult({ cardKey, label });
       } catch (error) {
         return toolError('creating label', error);
@@ -439,7 +436,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.removeLabel(cardKey, label);
+        await (await ws.cardsOf(cardKey)).removeLabel(cardKey, label);
         return toolResult({ cardKey, label });
       } catch (error) {
         return toolError('removing label', error);
@@ -660,7 +657,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.removeAttachment(cardKey, filename);
+        await (await ws.cardsOf(cardKey)).removeAttachment(cardKey, filename);
         return toolResult({ cardKey, filename });
       } catch (error) {
         return toolError('removing attachment', error);
@@ -709,7 +706,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.rankFirst(cardKey);
+        await (await ws.cardsOf(cardKey)).rankFirst(cardKey);
         return toolResult({ cardKey, position: 'first' });
       } catch (error) {
         return toolError('ranking card first', error);
@@ -735,7 +732,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.rank(cardKey, afterCardKey);
+        await (await ws.cardsOf(cardKey)).rank(cardKey, afterCardKey);
         return toolResult({ cardKey, afterCardKey });
       } catch (error) {
         return toolError('ranking card', error);
@@ -761,7 +758,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.rankAt(cardKey, index);
+        await (await ws.cardsOf(cardKey)).rankAt(cardKey, index);
         return toolResult({ cardKey, index });
       } catch (error) {
         return toolError('ranking card by index', error);
@@ -957,7 +954,7 @@ export function registerTools(
           extra,
           server,
         );
-        const cards = await ws.cards.addToTemplate(
+        const cards = await ws.templateCards.add(
           cardTypeName,
           templateName,
           parentCard,

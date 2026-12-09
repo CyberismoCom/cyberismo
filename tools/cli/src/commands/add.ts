@@ -37,7 +37,7 @@ export function registerAdd(program: Command) {
         const addedCards = await onProject(
           Object.assign({}, options, program.opts()),
           (ws) =>
-            ws.cards.addToTemplate(cardType, template, cardKey, options.repeat),
+            ws.templateCards.add(cardType, template, cardKey, options.repeat),
         );
         if (!addedCards || addedCards.length === 0) {
           fail('Failed to add cards');

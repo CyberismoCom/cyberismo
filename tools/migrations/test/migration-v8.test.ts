@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { migration, SCHEMA_VERSION } from '../src/index.js';
+import { migration } from '../src/index.js';
 
 const testDir = join(import.meta.dirname, 'tmp-migration-v8-tests');
 const cardsConfigPath = join(testDir, '.cards');
@@ -45,9 +45,8 @@ describe('migration v8 (logicEscape, action macro)', () => {
     rmSync(testDir, { recursive: true, force: true });
   });
 
-  it('is registered and is the current schema version', () => {
+  it('is registered', () => {
     expect(migration(8)).toBeTypeOf('function');
-    expect(SCHEMA_VERSION).toBe(8);
   });
 
   it('renames clingoEscape calls in local and module templates', async () => {

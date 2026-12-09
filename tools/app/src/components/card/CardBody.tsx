@@ -20,7 +20,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/joy';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCanWriteCard } from '@/lib/auth';
 import EditIcon from '@mui/icons-material/Edit';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 
@@ -34,6 +34,7 @@ import type { CardView } from '@/lib/api/types';
 import type { CardAttachment, RenderedParts } from '@cyberismo/model';
 import {
   addAttachment,
+  handleAttachmentDragOver,
   handleAttachmentDrop,
   useSaveKeymap,
 } from '@/lib/codemirror';
@@ -82,7 +83,7 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
     const dispatch = useAppDispatch();
     const { t } = useTranslation();
     const isDarkMode = useIsDarkMode();
-    const canEditRole = useHasMinRole(UserRole.Editor);
+    const canWrite = useCanWriteCard();
 
     // Inline editing state
     const [editing, setEditing] = useState(false);
@@ -95,7 +96,7 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
       parts: RenderedParts;
     } | null>(null);
 
-    const canEdit = !preview && !!onContentSave && canEditRole;
+    const canEdit = !preview && !!onContentSave && canWrite;
 
     useEffect(() => {
       onEditingChange?.(editing);
@@ -315,6 +316,7 @@ export const CardBody = forwardRef<CardBodyHandle, CardBodyProps>(
                   }
                   extensions={editorExtensionsWithSave}
                   value={editContentRef.current}
+                  onDragOver={handleAttachmentDragOver}
                   onDrop={(e) =>
                     handleAttachmentDrop(
                       e,

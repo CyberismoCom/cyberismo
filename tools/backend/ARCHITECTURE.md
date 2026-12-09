@@ -51,10 +51,15 @@ Authorization).
   `configuration.write`. A project the
   overlay freezes (`overlay.ts`), or every project when the instance is
   frozen, lets anyone but an admin only read; it is read at each check.
-- A route that reads an upload into memory (card attachments) refuses,
-  before reading the body, a caller who may take none of the actions the
-  operation could need, so a refusal does not hold the upload first;
-  data-handler still checks the card's own action.
+- A route that writes a card by its key picks the facade of the card's
+  container with `ws.cardsOf` (for a link, the card it is stored on), which
+  needs `project.read`: `ws.cards` for a project card, needing
+  `cards.write`, and `ws.templateCards` for a template card, needing
+  `configuration.write`.
+- A route that reads an upload into memory (card attachments) `demand`s
+  the action of the operation it will call (`requirementOf` the facade's
+  `addAttachments`) before reading the body, so a refusal does not hold
+  the upload first; data-handler still checks it.
 - A refusal is data-handler's `ActionDeniedError`, which
   `common/errors.ts` answers as 403 with code `permission-denied` and the
   action in `details`.
@@ -64,18 +69,33 @@ Authorization).
   only) need only a user; the projects list lists only the projects the
   policy lets the user read; the event stream and presence `demand`
   `project.read` of the user's permits in the project (the context's
-  `permits`), and show identities and presence to those who may take
-  `cards.write`. An open stream keeps those permits and asks them again
-  at each message, so a freeze takes identities, presence and editing
-  away at once, and losing `project.read` ends the stream; `/mcp` takes a user whose `policy.directory(...)` covers
+  `permits`), and show a card's identities and presence to those who may
+  change it: `cards.write` on a project card, `configuration.write` on a
+  template card. A card the project does not hold now (removed, or the
+  cards reloading) keeps the kind the stream last saw it have, and needs
+  both actions if it never saw one. An open stream keeps those permits and asks them again at each message, so a
+  freeze takes identities, presence and editing away at once, and losing `project.read` ends the stream; `/mcp` takes a user whose `policy.directory(...)` covers
   `cards.write` (editors and admins by `defaultPolicy`, only admins while
   the instance is frozen), hides frozen projects (`writableProjects` in
   `overlay.ts`) and offers every tool, and data-handler refuses each call
   the user may not make in the project (see `@cyberismo/mcp`).
-- The static export publishes what readers see: routes that prepare a
-  change to the configuration or reach the network (hubs, importable
-  modules, module versions and update plans) are left out of it with
-  `disableSSG()`.
+- The projects list tells the app what the user may do: each project
+  carries the `actions` of `PROJECT_ACTIONS` that `policy.project(...)`
+  allows, and the list the `actions` of `DIRECTORY_ACTIONS` that
+  `policy.directory(...)` allows (`projects.create` only in multi-project
+  mode). `multiProject` says whether the server is in that mode, to every
+  user. The app shows only what these allow; they decide nothing, since
+  data-handler checks every request. A project the policy lets the user
+  change but not read is not listed, so the app offers nothing there,
+  although the API takes those writes. The event stream keeps them
+  current: `ready` carries the user's actions in the project, and when the
+  heartbeat finds they changed it ends the stream with `rotating`, so the
+  client reconnects with the new actions and current presence.
+- The static export publishes what readers see. It builds the site with a
+  policy that lets every project only be read and allows nothing outside
+  them, so its project list says so. Routes that prepare a change to the
+  configuration or reach the network (hubs, importable modules, module
+  versions and update plans) are left out of it with `disableSSG()`.
 
 ## Testing
 

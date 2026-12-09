@@ -56,6 +56,28 @@ describe('action buttons in a report', () => {
     ]);
   });
 
+  it('keeps the variant of the button', async () => {
+    const { rendered, keys } = await render(
+      '{{#action}}"buttonLabel": "Go", "actions": [{{#quoted}}a.{{/quoted}}], "variant": "outlined"{{/action}}',
+    );
+    expect(actionButtons(rendered)).toEqual([
+      {
+        buttonLabel: 'Go',
+        cardKey: keys[0],
+        programs: ['a.'],
+        variant: 'outlined',
+      },
+    ]);
+  });
+
+  it('refuses an unknown variant', async () => {
+    const { out } = await render(
+      '{{#action}}"buttonLabel": "Go", "actions": [{{#quoted}}a.{{/quoted}}], "variant": "large"{{/action}}',
+    );
+    expect(out).not.toContain('cyberismo-part');
+    expect(out).toMatch(/action macro JSON validation error/);
+  });
+
   // Without the card, the body would have no programs.
   it.each(['static', 'staticSite'] as const)(
     'renders nothing in %s mode',

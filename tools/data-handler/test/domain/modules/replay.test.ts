@@ -128,7 +128,7 @@ describe('modules.update replaying what the release changed', () => {
   it('removes what a deleted resource leaves unusable: the card type, and its cards', async () => {
     const { ws, lib } = await seed();
     await ws.resources.create('test/templates/seed', 'templates', {});
-    await ws.cards.addToTemplate(
+    await ws.templateCards.add(
       'test/cardTypes/consumer',
       'test/templates/seed',
     );

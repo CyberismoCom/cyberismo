@@ -1,5 +1,50 @@
 # Changelog
 
+## [1.6.0] — 2026-12-09
+
+### Highlights
+
+The server now checks every request against an access policy that the data-handler enforces, and the app shows only what the policy allows. Changing template cards now needs the right to change the configuration (admins under the default policy), in the app and over MCP. Card content gets content styles, macro buttons a `variant` option, and Configuration a landing page. The schema version is now 9, so run `cyberismo migrate` on existing projects; it changes no files.
+
+### Breaking changes
+
+- Schema version 9: the `action`, `createCards` and `createLinks` macros take an optional `variant` option, and Cyberismo 1.5.0 and older can no longer open projects or modules at schema version 9; run `cyberismo migrate` to upgrade (no files change), and upgrade every user of a shared project or module before committing the bump (#1829)
+- Under the default policy, only admins can change template cards (content, fields, links stored on them, attachments, rank, move, delete, cards created under them) or look up hubs and importable modules; over MCP, editors are also refused the configuration tools the app already kept from them (#1764, #1765, #1802, #1804, #1805, #1806)
+- Links between a project card and a template card are refused, and an existing one can no longer be edited, only removed (#1790)
+- CLI `edit <cardKey> [file]` sets the card's content from a file or stdin instead of opening an editor; CLI JSON output and MCP `get_card` no longer carry disk paths (#1753)
+- MCP: `delete_resource` takes plural resource types, and `get_card` no longer returns `calculations` (#1752, #1756)
+
+### Features
+
+- Hosts can plug in their own access policy: every data-handler operation is checked against the permits of the handle it runs on (#1762, #1763)
+- The project list reports what the policy lets the user do, and an open project follows a freeze or a changed grant within about 30 seconds, without a reload (#1800, #1803)
+- Content styles for card content from AsciiDoc roles: tones on example and open blocks, badges, a grid of cards and a row of buttons; the `createCards`, `action` and `createLinks` buttons take a `variant` (solid, outlined, soft or plain) (#1820)
+- Configuration opens on a landing page with the project's details and a tile for each resource type, with counts for the project and its modules (#1737)
+
+### Fixes
+
+- Renaming a resource no longer rewrites references to other resources whose names start with its name (#1789)
+- A cached `@daysSince` result expires when its day count changes, instead of staying until the next write or restart (#1794)
+- When the open card is hidden in the tree, the tree selects its lowest visible ancestor instead of collapsing (#1826)
+- The app follows the project to its new prefix after a rename (#1783)
+- Resource lists come in one order everywhere, the single-binary CLI included: the project's own resources first, then each module's, by name (#1759)
+- Hidden cards are left out of the card tree the same way in the app, the static site, exports and MCP (#1754)
+- An xref inside a mermaid diagram stays diagram text (#1755)
+- A module whose configuration cannot be read no longer breaks the Configuration tree; the CLI acts as "Local user" when git has no identity (#1757)
+
+### Dependencies
+
+- 7 dependency updates, including pnpm 12.27.0, react-arborist 5 (with a fix for dragging attachments into the content editor in Firefox) and patched indirect dependencies (#1793, #1796, #1798, #1808, #1809, #1812, #1827)
+
+### Internal
+
+- The backend API the app uses: one route per card write, a route of its own for the prefix rename, the user's actions in the project list, and `permission-denied` refusals (#1717, #1718, #1801)
+- The backend's routes call one data-handler operation each, and its pass-through services are gone; several writes became single writes (#1719, #1720, #1721, #1722, #1758, #1760, #1761)
+- Pull request builds: timing of CLI commands, a comment on how to try the `cyberismo-dev` build, report scripts for older branches, bot detection, and the node-clingo smoke tests (#1815, #1816, #1824, #1825, #1828)
+- Dependabot updates GitHub Actions; the docs site builds with CLI 1.5.0 (#1791, #1795)
+- A definition of done, a skill for triaging Dependabot PRs, and the built-in code review in review-pr (#1724, #1792, #1811)
+- e2e test fixes (#1784, #1786, #1787)
+
 ## [1.5.0] — 2026-12-02
 
 ### Highlights

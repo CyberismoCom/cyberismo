@@ -8,7 +8,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import type { MetadataValue } from '@/lib/definitions';
 import type { CardView } from '@/lib/api/types';
 import { metadataFieldRowId as fieldRowId } from '@/lib/utils';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCanWriteCard } from '@/lib/auth';
 import { format } from 'date-fns';
 import { FieldRow } from './FieldRow';
 import { metadataBoxSx } from '@/components/fieldRowFrame';
@@ -38,7 +38,7 @@ export default function MetadataSection({
   const [expanded, setExpanded] = useState(initialExpanded);
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const canEditRole = useHasMinRole(UserRole.Editor);
+  const canWrite = useCanWriteCard();
 
   // A field with no visibility is hidden from the panel
   const panelFields = (card.fields ?? []).filter((f) => f.visibility != null);
@@ -80,7 +80,7 @@ export default function MetadataSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusFieldKey, card.key]);
 
-  const canEdit = canEditRole && !!onUpdate;
+  const canEdit = canWrite && !!onUpdate;
 
   const notifyError = (error: unknown) => {
     dispatch(
@@ -156,7 +156,7 @@ export default function MetadataSection({
           const editability = fieldEditability({
             card,
             fieldKey: key,
-            canEditRole,
+            canWrite,
             readOnly: !onUpdate,
           });
           return (

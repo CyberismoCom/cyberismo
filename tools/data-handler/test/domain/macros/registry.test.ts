@@ -17,6 +17,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import Handlebars from 'handlebars';
 import { schemas } from '@cyberismo/assets';
 import {
+  BUTTON_VARIANTS,
   MAX_ACTION_PROGRAM_LENGTH,
   MAX_ACTION_PROGRAMS,
 } from '@cyberismo/model';
@@ -169,6 +170,32 @@ describe('macros', () => {
         });
         expect(result).not.toContain('cyberismo-part');
       });
+      it('createCards inject keeps the variant', async () => {
+        const parts = new RenderParts();
+        const rendered = parts.finish(
+          await evaluateMacros(
+            '{{#createCards}}"buttonLabel": "b", "template": "t", "variant": "outlined"{{/createCards}}',
+            {
+              mode: 'inject',
+              checkout,
+              cardKey: '',
+              context: 'localApp',
+              parts,
+            },
+          ),
+        );
+        expect(Object.values(rendered.parts)).toMatchObject([
+          { macro: 'createCards', options: { variant: 'outlined' } },
+        ]);
+      });
+      it('createCards with an unknown variant is a validation error', async () => {
+        await expect(
+          evaluateMacros(
+            '{{#createCards}}"buttonLabel": "b", "template": "t", "variant": "large"{{/createCards}}',
+            { mode: 'validate', checkout, cardKey: '', context: 'localApp' },
+          ),
+        ).rejects.toThrow(/variant/);
+      });
       it('createCards exportSite (success)', async () => {
         const result = await evaluateMacros(validAdoc, {
           mode: 'staticSite',
@@ -222,6 +249,16 @@ ${q}
           macro: 'createLinks',
           options: { linkType: 'decision/linkTypes/testTypes', query },
         });
+      });
+
+      it('keeps the variant in the part', async () => {
+        const parts = new RenderParts();
+        const finished = parts.finish(
+          await run('inject', `${valid}, "variant": "outlined"`, query, parts),
+        );
+        expect(Object.values(finished.parts)).toMatchObject([
+          { macro: 'createLinks', options: { variant: 'outlined' } },
+        ]);
       });
 
       it.each([
@@ -325,6 +362,17 @@ ${q}
             maxItems: MAX_ACTION_PROGRAMS,
             items: { minLength: 1, maxLength: MAX_ACTION_PROGRAM_LENGTH },
           },
+        });
+      });
+
+      it.each([
+        'createCardsMacroSchema',
+        'createLinksMacroSchema',
+        'actionMacroSchema',
+      ])('the %s lists the button variants', (id) => {
+        const schema = schemas.find((schema) => schema.$id === id);
+        expect(schema?.properties).toMatchObject({
+          variant: { type: 'string', enum: [...BUTTON_VARIANTS] },
         });
       });
 
