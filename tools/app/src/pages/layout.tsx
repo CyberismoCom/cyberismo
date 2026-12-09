@@ -43,9 +43,11 @@ export type AppLayoutOutletContext = {
   setDrawerOpen: (open: boolean) => void;
 };
 
+// The space the toolbar and any banners above it leave, so that a banner
+// never makes the page scroll the toolbar away.
 const Main = styled('main')(() => ({
-  height: 'calc(100vh - 44px)', // 44px is the height of the toolbar
-  flexGrow: 1,
+  flex: 1,
+  minHeight: 0,
 }));
 
 export default function Layout() {
@@ -103,7 +105,7 @@ export default function Layout() {
 
   return (
     <ProjectEventsProvider key={projectPrefix} projectPrefix={projectPrefix}>
-      <Stack>
+      <Stack sx={{ height: '100vh' }}>
         <StaleConnectionBanner />
         <AppToolbar
           onCreate={(resourceType) => {
