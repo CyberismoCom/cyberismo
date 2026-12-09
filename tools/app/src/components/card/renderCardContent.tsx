@@ -16,6 +16,7 @@ import { PART_REFERENCE, type RenderedParts } from '@cyberismo/model';
 
 import type { UIMacroName } from '@/components/macros';
 import { macros as UImacros } from '@/components/macros';
+import { Mermaid } from '@/components/macros/lazy';
 import SvgWrapper from '@/components/SvgWrapper';
 import { PART_ID_ATTRIBUTE } from '@/lib/constants';
 import { appRoutePath } from '@/lib/utils';
@@ -200,13 +201,7 @@ export function renderCardHtml(html: string, options: RenderCardHtmlOptions) {
         if (code === null) {
           return;
         }
-        return (
-          <UImacros.mermaid
-            code={code}
-            macroKey={macroKey}
-            preview={!!preview}
-          />
-        );
+        return <Mermaid code={code} macroKey={macroKey} preview={!!preview} />;
       }
     }
   };

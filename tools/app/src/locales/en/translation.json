@@ -448,6 +448,7 @@
   },
   "linkTooltip": "Link to another card",
   "linkedCards": "Linked items",
+  "loadFailed": "This part of the page could not be loaded. Reload the page to try again.",
   "loading": "Loading...",
   "logOut": "Log out",
   "logicProgram": "Logic program",

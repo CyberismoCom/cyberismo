@@ -4,7 +4,6 @@
 import {
   forwardRef,
   useCallback,
-  useEffect,
   useImperativeHandle,
   useMemo,
   useState,
@@ -77,11 +76,6 @@ export const AsciiDocEditor = forwardRef<
     [saveExtension],
   );
 
-  useEffect(() => {
-    onViewChange?.(view);
-  }, [view, onViewChange]);
-  useEffect(() => () => onViewChange?.(null), [onViewChange]);
-
   useImperativeHandle(
     ref,
     () => ({
@@ -92,15 +86,16 @@ export const AsciiDocEditor = forwardRef<
     [view, cardKey],
   );
 
-  const setCmRef = useCallback((cmRef: ReactCodeMirrorRef) => {
-    if (!cmRef?.view || !cmRef?.editor) {
-      setView(null);
-      setEditor(null);
-      return;
-    }
-    setView(cmRef.view);
-    setEditor(cmRef.editor as HTMLDivElement);
-  }, []);
+  const setCmRef = useCallback(
+    (cmRef: ReactCodeMirrorRef | null) => {
+      const mounted = !!cmRef?.view && !!cmRef?.editor;
+      const nextView = mounted ? cmRef!.view! : null;
+      setView(nextView);
+      setEditor(mounted ? (cmRef!.editor as HTMLDivElement) : null);
+      onViewChange?.(nextView);
+    },
+    [onViewChange],
+  );
 
   return (
     <CodeMirror

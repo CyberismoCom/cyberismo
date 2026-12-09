@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { lazy, Suspense } from 'react';
+import { lazy } from 'react';
+import { LoadOnDemand } from '@/components/LoadOnDemand';
 import type { MermaidProps } from './Mermaid';
 import type { VegaProps } from './Vega';
 
@@ -12,16 +13,16 @@ const LazyVega = lazy(() => import('./Vega'));
 
 export function Mermaid(props: MermaidProps) {
   return (
-    <Suspense fallback={null}>
+    <LoadOnDemand fallback={null}>
       <LazyMermaid {...props} />
-    </Suspense>
+    </LoadOnDemand>
   );
 }
 
 export function Vega(props: VegaProps) {
   return (
-    <Suspense fallback={null}>
+    <LoadOnDemand fallback={null}>
       <LazyVega {...props} />
-    </Suspense>
+    </LoadOnDemand>
   );
 }

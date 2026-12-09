@@ -5,8 +5,9 @@
 // opens, so reading cards does not download them. Import editors from here,
 // not from the modules this file loads.
 
-import { lazy, Suspense, type ComponentProps } from 'react';
+import { lazy, type ComponentProps } from 'react';
 import { Box, CircularProgress } from '@mui/joy';
+import { LoadOnDemand } from '@/components/LoadOnDemand';
 
 const LazyAsciiDocEditor = lazy(() =>
   import('./asciiDocEditing').then((m) => ({ default: m.AsciiDocEditor })),
@@ -33,17 +34,17 @@ export function AsciiDocEditor(
   props: ComponentProps<typeof LazyAsciiDocEditor>,
 ) {
   return (
-    <Suspense fallback={<EditorFallback />}>
+    <LoadOnDemand fallback={<EditorFallback />}>
       <LazyAsciiDocEditor {...props} />
-    </Suspense>
+    </LoadOnDemand>
   );
 }
 
 export function CodeEditor(props: ComponentProps<typeof LazyCodeEditor>) {
   return (
-    <Suspense fallback={<EditorFallback />}>
+    <LoadOnDemand fallback={<EditorFallback />}>
       <LazyCodeEditor {...props} />
-    </Suspense>
+    </LoadOnDemand>
   );
 }
 
@@ -51,8 +52,8 @@ export function AsciiDocToolbar(
   props: ComponentProps<typeof LazyAsciiDocToolbar>,
 ) {
   return (
-    <Suspense fallback={null}>
+    <LoadOnDemand fallback={null}>
       <LazyAsciiDocToolbar {...props} />
-    </Suspense>
+    </LoadOnDemand>
   );
 }
