@@ -45,8 +45,8 @@ type ProjectInfoResponse = {
   cardTypes: CardType[];
 };
 
-test('/api/projects/:prefix/cards returns a project with a list of cards', async () => {
-  const response = await app.request('/api/projects/decision/cards');
+test('/api/workspaces/:prefix/cards returns a project with a list of cards', async () => {
+  const response = await app.request('/api/workspaces/decision/cards');
   expect(response).not.toBe(null);
 
   const result = (await response.json()) as ProjectInfoResponse;
@@ -96,10 +96,10 @@ test.each([
     ['adocContent', 'fields', 'path'],
   ],
 ])(
-  'GET /api/projects/decision/cards/decision_5%s returns its part of the card',
+  'GET /api/workspaces/decision/cards/decision_5%s returns its part of the card',
   async (route, expected, mustNotHave) => {
     const response = await app.request(
-      `/api/projects/decision/cards/decision_5${route}`,
+      `/api/workspaces/decision/cards/decision_5${route}`,
     );
     expect(response.status).toBe(200);
     const result = await response.json();
@@ -110,9 +110,9 @@ test.each([
   },
 );
 
-test('POST /api/projects/decision/cards/decision_5/parse returns the parts of the posted content', async () => {
+test('POST /api/workspaces/decision/cards/decision_5/parse returns the parts of the posted content', async () => {
   const response = await app.request(
-    '/api/projects/decision/cards/decision_5/parse',
+    '/api/workspaces/decision/cards/decision_5/parse',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -142,10 +142,10 @@ test('POST /api/projects/decision/cards/decision_5/parse returns the parts of th
 });
 
 test.each(['', '/content', '/source'])(
-  'GET /api/projects/decision/cards/bogus_999%s returns 404',
+  'GET /api/workspaces/decision/cards/bogus_999%s returns 404',
   async (route) => {
     const response = await app.request(
-      `/api/projects/decision/cards/bogus_999${route}`,
+      `/api/workspaces/decision/cards/bogus_999${route}`,
     );
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ code: 'not-found' });
@@ -153,10 +153,10 @@ test.each(['', '/content', '/source'])(
 );
 
 test.each(['/content', '/source'])(
-  'GET /api/projects/decision/cards/decision_5%s blocks the Connector role',
+  'GET /api/workspaces/decision/cards/decision_5%s blocks the Connector role',
   async (route) => {
     const response = await app.request(
-      `/api/projects/decision/cards/decision_5${route}`,
+      `/api/workspaces/decision/cards/decision_5${route}`,
       { headers: { cookie: `${MOCK_ROLE_COOKIE}=connector` } },
     );
     expect(response.status).toBe(404);
@@ -175,9 +175,9 @@ test.each([
   ],
   ['101 keys', Array.from({ length: 101 }, () => 'decision_5'), 400, []],
 ])(
-  'POST /api/projects/decision/cards/batch with %s',
+  'POST /api/workspaces/decision/cards/batch with %s',
   async (_, keys, status, answered) => {
-    const response = await app.request('/api/projects/decision/cards/batch', {
+    const response = await app.request('/api/workspaces/decision/cards/batch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ keys }),
@@ -193,9 +193,9 @@ test.each([
   },
 );
 
-test('/api/projects/decision/cards/decision_1/a/the-needle.heic returns an attachment file', async () => {
+test('/api/workspaces/decision/cards/decision_1/a/the-needle.heic returns an attachment file', async () => {
   const response = await app.request(
-    '/api/projects/decision/cards/decision_1/a/the-needle.heic',
+    '/api/workspaces/decision/cards/decision_1/a/the-needle.heic',
   );
   expect(response).not.toBe(null);
   expect(response.status).toBe(200);
@@ -205,7 +205,7 @@ test('/api/projects/decision/cards/decision_1/a/the-needle.heic returns an attac
 
 test('/api/cards/export-pdf returns a PDF buffer', async () => {
   const response = await app.request(
-    '/api/projects/decision/cards/export-pdf',
+    '/api/workspaces/decision/cards/export-pdf',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -242,7 +242,7 @@ async function withPdfStub<T>(script: string, run: () => Promise<T>) {
 }
 
 const exportPdf = () =>
-  app.request('/api/projects/decision/cards/export-pdf', {
+  app.request('/api/workspaces/decision/cards/export-pdf', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -284,7 +284,7 @@ test.skipIf(process.platform === 'win32').each([false, true])(
 
       const source = await withPdfStub('cat\n', async () =>
         (
-          await hiddenApp.request('/api/projects/decision/cards/export-pdf', {
+          await hiddenApp.request('/api/workspaces/decision/cards/export-pdf', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -333,7 +333,7 @@ test.runIf(process.platform === 'linux')(
 
 test('/api/cards/export-pdf returns a 400 error on a bad request', async () => {
   const response = await app.request(
-    '/api/projects/decision/cards/export-pdf',
+    '/api/workspaces/decision/cards/export-pdf',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -349,7 +349,7 @@ test('/api/cards/export-pdf returns a 400 error on a bad request', async () => {
 // header, so a line break in one of them injects header attribute entries.
 test('/api/cards/export-pdf returns a 400 error on a multiline title', async () => {
   const response = await app.request(
-    '/api/projects/decision/cards/export-pdf',
+    '/api/workspaces/decision/cards/export-pdf',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -374,7 +374,7 @@ test('test invalid api path returns not found', async () => {
 
 test('non-existing attachment file returns an error', async () => {
   const response = await app.request(
-    '/api/projects/decision/cards/decision_1/a/bogus.gif',
+    '/api/workspaces/decision/cards/decision_1/a/bogus.gif',
   );
   expect(response).not.toBe(null);
   expect(response.status).toBe(404);
@@ -388,12 +388,12 @@ test.each([
   [
     'reading',
     'GET',
-    '/api/projects/decision/cards/decision_1/a/..%2Findex.adoc',
+    '/api/workspaces/decision/cards/decision_1/a/..%2Findex.adoc',
   ],
   [
     'removing',
     'DELETE',
-    '/api/projects/decision/cards/decision_1/attachments/..%2Findex.adoc',
+    '/api/workspaces/decision/cards/decision_1/attachments/..%2Findex.adoc',
   ],
 ])(
   '%s an attachment named outside the attachment folder is a bad request',
@@ -408,7 +408,7 @@ test.each([
 );
 
 test('fieldTypes endpoint returns proper data', async () => {
-  const response = await app.request('/api/projects/decision/fieldTypes');
+  const response = await app.request('/api/workspaces/decision/fieldTypes');
   expect(response).not.toBe(null);
 
   const result = (await response.json()) as FieldType[];
@@ -421,7 +421,7 @@ test('fieldTypes endpoint returns proper data', async () => {
 });
 
 test('linkTypes endpoint returns proper data', async () => {
-  const response = await app.request('/api/projects/decision/linkTypes');
+  const response = await app.request('/api/workspaces/decision/linkTypes');
   expect(response).not.toBe(null);
 
   const result = (await response.json()) as LinkType[];
@@ -435,7 +435,7 @@ test('linkTypes endpoint returns proper data', async () => {
 });
 
 test('templates endpoint returns proper data', async () => {
-  const response = await app.request('/api/projects/decision/templates');
+  const response = await app.request('/api/workspaces/decision/templates');
   expect(response).not.toBe(null);
 
   const result = (await response.json()) as TemplateConfiguration[];
@@ -448,7 +448,7 @@ test('templates endpoint returns proper data', async () => {
 });
 
 test('tree endpoint returns proper data', async () => {
-  const response = await app.request('/api/projects/decision/tree');
+  const response = await app.request('/api/workspaces/decision/tree');
   expect(response).not.toBe(null);
 
   const result = (await response.json()) as QueryResult<'tree'>[];
@@ -464,7 +464,7 @@ test('tree endpoint returns proper data', async () => {
 });
 
 test('labels endpoint returns the list of labels', async () => {
-  const response = await app.request('/api/projects/decision/labels');
+  const response = await app.request('/api/workspaces/decision/labels');
   expect(response).not.toBe(null);
 
   const result = (await response.json()) as string[];
@@ -474,7 +474,7 @@ test('labels endpoint returns the list of labels', async () => {
 });
 
 test('connectors endpoint returns connectors data', async () => {
-  const response = await app.request('/api/projects/decision/connectors');
+  const response = await app.request('/api/workspaces/decision/connectors');
   const result = (await response.json()) as {
     name: string;
     displayName: string;
@@ -485,9 +485,9 @@ test('connectors endpoint returns connectors data', async () => {
   expect(result).toHaveLength(0);
 });
 
-test('POST /api/projects/:prefix/cards/:key/links creates a link successfully', async () => {
+test('POST /api/workspaces/:prefix/cards/:key/links creates a link successfully', async () => {
   const response = await app.request(
-    '/api/projects/decision/cards/decision_5/links',
+    '/api/workspaces/decision/cards/decision_5/links',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -503,10 +503,10 @@ test('POST /api/projects/:prefix/cards/:key/links creates a link successfully', 
   expect(result.message).toBe('Link created successfully');
 });
 
-test('POST /api/projects/:prefix/cards/:key/links creates an inbound link successfully', async () => {
+test('POST /api/workspaces/:prefix/cards/:key/links creates an inbound link successfully', async () => {
   // direction='inbound' means decision_6 links TO decision_5 (key is the destination)
   const response = await app.request(
-    '/api/projects/decision/cards/decision_5/links',
+    '/api/workspaces/decision/cards/decision_5/links',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -522,8 +522,8 @@ test('POST /api/projects/:prefix/cards/:key/links creates an inbound link succes
   expect(result.message).toBe('Link created successfully');
 });
 
-test('DELETE /api/projects/:prefix/cards/:key/links removes an inbound link successfully', async () => {
-  await app.request('/api/projects/decision/cards/decision_5/links', {
+test('DELETE /api/workspaces/:prefix/cards/:key/links removes an inbound link successfully', async () => {
+  await app.request('/api/workspaces/decision/cards/decision_5/links', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -534,7 +534,7 @@ test('DELETE /api/projects/:prefix/cards/:key/links removes an inbound link succ
   });
 
   const response = await app.request(
-    '/api/projects/decision/cards/decision_5/links',
+    '/api/workspaces/decision/cards/decision_5/links',
     {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
@@ -550,9 +550,9 @@ test('DELETE /api/projects/:prefix/cards/:key/links removes an inbound link succ
   expect(result.message).toBe('Link removed successfully');
 });
 
-test('DELETE /api/projects/:prefix/cards/:key/links removes a link successfully', async () => {
+test('DELETE /api/workspaces/:prefix/cards/:key/links removes a link successfully', async () => {
   const response = await app.request(
-    '/api/projects/decision/cards/decision_5/links',
+    '/api/workspaces/decision/cards/decision_5/links',
     {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
@@ -568,9 +568,9 @@ test('DELETE /api/projects/:prefix/cards/:key/links removes a link successfully'
   expect(result.message).toBe('Link removed successfully');
 });
 
-test('POST /api/projects/:prefix/cards/:key/links creates external link successfully', async () => {
+test('POST /api/workspaces/:prefix/cards/:key/links creates external link successfully', async () => {
   const response = await app.request(
-    '/api/projects/decision/cards/decision_5/links',
+    '/api/workspaces/decision/cards/decision_5/links',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -586,9 +586,9 @@ test('POST /api/projects/:prefix/cards/:key/links creates external link successf
   expect(result.message).toBe('Link created successfully');
 });
 
-test('DELETE /api/projects/:prefix/cards/:key/links removes external link successfully', async () => {
+test('DELETE /api/workspaces/:prefix/cards/:key/links removes external link successfully', async () => {
   const response = await app.request(
-    '/api/projects/decision/cards/decision_5/links',
+    '/api/workspaces/decision/cards/decision_5/links',
     {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
@@ -604,9 +604,9 @@ test('DELETE /api/projects/:prefix/cards/:key/links removes external link succes
   expect(result.message).toBe('Link removed successfully');
 });
 
-test('PUT /api/projects/:prefix/cards/:key/links returns 400 when required fields are missing', async () => {
+test('PUT /api/workspaces/:prefix/cards/:key/links returns 400 when required fields are missing', async () => {
   const response = await app.request(
-    '/api/projects/decision/cards/decision_5/links',
+    '/api/workspaces/decision/cards/decision_5/links',
     {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -620,8 +620,8 @@ test('PUT /api/projects/:prefix/cards/:key/links returns 400 when required field
   expect(response.status).toBe(400);
 });
 
-test('POST /api/projects/:prefix/cards/:key returns 404 for an unknown template', async () => {
-  const response = await app.request('/api/projects/decision/cards/root', {
+test('POST /api/workspaces/:prefix/cards/:key returns 404 for an unknown template', async () => {
+  const response = await app.request('/api/workspaces/decision/cards/root', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ template: 'decision/templates/nope' }),

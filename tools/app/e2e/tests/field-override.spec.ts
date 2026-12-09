@@ -42,7 +42,7 @@ test.describe('Calculated field override', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveURL(/\/projects\//);
+    await expect(page).toHaveURL(/\/workspaces\//);
     // Wait for the landing card to render so the initial client-side redirect
     // cannot override a later in-test navigation.
     await expect(
@@ -142,8 +142,8 @@ test.describe('Calculated field override on a template card', () => {
 
   async function openTemplateCard(page: Page) {
     await page.goto('/');
-    await expect(page).toHaveURL(/\/projects\//);
-    const projectPrefix = page.url().split('/projects/')[1].split('/')[0];
+    await expect(page).toHaveURL(/\/workspaces\//);
+    const projectPrefix = page.url().split('/workspaces/')[1].split('/')[0];
     await page.goto(
       `/configuration/${projectPrefix}/cards/${localTemplateCardKey}`,
     );

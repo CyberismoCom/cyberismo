@@ -375,7 +375,7 @@ describe('urlPath calculated field', () => {
       'result(Path) :- field(decision_6, "urlPath", Path).',
     );
     expect(res.results).toHaveLength(1);
-    expect(res.results[0].key).toBe('/projects/decision/cards/decision_6');
+    expect(res.results[0].key).toBe('/workspaces/decision/cards/decision_6');
   });
 });
 

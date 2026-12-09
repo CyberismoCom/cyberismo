@@ -251,7 +251,7 @@ export async function exportSite(
   // their own pass so each route is emitted exactly once.
   const projectOf = (pathname: string) =>
     prefixes.find((p) => {
-      const base = `/api/projects/${p}`;
+      const base = `/api/workspaces/${p}`;
       return pathname === base || pathname.startsWith(`${base}/`);
     });
 
@@ -314,7 +314,7 @@ export async function exportSite(
           const target = join(
             exportDir,
             'api',
-            'projects',
+            'workspaces',
             scope,
             'cards',
             key,

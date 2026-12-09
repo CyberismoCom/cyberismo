@@ -45,7 +45,7 @@ let registry: ProjectDirectory;
 // Not exported by hono; the env key toSSG sets on the requests it makes.
 const SSG_CONTEXT = 'HONO_SSG_CONTEXT';
 const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
-const base = '/api/projects/decision';
+const base = '/api/workspaces/decision';
 
 beforeAll(async () => {
   process.argv = [];
@@ -570,7 +570,7 @@ describe('project event stream over HTTP', () => {
       expect(renamed.status).toBe(200);
 
       const response = await ownApp.request(
-        '/api/projects/renamed/events/presence',
+        '/api/workspaces/renamed/events/presence',
         {
           method: 'PUT',
           headers: {

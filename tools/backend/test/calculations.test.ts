@@ -26,7 +26,7 @@ afterEach(async () => {
 });
 
 test('POST /api/calculations creates a calculation successfully', async () => {
-  const response = await app.request('/api/projects/decision/calculations', {
+  const response = await app.request('/api/workspaces/decision/calculations', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -51,7 +51,7 @@ test('POST /api/calculations creates a calculation successfully', async () => {
 });
 
 test('POST /api/calculations allows Connector role', async () => {
-  const response = await app.request('/api/projects/decision/calculations', {
+  const response = await app.request('/api/workspaces/decision/calculations', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -64,7 +64,7 @@ test('POST /api/calculations allows Connector role', async () => {
 });
 
 test('POST /api/calculations blocks Editor role', async () => {
-  const response = await app.request('/api/projects/decision/calculations', {
+  const response = await app.request('/api/workspaces/decision/calculations', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -77,7 +77,7 @@ test('POST /api/calculations blocks Editor role', async () => {
 });
 
 test('POST /api/calculations blocks Reader role', async () => {
-  const response = await app.request('/api/projects/decision/calculations', {
+  const response = await app.request('/api/workspaces/decision/calculations', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

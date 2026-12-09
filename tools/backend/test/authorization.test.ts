@@ -28,7 +28,7 @@ afterAll(async () => {
   await cleanupTempTestData(tempTestDataPath);
 });
 
-const base = '/api/projects/decision';
+const base = '/api/workspaces/decision';
 
 const send = (role: string, url: string, method = 'GET', body?: unknown) =>
   app.request(`${base}${url}`, {
@@ -294,7 +294,7 @@ describe('the endpoints that are not data-handler operations', () => {
   test('a project list lists the projects the user may read', async () => {
     const list = async (role: string) =>
       (
-        await app.request('/api/projects', {
+        await app.request('/api/workspaces', {
           headers: { cookie: `${MOCK_ROLE_COOKIE}=${role}` },
         })
       ).json();
@@ -310,7 +310,7 @@ describe('the endpoints that are not data-handler operations', () => {
       undefined,
       { project: () => () => false, directory: () => () => false },
     );
-    const response = await grantingNothing.request('/api/projects');
+    const response = await grantingNothing.request('/api/workspaces');
     expect((await response.json()).projects).toEqual([]);
   });
 

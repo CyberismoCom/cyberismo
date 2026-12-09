@@ -6,7 +6,7 @@ import { initConfig } from '@/lib/utils';
 import { cardFetcher } from '@/lib/api/card-batch';
 import { projectApiPaths } from '@/lib/swr';
 
-const cards = '/api/projects/TST/cards';
+const cards = '/api/workspaces/TST/cards';
 const row = (key: string) => ({ key });
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });

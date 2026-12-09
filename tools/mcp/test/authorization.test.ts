@@ -171,7 +171,7 @@ describe('data-handler refuses every tool what the permits do not allow', () => 
   test('every tool in a project is in the table', async () => {
     const tools = (await (await connect(TEST_USER)).listTools()).tools
       .map((tool) => tool.name)
-      .filter((name) => name !== 'list_projects');
+      .filter((name) => name !== 'list_workspaces' && name !== 'list_projects');
     expect(Object.keys(ARGS).sort()).toEqual(tools.sort());
   });
 
@@ -183,7 +183,7 @@ describe('data-handler refuses every tool what the permits do not allow', () => 
       );
       const result = await client.callTool({
         name,
-        arguments: { projectPrefix: 'decision', ...ARGS[name] },
+        arguments: { workspacePrefix: 'decision', ...ARGS[name] },
       });
       expect(result.isError).toBe(true);
       expect(JSON.stringify(result.content)).toContain(
@@ -196,11 +196,11 @@ describe('data-handler refuses every tool what the permits do not allow', () => 
     const client = await connect(userWith(() => false));
     const result = await client.callTool({
       name: 'list_cards',
-      arguments: { projectPrefix: 'decision' },
+      arguments: { workspacePrefix: 'decision' },
     });
     expect(result.isError).toBe(true);
     // As for a prefix no project has; it lists only the projects it may read.
-    expect(JSON.stringify(result.content)).toContain('No projects available');
+    expect(JSON.stringify(result.content)).toContain('No workspaces available');
     expect(JSON.stringify(result.content)).not.toContain('Not permitted');
   });
 
@@ -219,7 +219,7 @@ describe('data-handler refuses every tool what the permits do not allow', () => 
       const client = await connect(userWith(PERMIT_READ));
       const result = await client.callTool({
         name,
-        arguments: { projectPrefix: 'decision', ...ARGS[name] },
+        arguments: { workspacePrefix: 'decision', ...ARGS[name] },
       });
       expect(result.isError).toBe(true);
       expect(JSON.stringify(result.content)).toContain(
@@ -234,7 +234,7 @@ describe('data-handler refuses every tool what the permits do not allow', () => 
       const client = await connect(userWith(EDITOR));
       const result = await client.callTool({
         name,
-        arguments: { projectPrefix: 'decision', ...ARGS[name] },
+        arguments: { workspacePrefix: 'decision', ...ARGS[name] },
       });
       expect(result.isError).toBe(true);
       expect(JSON.stringify(result.content)).toContain(
@@ -278,7 +278,7 @@ describe('a template card is written as configuration', () => {
     const client = await connect(userWith(EDITOR));
     const result = await client.callTool({
       name,
-      arguments: { projectPrefix: 'decision', ...args },
+      arguments: { workspacePrefix: 'decision', ...args },
     });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toContain(
@@ -291,20 +291,20 @@ describe('a project is listed to those who may read it', () => {
   const listings = async (permits: Permits) => {
     const client = await connect(userWith(permits));
     const listed = await client.callTool({
-      name: 'list_projects',
+      name: 'list_workspaces',
       arguments: {},
     });
     const resource = await client.readResource({
-      uri: 'cyberismo:///projects',
+      uri: 'cyberismo:///workspaces',
     });
     const hint = await client.callTool({
       name: 'get_card',
-      arguments: { projectPrefix: 'nowhere', cardKey: CARD },
+      arguments: { workspacePrefix: 'nowhere', cardKey: CARD },
     });
     const { prompts } = await client.listPrompts();
     return {
       tool: JSON.parse((listed.content as { text: string }[])[0].text)
-        .projects as { prefix: string }[],
+        .workspaces as { prefix: string }[],
       resource: JSON.parse((resource.contents[0] as { text: string }).text),
       hint: JSON.stringify(hint.content),
       prompts,
@@ -328,10 +328,10 @@ describe('a project is listed to those who may read it', () => {
 
   test('the unknown-project hint names only listed projects', async () => {
     expect((await listings(PERMIT_READ)).hint).toContain(
-      'Available projects: decision',
+      'Available workspaces: decision',
     );
     expect((await listings(() => false)).hint).toContain(
-      'No projects available.',
+      'No workspaces available.',
     );
   });
 });

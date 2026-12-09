@@ -293,19 +293,19 @@ describe('renderCardHtml', () => {
     // path. Router-side navigation copes with either form, but the origin is
     // what the rendered href — and so hover, copy-link and middle-click — shows.
     it('routes an absolute same-origin link as an origin-relative path', () => {
-      const href = `${window.location.origin}/projects/csecdev/cards/csecdev_6wccziw3`;
+      const href = `${window.location.origin}/workspaces/csecdev/cards/csecdev_6wccziw3`;
       render(<Content html={link(href)} />);
 
       const anchor = screen.getByText('target card');
       expect(anchor).toHaveAttribute(
         'href',
-        '/projects/csecdev/cards/csecdev_6wccziw3',
+        '/workspaces/csecdev/cards/csecdev_6wccziw3',
       );
 
       fireEvent.click(anchor);
 
       expect(window.location.pathname).toBe(
-        '/projects/csecdev/cards/csecdev_6wccziw3',
+        '/workspaces/csecdev/cards/csecdev_6wccziw3',
       );
     });
 

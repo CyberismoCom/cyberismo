@@ -114,7 +114,7 @@ describe('resolveWorkspace', () => {
     ]);
     await expect(
       resolveWorkspace(directory, 'nope', auth, server()),
-    ).rejects.toThrow(/Unknown project 'nope'/);
+    ).rejects.toThrow(/Unknown workspace 'nope'/);
     await expect(
       resolveWorkspace(directory, 'nope', auth, server()),
     ).rejects.toThrow(/abc, xyz/);
@@ -124,7 +124,7 @@ describe('resolveWorkspace', () => {
     const directory = makeDirectory([]);
     await expect(
       resolveWorkspace(directory, 'anything', auth, server()),
-    ).rejects.toThrow(/No projects available/);
+    ).rejects.toThrow(/No workspaces available/);
   });
 
   test('resolves correct project among multiple', async () => {

@@ -54,7 +54,9 @@ describe('Notifications', () => {
 
   it('keeps a toast with links open, also on an outside click', () => {
     notifications = [
-      toast({ links: [{ label: 'New card', href: '/projects/p/cards/p_1' }] }),
+      toast({
+        links: [{ label: 'New card', href: '/workspaces/p/cards/p_1' }],
+      }),
     ];
     render(<Notifications navigate={vi.fn()} />);
 
@@ -70,7 +72,7 @@ describe('Notifications', () => {
     const navigate = vi.fn();
     notifications = [
       toast({
-        links: [{ label: 'New card', href: '/projects/p/cards/p_1' }],
+        links: [{ label: 'New card', href: '/workspaces/p/cards/p_1' }],
         more: 'and 2 more',
       }),
     ];
@@ -80,7 +82,7 @@ describe('Notifications', () => {
     fireEvent.click(link, { ctrlKey: true });
     expect(navigate).not.toHaveBeenCalled();
     fireEvent.click(link);
-    expect(navigate).toHaveBeenCalledWith('/projects/p/cards/p_1');
+    expect(navigate).toHaveBeenCalledWith('/workspaces/p/cards/p_1');
     expect(screen.getByText(/and 2 more/)).toBeInTheDocument();
   });
 });

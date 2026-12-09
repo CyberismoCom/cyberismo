@@ -4,7 +4,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ResourceTypeConfig } from '../lib/mcp-helpers.js';
-import type { ProjectDirectory } from '@cyberismo/data-handler';
+import type { ProjectDirectory, Workspace } from '@cyberismo/data-handler';
+import type { RequestAuth } from '../lib/resolve-project.js';
 import { listedProjects, resolveWorkspace } from '../lib/resolve-project.js';
 
 // Resource types that all follow the same showResources + showResource pattern
@@ -47,41 +48,63 @@ const resourceTypeConfigs: ResourceTypeConfig[] = [
   },
 ] as const;
 
-const registerResourceType = (
+const json = (uri: string, value: unknown) => ({
+  contents: [
+    {
+      uri,
+      mimeType: 'application/json',
+      text: JSON.stringify(value, null, 2),
+    },
+  ],
+});
+
+/**
+ * Registers a resource of one workspace at
+ * `cyberismo:///workspaces/{workspacePrefix}/<path>`, and at the earlier
+ * `cyberismo:///projects/{projectPrefix}/<legacyPath>`, which keeps working.
+ */
+function registerWorkspaceResource(
   server: McpServer,
   directory: ProjectDirectory,
-  config: ResourceTypeConfig,
-) => {
+  resource: {
+    name: string;
+    path: string;
+    legacyPath?: string;
+    description: string;
+    read: (ws: Workspace) => Promise<unknown>;
+  },
+) {
+  const read = async (uri: URL, prefix: unknown, extra: RequestAuth) => {
+    const ws = await resolveWorkspace(
+      directory,
+      prefix as string,
+      extra,
+      server,
+    );
+    return json(uri.href, await resource.read(ws));
+  };
   server.registerResource(
-    config.name,
+    resource.name,
     new ResourceTemplate(
-      `cyberismo:///projects/{projectPrefix}/${config.name}`,
+      `cyberismo:///workspaces/{workspacePrefix}/${resource.path}`,
       { list: undefined },
     ),
-    { description: config.description, mimeType: 'application/json' },
-    async (uri, { projectPrefix }, extra) => {
-      const ws = await resolveWorkspace(
-        directory,
-        projectPrefix as string,
-        extra,
-        server,
-      );
-      const names = await ws.resources.list(config.resourceType);
-      const details = await Promise.all(
-        names.map((name) => ws.resources.show(name, config.resourceType)),
-      );
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: 'application/json',
-            text: JSON.stringify(details, null, 2),
-          },
-        ],
-      };
-    },
+    { description: resource.description, mimeType: 'application/json' },
+    (uri, { workspacePrefix }, extra) => read(uri, workspacePrefix, extra),
   );
-};
+  server.registerResource(
+    `${resource.name}-legacy`,
+    new ResourceTemplate(
+      `cyberismo:///projects/{projectPrefix}/${resource.legacyPath ?? resource.path}`,
+      { list: undefined },
+    ),
+    {
+      description: `${resource.description}. Deprecated: use cyberismo:///workspaces/{workspacePrefix}/${resource.path}`,
+      mimeType: 'application/json',
+    },
+    (uri, { projectPrefix }, extra) => read(uri, projectPrefix, extra),
+  );
+}
 
 /**
  * Register all MCP resources
@@ -90,179 +113,66 @@ export function registerResources(
   server: McpServer,
   directory: ProjectDirectory,
 ): void {
-  // Projects listing (static URI)
-  server.registerResource(
-    'projects',
-    'cyberismo:///projects',
-    {
-      description: 'List all available projects',
-      mimeType: 'application/json',
-    },
-    async (_uri, extra) => {
-      const projects = await listedProjects(directory, extra);
-      return {
-        contents: [
-          {
-            uri: 'cyberismo:///projects',
-            mimeType: 'application/json',
-            text: JSON.stringify(projects, null, 2),
-          },
-        ],
-      };
-    },
-  );
+  // Workspace listing (static URI), and its earlier URI
+  for (const [name, uri, description] of [
+    ['workspaces', 'cyberismo:///workspaces', 'List all available workspaces'],
+    [
+      'projects',
+      'cyberismo:///projects',
+      'List all available workspaces. Deprecated: use cyberismo:///workspaces',
+    ],
+  ]) {
+    server.registerResource(
+      name,
+      uri,
+      { description, mimeType: 'application/json' },
+      async (_uri, extra) => json(uri, await listedProjects(directory, extra)),
+    );
+  }
 
-  // Project information
-  server.registerResource(
-    'project',
-    new ResourceTemplate('cyberismo:///projects/{projectPrefix}/project', {
-      list: undefined,
-    }),
-    {
-      description: 'Project information and settings',
-      mimeType: 'application/json',
-    },
-    async (uri, { projectPrefix }, extra) => {
-      const ws = await resolveWorkspace(
-        directory,
-        projectPrefix as string,
-        extra,
-        server,
-      );
-      const project = await ws.settings.info();
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: 'application/json',
-            text: JSON.stringify(project, null, 2),
-          },
-        ],
-      };
-    },
-  );
-
-  // Card tree
-  server.registerResource(
-    'cards',
-    new ResourceTemplate('cyberismo:///projects/{projectPrefix}/cards', {
-      list: undefined,
-    }),
-    {
-      description: 'Card tree with hierarchy',
-      mimeType: 'application/json',
-    },
-    async (uri, { projectPrefix }, extra) => {
-      const ws = await resolveWorkspace(
-        directory,
-        projectPrefix as string,
-        extra,
-        server,
-      );
-      const tree = await ws.cards.tree();
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: 'application/json',
-            text: JSON.stringify(tree, null, 2),
-          },
-        ],
-      };
-    },
-  );
-
-  // Card types
-  server.registerResource(
-    'card-types',
-    new ResourceTemplate('cyberismo:///projects/{projectPrefix}/card-types', {
-      list: undefined,
-    }),
-    {
-      description: 'All card type definitions',
-      mimeType: 'application/json',
-    },
-    async (uri, { projectPrefix }, extra) => {
-      const ws = await resolveWorkspace(
-        directory,
-        projectPrefix as string,
-        extra,
-        server,
-      );
-      const cardTypes = await ws.resources.contents('cardTypes');
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: 'application/json',
-            text: JSON.stringify(cardTypes, null, 2),
-          },
-        ],
-      };
-    },
-  );
-
-  // Workflows
-  server.registerResource(
-    'workflows',
-    new ResourceTemplate('cyberismo:///projects/{projectPrefix}/workflows', {
-      list: undefined,
-    }),
-    {
-      description: 'All workflow definitions',
-      mimeType: 'application/json',
-    },
-    async (uri, { projectPrefix }, extra) => {
-      const ws = await resolveWorkspace(
-        directory,
-        projectPrefix as string,
-        extra,
-        server,
-      );
-      const workflows = await ws.resources.contents('workflows');
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: 'application/json',
-            text: JSON.stringify(workflows, null, 2),
-          },
-        ],
-      };
-    },
-  );
-
-  // Templates
-  server.registerResource(
-    'templates',
-    new ResourceTemplate('cyberismo:///projects/{projectPrefix}/templates', {
-      list: undefined,
-    }),
-    {
-      description: 'All template definitions',
-      mimeType: 'application/json',
-    },
-    async (uri, { projectPrefix }, extra) => {
-      const ws = await resolveWorkspace(
-        directory,
-        projectPrefix as string,
-        extra,
-        server,
-      );
-      const templates = await ws.resources.contents('templates');
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: 'application/json',
-            text: JSON.stringify(templates, null, 2),
-          },
-        ],
-      };
-    },
-  );
-
-  resourceTypeConfigs.forEach((config) => {
-    registerResourceType(server, directory, config);
+  registerWorkspaceResource(server, directory, {
+    name: 'workspace',
+    path: 'workspace',
+    legacyPath: 'project',
+    description: 'Workspace information and settings',
+    read: (ws) => ws.settings.info(),
   });
+  registerWorkspaceResource(server, directory, {
+    name: 'cards',
+    path: 'cards',
+    description: 'Card tree with hierarchy',
+    read: (ws) => ws.cards.tree(),
+  });
+  registerWorkspaceResource(server, directory, {
+    name: 'card-types',
+    path: 'card-types',
+    description: 'All card type definitions',
+    read: (ws) => ws.resources.contents('cardTypes'),
+  });
+  registerWorkspaceResource(server, directory, {
+    name: 'workflows',
+    path: 'workflows',
+    description: 'All workflow definitions',
+    read: (ws) => ws.resources.contents('workflows'),
+  });
+  registerWorkspaceResource(server, directory, {
+    name: 'templates',
+    path: 'templates',
+    description: 'All template definitions',
+    read: (ws) => ws.resources.contents('templates'),
+  });
+
+  for (const config of resourceTypeConfigs) {
+    registerWorkspaceResource(server, directory, {
+      name: config.name,
+      path: config.name,
+      description: config.description,
+      read: async (ws) => {
+        const names = await ws.resources.list(config.resourceType);
+        return Promise.all(
+          names.map((name) => ws.resources.show(name, config.resourceType)),
+        );
+      },
+    });
+  }
 }

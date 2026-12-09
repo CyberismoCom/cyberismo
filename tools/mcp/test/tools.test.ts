@@ -48,8 +48,9 @@ describe('MCP Tools via Client', () => {
     await anonymous.connect(clientTransport);
     try {
       for (const [name, args] of [
+        ['list_workspaces', {}],
         ['list_projects', {}],
-        ['get_card', { projectPrefix: 'decision', cardKey: 'decision_5' }],
+        ['get_card', { workspacePrefix: 'decision', cardKey: 'decision_5' }],
       ] as const) {
         const result = await anonymous.callTool({ name, arguments: args });
         expect(result.isError).toBe(true);
@@ -62,24 +63,48 @@ describe('MCP Tools via Client', () => {
     }
   });
 
-  test('list_projects returns available projects', async () => {
+  test('list_workspaces returns available workspaces', async () => {
     const result = await client.callTool({
-      name: 'list_projects',
+      name: 'list_workspaces',
       arguments: {},
     });
 
     expect(result.isError).toBeFalsy();
     const parsed = JSON.parse(contentOf(result)[0].text);
     expect(parsed.success).toBe(true);
-    expect(Array.isArray(parsed.projects)).toBe(true);
-    expect(parsed.projects.length).toBe(1);
-    expect(parsed.projects[0].prefix).toBe('decision');
+    expect(parsed.workspaces.map((p: { prefix: string }) => p.prefix)).toEqual([
+      'decision',
+    ]);
+  });
+
+  test('the earlier names list_projects and projectPrefix keep working', async () => {
+    const listed = await client.callTool({
+      name: 'list_projects',
+      arguments: {},
+    });
+    expect(listed.isError).toBeFalsy();
+    expect(
+      JSON.parse(contentOf(listed)[0].text).projects.map(
+        (p: { prefix: string }) => p.prefix,
+      ),
+    ).toEqual(['decision']);
+
+    const text = async (args: Record<string, string>) =>
+      contentOf(
+        await client.callTool({
+          name: 'get_card',
+          arguments: { cardKey: 'decision_5', ...args },
+        }),
+      )[0].text;
+    expect(await text({ projectPrefix: 'decision' })).toEqual(
+      await text({ workspacePrefix: 'decision' }),
+    );
   });
 
   test('get_card returns rendered card data', async () => {
     const result = await client.callTool({
       name: 'get_card',
-      arguments: { projectPrefix: 'decision', cardKey: 'decision_5' },
+      arguments: { workspacePrefix: 'decision', cardKey: 'decision_5' },
     });
 
     expect(result.isError).toBeFalsy();
@@ -107,7 +132,7 @@ describe('MCP Tools via Client', () => {
     const result = await client.callTool({
       name: 'get_card',
       arguments: {
-        projectPrefix: 'decision',
+        workspacePrefix: 'decision',
         cardKey: 'decision_5',
         raw: true,
       },
@@ -122,7 +147,10 @@ describe('MCP Tools via Client', () => {
   test('get_card returns error for invalid key', async () => {
     const result = await client.callTool({
       name: 'get_card',
-      arguments: { projectPrefix: 'decision', cardKey: 'nonexistent_key_999' },
+      arguments: {
+        workspacePrefix: 'decision',
+        cardKey: 'nonexistent_key_999',
+      },
     });
 
     expect(result.isError).toBe(true);
@@ -133,7 +161,7 @@ describe('MCP Tools via Client', () => {
   test('list_cards returns card tree', async () => {
     const result = await client.callTool({
       name: 'list_cards',
-      arguments: { projectPrefix: 'decision' },
+      arguments: { workspacePrefix: 'decision' },
     });
 
     expect(result.isError).toBeFalsy();
@@ -146,7 +174,7 @@ describe('MCP Tools via Client', () => {
   test('list_templates returns templates', async () => {
     const result = await client.callTool({
       name: 'list_templates',
-      arguments: { projectPrefix: 'decision' },
+      arguments: { workspacePrefix: 'decision' },
     });
 
     expect(result.isError).toBeFalsy();
@@ -158,7 +186,7 @@ describe('MCP Tools via Client', () => {
   test('list_labels returns labels array', async () => {
     const result = await client.callTool({
       name: 'list_labels',
-      arguments: { projectPrefix: 'decision' },
+      arguments: { workspacePrefix: 'decision' },
     });
 
     expect(result.isError).toBeFalsy();
@@ -170,7 +198,7 @@ describe('MCP Tools via Client', () => {
   test('run_query with tree returns results', async () => {
     const result = await client.callTool({
       name: 'run_query',
-      arguments: { projectPrefix: 'decision', queryName: 'tree' },
+      arguments: { workspacePrefix: 'decision', queryName: 'tree' },
     });
 
     expect(result.isError).toBeFalsy();
@@ -184,7 +212,7 @@ describe('MCP Tools via Client', () => {
     const result = await client.callTool({
       name: 'run_query',
       arguments: {
-        projectPrefix: 'decision',
+        workspacePrefix: 'decision',
         queryName: 'card',
         options: { cardKey: 'decision_5' },
       },
@@ -201,7 +229,7 @@ describe('MCP Tools via Client', () => {
     const result = await client.callTool({
       name: 'run_query',
       arguments: {
-        projectPrefix: 'decision',
+        workspacePrefix: 'decision',
         queryName: 'tree',
         options: { cardKey: 'decision_5', recursive: 'yes' },
       },
@@ -215,7 +243,7 @@ describe('MCP Tools via Client', () => {
     const result = await client.callTool({
       name: 'run_graph',
       arguments: {
-        projectPrefix: 'decision',
+        workspacePrefix: 'decision',
         model: 'decision/graphModels/test',
         view: 'decision/graphViews/nope',
       },
@@ -256,7 +284,7 @@ describe('undeclared tool arguments', () => {
     const result = await client.callTool({
       name: 'create_card',
       arguments: {
-        projectPrefix: 'decision',
+        workspacePrefix: 'decision',
         template: 'decision/templates/simplepage',
         parentCardKey: 'decision_5',
       },

@@ -26,18 +26,18 @@ test('a card write reaches the other users viewing that card', async ({
   try {
     const bobTab = await bob.newPage();
     await bobTab.goto('/');
-    await expect(bobTab).toHaveURL(/\/projects\//);
-    const prefix = bobTab.url().split('/projects/')[1].split('/')[0];
-    const createPath = `/api/projects/${prefix}/cards/root`;
-    const streamPath = `/api/projects/${prefix}/events`;
+    await expect(bobTab).toHaveURL(/\/workspaces\//);
+    const prefix = bobTab.url().split('/workspaces/')[1].split('/')[0];
+    const createPath = `/api/workspaces/${prefix}/cards/root`;
+    const streamPath = `/api/workspaces/${prefix}/events`;
 
     const created = await alice.request.post(createPath, {
       data: { template: 'test/templates/page' },
     });
     expect(created.ok()).toBeTruthy();
     const [card] = (await created.json()) as { key: string }[];
-    const cardPath = `/projects/${prefix}/cards/${card.key}`;
-    const cardApiPath = `/api/projects/${prefix}/cards/${card.key}`;
+    const cardPath = `/workspaces/${prefix}/cards/${card.key}`;
+    const cardApiPath = `/api/workspaces/${prefix}/cards/${card.key}`;
 
     const aliceTab = await alice.newPage();
     let streams = 0;

@@ -83,7 +83,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
       }
       // The old prefix no longer exists, so stay on this page under the new one.
       navigate(
-        `/projects/${encodeURIComponent(renamed)}/configuration/general`,
+        `/workspaces/${encodeURIComponent(renamed)}/configuration/general`,
         { replace: true, state: { drafts } },
       );
     },

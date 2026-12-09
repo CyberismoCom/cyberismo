@@ -38,7 +38,7 @@ afterEach(async () => {
 test('a REST write is committed as the user', async () => {
   const app = createApp({ authenticate: async () => user }, directoryOf(ws));
   const response = await app.request(
-    `/api/projects/test/cards/${project.keys[0]}/fields`,
+    `/api/workspaces/test/cards/${project.keys[0]}/fields`,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },

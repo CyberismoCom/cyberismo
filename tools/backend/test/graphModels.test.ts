@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 test('POST /api/graphModels creates a graph model successfully', async () => {
-  const response = await app.request('/api/projects/decision/graphModels', {
+  const response = await app.request('/api/workspaces/decision/graphModels', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

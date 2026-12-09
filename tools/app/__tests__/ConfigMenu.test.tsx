@@ -65,7 +65,7 @@ describe('ConfigMenu back button', () => {
 
     baseTreeProps.onBackClick?.();
 
-    expect(push).toHaveBeenCalledWith('/projects/proj/cards');
+    expect(push).toHaveBeenCalledWith('/workspaces/proj/cards');
   });
 });
 

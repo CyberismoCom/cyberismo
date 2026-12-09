@@ -29,7 +29,7 @@ function isRewriteMode(mode: Mode): mode is RewriteMode {
  * Rewrites native AsciiDoc cross-references that point at Cyberismo cards
  * (`xref:<cardKey>.adoc[...]`) into a form Asciidoctor can render correctly:
  *
- * - `inject` / `staticSite` → `link:/projects/<projectPrefix>/cards/<cardKey>[...]`
+ * - `inject` / `staticSite` → `link:/workspaces/<projectPrefix>/cards/<cardKey>[...]`
  *   matching the React app's multi-project route. The project prefix is
  *   derived from the target card's key.
  * - `static` (PDF) → `<<cardKey,label>>` (or `<<cardKey>>` when the label is
@@ -127,7 +127,7 @@ export function rewriteAsciidocCardXrefs(
 
         const linkText =
           label !== '' ? label : (card.metadata?.title ?? cardKey);
-        const target = `/projects/${projectPrefix}/cards/${cardKey}${anchor ?? ''}`;
+        const target = `/workspaces/${projectPrefix}/cards/${cardKey}${anchor ?? ''}`;
         return `link:${target}[${linkText}]`;
       },
     );

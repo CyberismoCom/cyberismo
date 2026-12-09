@@ -138,10 +138,15 @@ export function createApp(
 
   // Global routes (no project handle needed)
   app.route('/api/auth', createAuthRouter());
-  app.route(
-    '/api/projects',
-    createProjectsRouter(directory, policy, multiProjectRoot),
+  // '/api/projects' is the earlier name of '/api/workspaces'. It keeps
+  // working, but a static export writes only the new paths.
+  const workspacesRouter = createProjectsRouter(
+    directory,
+    policy,
+    multiProjectRoot,
   );
+  app.route('/api/workspaces', workspacesRouter);
+  if (!exportMode) app.route('/api/projects', workspacesRouter);
 
   // Test-mode reset endpoint: wipes the project dir, restores it from the
   // golden snapshot, and reopens its projects in place. Used by the
@@ -222,13 +227,14 @@ export function createApp(
       const scoped = createProjectScopedRoutes(
         attachProjectDirectory(directory, events, policy, prefix),
       );
-      app.route(`/api/projects/${prefix}`, scoped);
+      app.route(`/api/workspaces/${prefix}`, scoped);
     }
   } else {
     // Normal mode: dynamic :projectPrefix param
     const scoped = createProjectScopedRoutes(
       attachProjectDirectory(directory, events, policy),
     );
+    app.route('/api/workspaces/:projectPrefix', scoped);
     app.route('/api/projects/:projectPrefix', scoped);
   }
 

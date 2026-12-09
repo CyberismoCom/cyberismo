@@ -25,7 +25,7 @@ import {
 import { PROJECT_NOT_FOUND_ROUTE_ID } from './lib/constants.js';
 import { fetchAvailableProjects } from './lib/projectUtils.js';
 import type { ProjectListing } from '@cyberismo/model';
-import { getConfig } from './lib/utils.js';
+import { getConfig, legacyProjectPath } from './lib/utils.js';
 
 // Resolve which project to use: try the given prefix first, then persisted, then first available
 async function resolveProject(urlPrefix?: string) {
@@ -68,7 +68,7 @@ export function createAppRouter() {
       Component: ProjectSelectionPage,
     },
     {
-      path: '/projects/:projectPrefix',
+      path: '/workspaces/:projectPrefix',
       Component: Layout,
       ErrorBoundary: ProjectNotFoundPage,
       loader: async ({ params }) => {
@@ -102,7 +102,7 @@ export function createAppRouter() {
               path: 'cards/:key.html',
               loader: ({ params }) => {
                 return redirect(
-                  `/projects/${params.projectPrefix}/cards/${params.key}`,
+                  `/workspaces/${params.projectPrefix}/cards/${params.key}`,
                 );
               },
             },
@@ -145,14 +145,25 @@ export function createAppRouter() {
       ],
     },
     {
-      // Catch legacy URLs without /projects/ prefix (e.g. /cards/KEY, /configuration/...)
+      // '/projects/' is the earlier name of '/workspaces/'. Old links, such as
+      // links in card content and bookmarks, go to the same page.
+      path: '/projects/*',
+      loader: ({ request }) => {
+        const url = new URL(request.url);
+        return redirect(
+          `${legacyProjectPath(url.pathname)}${url.search}${url.hash}`,
+        );
+      },
+    },
+    {
+      // Catch legacy URLs without /workspaces/ prefix (e.g. /cards/KEY, /configuration/...)
       path: '*',
       loader: async ({ request }) => {
         const active = selectProjectPrefix(store.getState());
         const prefix = active ?? (await resolveProject()).prefix;
         const url = new URL(request.url);
         if (prefix) {
-          return redirect(`/projects/${prefix}${url.pathname}`);
+          return redirect(`/workspaces/${prefix}${url.pathname}`);
         }
         return redirect('/');
       },

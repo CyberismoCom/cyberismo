@@ -156,7 +156,7 @@ describe('the CLI and the backend', () => {
     description: 'A golden project',
   };
 
-  // POST /api/projects in this process as Ann, the CLI's git user; with the
+  // POST /api/workspaces in this process as Ann, the CLI's git user; with the
   // CLI's git configuration, offline.
   async function postProject(autocommit: boolean, skipDefaultHub = false) {
     for (const [name, value] of Object.entries(env)) {
@@ -172,7 +172,7 @@ describe('the CLI and the backend', () => {
       undefined,
       root,
     );
-    const response = await app.request('/api/projects', {
+    const response = await app.request('/api/workspaces', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...params, skipDefaultHub }),

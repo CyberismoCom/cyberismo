@@ -27,14 +27,14 @@ async function openProject(page: Page, baseURL: string, user: User) {
       .addCookies([{ name: 'mock-user', value: user, url: baseURL }]);
   }
   await page.goto('/');
-  await expect(page).toHaveURL(/\/projects\/[^/]+\/cards\//);
+  await expect(page).toHaveURL(/\/workspaces\/[^/]+\/cards\//);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   // The project switcher names the project, rather than its prefix, from
   // the list.
   await expect(
     page.getByRole('button', { name: PROJECT_NAME, exact: true }),
   ).toBeVisible();
-  return page.url().split('/projects/')[1].split('/')[0];
+  return page.url().split('/workspaces/')[1].split('/')[0];
 }
 
 // Moves within the app, so the project list it has loaded stays.
@@ -54,7 +54,7 @@ function templateCard(prefix: string) {
       'utf8',
     ),
   ) as { localTemplateCardKey: string };
-  return `/projects/${prefix}/configuration/${prefix}/cards/${localTemplateCardKey}`;
+  return `/workspaces/${prefix}/configuration/${prefix}/cards/${localTemplateCardKey}`;
 }
 
 test.beforeAll(async ({ resetProject }) => {
@@ -81,7 +81,7 @@ test('an editor edits cards but not the configuration', async ({
   await expect(page.getByTestId('deleteCardButton')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await navigate(page, `/projects/${prefix}/configuration/skills`);
+  await navigate(page, `/workspaces/${prefix}/configuration/skills`);
   // Only the skills overview has it, so the checks below are made there.
   await expect(
     page.getByRole('heading', { level: 1, name: t.resources.skills }),

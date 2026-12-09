@@ -489,7 +489,7 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
         const out = `site${options.length}`;
         await cli('export', 'site', out, '<card1>', '-r', ...options);
         return JSON.parse(
-          await read(join(out, 'api', 'projects', 'test', 'tree.json')),
+          await read(join(out, 'api', 'workspaces', 'test', 'tree.json')),
         )[0].children.map((child: { key: string; isHidden: boolean }) => [
           child.key,
           child.isHidden,

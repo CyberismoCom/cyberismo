@@ -272,7 +272,7 @@ describe('export module', () => {
       expect(errors).toEqual([]);
       const exported = join(
         tempDir,
-        'api/projects/decision/cards/decision_5/a',
+        'api/workspaces/decision/cards/decision_5/a',
       );
       expect(await readdir(exported)).toEqual(['games.jpg', 'notes.docx']);
       expect(await readFile(join(exported, 'games.jpg'))).toEqual(
@@ -288,7 +288,7 @@ describe('export module', () => {
 
       expect(errors).toEqual([]);
       const list = JSON.parse(
-        await readFile(join(tempDir, 'api', 'projects.json'), 'utf8'),
+        await readFile(join(tempDir, 'api', 'workspaces.json'), 'utf8'),
       );
       expect(list.actions).toEqual([]);
       expect(list.multiProject).toBe(false);
@@ -306,7 +306,7 @@ describe('export module', () => {
       expect(errors).toEqual([]);
       const workflows = join(
         tempDir,
-        'api/projects/decision/resources/decision/workflows',
+        'api/workspaces/decision/resources/decision/workflows',
       );
       for (const identifier of ['decision', 'simple']) {
         const graph = JSON.parse(
@@ -322,7 +322,7 @@ describe('export module', () => {
       // decision_6's card type declares fields in neither visibility list.
       await exportSite(registry, tempDir, { cardKey: 'decision_6' });
 
-      const cards = join(tempDir, 'api', 'projects', 'decision', 'cards');
+      const cards = join(tempDir, 'api', 'workspaces', 'decision', 'cards');
       const read = async (file: string) =>
         JSON.parse(await readFile(join(cards, file), 'utf8'));
       const data = await read('decision_6.json');
@@ -363,7 +363,7 @@ describe('export module', () => {
         recursive: true,
       });
 
-      const project = join(tempDir, 'api', 'projects', 'decision');
+      const project = join(tempDir, 'api', 'workspaces', 'decision');
       const tree = JSON.parse(
         await readFile(join(project, 'tree.json'), 'utf8'),
       );
@@ -408,7 +408,7 @@ describe('export module', () => {
           includeHidden,
         });
 
-        const project = join(tempDir, 'api', 'projects', 'decision');
+        const project = join(tempDir, 'api', 'workspaces', 'decision');
         const tree = JSON.parse(
           await readFile(join(project, 'tree.json'), 'utf8'),
         );
@@ -472,7 +472,7 @@ describe('export module', () => {
             join(
               tempDir,
               'api',
-              'projects',
+              'workspaces',
               'decision',
               'cards',
               'decision_6',
@@ -545,7 +545,7 @@ describe('export module', () => {
             join(
               tempDir,
               'api',
-              'projects',
+              'workspaces',
               'decision',
               'cards',
               'decision_5',
@@ -585,7 +585,7 @@ describe('export module', () => {
           join(
             tempDir,
             'api',
-            'projects',
+            'workspaces',
             'decision',
             'cards',
             'decision_6',
@@ -623,7 +623,7 @@ describe('export module', () => {
           join(
             tempDir,
             'api',
-            'projects',
+            'workspaces',
             'decision',
             'cards',
             'decision_6',

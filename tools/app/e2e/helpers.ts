@@ -81,7 +81,7 @@ export type ExportCards = {
  */
 export async function createExportCards(baseURL: string): Promise<ExportCards> {
   const api = async (path: string, method = 'GET', body?: unknown) => {
-    const res = await fetch(`${baseURL}/api/projects/bat${path}`, {
+    const res = await fetch(`${baseURL}/api/workspaces/bat${path}`, {
       method,
       headers: { 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),

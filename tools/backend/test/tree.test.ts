@@ -40,7 +40,7 @@ const flat = (nodes: QueryResult<'tree'>[]): QueryResult<'tree'>[] =>
   nodes.flatMap((node) => [node, ...flat(node.children ?? [])]);
 
 test('GET /tree gives the app the hidden cards too, marked as hidden', async () => {
-  const response = await app.request('/api/projects/decision/tree');
+  const response = await app.request('/api/workspaces/decision/tree');
   expect(response.status).toBe(200);
 
   const cards = flat((await response.json()) as QueryResult<'tree'>[]);
@@ -50,7 +50,7 @@ test('GET /tree gives the app the hidden cards too, marked as hidden', async () 
 });
 
 test('GET /resources/tree gives the project, its resources and template cards', async () => {
-  const response = await app.request('/api/projects/decision/resources/tree');
+  const response = await app.request('/api/workspaces/decision/resources/tree');
   expect(response.status).toBe(200);
 
   const tree = (await response.json()) as ResourceTreeNode[];

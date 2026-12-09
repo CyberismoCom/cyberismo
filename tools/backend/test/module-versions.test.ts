@@ -71,7 +71,7 @@ async function open(roots: Mod[], transitive: Mod[] = []) {
 }
 
 const call = (method: string, url: string, body?: unknown, role = 'admin') =>
-  app.request(`/api/projects/test/project${url}`, {
+  app.request(`/api/workspaces/test/project${url}`, {
     method,
     headers: {
       cookie: `${MOCK_ROLE_COOKIE}=${role}`,

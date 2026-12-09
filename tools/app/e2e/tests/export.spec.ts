@@ -75,7 +75,7 @@ test.describe('PDF export', () => {
   test('exports a card with its child cards, hidden ones included', async ({
     page,
   }) => {
-    await page.goto(`/projects/${PREFIX}/cards/${keys.exportStartKey}`);
+    await page.goto(`/workspaces/${PREFIX}/cards/${keys.exportStartKey}`);
     await expect(heading(page, 'Export start')).toBeVisible();
 
     await page.getByTestId('contextMenuButton').click();
@@ -186,7 +186,7 @@ test.describe('Static site export', () => {
   }
 
   const cardUrl = (key: string) =>
-    `${site!.url}/projects/${PREFIX}/cards/${key}`;
+    `${site!.url}/workspaces/${PREFIX}/cards/${key}`;
 
   test('exports the project as a site that opens in the browser', async ({
     page,

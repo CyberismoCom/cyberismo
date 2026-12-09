@@ -13,7 +13,7 @@ import {
   openTestWorkspace,
 } from './helpers/open-test-workspace.js';
 
-const base = '/api/projects/decision/cards';
+const base = '/api/workspaces/decision/cards';
 
 let app: ReturnType<typeof createApp>;
 let ws: Workspace;
