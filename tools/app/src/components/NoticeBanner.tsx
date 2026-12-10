@@ -16,7 +16,7 @@ export default function NoticeBanner() {
   const { projectPrefix } = useParams();
   const { data } = useNotices(projectPrefix);
   const { t } = useTranslation();
-  const banners = noticeBanners(data ?? [], projectPrefix);
+  const banners = noticeBanners(data ?? []);
   if (banners.length === 0) return null;
   return banners.map(({ source, texts }) => (
     <Box

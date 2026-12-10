@@ -244,11 +244,15 @@ describe('with a settings store', () => {
 });
 
 describe('notices', () => {
-  const notices = async () => [
-    { text: 'Maintenance tonight' },
-    { text: 'Decision moves', project: 'decision' },
-    { text: 'Other moves', project: 'other' },
-  ];
+  // A host that gives what it is asked for, recording the asking.
+  const asked: (string | undefined)[] = [];
+  const notices = async (project?: string) => {
+    asked.push(project);
+    return [
+      { text: 'Maintenance tonight' },
+      ...(project ? [{ text: `${project} moves`, project }] : []),
+    ];
+  };
 
   test('are served with only a host source', async () => {
     const app = appWith({ notices });
@@ -257,15 +261,19 @@ describe('notices', () => {
       notices: true,
     });
     expect((await send(app, 'admin', '/api/settings')).status).toBe(404);
-    const response = await send(app, 'reader', '/api/notices?project=decision');
+    const response = await send(
+      app,
+      'reader',
+      '/api/projects/decision/notices',
+    );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([
       { source: 'host', text: 'Maintenance tonight' },
-      { source: 'host', text: 'Decision moves', project: 'decision' },
+      { source: 'host', text: 'decision moves', project: 'decision' },
     ]);
   });
 
-  test("merge the host's with the settings' announcements", async () => {
+  test("of the instance are its own only, the host's and the settings'", async () => {
     const app = appWith({
       notices,
       settings: memoryStore({
@@ -274,36 +282,66 @@ describe('notices', () => {
         projects: { decision: { readOnly: false, announcement: 'Decision' } },
       }),
     });
+    asked.length = 0;
     const response = await send(app, 'reader', '/api/notices');
     expect(await response.json()).toEqual([
       { source: 'host', text: 'Maintenance tonight' },
-      { source: 'host', text: 'Decision moves', project: 'decision' },
-      { source: 'host', text: 'Other moves', project: 'other' },
+      { source: 'admin', text: 'From the admins' },
+    ]);
+    expect(asked).toEqual([undefined]);
+  });
+
+  test("of a project add that project's, the host's and the settings'", async () => {
+    const app = appWith({
+      notices,
+      settings: memoryStore({
+        readOnly: false,
+        announcement: 'From the admins',
+        projects: {
+          decision: { readOnly: false, announcement: 'Decision' },
+          other: { readOnly: false, announcement: 'Other' },
+        },
+      }),
+    });
+    asked.length = 0;
+    const response = await send(
+      app,
+      'reader',
+      '/api/projects/decision/notices',
+    );
+    expect(await response.json()).toEqual([
+      { source: 'host', text: 'Maintenance tonight' },
+      { source: 'host', text: 'decision moves', project: 'decision' },
       { source: 'admin', text: 'From the admins' },
       { source: 'admin', text: 'Decision', project: 'decision' },
     ]);
+    expect(asked).toEqual(['decision']);
   });
 
-  test('of a project are given only to those who may read it', async () => {
+  test('of a project are not found by those who may not read it', async () => {
     const app = createApp(
       new MockAuthProvider(),
       directoryOf(ws),
-      {
-        project: (_, prefix) => (request) =>
-          prefix === 'decision' && request.action === 'project.read',
-        directory: () => () => false,
-      },
+      { project: () => () => false, directory: () => () => false },
       undefined,
       undefined,
       undefined,
       { notices },
     );
-    const response = await send(app, 'reader', '/api/notices');
+    asked.length = 0;
+    const refused = await send(app, 'reader', '/api/projects/decision/notices');
+    // As every route of a project the user may not read.
+    expect(refused.status).toBe(404);
+    expect(asked).toEqual([]);
+    // The instance's are anyone's.
+    expect((await send(app, 'reader', '/api/notices')).status).toBe(200);
+  });
+
+  test('of an unknown project are not found', async () => {
+    const app = appWith({ notices });
     expect(
-      ((await response.json()) as { project?: string }[]).map(
-        (notice) => notice.project,
-      ),
-    ).toEqual([undefined, 'decision']);
+      (await send(app, 'reader', '/api/projects/nosuch/notices')).status,
+    ).toBe(404);
   });
 
   test('need a user', async () => {
@@ -317,5 +355,8 @@ describe('notices', () => {
       { notices },
     );
     expect((await app.request('/api/notices')).status).toBe(401);
+    expect((await app.request('/api/projects/decision/notices')).status).toBe(
+      401,
+    );
   });
 });

@@ -3,45 +3,57 @@
 
 import { Hono } from 'hono';
 import { noticesFor, type NoticeSources } from '@cyberismo/data-handler';
-import { zValidator } from '../../middleware/zvalidator.js';
-import type { AccessPolicy } from '../../auth/policy.js';
 import type { AppVars } from '../../types.js';
-import { noticesQuerySchema } from './schema.js';
 
-/** The notices of the host and of the instance's administrators. */
-export function createNoticesRouter(
-  sources: NoticeSources,
-  policy: AccessPolicy,
-) {
+/** The notices of the whole instance, for every user. */
+export function createNoticesRouter(sources: NoticeSources) {
   const router = new Hono<{ Variables: AppVars }>();
 
   /**
    * @swagger
    * /api/notices:
    *   get:
-   *     summary: Notices for the user
-   *     description: The host's notices and the instance's announcements, for the whole instance and for the projects the user may read; with `project`, only that project's besides the instance's.
+   *     summary: Notices of the instance
+   *     description: The host's notices and the administrators' announcement for the whole instance.
+   *     responses:
+   *       200:
+   *         description: The notices, each with its source (host or admin)
+   */
+  router.get('/', async (c) => c.json(await noticesFor(sources)));
+
+  return router;
+}
+
+/** The notices of a project, with the whole instance's, for its readers. */
+export function createProjectNoticesRouter(sources: NoticeSources) {
+  const router = new Hono<{ Variables: AppVars }>();
+
+  /**
+   * @swagger
+   * /api/projects/{projectPrefix}/notices:
+   *   get:
+   *     summary: Notices of a project
+   *     description: The host's notices and the administrators' announcements for the whole instance and for the project. Needs project.read.
    *     parameters:
-   *       - name: project
-   *         in: query
-   *         required: false
+   *       - name: projectPrefix
+   *         in: path
+   *         required: true
    *         schema:
    *           type: string
    *     responses:
    *       200:
    *         description: The notices, each with its source (host or admin)
+   *       404:
+   *         description: No such project, or one the user may not read
    */
-  router.get('/', zValidator('query', noticesQuerySchema), async (c) => {
-    const user = c.get('user')!;
-    const { project } = c.req.valid('query');
-    return c.json(
-      await noticesFor(
-        sources,
-        (prefix) => policy.project(user, prefix),
-        project,
-      ),
-    );
-  });
+  router.get('/', async (c) =>
+    c.json(
+      await noticesFor(sources, {
+        project: c.req.param('projectPrefix')!,
+        permits: c.get('permits'),
+      }),
+    ),
+  );
 
   return router;
 }

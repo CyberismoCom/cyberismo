@@ -16,7 +16,6 @@ import {
   type InstanceSettingsStore,
 } from '../../../src/api/directory/instance-settings.js';
 import {
-  PERMIT_ALL,
   PERMIT_READ,
   type Permits,
 } from '../../../src/api/authorization.js';
@@ -75,51 +74,59 @@ describe('noticesFor', () => {
       b: { readOnly: false, announcement: 'B moves' },
     },
   });
-  const notices = async () => [
-    { text: 'Maintenance tonight' },
-    { text: 'A is moving', project: 'a' },
-  ];
-  const readerOf =
-    (...prefixes: string[]) =>
-    (prefix: string): Permits =>
-      prefixes.includes(prefix) ? PERMIT_READ : () => false;
+  const asked: (string | undefined)[] = [];
+  const notices = async (project?: string) => {
+    asked.push(project);
+    return [
+      { text: 'Maintenance tonight' },
+      ...(project === 'a' ? [{ text: 'A is moving', project: 'a' }] : []),
+    ];
+  };
+  const sources = { settings: store, notices };
 
-  it('gives the host and the administrators notices, with their source', async () => {
+  it("gives the whole instance's notices, with their source", async () => {
+    asked.length = 0;
+    await expect(noticesFor(sources)).resolves.toEqual([
+      { source: 'host', text: 'Maintenance tonight' },
+      { source: 'admin', text: 'Admin says hi' },
+    ]);
+    expect(asked).toEqual([undefined]);
+  });
+
+  it("gives with a project the instance's notices and that project's", async () => {
+    asked.length = 0;
     await expect(
-      noticesFor({ settings: store, notices }, () => PERMIT_ALL),
+      noticesFor(sources, { project: 'a', permits: PERMIT_READ }),
     ).resolves.toEqual([
       { source: 'host', text: 'Maintenance tonight' },
       { source: 'host', text: 'A is moving', project: 'a' },
       { source: 'admin', text: 'Admin says hi' },
       { source: 'admin', text: 'A is frozen', project: 'a' },
-      { source: 'admin', text: 'B moves', project: 'b' },
     ]);
+    expect(asked).toEqual(['a']);
   });
 
-  it('gives only the notices of the projects the user may read', async () => {
-    const given = await noticesFor({ settings: store, notices }, readerOf('b'));
-    expect(given.map((notice) => notice.project)).toEqual([
-      undefined,
-      undefined,
-      'b',
-    ]);
+  it('refuses a project the user may not read, asking no source', async () => {
+    asked.length = 0;
+    store.read.mockClear();
+    await expect(
+      noticesFor(sources, { project: 'a', permits: () => false }),
+    ).rejects.toThrow(ActionDeniedError);
+    expect(asked).toEqual([]);
+    expect(store.read).not.toHaveBeenCalled();
   });
 
-  it('gives the instance notices and those of the project asked', async () => {
+  it("gives no other project's notices, even when the host does", async () => {
     const given = await noticesFor(
-      { settings: store, notices },
-      readerOf('a', 'b'),
-      'a',
+      {
+        notices: async () => [{ text: 'all' }, { text: 'of b', project: 'b' }],
+      },
+      { project: 'a', permits: PERMIT_READ },
     );
-    expect(given.map((notice) => notice.text)).toEqual([
-      'Maintenance tonight',
-      'A is moving',
-      'Admin says hi',
-      'A is frozen',
-    ]);
+    expect(given.map((notice) => notice.text)).toEqual(['all']);
   });
 
   it('gives none without sources', async () => {
-    await expect(noticesFor({}, () => PERMIT_ALL)).resolves.toEqual([]);
+    await expect(noticesFor({})).resolves.toEqual([]);
   });
 });

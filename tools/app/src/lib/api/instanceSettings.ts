@@ -29,7 +29,13 @@ export async function updateInstanceSettings(
   );
   await Promise.all([
     mutate(globalApiPaths.settings(), settings, { revalidate: false }),
-    mutate((key) => typeof key === 'string' && key.startsWith('/api/notices')),
+    // The instance's notices, and every project's.
+    mutate(
+      (key) =>
+        typeof key === 'string' &&
+        (key === globalApiPaths.notices() ||
+          /^\/api\/projects\/[^/]+\/notices$/.test(key)),
+    ),
     mutate(globalApiPaths.projects()),
   ]);
   return settings;

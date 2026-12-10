@@ -35,7 +35,10 @@ import treeMiddleware from './middleware/tree.js';
 import projectRouter from './routes/project/index.js';
 import { createMcpRouter } from './routes/mcp/index.js';
 import { createSettingsRouter } from './routes/settings/index.js';
-import { createNoticesRouter } from './routes/notices/index.js';
+import {
+  createNoticesRouter,
+  createProjectNoticesRouter,
+} from './routes/notices/index.js';
 import type { AccessPolicy } from './auth/policy.js';
 import { createAuthRouter } from './routes/auth/index.js';
 import { createAuthMiddleware } from './middleware/auth.js';
@@ -45,6 +48,7 @@ import {
   AsciidoctorPdfError,
   PERMIT_READ,
   type HostNoticeProvider,
+  type NoticeSources,
   type InstanceSettingsStore,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
@@ -58,6 +62,7 @@ import { simpleMcpAuthRouter } from '@hono/mcp';
  */
 function createProjectScopedRoutes(
   middleware: MiddlewareHandler,
+  notices?: NoticeSources,
 ): Hono<{ Variables: AppVars }> {
   const projectScoped = new Hono<{ Variables: AppVars }>();
   projectScoped.use('*', middleware);
@@ -80,6 +85,9 @@ function createProjectScopedRoutes(
   projectScoped.route('/logicPrograms', logicProgramsRouter);
   projectScoped.route('/labels', labelsRouter);
   projectScoped.route('/project', projectRouter);
+  if (notices) {
+    projectScoped.route('/notices', createProjectNoticesRouter(notices));
+  }
   return projectScoped;
 }
 
@@ -120,6 +128,11 @@ export function createApp(
   const app = new Hono<{ Variables: AppVars }>();
   const exportMode = exportPrefixes !== undefined;
   const events = new EventsByProject(directory);
+  // Where notices come from; none on a static site.
+  const notices: NoticeSources | undefined =
+    !exportMode && (host.settings || host.notices)
+      ? { settings: host.settings, notices: host.notices }
+      : undefined;
 
   // First, so that every route of the export waits here.
   if (exportMode) {
@@ -151,7 +164,7 @@ export function createApp(
       extensionUrl: process.env.APP_EXTENSION_URL || undefined,
       features: {
         settings: !exportMode && !!host.settings,
-        notices: !exportMode && !!(host.settings || host.notices),
+        notices: !!notices,
       },
     } satisfies AppConfig);
   });
@@ -176,14 +189,8 @@ export function createApp(
   if (!exportMode && host.settings) {
     app.route('/api/settings', createSettingsRouter(host.settings, policy));
   }
-  if (!exportMode && (host.settings || host.notices)) {
-    app.route(
-      '/api/notices',
-      createNoticesRouter(
-        { settings: host.settings, notices: host.notices },
-        policy,
-      ),
-    );
+  if (notices) {
+    app.route('/api/notices', createNoticesRouter(notices));
   }
 
   // Test-mode reset endpoint: wipes the project dir, restores it from the
@@ -271,6 +278,7 @@ export function createApp(
     // Normal mode: dynamic :projectPrefix param
     const scoped = createProjectScopedRoutes(
       attachProjectDirectory(directory, events, policy),
+      notices,
     );
     app.route('/api/projects/:projectPrefix', scoped);
   }

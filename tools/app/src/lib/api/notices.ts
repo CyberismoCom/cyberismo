@@ -11,9 +11,8 @@ import { getConfig } from '../utils';
 export const NOTICES_REFRESH_MS = 60_000;
 
 /**
- * The notices for the user: the whole instance's, and those of `project`,
- * or of every project the user may read when it is not given. None where
- * the server gives none.
+ * The notices of the whole instance, and with `project` also that
+ * project's. None where the server gives none.
  */
 export const useNotices = (project?: string) => {
   const { staticMode, features } = getConfig();
