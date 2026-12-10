@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Box,
   Button,
@@ -35,12 +35,18 @@ interface ProjectSelectionModalProps {
   onClose: () => void;
   /** When true, the modal cannot be dismissed (used on the landing page) */
   dismissable?: boolean;
+  /**
+   * Shown at the top of the dialog. A modal hides the page behind it from
+   * assistive technology, so what must stay readable goes here.
+   */
+  header?: ReactNode;
 }
 
 export function ProjectSelectionModal({
   open,
   onClose,
   dismissable = true,
+  header,
 }: ProjectSelectionModalProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -85,6 +91,7 @@ export function ProjectSelectionModal({
           }}
         >
           {dismissable && <ModalClose />}
+          {header}
 
           <DialogTitle>{t('projectDialog.title')}</DialogTitle>
           <Input

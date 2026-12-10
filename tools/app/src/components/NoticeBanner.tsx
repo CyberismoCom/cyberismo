@@ -46,7 +46,8 @@ export default function NoticeBanner() {
       <Typography
         level="body-sm"
         textColor="inherit"
-        sx={{ whiteSpace: 'pre-wrap' }}
+        // A long word, such as a URL, wraps rather than widening the strip.
+        sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minWidth: 0 }}
       >
         {texts.join('\n')}
       </Typography>
