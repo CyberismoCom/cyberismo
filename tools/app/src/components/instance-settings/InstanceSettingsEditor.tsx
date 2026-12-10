@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDispatch } from 'react-redux';
 import {
@@ -23,6 +23,7 @@ import type {
 import SectionHeading from '@/components/config-editors/SectionHeading';
 import { FORM_FIELD_MAX_WIDTH } from '@/lib/constants';
 import { addNotification } from '@/lib/slices/notifications';
+import { isEdited } from '@/lib/slices/pageState';
 import {
   draftOf,
   projectSettingsOf,
@@ -53,7 +54,6 @@ function SettingsFields({
   onChange,
   readOnlyHelp,
   announcementHelp,
-  hostNotices,
   disabled,
 }: {
   id: string;
@@ -61,7 +61,6 @@ function SettingsFields({
   onChange: (draft: Draft) => void;
   readOnlyHelp: string;
   announcementHelp: string;
-  hostNotices: Notice[];
   disabled: boolean;
 }) {
   const { t } = useTranslation();
@@ -98,15 +97,14 @@ function SettingsFields({
         />
         <FormHelperText>{announcementHelp}</FormHelperText>
       </FormControl>
-      <HostNotes notices={hostNotices} />
     </Stack>
   );
 }
 
 /**
  * Edits the instance settings: whether the instance, and each project, is
- * read-only, and their announcements. The host's notices are shown beside
- * them, and cannot be changed here.
+ * read-only, and their announcements. The host's notices for the whole
+ * instance are shown with the instance's, and cannot be changed here.
  * @param projects The prefixes of the projects to show.
  * @param onSave Saves a change; `settings` then gives the settings after
  *   it.
@@ -140,6 +138,12 @@ export default function InstanceSettingsEditor({
     );
   const change = settingsChange(settings, instance, projectDrafts);
   const dirty = Object.keys(change).length > 0;
+
+  // Leaving the page with unsaved changes asks first, as other editors do.
+  useEffect(() => {
+    dispatch(isEdited(dirty));
+  }, [dirty, dispatch]);
+  useEffect(() => () => void dispatch(isEdited(false)), [dispatch]);
 
   const reset = () => {
     setInstance(undefined);
@@ -181,11 +185,9 @@ export default function InstanceSettingsEditor({
           }
           readOnlyHelp={t('instanceSettings.readOnlyInstanceHelp')}
           announcementHelp={t('instanceSettings.announcementInstanceHelp')}
-          hostNotices={hostNotices.filter(
-            (notice) => notice.project === undefined,
-          )}
           disabled={saving}
         />
+        <HostNotes notices={hostNotices} />
       </Box>
       {projects.length > 0 && (
         <Box>
@@ -212,9 +214,6 @@ export default function InstanceSettingsEditor({
                   readOnlyHelp={t('instanceSettings.readOnlyProjectHelp')}
                   announcementHelp={t(
                     'instanceSettings.announcementProjectHelp',
-                  )}
-                  hostNotices={hostNotices.filter(
-                    (notice) => notice.project === prefix,
                   )}
                   disabled={saving}
                 />
