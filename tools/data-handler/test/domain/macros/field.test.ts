@@ -23,7 +23,19 @@ const TEXT = 'test/fieldTypes/text';
 const spec = {
   fieldTypes: [
     { name: 'text', dataType: 'longText' },
-    { name: 'level', dataType: 'enum', enumValues: ['low', 'high'] },
+    {
+      name: 'level',
+      dataType: 'enum',
+      enumValues: [
+        { enumValue: 'low', enumDisplayValue: 'Low' },
+        { enumValue: 'high', enumDisplayValue: 'High' },
+      ],
+    },
+    {
+      name: 'tags',
+      dataType: 'list',
+      enumValues: [{ enumValue: 'a', enumDisplayValue: 'Alpha' }, 'b'],
+    },
     { name: 'calc', dataType: 'shortText' },
     { name: 'other', dataType: 'shortText' },
   ],
@@ -33,6 +45,7 @@ const spec = {
       customFields: [
         { name: 'text' },
         { name: 'level' },
+        { name: 'tags' },
         { name: 'calc', isCalculated: true, enableOverride: true },
       ],
       alwaysVisibleFields: ['level'],
@@ -46,7 +59,11 @@ const spec = {
   cards: [
     {
       title: 'Host',
-      fields: { [TEXT]: 'host text', 'test/fieldTypes/level': 'high' },
+      fields: {
+        [TEXT]: 'host text',
+        'test/fieldTypes/level': 'high',
+        'test/fieldTypes/tags': ['a', 'b'],
+      },
     },
     { title: 'Included', fields: { 'test/fieldTypes/calc': 'manual' } },
     {
@@ -253,9 +270,19 @@ describe('field macro', () => {
     ['workflowState', '"field": "workflowState"', 'Workflow state: Open'],
     ['a field in no visibility list', `"field": "${TEXT}"`, 'text: host text'],
     [
-      'an enum without its label',
+      'an enum by its display value',
       '"field": "test/fieldTypes/level", "showLabel": false',
-      'high',
+      'High',
+    ],
+    [
+      'an enum in a row by its display value',
+      '"field": "test/fieldTypes/level", "display": "row"',
+      'level: High',
+    ],
+    [
+      'a list by its display values, or values without one',
+      '"field": "test/fieldTypes/tags", "showLabel": false',
+      'Alpha, b',
     ],
     [
       'a calculated field',

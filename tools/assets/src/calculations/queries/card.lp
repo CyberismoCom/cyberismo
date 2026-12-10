@@ -128,6 +128,18 @@ resultField((Card, Field), "overrideValue", Value, DataType) :-
     dataType(Card, Field, DataType),
     fieldOverride(Card, Field, Value).
 
+% display values of the enum and list values above; the query language looks
+% them up by the name of the result field, which here is not the field type
+resultField(((Card, Field), Name), "displayValue", DisplayValue, "shortText") :-
+    childResult(Card, (Card, Field), "fields"),
+    resultField((Card, Field), Name, Value, "enum"),
+    field((Field, Value), "enumDisplayValue", DisplayValue).
+
+resultField(((Card, Field), Name, Value), "displayValue", DisplayValue, "shortText") :-
+    childResult(Card, (Card, Field), "fields"),
+    resultField((Card, Field), Name, Value, "list"),
+    field((Field, Value), "enumDisplayValue", DisplayValue).
+
 % add cardTypeDisplayName
 resultField(Card, "cardTypeDisplayName", DisplayName, "shortText") :-
     result(Card),

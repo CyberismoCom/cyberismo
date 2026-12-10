@@ -39,8 +39,8 @@ export interface CardTypeSpec {
 export interface FieldTypeSpec {
   name: string;
   dataType: string;
-  /** Enum values of an enum field type. */
-  enumValues?: string[];
+  /** Enum values of an enum or list field type, optionally with display names. */
+  enumValues?: (string | { enumValue: string; enumDisplayValue?: string })[];
 }
 
 export interface LinkTypeSpec {
@@ -267,7 +267,9 @@ class Builder {
         name: fullName(prefix, 'fieldTypes', fieldType.name),
         displayName: fieldType.name,
         dataType: fieldType.dataType,
-        enumValues: fieldType.enumValues?.map((enumValue) => ({ enumValue })),
+        enumValues: fieldType.enumValues?.map((enumValue) =>
+          typeof enumValue === 'string' ? { enumValue } : enumValue,
+        ),
       });
     }
 
