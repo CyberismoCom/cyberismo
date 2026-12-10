@@ -27,7 +27,10 @@ import {
   draftOf,
   projectSettingsOf,
   settingsChange,
+  shownDraft,
+  withEdits,
   type SettingsDraft as Draft,
+  type SettingsEdits,
 } from '@/lib/instanceSettings';
 
 function HostNotes({ notices }: { notices: Notice[] }) {
@@ -123,12 +126,18 @@ export default function InstanceSettingsEditor({
   const dispatch = useDispatch();
   // Only what was edited is kept; the rest follows the settings as they
   // load again.
-  const [instance, setInstance] = useState<Draft>();
-  const [projectDrafts, setProjectDrafts] = useState<Record<string, Draft>>({});
+  const [instance, setInstance] = useState<SettingsEdits>();
+  const [projectDrafts, setProjectDrafts] = useState<
+    Record<string, SettingsEdits>
+  >({});
   const [saving, setSaving] = useState(false);
 
+  const instanceShown = shownDraft(draftOf(settings), instance);
   const draftOfProject = (prefix: string) =>
-    projectDrafts[prefix] ?? draftOf(projectSettingsOf(settings, prefix));
+    shownDraft(
+      draftOf(projectSettingsOf(settings, prefix)),
+      projectDrafts[prefix],
+    );
   const change = settingsChange(settings, instance, projectDrafts);
   const dirty = Object.keys(change).length > 0;
 
@@ -166,8 +175,10 @@ export default function InstanceSettingsEditor({
         <SectionHeading title={t('instanceSettings.instance')} />
         <SettingsFields
           id="instance"
-          draft={instance ?? draftOf(settings)}
-          onChange={setInstance}
+          draft={instanceShown}
+          onChange={(draft) =>
+            setInstance((edits) => withEdits(edits, instanceShown, draft))
+          }
           readOnlyHelp={t('instanceSettings.readOnlyInstanceHelp')}
           announcementHelp={t('instanceSettings.announcementInstanceHelp')}
           hostNotices={hostNotices.filter(
@@ -191,7 +202,11 @@ export default function InstanceSettingsEditor({
                   onChange={(draft) =>
                     setProjectDrafts((drafts) => ({
                       ...drafts,
-                      [prefix]: draft,
+                      [prefix]: withEdits(
+                        drafts[prefix],
+                        draftOfProject(prefix),
+                        draft,
+                      ),
                     }))
                   }
                   readOnlyHelp={t('instanceSettings.readOnlyProjectHelp')}

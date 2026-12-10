@@ -27,7 +27,7 @@ vi.mock('@/lib/utils', () => ({ getConfig: () => config() }));
 
 import { useCanManageInstanceSettings } from '@/lib/auth/useCan';
 import InstanceSettingsEditor from '@/components/instance-settings/InstanceSettingsEditor';
-import { settingsChange } from '@/lib/instanceSettings';
+import { settingsChange, withEdits } from '@/lib/instanceSettings';
 
 const listWith = (actions: ProjectList['actions']): ProjectList => ({
   projects: [],
@@ -97,13 +97,32 @@ describe('settingsChange', () => {
         },
       ),
     ).toEqual({
-      readOnly: false,
       announcement: null,
       projects: {
-        a: { readOnly: false, announcement: null },
-        b: { readOnly: false, announcement: 'New' },
+        a: { readOnly: false },
+        b: { announcement: 'New' },
       },
     });
+  });
+
+  it('leaves out the fields not edited, which another admin may have changed', () => {
+    // Since the form opened, someone else changed the announcement.
+    const changed = { ...SETTINGS, announcement: 'Changed meanwhile' };
+    expect(settingsChange(changed, { readOnly: true }, {})).toEqual({
+      readOnly: true,
+    });
+  });
+});
+
+describe('withEdits', () => {
+  it('keeps only the fields the user changed', () => {
+    const shown = { readOnly: false, announcement: 'Hello' };
+    expect(withEdits(undefined, shown, { ...shown, readOnly: true })).toEqual({
+      readOnly: true,
+    });
+    expect(
+      withEdits({ readOnly: true }, shown, { ...shown, announcement: 'Bye' }),
+    ).toEqual({ readOnly: true, announcement: 'Bye' });
   });
 });
 
@@ -140,7 +159,7 @@ describe('InstanceSettingsEditor', () => {
     fireEvent.click(save);
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith({
-        projects: { a: { readOnly: false, announcement: null } },
+        projects: { a: { readOnly: false } },
       }),
     );
   });
