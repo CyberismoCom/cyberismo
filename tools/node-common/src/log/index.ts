@@ -5,4 +5,9 @@ export type { Logger, LogLevel } from './logging.js';
 export { setLogContext, withLogContext } from './context.js';
 export { getLogger } from './logging.js';
 export { logToStream } from './stream.js';
-export { logToSystemFolder } from './system-folder.js';
+export {
+  logToSystemFolder,
+  systemLogFile,
+  systemLogFiles,
+  systemReportFile,
+} from './system-folder.js';

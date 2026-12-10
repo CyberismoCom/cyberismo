@@ -21,6 +21,7 @@ import { registerExport } from './commands/export.js';
 import { registerFetch } from './commands/fetch.js';
 import { registerImport } from './commands/import.js';
 import { registerInstallSkills } from './commands/install-skills.js';
+import { registerLogs } from './commands/logs.js';
 import { registerMcp } from './commands/mcp.js';
 import { registerMigrate } from './commands/migrate.js';
 import {
@@ -75,8 +76,12 @@ program
     }
     // A command works on one project, so every record it logs carries the
     // project's prefix. In a folder of projects (app, mcp) there is none
-    // here: each request or tool call is logged with its own.
-    const prefix = projectPrefixOf(actionCommand.optsWithGlobals());
+    // here: each request or tool call is logged with its own. Reading the
+    // logs is not work on the project, and would list its own records.
+    const prefix =
+      names[0] === 'logs'
+        ? undefined
+        : projectPrefixOf(actionCommand.optsWithGlobals());
     if (prefix) setLogContext({ project: prefix });
     getLogger({ module: 'cli' }).info(
       { version: packageDef.version, command: names.join(' ') },
@@ -110,6 +115,7 @@ registerApp(program);
 registerMcp(program);
 registerPublish(program);
 registerClean(program);
+registerLogs(program);
 
 /** Runs the CLI; a command that throws is logged and exits with its code. */
 export async function run(argv: string[]): Promise<void> {

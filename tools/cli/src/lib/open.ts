@@ -8,6 +8,7 @@ import {
   PERMIT_ALL,
   projectInfoAt,
   Validate,
+  type ProjectInfo,
   type Workspace,
   type WorkspaceOptions,
 } from '@cyberismo/data-handler';
@@ -34,17 +35,13 @@ function findProjectRoot(path: string): string {
  * '.cards' or 'cardRoot').
  */
 export function projectRoot(options: { projectPath?: string }): string {
-  let path = options.projectPath;
-  if (!path) {
-    path = findProjectRoot(process.cwd());
-    if (path === '') {
-      console.error(
-        'No path defined with "-p" flag and could not find project. Sorry.',
-      );
-      process.exit(1);
-    }
+  const path = projectFolderOf(options);
+  if (path === '') {
+    console.error(
+      'No path defined with "-p" flag and could not find project. Sorry.',
+    );
+    process.exit(1);
   }
-  path = resolveTilde(path);
   return isProjectFolder(path) ? path : '';
 }
 
@@ -107,13 +104,33 @@ export function projectPathOf(options: AllCommandOptions): string {
   return projectPath;
 }
 
-// The prefix of the command's project, read without opening it; undefined
-// when the project or its configuration is not found.
-export function projectPrefixOf(
-  options: AllCommandOptions,
-): string | undefined {
+// The folder of '-p', or else of the project the current folder is in; ''
+// when neither. Unlike projectRoot it never exits.
+export function projectFolderOf(options: { projectPath?: string }): string {
+  return options.projectPath
+    ? resolve(resolveTilde(options.projectPath))
+    : findProjectRoot(process.cwd());
+}
+
+/**
+ * The configuration of the command's project (see projectFolderOf), read
+ * without opening it; undefined when there is no project.
+ * @throws when the configuration cannot be read.
+ */
+export function projectInfoOf(options: {
+  projectPath?: string;
+}): ProjectInfo | undefined {
+  const path = projectFolderOf(options);
+  return path ? projectInfoAt(path) : undefined;
+}
+
+// The prefix of the command's project; undefined when the project or its
+// configuration is not found.
+export function projectPrefixOf(options: {
+  projectPath?: string;
+}): string | undefined {
   try {
-    return projectInfoAt(projectPathOf(options)).prefix;
+    return projectInfoOf(options)?.prefix;
   } catch {
     return undefined;
   }
