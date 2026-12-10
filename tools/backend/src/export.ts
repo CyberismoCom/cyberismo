@@ -262,7 +262,8 @@ export async function exportSite(
     const scopeErrors: string[] = [];
     await toSSG(app, fs, {
       dir: exportDir,
-      concurrency: 5,
+      // The app limits the requests that run at once (createApp).
+      concurrency: Infinity,
       plugins: [
         {
           beforeRequestHook: (req) => {
