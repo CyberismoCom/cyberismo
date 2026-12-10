@@ -272,9 +272,7 @@ describe('module commands', () => {
   it('refuses a target version without a module name', async () => {
     const update = stub('update', vi.fn());
 
-    expect(await cli('module update  1.0.0')).toBe(
-      exitCodeFor('module-request'),
-    );
+    expect(await cli('module update  1.0.0')).toBe(exitCodeFor('validation'));
     expect(update).not.toHaveBeenCalled();
     expect(stderr).toBe(
       'A target version can only be specified together with a module name\n',

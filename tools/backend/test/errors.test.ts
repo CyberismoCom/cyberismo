@@ -10,7 +10,11 @@ import {
   LogicInvalidError,
   LogicNonTotalError,
   LogicUnavailableError,
+  MacroError,
+  ModuleConflictError,
+  ModuleNotFoundError,
   ModuleRequestError,
+  ModuleUnreachableError,
   PermissionDeniedError,
   ReadOnlyContainerError,
   ResourceNotFoundError,
@@ -72,20 +76,27 @@ describe('errorResponse', () => {
     ).toEqual({ diagnostics });
   });
 
-  it("keeps a module request's git detail off the wire", () => {
-    const error = new ModuleRequestError(
+  it.each([
+    [new ModuleRequestError('No modules in the project!'), 422],
+    [new ModuleNotFoundError('mod'), 404],
+    [new ModuleConflictError('Cannot resolve modules'), 409],
+    [new ModuleUnreachableError("'mod' is unreachable"), 502],
+    [new MacroError('Bad parameters', 'card_1', 'report', '{}'), 422],
+  ])('serves %s as %i', (error, status) => {
+    expect(errorResponse(error).status).toBe(status);
+  });
+
+  it.each([
+    new ModuleRequestError(
+      "Cannot read the module configuration of 'mod' at v1.0.0",
+      'fatal: invalid object name',
+    ),
+    new ModuleUnreachableError(
       "Couldn't fetch module: 'mod' is unreachable",
       'fatal: repository not found',
-    );
-
-    expect(errorResponse(error)).toEqual({
-      status: 500,
-      body: {
-        error: error.message,
-        code: 'module-request',
-        message: error.message,
-      },
-    });
+    ),
+  ])("keeps a module request's git detail off the wire: %s", (error) => {
+    expect(JSON.stringify(errorResponse(error).body)).not.toContain('fatal');
   });
 
   it('serves any other error as 500, whatever its Node error code', () => {

@@ -10,6 +10,8 @@ import {
 } from './inventory.js';
 import { isGitLocation } from '../../shared/utils/location.js';
 import {
+  DHValidationError,
+  ModuleNotFoundError,
   ModuleRequestError,
   unreachable,
 } from '../../shared/exceptions/index.js';
@@ -47,7 +49,7 @@ export async function requireDeclared(
       `Cannot use module '${module}' because it is required by ${parentList}. Use the parent module(s) instead.`,
     );
   }
-  throw new ModuleRequestError(`Module '${module}' is not part of the project`);
+  throw new ModuleNotFoundError(module);
 }
 
 /** A version the project accepts for `module`, still to be found at its source. */
@@ -105,6 +107,11 @@ async function buildUpdateRequest(
   }
   const { version } = target;
   if (version === undefined) return { kind: 'update', module };
+  if (semver.valid(version) === null) {
+    throw new DHValidationError(
+      `Invalid version '${version}' for module '${module}'`,
+    );
+  }
 
   // The raw setting, so an invalid declared range refuses the version too.
   const declared = checkout.configuration.modules.find(

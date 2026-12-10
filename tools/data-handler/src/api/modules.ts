@@ -6,7 +6,7 @@ import { join, resolve as pathResolve } from 'node:path';
 
 import {
   ModuleConflictError,
-  ModuleRequestError,
+  ModuleUnreachableError,
   redactUserinfo,
   unreachable,
 } from '../shared/exceptions/index.js';
@@ -118,7 +118,9 @@ function freshRootStagingName(location: string): string {
  */
 function resolutionConflictError(conflicts: ResolveConflict[]): Error {
   const lines = conflicts.map((c) => `  ${c.module}: ${conflictReason(c)}`);
-  return new ModuleRequestError(`Cannot resolve modules:\n${lines.join('\n')}`);
+  return new ModuleConflictError(
+    `Cannot resolve modules:\n${lines.join('\n')}`,
+  );
 }
 
 /** What phase 2 of a module operation hands to its apply. */
@@ -603,8 +605,9 @@ export class Modules {
    * Lists the versions a declared module's source offers, newest first.
    * @param target A declared module, or a git source not yet in the project.
    * @param credentials Optional credentials for private modules.
-   * @throws {ModuleRequestError} if the module is unknown or transitive, or
-   * the source cannot be listed
+   * @throws {ModuleNotFoundError} if the module is not in the project
+   * @throws {ModuleRequestError} if the module is transitive
+   * @throws {ModuleUnreachableError} if the source cannot be listed
    */
   @requires('configuration.write')
   public async listVersions(
@@ -629,7 +632,7 @@ export class Modules {
     } catch (error) {
       if (!('source' in target))
         throw unreachable(target.module, error, 'list versions');
-      throw new ModuleRequestError(
+      throw new ModuleUnreachableError(
         `Couldn't list versions of '${redactUserinfo(target.source)}'`,
         error instanceof Error ? redactUserinfo(error.message) : undefined,
       );

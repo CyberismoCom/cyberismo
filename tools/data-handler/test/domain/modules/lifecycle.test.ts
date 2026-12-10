@@ -171,6 +171,9 @@ describe('modules.install', () => {
         () => ws.modules.install(copy),
         /Conflicting source for module 'lib'/,
       );
+      await expect(ws.modules.install(copy)).rejects.toMatchObject({
+        code: 'conflict',
+      });
     });
 
     it.each([

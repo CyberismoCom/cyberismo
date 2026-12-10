@@ -3,7 +3,7 @@
 
 import semver from 'semver';
 
-import { ModuleRequestError } from '../exceptions/index.js';
+import { DHValidationError, ModuleConflictError } from '../exceptions/index.js';
 
 // ---------------------------------------------------------------------------
 // Value types
@@ -44,12 +44,12 @@ export function toVersionRange(range: string): VersionRange {
 export function toDeclaredRange(input: string): VersionRange {
   const trimmed = input.trim();
   if (trimmed === '') {
-    throw new ModuleRequestError('Version range cannot be empty');
+    throw new DHValidationError('Version range cannot be empty');
   }
   try {
     return toVersionRange(trimmed);
   } catch (error) {
-    throw new ModuleRequestError((error as Error).message);
+    throw new DHValidationError((error as Error).message);
   }
 }
 
@@ -110,7 +110,7 @@ export function validateVersionAgainstConstraints(
 ): void {
   for (const constraint of constraints) {
     if (!semver.satisfies(version, constraint.range)) {
-      throw new Error(
+      throw new ModuleConflictError(
         `Version '${version}' for module '${moduleName}' does not satisfy constraint '${constraint.range}' (required by ${constraint.source})`,
       );
     }

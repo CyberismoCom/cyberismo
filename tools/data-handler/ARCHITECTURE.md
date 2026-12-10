@@ -206,6 +206,13 @@ from then on the checkout refuses every read and write.
   `@cyberismo/node-clingo`. The contract every backend must pass is the
   suite in `test/logic-contract/contract.ts`, which runs on clingo in
   data-handler's tests; another backend's tests import it by path.
+- A module failure's code says whose problem it is. A request the
+  project cannot carry out is `ModuleRequestError` (`module-request`), a
+  module not in the project `ModuleNotFoundError` (`not-found`), one at
+  odds with the declared modules `ModuleConflictError` (`conflict`), a
+  malformed range `DHValidationError` (`validation`), and a source that
+  does not answer `ModuleUnreachableError` (`module-unreachable`). Git's
+  text stays in their `detail`, which only the CLI shows.
 
 ## Known debt
 

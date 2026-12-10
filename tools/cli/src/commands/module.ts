@@ -4,7 +4,7 @@
 import { Argument, type Command } from 'commander';
 
 import {
-  ModuleRequestError,
+  DHValidationError,
   type Workspace,
   ModuleReplayFailedError,
   ModuleValidationFailedError,
@@ -212,7 +212,7 @@ async function moduleUpdateAction(
   const commandOptions = Object.assign({}, options, program.opts());
   const target = (): UpdateTarget => {
     if (!moduleName && version) {
-      throw new ModuleRequestError(
+      throw new DHValidationError(
         'A target version can only be specified together with a module name',
       );
     }

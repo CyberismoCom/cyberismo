@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DHValidationError,
-  SchemaNotFound,
+  DomainError,
 } from '../../../src/shared/exceptions/index.js';
 import { validateJson } from '../../../src/shared/utils/validate.js';
 
@@ -45,9 +45,18 @@ describe('validateJson', () => {
     validateJson(config, { schemaId: '/cardsConfigSchema' });
   });
 
-  it('reports an unknown schema id', () => {
-    expect(() => validateJson({}, { schemaId: 'noSuchSchema' })).toThrow(
-      SchemaNotFound,
+  // A missing schema is a bug in the assets, not the caller's input.
+  it('reports an unknown schema id as a plain error', () => {
+    let thrown: unknown;
+    try {
+      validateJson({}, { schemaId: 'noSuchSchema' });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown).not.toBeInstanceOf(DomainError);
+    expect((thrown as Error).message).toBe(
+      'Schema with id noSuchSchema not found',
     );
   });
 });

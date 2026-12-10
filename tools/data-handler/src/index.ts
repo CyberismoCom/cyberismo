@@ -41,13 +41,15 @@ export {
   DuplicateCardKeyError,
   MacroError,
   MissingActorError,
+  ModuleConflictError,
+  ModuleNotFoundError,
   ModuleRequestError,
+  ModuleUnreachableError,
   PermissionDeniedError,
   ProjectExistsError,
   ProjectNotFoundError,
   ReadOnlyContainerError,
   ResourceNotFoundError,
-  SchemaNotFound,
   WorkspaceDisposedError,
 } from './shared/exceptions/index.js';
 export { AsciidoctorPdfError } from './api/export.js';
