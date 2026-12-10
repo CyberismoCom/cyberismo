@@ -130,6 +130,25 @@ describe('notices', () => {
     expect(asked).toEqual([]);
   });
 
+  test('are not served by a static export, even when given', async () => {
+    const app = createApp(
+      new MockAuthProvider(),
+      directoryOf(ws),
+      mockRolePolicy,
+      undefined,
+      ['decision'],
+      undefined,
+      { notices },
+    );
+    asked.length = 0;
+    expect((await send(app, 'admin', '/api/notices')).status).toBe(404);
+    expect(
+      (await send(app, 'admin', '/api/projects/decision/notices')).status,
+    ).toBe(404);
+    expect((await configOf(app)).features).toEqual({ notices: false });
+    expect(asked).toEqual([]);
+  });
+
   test('of an unknown project are not found', async () => {
     const app = appWith({ notices });
     expect(
