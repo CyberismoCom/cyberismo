@@ -12,11 +12,28 @@ import {
   type Warning,
 } from '@cyberismo/model';
 import { gitOptionsFromEnv } from './utils.js';
+import {
+  getLogger,
+  isLogLevel,
+  LOG_LEVELS,
+  logToStream,
+} from '@cyberismo/node-common/log';
 import { parseArgs } from 'node:util';
 import dotenv from 'dotenv';
 
 // Load environment variables from .env file
 dotenv.config({ quiet: true });
+
+const logLevelSetting = process.env.LOG_LEVEL || 'info';
+// In any case; 'silent' turns logging off.
+const logLevel = logLevelSetting.toLowerCase();
+if (logLevel !== 'silent' && !isLogLevel(logLevel)) {
+  console.error(
+    `Fatal: Unknown LOG_LEVEL "${logLevelSetting}". It must be one of: ${[...LOG_LEVELS, 'silent'].join(', ')}.`,
+  );
+  process.exit(1);
+}
+const logger = getLogger({ module: 'server' });
 
 function createAuthProvider(): AuthProvider {
   const authMode = process.env.AUTH_MODE;
@@ -74,6 +91,10 @@ function failToStart(error: unknown): never {
 }
 
 if (args.export) {
+  // An export's stdout is left to the caller; its logs and messages go to stderr.
+  if (isLogLevel(logLevel)) {
+    logToStream({ stream: process.stderr, level: logLevel });
+  }
   let opened;
   try {
     opened = await localFolder(projectPath);
@@ -114,6 +135,8 @@ if (args.export) {
     process.exit(1);
   }
 } else {
+  // stdout carries only the JSON log lines; messages for people go to stderr.
+  if (isLogLevel(logLevel)) logToStream({ level: logLevel });
   // Settings the server once read; now nothing reads them.
   for (const name of [
     'APP_EXTENSION_URL',
@@ -125,19 +148,23 @@ if (args.export) {
     }
   }
   const auth = createAuthProvider();
-  let failed;
-  let skipped;
+  let server;
   try {
-    ({ failed, warnings: skipped } = await createServer(
+    server = await createServer(
       { projectPath, multiProject: true, ...gitOptionsFromEnv() },
       // The mock users' roles, so that the app can be tried as each.
       { auth, policy: mockRolePolicy },
-    ));
+    );
   } catch (error) {
     failToStart(error);
   }
-  printWarnings(skipped);
-  if (failed.length > 0) {
-    console.error(formatProjectErrors(failed));
+  // Logged, not printed: a host collects both streams, and a person running
+  // the server sees stdout too.
+  for (const { code, message, details } of server.warnings) {
+    logger.warn({ code, details }, message);
   }
+  for (const { prefix, errors } of server.failed) {
+    logger.error({ project: prefix, errors }, 'Failed to load the project');
+  }
+  console.error(`Running Cyberismo app on http://localhost:${server.port}`);
 }

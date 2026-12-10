@@ -3,7 +3,7 @@
 
 export type { Logger, LogLevel } from './logging.js';
 export { setLogContext, withLogContext } from './context.js';
-export { getLogger } from './logging.js';
+export { getLogger, isLogLevel, LOG_LEVELS } from './logging.js';
 export { logToStream } from './stream.js';
 export {
   logToSystemFolder,

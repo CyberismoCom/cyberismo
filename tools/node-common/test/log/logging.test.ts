@@ -13,7 +13,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { configureLogging, getLogger } from '../../src/log/logging.js';
+import {
+  configureLogging,
+  getLogger,
+  isLogLevel,
+  LOG_LEVELS,
+} from '../../src/log/logging.js';
 
 const sink = () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -116,3 +121,18 @@ test.runIf(process.platform === 'linux')(
     expect(text).not.toContain('too soon');
   },
 );
+
+test('LOG_LEVELS lists the levels lowest first, and isLogLevel takes only those', () => {
+  expect(LOG_LEVELS).toEqual([
+    'trace',
+    'debug',
+    'info',
+    'warn',
+    'error',
+    'fatal',
+  ]);
+  for (const level of LOG_LEVELS) expect(isLogLevel(level)).toBe(true);
+  for (const value of ['', 'INFO', 'silent', 'loud', 'toString']) {
+    expect(isLogLevel(value)).toBe(false);
+  }
+});

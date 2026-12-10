@@ -10,6 +10,24 @@ import type { DestinationStream, Level as LogLevel, Logger } from 'pino';
 
 export type { Logger, LogLevel };
 
+// A record, so that the compiler asks for a level pino adds.
+const levels: Record<LogLevel, true> = {
+  trace: true,
+  debug: true,
+  info: true,
+  warn: true,
+  error: true,
+  fatal: true,
+};
+
+/** The levels a destination can log at, lowest first. */
+export const LOG_LEVELS = Object.keys(levels) as readonly LogLevel[];
+
+/** Whether `value` names a level, exactly as LOG_LEVELS spells it. */
+export function isLogLevel(value: string): value is LogLevel {
+  return Object.hasOwn(levels, value);
+}
+
 export type LogDestination =
   /** `file` names the file per record; a new name opens it. */
   | { file: () => string; level?: LogLevel }

@@ -31,7 +31,8 @@ host; library code calls `getLogger({ module: '...' })`.
   that embeds the backend through `createServer`) call `logToStream`: JSON
   lines to stdout or to a stream they pass, at `info` unless given a level.
   `base` adds fields to every record, such as the name of the service. It
-  never writes files.
+  never writes files. The backend's standalone server (`main.ts`) calls it at
+  its `LOG_LEVEL`.
 
 `withLogContext(bindings, fn)` adds `bindings` to every record logged while
 `fn` runs, through what it awaits (AsyncLocalStorage, read by pino's
@@ -46,6 +47,9 @@ not in library code.
 
 The destinations mechanism (`configureLogging`) is internal; add a new host
 kind as another function next to these two.
+
+`LOG_LEVELS` and `isLogLevel` are the level names, for an entry point that
+reads a level from a flag or the environment.
 
 The rule for data-handler, backend, mcp and migrations:
 
