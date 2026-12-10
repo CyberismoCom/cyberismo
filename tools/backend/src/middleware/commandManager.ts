@@ -70,7 +70,7 @@ export const attachProjectDirectory = (
     }
     const identity = { name: user.name, email: user.email };
     const permits =
-      policy.connectorRoutes && isConnectorRoute(c)
+      policy.connectorRoutes && user.kind === 'connector' && isConnectorRoute(c)
         ? policy.connectorRoutes(user, prefix)
         : policy.project(user, prefix);
     const ws = await directory.open(prefix, actorOf(user), permits, identity);

@@ -66,11 +66,5 @@ describe('mockRolePolicy', () => {
       'p',
     );
     expect([READ, CARDS, CONFIG].map(connector)).toEqual([false, false, true]);
-    // Anyone else has there what they have elsewhere.
-    const reader = mockRolePolicy.connectorRoutes!(
-      userOf(MockRole.Reader),
-      'p',
-    );
-    expect([READ, CARDS, CONFIG].map(reader)).toEqual([true, false, false]);
   });
 });

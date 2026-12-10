@@ -211,6 +211,38 @@ describe('data-handler decides, and the backend answers 403', () => {
     expect(removed.status).toBe(404);
   });
 
+  test("asks a policy's connectorRoutes only for a connector", async () => {
+    // A policy whose connector rule alone would let anyone configure.
+    const lenient = roleApp(
+      new MockAuthProvider(),
+      directoryOf(ws),
+      undefined,
+      undefined,
+      undefined,
+      {
+        project: () => (request) => request.action === 'project.read',
+        directory: () => () => false,
+        connectorRoutes: () => (request) =>
+          request.action === 'configuration.write',
+      },
+    );
+    const post = (role: string, identifier: string) =>
+      lenient.request(`${base}/calculations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: `${MOCK_ROLE_COOKIE}=${role}`,
+        },
+        body: JSON.stringify({ identifier }),
+      });
+    const byReader = await post('reader', 'byReader');
+    expect(byReader.status).toBe(403);
+    expect(await byReader.json()).toMatchObject({
+      details: { action: 'configuration.write' },
+    });
+    expect((await post('connector', 'byConnector')).status).toBe(200);
+  });
+
   test('a connector changes nothing in a frozen project', async () => {
     setPolicy({ readOnly: false, projects: { decision: { readOnly: true } } });
     try {

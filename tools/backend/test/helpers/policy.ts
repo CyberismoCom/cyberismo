@@ -51,15 +51,10 @@ export const testPolicy: AccessPolicy = {
     const open = unlessFrozen(user);
     return (request) => role(request) && open(request);
   },
+  // Asked only for connectors, whose changes a freeze takes away.
   connectorRoutes: (user, prefix) => {
     const role = mockRolePolicy.connectorRoutes!(user, prefix);
-    // A freeze takes a connector's changes away; anyone else keeps what
-    // they have elsewhere in the project.
-    const open =
-      mockRoleOf(user) === MockRole.Connector
-        ? () => !isFrozen(prefix)
-        : unlessFrozen(user, prefix);
-    return (request) => role(request) && open(request);
+    return (request) => role(request) && !isFrozen(prefix);
   },
 };
 

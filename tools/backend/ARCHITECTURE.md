@@ -37,14 +37,19 @@ The backend authenticates; data-handler authorizes (its `ARCHITECTURE.md`,
 Authorization).
 
 - `createAuthMiddleware` answers 401 without a user, and puts the user on
-  the context as authenticated.
+  the context as authenticated. With `OIDC_ISSUER` set, the server
+  publishes the OAuth metadata MCP clients sign in by (RFC 9728), and a 401
+  on `/mcp` points to it. That is for a host whose auth provider checks the
+  issuer's tokens: the mock checks none.
 - `auth/policy.ts` is the host's `AccessPolicy`: the `Permits` a user has in a
   project (`project(user, prefix)`) and outside any one project
   (`directory(user)`). `attachProjectDirectory` opens the user's workspace
   with `policy.project(...)`; the projects router hands
   `policy.directory(...)` to `create` and `clone`. On the two routes that
   create and change calculations (`auth/connector.ts`), a policy's
-  `connectorRoutes(...)`, when it has one, answers in place of `project`.
+  `connectorRoutes(...)`, when it has one, answers for a connector
+  (`kind: 'connector'`) in place of `project`; anyone else has `project`
+  there too.
 - The server has no rules or roles of its own: `createApp` and
   `createServer` require the host's policy (`allowAll` lets everyone do
   anything). Roles, read-only and who is exempt are the host's to decide,
