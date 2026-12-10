@@ -424,7 +424,6 @@
   "instanceSettings": {
     "title": "Instance settings",
     "intro": "Settings of this server as a whole. While a project is read-only, or every project when the whole instance is, only those who may change these settings can change it; everyone else can still read it.",
-    "overviewDescription": "Read-only mode and announcements, for the whole instance and for each project.",
     "instance": "Whole instance",
     "projects": "Projects",
     "readOnly": "Read-only",

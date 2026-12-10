@@ -8,7 +8,6 @@ import { Box, Card, Stack, Typography } from '@mui/joy';
 import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded';
 import SectionHeading from '@/components/config-editors/SectionHeading';
 import { useResourceTree } from '@/lib/api';
-import { useCanManageInstanceSettings } from '@/lib/auth';
 import { RESOURCES } from '@/lib/constants';
 import { countResources, type ResourceCount } from '@/lib/resourceCounts';
 
@@ -114,7 +113,6 @@ export default function Configuration() {
   const generalNode = resourceTree.find((node) => node.type === 'general');
   const general = generalNode?.type === 'general' ? generalNode : undefined;
   const basePath = `/projects/${projectPrefix}/configuration`;
-  const canManageInstance = useCanManageInstanceSettings();
 
   return (
     <Stack height="100%" minHeight={0}>
@@ -170,15 +168,6 @@ export default function Configuration() {
                       : t('configOverview.noModules')}
                   </Detail>
                 </Stack>
-              </LinkCard>
-            )}
-
-            {canManageInstance && (
-              <LinkCard to="/settings" dataCy="configOverview-instanceSettings">
-                <LinkCardTitle title={t('instanceSettings.title')} />
-                <Typography level="body-sm" textColor="text.secondary">
-                  {t('instanceSettings.overviewDescription')}
-                </Typography>
               </LinkCard>
             )}
 

@@ -129,10 +129,6 @@ export function createAppRouter() {
               Component: General,
             },
             {
-              path: 'configuration/instance-settings',
-              loader: () => redirect('/settings'),
-            },
-            {
               path: 'configuration/:resourceType',
               Component: ResourceOverviewPage,
             },
