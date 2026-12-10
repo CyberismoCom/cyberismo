@@ -39,7 +39,10 @@ host; library code calls `getLogger({ module: '...' })`.
 operation on a project runs in `{ project: <prefix> }`; other bindings, such
 as a request's id, go in the same way. A key the logger or the log call sets
 wins, so no key is written twice. Outside any context a record carries
-only what `setLogContext` bound. `setLogContext(bindings)` binds them to
+only what `setLogContext` bound. `addLogBindings(bindings)` adds to the
+current context, for a host that learns part of it partway through, such
+as a request's project; outside a context it does nothing.
+`setLogContext(bindings)` binds them to
 every record of the process, for a host that works on one project for its
 whole run (a CLI command); a context's bindings win over them. Set either
 where work on a project starts: a host's request, tool call or command, or

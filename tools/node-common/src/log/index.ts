@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 export type { Logger, LogLevel } from './logging.js';
-export { setLogContext, withLogContext } from './context.js';
+export { addLogBindings, setLogContext, withLogContext } from './context.js';
 export { getLogger } from './logging.js';
 export { logToStream } from './stream.js';
 export {

@@ -44,6 +44,13 @@ Entry points own logging; nothing else in the backend sets it up or prints
 - `app.ts` logs each 5xx once at `error`: the error under `err`, with
   method, path and status, and an `AsciidoctorPdfError`'s diagnostics, which
   are never sent. A 4xx is answered, not logged.
+- Every request runs in a log context of its own, opened by the first
+  middleware in `app.ts`. What a request learns about itself goes into it
+  with `addLogBindings`: `attachProjectDirectory` adds the project before
+  opening it, and creating a project adds the new prefix. Hono calls
+  `onError` inside that context, so the 5xx record carries them too; never
+  open a nested `withLogContext` for them, since it ends before `onError`
+  runs.
 
 ## Authorization
 

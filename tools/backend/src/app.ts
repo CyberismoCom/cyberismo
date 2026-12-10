@@ -53,7 +53,7 @@ import type { AppConfig } from '@cyberismo/model';
 import { EventsByProject } from './routes/events/events-by-project.js';
 import { createProjectsRouter } from './routes/projects/index.js';
 import { simpleMcpAuthRouter } from '@hono/mcp';
-import { getLogger } from '@cyberismo/node-common/log';
+import { getLogger, withLogContext } from '@cyberismo/node-common/log';
 
 const logger = getLogger({ module: 'server' });
 
@@ -125,7 +125,12 @@ export function createApp(
   // Where notices come from; none on a static site.
   const notices = exportMode ? undefined : host.notices;
 
-  // First, so that every route of the export waits here.
+  // Each request runs in a log context of its own, which the routes add to
+  // (the project, for one). Errors are caught inside it, so onError's
+  // record carries what was added too.
+  app.use((_, next) => withLogContext({}, next));
+
+  // First after it, so that every route of the export waits here.
   if (exportMode) {
     app.use(concurrencyLimit(EXPORT_CONCURRENCY));
   }
