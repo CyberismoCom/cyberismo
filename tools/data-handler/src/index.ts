@@ -10,6 +10,14 @@ export { localFolder, openProjectAt } from './api/directory/local-folder.js';
 export { renameProject } from './api/directory/rename-project.js';
 export { migrateProject } from './api/directory/migrate-project.js';
 export type { ProjectDirectory } from './api/directory/project-directory.js';
+export {
+  noticesFor,
+  readInstanceSettings,
+  writeInstanceSettings,
+  type HostNoticeProvider,
+  type InstanceSettingsStore,
+  type NoticeSources,
+} from './api/directory/instance-settings.js';
 import { macroErrorText, notExportedWarning } from './domain/macros/index.js';
 import { validBumps } from './api/versions.js';
 import {

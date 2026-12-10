@@ -1,0 +1,125 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, expect, it, vi } from 'vitest';
+import {
+  actionCovers,
+  applyInstanceSettingsChange,
+  DEFAULT_INSTANCE_SETTINGS,
+  type InstanceSettings,
+  type InstanceSettingsChange,
+} from '@cyberismo/model';
+import {
+  noticesFor,
+  readInstanceSettings,
+  writeInstanceSettings,
+  type InstanceSettingsStore,
+} from '../../../src/api/directory/instance-settings.js';
+import {
+  PERMIT_ALL,
+  PERMIT_READ,
+  type Permits,
+} from '../../../src/api/authorization.js';
+import { ActionDeniedError } from '../../../src/shared/exceptions/index.js';
+
+function memoryStore(initial: InstanceSettings = DEFAULT_INSTANCE_SETTINGS) {
+  let settings = initial;
+  return {
+    read: vi.fn(async () => settings),
+    write: vi.fn(async (change: InstanceSettingsChange) => {
+      settings = applyInstanceSettingsChange(settings, change);
+      return settings;
+    }),
+  } satisfies InstanceSettingsStore;
+}
+
+// Everything but the instance settings: an editor of every project's
+// configuration.
+const ALL_BUT_SETTINGS: Permits = ({ action }) =>
+  !actionCovers('settings.write', action);
+
+describe('instance settings', () => {
+  it('are read and changed by whoever may take settings.write', async () => {
+    const store = memoryStore();
+    const permits: Permits = ({ action }) => action === 'settings.write';
+    await expect(
+      writeInstanceSettings(store, { readOnly: true }, permits),
+    ).resolves.toEqual({ readOnly: true, projects: {} });
+    await expect(readInstanceSettings(store, permits)).resolves.toEqual({
+      readOnly: true,
+      projects: {},
+    });
+  });
+
+  it('are refused to everyone else, configuration writers too', async () => {
+    const store = memoryStore();
+    for (const permits of [PERMIT_READ, ALL_BUT_SETTINGS]) {
+      await expect(readInstanceSettings(store, permits)).rejects.toThrow(
+        ActionDeniedError,
+      );
+      await expect(
+        writeInstanceSettings(store, { readOnly: true }, permits),
+      ).rejects.toThrow(ActionDeniedError);
+    }
+    expect(store.read).not.toHaveBeenCalled();
+    expect(store.write).not.toHaveBeenCalled();
+  });
+});
+
+describe('noticesFor', () => {
+  const store = memoryStore({
+    readOnly: false,
+    announcement: 'Admin says hi',
+    projects: {
+      a: { readOnly: true, announcement: 'A is frozen' },
+      b: { readOnly: false, announcement: 'B moves' },
+    },
+  });
+  const notices = async () => [
+    { text: 'Maintenance tonight' },
+    { text: 'A is moving', project: 'a' },
+  ];
+  const readerOf =
+    (...prefixes: string[]) =>
+    (prefix: string): Permits =>
+      prefixes.includes(prefix) ? PERMIT_READ : () => false;
+
+  it('gives the host and the administrators notices, with their source', async () => {
+    await expect(
+      noticesFor({ settings: store, notices }, () => PERMIT_ALL),
+    ).resolves.toEqual([
+      { source: 'host', text: 'Maintenance tonight' },
+      { source: 'host', text: 'A is moving', project: 'a' },
+      { source: 'admin', text: 'Admin says hi' },
+      { source: 'admin', text: 'A is frozen', project: 'a' },
+      { source: 'admin', text: 'B moves', project: 'b' },
+    ]);
+  });
+
+  it('gives only the notices of the projects the user may read', async () => {
+    const given = await noticesFor({ settings: store, notices }, readerOf('b'));
+    expect(given.map((notice) => notice.project)).toEqual([
+      undefined,
+      undefined,
+      'b',
+    ]);
+  });
+
+  it('gives the instance notices and those of the project asked', async () => {
+    const given = await noticesFor(
+      { settings: store, notices },
+      readerOf('a', 'b'),
+      'a',
+    );
+    expect(given.map((notice) => notice.text)).toEqual([
+      'Maintenance tonight',
+      'A is moving',
+      'Admin says hi',
+      'A is frozen',
+    ]);
+  });
+
+  it('gives none without sources', async () => {
+    await expect(noticesFor({}, () => PERMIT_ALL)).resolves.toEqual([]);
+  });
+});
