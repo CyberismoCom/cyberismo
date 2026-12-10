@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   actionCovers,
   applyInstanceSettingsChange,
+  applyProjectSettingsChange,
   DEFAULT_INSTANCE_SETTINGS,
+  type InstanceProjectSettingsChange,
   type InstanceSettings,
   type InstanceSettingsChange,
 } from '@cyberismo/model';
@@ -13,6 +15,7 @@ import {
   noticesFor,
   readInstanceSettings,
   writeInstanceSettings,
+  writeProjectSettings,
   type InstanceSettingsStore,
 } from '../../../src/api/directory/instance-settings.js';
 import { PERMIT_READ, type Permits } from '../../../src/api/authorization.js';
@@ -22,10 +25,16 @@ function memoryStore(initial: InstanceSettings = DEFAULT_INSTANCE_SETTINGS) {
   let settings = initial;
   return {
     read: vi.fn(async () => settings),
-    write: vi.fn(async (change: InstanceSettingsChange) => {
+    writeInstance: vi.fn(async (change: InstanceSettingsChange) => {
       settings = applyInstanceSettingsChange(settings, change);
       return settings;
     }),
+    writeProject: vi.fn(
+      async (prefix: string, change: InstanceProjectSettingsChange | null) => {
+        settings = applyProjectSettingsChange(settings, prefix, change);
+        return settings;
+      },
+    ),
   } satisfies InstanceSettingsStore;
 }
 
@@ -40,6 +49,15 @@ describe('instance settings', () => {
     const permits: Permits = ({ action }) => action === 'settings.write';
     await expect(
       writeInstanceSettings(store, { readOnly: true }, permits),
+    ).resolves.toEqual({ readOnly: true, projects: {} });
+    await expect(
+      writeProjectSettings(store, 'a', { announcement: 'Moves' }, permits),
+    ).resolves.toEqual({
+      readOnly: true,
+      projects: { a: { readOnly: false, announcement: 'Moves' } },
+    });
+    await expect(
+      writeProjectSettings(store, 'a', null, permits),
     ).resolves.toEqual({ readOnly: true, projects: {} });
     await expect(readInstanceSettings(store, permits)).resolves.toEqual({
       readOnly: true,
@@ -56,9 +74,13 @@ describe('instance settings', () => {
       await expect(
         writeInstanceSettings(store, { readOnly: true }, permits),
       ).rejects.toThrow(ActionDeniedError);
+      await expect(
+        writeProjectSettings(store, 'a', { readOnly: true }, permits),
+      ).rejects.toThrow(ActionDeniedError);
     }
     expect(store.read).not.toHaveBeenCalled();
-    expect(store.write).not.toHaveBeenCalled();
+    expect(store.writeInstance).not.toHaveBeenCalled();
+    expect(store.writeProject).not.toHaveBeenCalled();
   });
 });
 
@@ -83,7 +105,7 @@ describe('noticesFor', () => {
 
   it("gives the whole instance's notices, with their source", async () => {
     asked.length = 0;
-    await expect(noticesFor(sources)).resolves.toEqual([
+    await expect(noticesFor(sources, PERMIT_READ)).resolves.toEqual([
       { source: 'host', text: 'Maintenance tonight' },
       { source: 'admin', text: 'Admin says hi' },
     ]);
@@ -92,9 +114,7 @@ describe('noticesFor', () => {
 
   it("gives with a project the instance's notices and that project's", async () => {
     asked.length = 0;
-    await expect(
-      noticesFor(sources, { project: 'a', permits: PERMIT_READ }),
-    ).resolves.toEqual([
+    await expect(noticesFor(sources, PERMIT_READ, 'a')).resolves.toEqual([
       { source: 'host', text: 'Maintenance tonight' },
       { source: 'host', text: 'A is moving', project: 'a' },
       { source: 'admin', text: 'Admin says hi' },
@@ -103,12 +123,16 @@ describe('noticesFor', () => {
     expect(asked).toEqual(['a']);
   });
 
-  it('refuses a project the user may not read, asking no source', async () => {
+  it('refuses who may not read, for the instance as for a project, asking no source', async () => {
     asked.length = 0;
     store.read.mockClear();
-    await expect(
-      noticesFor(sources, { project: 'a', permits: () => false }),
-    ).rejects.toThrow(ActionDeniedError);
+    const nothing: Permits = () => false;
+    await expect(noticesFor(sources, nothing)).rejects.toThrow(
+      ActionDeniedError,
+    );
+    await expect(noticesFor(sources, nothing, 'a')).rejects.toThrow(
+      ActionDeniedError,
+    );
     expect(asked).toEqual([]);
     expect(store.read).not.toHaveBeenCalled();
   });
@@ -118,12 +142,13 @@ describe('noticesFor', () => {
       {
         notices: async () => [{ text: 'all' }, { text: 'of b', project: 'b' }],
       },
-      { project: 'a', permits: PERMIT_READ },
+      PERMIT_READ,
+      'a',
     );
     expect(given.map((notice) => notice.text)).toEqual(['all']);
   });
 
   it('gives none without sources', async () => {
-    await expect(noticesFor({})).resolves.toEqual([]);
+    await expect(noticesFor({}, PERMIT_READ)).resolves.toEqual([]);
   });
 });

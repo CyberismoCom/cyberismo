@@ -5,7 +5,9 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import type { InstanceSettingsStore, Workspace } from '@cyberismo/data-handler';
 import {
   applyInstanceSettingsChange,
+  applyProjectSettingsChange,
   DEFAULT_INSTANCE_SETTINGS,
+  type InstanceProjectSettingsChange,
   type InstanceSettings,
   type InstanceSettingsChange,
   type ProjectList,
@@ -42,16 +44,23 @@ function memoryStore(initial: InstanceSettings = DEFAULT_INSTANCE_SETTINGS) {
   let settings = initial;
   return {
     read: vi.fn(async () => settings),
-    write: vi.fn(async (change: InstanceSettingsChange) => {
+    writeInstance: vi.fn(async (change: InstanceSettingsChange) => {
       settings = applyInstanceSettingsChange(settings, change);
       return settings;
     }),
-    // Changed elsewhere, not through the server.
-    set(next: InstanceSettings) {
-      settings = next;
-    },
-  } satisfies InstanceSettingsStore & Record<string, unknown>;
+    writeProject: vi.fn(
+      async (prefix: string, change: InstanceProjectSettingsChange | null) => {
+        settings = applyProjectSettingsChange(settings, prefix, change);
+        return settings;
+      },
+    ),
+  } satisfies InstanceSettingsStore;
 }
+
+const unwritten = (store: ReturnType<typeof memoryStore>) => {
+  expect(store.writeInstance).not.toHaveBeenCalled();
+  expect(store.writeProject).not.toHaveBeenCalled();
+};
 
 const appWith = (host: HostServices = {}) =>
   createApp(
@@ -126,22 +135,63 @@ describe('with a settings store', () => {
     );
   });
 
-  test('lets an admin read and change the settings', async () => {
+  test('lets an admin read and change the settings, one scope at a time', async () => {
     const store = memoryStore();
     const app = appWith({ settings: store });
-    const changed = await send(app, 'admin', '/api/settings', 'PUT', {
+    const instance = await send(app, 'admin', '/api/settings', 'PUT', {
       announcement: 'Hello',
-      projects: { decision: { readOnly: true } },
     });
-    expect(changed.status).toBe(200);
+    expect(instance.status).toBe(200);
+    const project = await send(
+      app,
+      'admin',
+      '/api/settings/projects/decision',
+      'PUT',
+      { readOnly: true },
+    );
+    expect(project.status).toBe(200);
     const expected = {
       readOnly: false,
       announcement: 'Hello',
       projects: { decision: { readOnly: true } },
     };
-    expect(await changed.json()).toEqual(expected);
-    const read = await send(app, 'admin', '/api/settings');
-    expect(await read.json()).toEqual(expected);
+    expect(await project.json()).toEqual(expected);
+    expect(await (await send(app, 'admin', '/api/settings')).json()).toEqual(
+      expected,
+    );
+    const reset = await send(
+      app,
+      'admin',
+      '/api/settings/projects/decision',
+      'DELETE',
+    );
+    expect(await reset.json()).toEqual({ ...expected, projects: {} });
+  });
+
+  test('sets nothing for a project the server does not have, but resets one', async () => {
+    const store = memoryStore({
+      readOnly: false,
+      projects: { gone: { readOnly: true } },
+    });
+    const app = appWith({ settings: store });
+    const unknown = await send(
+      app,
+      'admin',
+      '/api/settings/projects/nosuch',
+      'PUT',
+      { readOnly: true },
+    );
+    expect(unknown.status).toBe(404);
+    unwritten(store);
+    // A project removed since keeps its settings until they are reset.
+    const reset = await send(
+      app,
+      'admin',
+      '/api/settings/projects/gone',
+      'DELETE',
+    );
+    expect(reset.status).toBe(200);
+    expect((await reset.json()).projects).toEqual({});
   });
 
   test.each(['reader', 'editor'])(
@@ -152,6 +202,10 @@ describe('with a settings store', () => {
       for (const response of [
         await send(app, role, '/api/settings'),
         await send(app, role, '/api/settings', 'PUT', { readOnly: true }),
+        await send(app, role, '/api/settings/projects/decision', 'PUT', {
+          readOnly: true,
+        }),
+        await send(app, role, '/api/settings/projects/decision', 'DELETE'),
       ]) {
         expect(response.status).toBe(403);
         expect(await response.json()).toMatchObject({
@@ -159,57 +213,40 @@ describe('with a settings store', () => {
           details: { action: 'settings.write' },
         });
       }
-      expect(store.write).not.toHaveBeenCalled();
+      unwritten(store);
     },
   );
 
   test.each([
-    { readOnly: 'yes' },
-    { unknown: true },
-    { projects: { 'Not A Prefix': { readOnly: true } } },
-    { projects: { decision: { readOnly: true, extra: 1 } } },
-    { announcement: 'x'.repeat(2001) },
-  ])('refuses an invalid change %j with 400', async (body) => {
+    ['/api/settings', { readOnly: 'yes' }],
+    ['/api/settings', { unknown: true }],
+    ['/api/settings', { projects: { decision: { readOnly: true } } }],
+    ['/api/settings', { announcement: 'x'.repeat(2001) }],
+    ['/api/settings/projects/decision', { readOnly: true, extra: 1 }],
+    ['/api/settings/projects/decision', { announcement: 'x'.repeat(2001) }],
+    ['/api/settings/projects/Not-A-Prefix', { readOnly: true }],
+  ])('refuses an invalid change to %s, %j, with 400', async (url, body) => {
     const store = memoryStore();
     const app = appWith({ settings: store });
-    expect(
-      (await send(app, 'admin', '/api/settings', 'PUT', body)).status,
-    ).toBe(400);
-    expect(store.write).not.toHaveBeenCalled();
-  });
-
-  test('refuses a change of more than 1000 projects', async () => {
-    const store = memoryStore();
-    const app = appWith({ settings: store });
-    // Distinct valid prefixes: 'paaa', 'paab', ...
-    const letters = (n: number) =>
-      [676, 26, 1]
-        .map((d) => String.fromCharCode(97 + (Math.floor(n / d) % 26)))
-        .join('');
-    const projects = (count: number) =>
-      Object.fromEntries(
-        Array.from({ length: count }, (_, i) => [`p${letters(i)}`, null]),
-      );
-    const put = (count: number) =>
-      send(app, 'admin', '/api/settings', 'PUT', { projects: projects(count) });
-    expect((await put(1001)).status).toBe(400);
-    expect(store.write).not.toHaveBeenCalled();
-    expect((await put(1000)).status).toBe(200);
+    expect((await send(app, 'admin', url, 'PUT', body)).status).toBe(400);
+    unwritten(store);
   });
 
   test('refuses who may not change them before reading the body', async () => {
     const store = memoryStore();
     const app = appWith({ settings: store });
-    // Invalid, and larger than any change may be: still a 403.
-    const huge = { projects: { x: 'y'.repeat(5 * 1024 * 1024) } };
-    const refused = await send(app, 'editor', '/api/settings', 'PUT', huge);
-    expect(refused.status).toBe(403);
-    expect(await refused.json()).toMatchObject({ code: 'permission-denied' });
-    // To an admin, the size alone refuses it.
-    expect(
-      (await send(app, 'admin', '/api/settings', 'PUT', huge)).status,
-    ).toBe(413);
-    expect(store.write).not.toHaveBeenCalled();
+    // Larger than any change may be: still a 403.
+    const huge = { announcement: 'y'.repeat(64 * 1024) };
+    for (const url of ['/api/settings', '/api/settings/projects/decision']) {
+      const refused = await send(app, 'editor', url, 'PUT', huge);
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({
+        code: 'permission-denied',
+      });
+      // To an admin, the size alone refuses it.
+      expect((await send(app, 'admin', url, 'PUT', huge)).status).toBe(413);
+    }
+    unwritten(store);
   });
 
   test('makes nothing read-only by itself', async () => {
@@ -226,7 +263,10 @@ describe('with a settings store', () => {
     let settings = await store.read();
     const host: InstanceSettingsStore = {
       read: store.read,
-      write: async (change) => (settings = await store.write(change)),
+      writeInstance: async (change) =>
+        (settings = await store.writeInstance(change)),
+      writeProject: async (prefix, change) =>
+        (settings = await store.writeProject(prefix, change)),
     };
     const policy: AccessPolicy = {
       ...mockRolePolicy,
@@ -246,8 +286,8 @@ describe('with a settings store', () => {
       { settings: host },
     );
     expect((await editCard(app, 'editor')).status).toBe(204);
-    await send(app, 'admin', '/api/settings', 'PUT', {
-      projects: { decision: { readOnly: true } },
+    await send(app, 'admin', '/api/settings/projects/decision', 'PUT', {
+      readOnly: true,
     });
     const denied = await editCard(app, 'editor');
     expect(denied.status).toBe(403);
@@ -348,8 +388,12 @@ describe('notices', () => {
     // As every route of a project the user may not read.
     expect(refused.status).toBe(404);
     expect(asked).toEqual([]);
-    // The instance's are anyone's.
-    expect((await send(app, 'reader', '/api/notices')).status).toBe(200);
+    // Nor the instance's, without the right to read anything.
+    const instance = await send(app, 'reader', '/api/notices');
+    expect(instance.status).toBe(403);
+    expect(await instance.json()).toMatchObject({
+      details: { action: 'project.read' },
+    });
   });
 
   test('of a project need project.read, not only something there', async () => {

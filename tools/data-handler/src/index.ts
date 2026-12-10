@@ -14,6 +14,7 @@ export {
   noticesFor,
   readInstanceSettings,
   writeInstanceSettings,
+  writeProjectSettings,
   type HostNoticeProvider,
   type InstanceSettingsStore,
   type NoticeSources,

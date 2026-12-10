@@ -16,6 +16,7 @@ import {
   Typography,
 } from '@mui/joy';
 import type {
+  InstanceProjectSettingsChange,
   InstanceSettings,
   InstanceSettingsChange,
   Notice,
@@ -25,9 +26,11 @@ import { FORM_FIELD_MAX_WIDTH } from '@/lib/constants';
 import { addNotification } from '@/lib/slices/notifications';
 import { isEdited } from '@/lib/slices/pageState';
 import {
+  changesAnything,
   draftOf,
+  instanceChange,
+  projectChange,
   projectSettingsOf,
-  settingsChange,
   shownDraft,
   withEdits,
   type SettingsDraft as Draft,
@@ -106,19 +109,25 @@ function SettingsFields({
  * read-only, and their announcements. The host's notices for the whole
  * instance are shown with the instance's, and cannot be changed here.
  * @param projects The prefixes of the projects to show.
- * @param onSave Saves a change; `settings` then gives the settings after
- *   it.
+ * @param onSaveInstance Saves a change to the instance's own settings;
+ *   `settings` then gives the settings after it.
+ * @param onSaveProject Saves a change to a project's settings, likewise.
  */
 export default function InstanceSettingsEditor({
   settings,
   projects,
   hostNotices,
-  onSave,
+  onSaveInstance,
+  onSaveProject,
 }: {
   settings: InstanceSettings;
   projects: { prefix: string; name?: string }[];
   hostNotices: Notice[];
-  onSave: (change: InstanceSettingsChange) => Promise<unknown>;
+  onSaveInstance: (change: InstanceSettingsChange) => Promise<unknown>;
+  onSaveProject: (
+    prefix: string,
+    change: InstanceProjectSettingsChange,
+  ) => Promise<unknown>;
 }) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
@@ -136,8 +145,15 @@ export default function InstanceSettingsEditor({
       draftOf(projectSettingsOf(settings, prefix)),
       projectDrafts[prefix],
     );
-  const change = settingsChange(settings, instance, projectDrafts);
-  const dirty = Object.keys(change).length > 0;
+  // What each scope's edits change; only those that change anything.
+  const instanceChanged = instanceChange(settings, instance);
+  const projectsChanged = Object.keys(projectDrafts)
+    .map((prefix) => ({
+      prefix,
+      change: projectChange(settings, prefix, projectDrafts[prefix]),
+    }))
+    .filter(({ change }) => changesAnything(change));
+  const dirty = changesAnything(instanceChanged) || projectsChanged.length > 0;
 
   // Leaving the page with unsaved changes asks first, as other editors do.
   useEffect(() => {
@@ -150,27 +166,41 @@ export default function InstanceSettingsEditor({
     setProjectDrafts({});
   };
 
+  // Each scope is saved on its own; one saved is no longer edited, and one
+  // that fails stays edited, so nothing is lost.
   const save = async () => {
     setSaving(true);
-    try {
-      await onSave(change);
-      reset();
-      dispatch(
-        addNotification({
-          message: t('instanceSettings.saved'),
-          type: 'success',
-        }),
-      );
-    } catch (error) {
-      dispatch(
-        addNotification({
-          message: error instanceof Error ? error.message : t('unknownError'),
-          type: 'error',
-        }),
-      );
-    } finally {
-      setSaving(false);
+    const failures: string[] = [];
+    const failed = (error: unknown) =>
+      failures.push(error instanceof Error ? error.message : t('unknownError'));
+    if (changesAnything(instanceChanged)) {
+      try {
+        await onSaveInstance(instanceChanged);
+        setInstance(undefined);
+      } catch (error) {
+        failed(error);
+      }
     }
+    for (const { prefix, change } of projectsChanged) {
+      try {
+        await onSaveProject(prefix, change);
+        setProjectDrafts((drafts) => {
+          const rest = { ...drafts };
+          delete rest[prefix];
+          return rest;
+        });
+      } catch (error) {
+        failed(error);
+      }
+    }
+    setSaving(false);
+    dispatch(
+      addNotification(
+        failures.length === 0
+          ? { message: t('instanceSettings.saved'), type: 'success' }
+          : { message: failures.join('\n'), type: 'error' },
+      ),
+    );
   };
 
   return (

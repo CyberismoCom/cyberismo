@@ -3,6 +3,7 @@
 
 import type {
   InstanceProjectSettings,
+  InstanceProjectSettingsChange,
   InstanceSettings,
   InstanceSettingsChange,
 } from '@cyberismo/model';
@@ -58,35 +59,32 @@ export const shownDraft = (
 
 // The edited fields that differ from the settings, and only those, so that
 // a save does not undo what another admin changed in the others meanwhile.
-const changeOf = (edits: SettingsEdits, current: SettingsDraft) => ({
-  ...(edits.readOnly !== undefined &&
+const changeOf = (
+  edits: SettingsEdits | undefined,
+  current: SettingsDraft,
+): InstanceSettingsChange & InstanceProjectSettingsChange => ({
+  ...(edits?.readOnly !== undefined &&
     edits.readOnly !== current.readOnly && { readOnly: edits.readOnly }),
-  ...(edits.announcement !== undefined &&
+  ...(edits?.announcement !== undefined &&
     edits.announcement.trim() !== current.announcement.trim() && {
       announcement: edits.announcement.trim() || null,
     }),
 });
 
-/**
- * The change that makes `settings` what the user edited: only the fields
- * edited, of the instance or a project, that differ from them.
- * @param instance The instance's edits; unset when it was not edited.
- */
-export function settingsChange(
+/** The change the instance's edits make to its own settings; empty for none. */
+export const instanceChange = (
   settings: InstanceSettings,
-  instance: SettingsEdits | undefined,
-  projects: Record<string, SettingsEdits>,
-): InstanceSettingsChange {
-  const change: InstanceSettingsChange = {};
-  if (instance) Object.assign(change, changeOf(instance, draftOf(settings)));
-  for (const [prefix, edits] of Object.entries(projects)) {
-    const changed = changeOf(
-      edits,
-      draftOf(projectSettingsOf(settings, prefix)),
-    );
-    if (Object.keys(changed).length > 0) {
-      change.projects = { ...change.projects, [prefix]: changed };
-    }
-  }
-  return change;
-}
+  edits: SettingsEdits | undefined,
+): InstanceSettingsChange => changeOf(edits, draftOf(settings));
+
+/** The change the edits of the project `prefix` make; empty for none. */
+export const projectChange = (
+  settings: InstanceSettings,
+  prefix: string,
+  edits: SettingsEdits | undefined,
+): InstanceProjectSettingsChange =>
+  changeOf(edits, draftOf(projectSettingsOf(settings, prefix)));
+
+/** Whether a change changes anything. */
+export const changesAnything = (change: object): boolean =>
+  Object.keys(change).length > 0;

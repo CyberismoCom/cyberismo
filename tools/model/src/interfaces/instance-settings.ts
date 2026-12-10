@@ -31,13 +31,14 @@ export interface InstanceProjectSettingsChange {
   announcement?: string | null;
 }
 
-/** A change to the instance settings; unset fields stay as they are. */
+/**
+ * A change to the instance's own settings, not its projects'; unset fields
+ * stay as they are.
+ */
 export interface InstanceSettingsChange {
   readOnly?: boolean;
   /** The new announcement; null or an empty one removes it. */
   announcement?: string | null;
-  /** Per project, by prefix; null resets the project to the defaults. */
-  projects?: Record<string, InstanceProjectSettingsChange | null>;
 }
 
 /** The settings of an instance that has none set. */
@@ -56,43 +57,62 @@ function announcementAfter(
   return text ? text : undefined;
 }
 
+// `current` after `change`: the read-only switch, and an announcement only
+// where one is left.
+function scopeAfter(
+  current: { readOnly: boolean; announcement?: string },
+  change: InstanceSettingsChange,
+): { readOnly: boolean; announcement?: string } {
+  const next: { readOnly: boolean; announcement?: string } = {
+    readOnly: change.readOnly ?? current.readOnly,
+  };
+  const announcement = announcementAfter(
+    current.announcement,
+    change.announcement,
+  );
+  if (announcement) next.announcement = announcement;
+  return next;
+}
+
 /**
- * The settings after `change`, a new object; `settings` is left as it is.
- * A project left with the defaults is dropped, so the settings list only
- * the projects that have some set.
+ * The settings after `change` to the instance's own; a new object, and
+ * `settings` is left as it is.
  */
 export function applyInstanceSettingsChange(
   settings: InstanceSettings,
   change: InstanceSettingsChange,
 ): InstanceSettings {
+  return { ...scopeAfter(settings, change), projects: settings.projects };
+}
+
+/**
+ * The settings after `change` to the project `prefix`, or after resetting
+ * it to the defaults when `change` is null; a new object, and `settings` is
+ * left as it is. A project left with the defaults is dropped, so the
+ * settings list only the projects that have some set.
+ */
+export function applyProjectSettingsChange(
+  settings: InstanceSettings,
+  prefix: string,
+  change: InstanceProjectSettingsChange | null,
+): InstanceSettings {
   // A Map, and Object.fromEntries, so that a prefix such as '__proto__'
   // is a key like any other.
   const projects = new Map(Object.entries(settings.projects));
-  for (const [prefix, projectChange] of Object.entries(change.projects ?? {})) {
-    const current = projects.get(prefix);
-    const next: InstanceProjectSettings = {
-      readOnly: projectChange?.readOnly ?? current?.readOnly ?? false,
-    };
-    const announcement = projectChange
-      ? announcementAfter(current?.announcement, projectChange.announcement)
-      : undefined;
-    if (announcement) next.announcement = announcement;
-    if (projectChange === null || (!next.readOnly && !next.announcement)) {
-      projects.delete(prefix);
-    } else {
-      projects.set(prefix, next);
-    }
+  const next = change
+    ? scopeAfter(projects.get(prefix) ?? { readOnly: false }, change)
+    : undefined;
+  if (next && (next.readOnly || next.announcement)) {
+    projects.set(prefix, next);
+  } else {
+    projects.delete(prefix);
   }
-  const next: InstanceSettings = {
-    readOnly: change.readOnly ?? settings.readOnly,
+  const after: InstanceSettings = {
+    readOnly: settings.readOnly,
     projects: Object.fromEntries(projects),
   };
-  const announcement = announcementAfter(
-    settings.announcement,
-    change.announcement,
-  );
-  if (announcement) next.announcement = announcement;
-  return next;
+  if (settings.announcement) after.announcement = settings.announcement;
+  return after;
 }
 
 /** Who a notice is from. */

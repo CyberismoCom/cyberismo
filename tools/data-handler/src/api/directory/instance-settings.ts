@@ -3,6 +3,7 @@
 
 import type {
   HostNotice,
+  InstanceProjectSettingsChange,
   InstanceSettings,
   InstanceSettingsChange,
   Notice,
@@ -18,11 +19,21 @@ export interface InstanceSettingsStore {
   /** The settings as they are now. */
   read(): Promise<InstanceSettings>;
   /**
-   * Applies `change` as one change, as `applyInstanceSettingsChange` of
+   * Changes the instance's own settings, as `applyInstanceSettingsChange`
+   * of `@cyberismo/model` does.
+   * @returns the settings after the change.
+   */
+  writeInstance(change: InstanceSettingsChange): Promise<InstanceSettings>;
+  /**
+   * Changes the settings of the project `prefix`, or resets them to the
+   * defaults when `change` is null, as `applyProjectSettingsChange` of
    * `@cyberismo/model` does.
    * @returns the settings after the change.
    */
-  write(change: InstanceSettingsChange): Promise<InstanceSettings>;
+  writeProject(
+    prefix: string,
+    change: InstanceProjectSettingsChange | null,
+  ): Promise<InstanceSettings>;
 }
 
 /**
@@ -46,7 +57,7 @@ export async function readInstanceSettings(
 }
 
 /**
- * Changes the instance settings.
+ * Changes the instance's own settings.
  * @param permits The host's policy for the caller outside any one project;
  *   needs 'settings.write'.
  * @returns the settings after the change.
@@ -58,7 +69,25 @@ export async function writeInstanceSettings(
   permits: Permits,
 ): Promise<InstanceSettings> {
   demand(permits, { action: 'settings.write' });
-  return store.write(change);
+  return store.writeInstance(change);
+}
+
+/**
+ * Changes the settings of the project `prefix`, or resets them to the
+ * defaults when `change` is null.
+ * @param permits The host's policy for the caller outside any one project;
+ *   needs 'settings.write'.
+ * @returns the settings after the change.
+ * @throws ActionDeniedError if `permits` do not allow it.
+ */
+export async function writeProjectSettings(
+  store: InstanceSettingsStore,
+  prefix: string,
+  change: InstanceProjectSettingsChange | null,
+  permits: Permits,
+): Promise<InstanceSettings> {
+  demand(permits, { action: 'settings.write' });
+  return store.writeProject(prefix, change);
 }
 
 /** Where notices come from; either may be missing. */
@@ -68,25 +97,20 @@ export interface NoticeSources {
   notices?: HostNoticeProvider;
 }
 
-/** The project whose notices are asked for, with the user's permits there. */
-export interface NoticeScope {
-  project: string;
-  /** The host's policy for the user in the project; needs 'project.read'. */
-  permits: Permits;
-}
-
 /**
  * The notices of the host and of the administrators: the whole instance's,
- * which every authenticated user sees, and with `scope` also the project's.
- * @throws ActionDeniedError if `scope.permits` do not let the user read the
- *   project.
+ * and with `project` also that project's.
+ * @param permits The host's policy for the caller: outside any one project
+ *   for the instance's notices, and in `project` for a project's. Needs
+ *   'project.read', the right to read anything.
+ * @throws ActionDeniedError if `permits` do not allow it.
  */
 export async function noticesFor(
   sources: NoticeSources,
-  scope?: NoticeScope,
+  permits: Permits,
+  project?: string,
 ): Promise<Notice[]> {
-  const project = scope?.project;
-  if (scope) demand(scope.permits, { action: 'project.read' });
+  demand(permits, { action: 'project.read' });
   const [hostNotices, settings] = await Promise.all([
     sources.notices?.(project) ?? [],
     sources.settings?.read(),

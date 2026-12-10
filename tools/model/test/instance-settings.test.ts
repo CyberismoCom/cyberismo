@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   applyInstanceSettingsChange,
+  applyProjectSettingsChange,
   DEFAULT_INSTANCE_SETTINGS,
   type InstanceSettings,
 } from '../src/interfaces/instance-settings.js';
@@ -23,16 +24,7 @@ describe('applyInstanceSettingsChange', () => {
     expect(applyInstanceSettingsChange(SETTINGS, {})).toEqual(SETTINGS);
   });
 
-  it('does not change the settings it is given', () => {
-    const before = structuredClone(SETTINGS);
-    applyInstanceSettingsChange(SETTINGS, {
-      readOnly: true,
-      projects: { a: null, c: { readOnly: true } },
-    });
-    expect(SETTINGS).toEqual(before);
-  });
-
-  it('changes the instance fields', () => {
+  it("changes the instance's fields, and no project's", () => {
     expect(
       applyInstanceSettingsChange(SETTINGS, {
         readOnly: true,
@@ -48,32 +40,45 @@ describe('applyInstanceSettingsChange', () => {
     }
   });
 
-  it('changes only the fields given of a project', () => {
-    const next = applyInstanceSettingsChange(SETTINGS, {
-      projects: { a: { readOnly: false } },
+  it('does not change the settings it is given', () => {
+    const before = structuredClone(SETTINGS);
+    applyInstanceSettingsChange(SETTINGS, { readOnly: true });
+    applyProjectSettingsChange(SETTINGS, 'a', null);
+    applyProjectSettingsChange(SETTINGS, 'c', { readOnly: true });
+    expect(SETTINGS).toEqual(before);
+  });
+});
+
+describe('applyProjectSettingsChange', () => {
+  it('changes only the fields given, of that project only', () => {
+    const next = applyProjectSettingsChange(SETTINGS, 'a', { readOnly: false });
+    expect(next).toEqual({
+      ...SETTINGS,
+      projects: {
+        ...SETTINGS.projects,
+        a: { readOnly: false, announcement: 'Frozen' },
+      },
     });
-    expect(next.projects.a).toEqual({
-      readOnly: false,
-      announcement: 'Frozen',
-    });
-    expect(next.projects.b).toEqual(SETTINGS.projects.b);
   });
 
   it('adds a project, and drops one reset or left with the defaults', () => {
-    const next = applyInstanceSettingsChange(SETTINGS, {
-      projects: {
-        a: null,
-        b: { announcement: null },
-        c: { readOnly: true },
-      },
+    expect(
+      applyProjectSettingsChange(SETTINGS, 'c', { readOnly: true }).projects.c,
+    ).toEqual({ readOnly: true });
+    expect(applyProjectSettingsChange(SETTINGS, 'a', null).projects).toEqual({
+      b: SETTINGS.projects.b,
     });
-    expect(next.projects).toEqual({ c: { readOnly: true } });
+    expect(
+      applyProjectSettingsChange(SETTINGS, 'b', { announcement: null })
+        .projects,
+    ).toEqual({ a: SETTINGS.projects.a });
   });
 
   it('takes any prefix as a project of its own', () => {
-    const next = applyInstanceSettingsChange(
+    const next = applyProjectSettingsChange(
       DEFAULT_INSTANCE_SETTINGS,
-      JSON.parse('{"projects": {"__proto__": {"readOnly": true}}}'),
+      '__proto__',
+      { readOnly: true },
     );
     expect(Object.getPrototypeOf(next.projects)).toBe(Object.prototype);
     expect(Object.hasOwn(next.projects, '__proto__')).toBe(true);
