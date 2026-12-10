@@ -103,6 +103,7 @@ The actions (`Action` in `@cyberismo/model`) are coarse:
 | `cards.write`         | Changing project cards (`ws.cards`): create from a template, edit, transition, move and rank, links, labels, attachments, remove, CSV import, running an action (also needs `project.read`; its effects and the hooks they set off change project cards only).                                           |
 | `configuration.write` | Changing the project's definition: resources, template cards (`ws.templateCards`, see below), modules, hubs, settings and prefix, versions, clean; and the lookups made to prepare that (hubs, importable modules, versions offered, update plans, skill previews (also need `project.read`), dry runs). |
 | `projects.create`     | Creating or cloning a project; checked by the directory, not a handle.                                                                                                                                                                                                                                   |
+| `settings.write`      | Reading and changing the instance settings (`readInstanceSettings`, `writeInstanceSettings`); checked outside any project, and `configuration.write` does not cover it.                                                                                                                                  |
 
 - `@requires(action)` on an API method or getter declares the one action
   it needs, whatever its arguments, and refuses a call the permits do not
@@ -162,6 +163,20 @@ The actions (`Action` in `@cyberismo/model`) are coarse:
   no action; `create`, `clone` and `createProject` need `projects.create`;
   `rename` and `renameProject` need `configuration.write` on the project,
   `renameProject` from the permits of the handle it is given.
+
+## Notices
+
+A host may give notices to show users as banners: for the whole instance,
+or for one project's readers (`Notice` in `@cyberismo/model`, each with an
+optional `from` label). They come from the host's `NoticeProvider`
+(`api/directory/notices.ts`); data-handler keeps none of its own.
+
+- `noticesFor` gives the notices of one scope: the whole instance's, or
+  those and one project's. It `demand`s `project.read`, the right to read
+  anything: of the caller's permits outside any one project for the
+  instance's notices, and in the project for a project's. The provider is
+  asked for the same scope, and a notice of another project it gives is
+  dropped.
 
 ## Logic backend
 

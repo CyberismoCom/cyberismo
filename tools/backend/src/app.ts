@@ -34,6 +34,10 @@ import type { AppVars, TreeOptions } from './types.js';
 import treeMiddleware from './middleware/tree.js';
 import projectRouter from './routes/project/index.js';
 import { createMcpRouter } from './routes/mcp/index.js';
+import {
+  createNoticesRouter,
+  createProjectNoticesRouter,
+} from './routes/notices/index.js';
 import type { AccessPolicy } from './auth/policy.js';
 import { createAuthRouter } from './routes/auth/index.js';
 import { createAuthMiddleware } from './middleware/auth.js';
@@ -42,8 +46,10 @@ import { MockAuthProvider } from './auth/mock.js';
 import {
   AsciidoctorPdfError,
   PERMIT_READ,
+  type NoticeProvider,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
+import type { AppConfig } from '@cyberismo/model';
 import { EventsByProject } from './routes/events/events-by-project.js';
 import { createProjectsRouter } from './routes/projects/index.js';
 import { simpleMcpAuthRouter } from '@hono/mcp';
@@ -53,6 +59,7 @@ import { simpleMcpAuthRouter } from '@hono/mcp';
  */
 function createProjectScopedRoutes(
   middleware: MiddlewareHandler,
+  notices?: NoticeProvider,
 ): Hono<{ Variables: AppVars }> {
   const projectScoped = new Hono<{ Variables: AppVars }>();
   projectScoped.use('*', middleware);
@@ -75,11 +82,20 @@ function createProjectScopedRoutes(
   projectScoped.route('/logicPrograms', logicProgramsRouter);
   projectScoped.route('/labels', labelsRouter);
   projectScoped.route('/project', projectRouter);
+  if (notices) {
+    projectScoped.route('/notices', createProjectNoticesRouter(notices));
+  }
   return projectScoped;
 }
 
 /** The number of requests a static site export runs at once. */
 const EXPORT_CONCURRENCY = 5;
+
+/** What a host adds to the server; nothing of it unless given. */
+export interface HostServices {
+  /** The host's notices. With it, `/api/notices` is served. */
+  notices?: NoticeProvider;
+}
 
 /**
  * Create the Hono app for the backend
@@ -89,6 +105,7 @@ const EXPORT_CONCURRENCY = 5;
  *   operation. `allowAll` lets everyone do anything.
  * @param exportPrefixes - The projects a static export serves; set only in
  *   export mode
+ * @param host - What the host adds: notices.
  */
 export function createApp(
   authProvider: AuthProvider,
@@ -97,10 +114,13 @@ export function createApp(
   opts?: TreeOptions,
   exportPrefixes?: string[],
   multiProjectRoot?: string,
+  host: HostServices = {},
 ) {
   const app = new Hono<{ Variables: AppVars }>();
   const exportMode = exportPrefixes !== undefined;
   const events = new EventsByProject(directory);
+  // Where notices come from; none on a static site.
+  const notices = exportMode ? undefined : host.notices;
 
   // First, so that every route of the export waits here.
   if (exportMode) {
@@ -130,7 +150,8 @@ export function createApp(
       logoutUrl: process.env.APP_LOGOUT_URL || '',
       defaultProject: process.env.CYBERISMO_DEFAULT_PROJECT || undefined,
       extensionUrl: process.env.APP_EXTENSION_URL || undefined,
-    });
+      features: { notices: !!notices },
+    } satisfies AppConfig);
   });
 
   // Mock-auth only: let `?role=` and, with the roster on, `?user=` set persistent
@@ -150,6 +171,9 @@ export function createApp(
     '/api/projects',
     createProjectsRouter(directory, policy, multiProjectRoot),
   );
+  if (notices) {
+    app.route('/api/notices', createNoticesRouter(notices, policy));
+  }
 
   // Test-mode reset endpoint: wipes the project dir, restores it from the
   // golden snapshot, and reopens its projects in place. Used by the
@@ -236,6 +260,7 @@ export function createApp(
     // Normal mode: dynamic :projectPrefix param
     const scoped = createProjectScopedRoutes(
       attachProjectDirectory(directory, events, policy),
+      notices,
     );
     app.route('/api/projects/:projectPrefix', scoped);
   }
