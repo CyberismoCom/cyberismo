@@ -218,6 +218,11 @@ describe('data-handler decides, and the backend answers 403', () => {
         identifier: 'frozen',
       });
       expect(created.status).toBe(404);
+      // An admin still may, there as anywhere in the project.
+      const byAdmin = await send('admin', '/calculations', 'POST', {
+        identifier: 'frozenByAdmin',
+      });
+      expect(byAdmin.status).toBe(200);
     } finally {
       setPolicy({ readOnly: false, projects: {} });
     }
