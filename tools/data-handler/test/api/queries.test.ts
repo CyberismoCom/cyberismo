@@ -298,6 +298,82 @@ describe('queries.runQuery card fields', () => {
     },
   );
 
+  describe('enum and list display values', () => {
+    const levels = [
+      { enumValue: 'low', enumDisplayValue: 'Low' },
+      { enumValue: 'high', enumDisplayValue: 'High' },
+      'mid',
+    ];
+    const displaySpec = {
+      fieldTypes: [
+        { name: 'level', dataType: 'enum', enumValues: levels },
+        { name: 'tags', dataType: 'list', enumValues: levels },
+        { name: 'calc', dataType: 'enum', enumValues: levels },
+      ],
+      cardTypes: [
+        {
+          name: 'page',
+          customFields: [
+            { name: 'level' },
+            { name: 'tags' },
+            { name: 'calc', isCalculated: true, enableOverride: true },
+          ],
+        },
+      ],
+      calculations: {
+        calc: 'fieldCalculated(Card, "test/fieldTypes/calc", "high") :- projectCard(Card).\n',
+      },
+      cards: [
+        {
+          title: 'Card',
+          fields: {
+            'test/fieldTypes/level': 'high',
+            'test/fieldTypes/tags': ['low', 'mid'],
+            'test/fieldTypes/calc': 'low',
+          },
+        },
+      ],
+    };
+
+    async function fields() {
+      const { ws, keys } = await open(displaySpec);
+      const [card] = await ws.queries.runQuery('card', { cardKey: keys[0] });
+      return (name: string) =>
+        card.fields.find((f) => f.key === `test/fieldTypes/${name}`)!;
+    }
+
+    it('gives an enum value its display value', async () => {
+      const field = await fields();
+
+      expect(field('level').value).toMatchObject({
+        value: 'high',
+        displayValue: 'High',
+      });
+    });
+
+    it('gives each list value its display value, if it has one', async () => {
+      const field = await fields();
+
+      const tags = field('tags').value as object[];
+      expect(tags).toMatchObject([
+        { value: 'low', displayValue: 'Low' },
+        { value: 'mid' },
+      ]);
+      expect(tags).toHaveLength(2);
+      expect(tags[1]).not.toHaveProperty('displayValue');
+    });
+
+    it('gives the calculated and override values their display values', async () => {
+      const field = await fields();
+
+      expect(field('calc')).toMatchObject({
+        value: { value: 'low', displayValue: 'Low' },
+        calculatedValue: { value: 'high', displayValue: 'High' },
+        overrideValue: { value: 'low', displayValue: 'Low' },
+      });
+    });
+  });
+
   it('puts the hidden fields after the visible ones', async () => {
     const { ws, keys } = await open(fieldSpec);
 
