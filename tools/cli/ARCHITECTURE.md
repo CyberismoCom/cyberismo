@@ -26,6 +26,7 @@ project rules; those live in data-handler.
 - Adapter only: arguments in, Workspace call, output out. No business rules, defaults or orchestration.
 - Project access goes through `onProject` and the public Workspace API, never `Checkout` or `state/`.
 - Logging is set up once, in a `preAction` hook, before any command opens a project (`logToSystemFolder`, stderr at `-L`). stdout carries only command output and the MCP protocol: an operation's warnings go to stderr as `Warning: …` lines (`printWarnings`), and `cyberismo mcp` relies on the packages under it never printing rather than redirecting the console.
+- The `preAction` hook binds the project's prefix to every record of the command (`setLogContext`), read from its configuration before opening it, so a command's failure is logged with the project.
 - Help text is a contract: refresh `test/help.txt` when it changes.
 - Adapter tests check mapping (args, Workspace call, printed output, exit code), not domain behaviour.
 

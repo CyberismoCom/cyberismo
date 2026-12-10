@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, expect, test } from 'vitest';
-import { withLogContext } from '../../src/log/context.js';
+import { setLogContext, withLogContext } from '../../src/log/context.js';
 import { configureLogging, getLogger } from '../../src/log/logging.js';
 
 // Created at import, as library modules create theirs.
@@ -17,7 +17,10 @@ const sink = () => {
   return lines;
 };
 
-afterEach(() => configureLogging([]));
+afterEach(() => {
+  configureLogging([]);
+  setLogContext({});
+});
 
 test('records logged in a context carry its bindings, also after an await', async () => {
   const lines = sink();
@@ -70,4 +73,21 @@ test("a key the logger or the call sets is written once, with the logger's or ca
     module: 'context',
     project: 'call',
   });
+});
+
+test('the process bindings are on every record, and a context wins over them', async () => {
+  const lines = sink();
+  setLogContext({ project: 'decision' });
+  logger.info('outside');
+  await withLogContext({ project: 'other', requestId: 'R1' }, async () => {
+    logger.info('inside');
+  });
+  setLogContext({});
+  logger.info('cleared');
+  expect(lines).toMatchObject([
+    { project: 'decision', msg: 'outside' },
+    { project: 'other', requestId: 'R1', msg: 'inside' },
+    { msg: 'cleared' },
+  ]);
+  expect(lines[2]).not.toHaveProperty('project');
 });

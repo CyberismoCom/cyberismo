@@ -18,7 +18,7 @@ import {
   ProjectNotFoundError,
   WorkspaceDisposedError,
 } from '../../shared/exceptions/index.js';
-import { getLogger } from '@cyberismo/node-common/log';
+import { getLogger, withLogContext } from '@cyberismo/node-common/log';
 import { resolveTilde } from '../../shared/utils/file-utils.js';
 import {
   configuredFolders,
@@ -127,7 +127,10 @@ async function openFolder(
   options: WorkspaceOptions | undefined,
 ): Promise<Opened> {
   try {
-    const checkout = await Checkout.open(path, options);
+    // Opened at startup, outside any request: it logs with the project.
+    const checkout = await withLogContext({ project: prefix }, () =>
+      Checkout.open(path, options),
+    );
     return { prefix: checkout.projectPrefix, checkout };
   } catch (error) {
     return { prefix, error };

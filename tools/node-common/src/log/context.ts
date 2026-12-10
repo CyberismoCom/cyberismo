@@ -8,6 +8,18 @@ type Bindings = Record<string, unknown>;
 
 const context = new AsyncLocalStorage<Bindings>();
 
+// The bindings of every record of the process, under any context.
+let processBindings: Bindings = {};
+
+/**
+ * Adds `bindings` to every record the process logs from now on, replacing
+ * those of an earlier call; a context's bindings win over them. For a host
+ * that works on one project for its whole run, such as a CLI command.
+ */
+export function setLogContext(bindings: Bindings): void {
+  processBindings = { ...bindings };
+}
+
 /**
  * Runs `fn` with `bindings` added to every record logged while it runs,
  * also from what it awaits and starts, and from loggers created before it.
@@ -42,8 +54,7 @@ export function contextMixin(
   _level: number,
   logger: Logger,
 ): Bindings {
-  const store = context.getStore();
-  if (!store) return {};
+  const store = { ...processBindings, ...context.getStore() };
   const bound = keysOf(logger);
   const result: Bindings = {};
   for (const key in store) {

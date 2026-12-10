@@ -5,7 +5,11 @@
 import { Option } from 'commander';
 
 import { SCHEMA_VERSION } from '@cyberismo/data-handler';
-import { getLogger, logToSystemFolder } from '@cyberismo/node-common/log';
+import {
+  getLogger,
+  logToSystemFolder,
+  setLogContext,
+} from '@cyberismo/node-common/log';
 
 import { registerAdd } from './commands/add.js';
 import { registerApp } from './commands/app.js';
@@ -36,6 +40,7 @@ import { registerTransition } from './commands/transition.js';
 import { registerUpdate } from './commands/update.js';
 import { registerValidate } from './commands/validate.js';
 import { failWith } from './lib/errors.js';
+import { projectPrefixOf } from './lib/open.js';
 import { program } from './lib/program.js';
 
 // To avoid duplication, fetch description and version from package.json file.
@@ -68,6 +73,11 @@ program
     for (let c = actionCommand; c.parent; c = c.parent) {
       names.unshift(c.name());
     }
+    // A command works on one project, so every record it logs carries the
+    // project's prefix. In a folder of projects (app, mcp) there is none
+    // here: each request or tool call is logged with its own.
+    const prefix = projectPrefixOf(actionCommand.optsWithGlobals());
+    if (prefix) setLogContext({ project: prefix });
     getLogger({ module: 'cli' }).info(
       { version: packageDef.version, command: names.join(' ') },
       'Command started',
