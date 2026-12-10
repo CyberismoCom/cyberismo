@@ -11,7 +11,7 @@ It holds no project rules; the data-handler owns them.
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `routes/<x>/` | One route module per URL area: `index.ts` Hono router whose handlers call the Workspace, `schema.ts` zod contract, optional `mapping.ts`.    |
 | `middleware/` | Authentication, project/workspace attach with the user's permits (`commandManager.ts`), tree, validation.                                    |
-| `auth/`       | Providers behind the `AuthProvider` interface (`keycloak.ts`, `mock.ts`), and the authorization `AccessPolicy` (`policy.ts`).                |
+| `auth/`       | Providers behind the `AuthProvider` interface (`mock.ts`), and the authorization `AccessPolicy` (`policy.ts`).                               |
 | `common/`     | Shared request schemas and HTTP error mapping.                                                                                               |
 | root files    | `app.ts` wires routers; `main.ts`/`index.ts` start and export; `export.ts` static site and its card list and caches; `types.ts`; `utils.ts`. |
 
@@ -45,16 +45,19 @@ Authorization).
   `policy.directory(...)` to `create` and `clone`. On the two routes that
   create and change calculations (`auth/connector.ts`), a policy's
   `connectorRoutes(...)`, when it has one, answers in place of `project`.
-- The server has no rules of its own: `createApp` and `createServer` take
-  the host's policy, and given none (`allowAll`) everyone may do anything.
-  Roles, read-only and who is exempt are the host's to decide, from inside
-  the permits so that a changed answer applies at once.
-  `mockRolePolicy` (`auth/mock.ts`) gives each mock role the actions of
-  `MOCK_ROLE_GRANTS`, and a connector `configuration.write` on its routes;
-  the development server and `cyberismo app` use it so that the app can be
-  tried as each role. `AUTH_MODE=idp` is refused: signed-in users need a
-  host's policy. `createServer` refuses to start where the gone overlay
-  service's variables are set and no policy is given.
+- The server has no rules or roles of its own: `createApp` and
+  `createServer` require the host's policy (`allowAll` lets everyone do
+  anything). Roles, read-only and who is exempt are the host's to decide,
+  from inside the permits so that a changed answer applies at once; a
+  host's auth provider may add fields of its own to the user for its policy
+  to read. `UserInfo` says only who the user is, and `kind: 'connector'`
+  for a service account, whose changes are recorded as a connector's.
+  The mock users have roles of their own (`MockRole`), and `mockRolePolicy`
+  (`auth/mock.ts`) gives each the actions of `MOCK_ROLE_GRANTS`, and a
+  connector `configuration.write` on its routes; the development server and
+  `cyberismo app` use it so that the app can be tried as each role.
+  `AUTH_MODE=idp` is refused: signed-in users need a host's auth provider
+  and policy.
 - A route that writes a card by its key picks the facade of the card's
   container with `ws.cardsOf` (for a link, the card it is stored on), which
   needs `project.read`: `ws.cards` for a project card, needing

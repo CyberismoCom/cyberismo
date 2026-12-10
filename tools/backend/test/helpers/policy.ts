@@ -3,11 +3,11 @@
 
 import type { ProjectDirectory } from '@cyberismo/data-handler';
 import { createApp } from '../../src/app.js';
-import { mockRolePolicy } from '../../src/auth/mock.js';
+import { MockRole, mockRoleOf, mockRolePolicy } from '../../src/auth/mock.js';
 import type { AccessPolicy } from '../../src/auth/policy.js';
 import type { AuthProvider } from '../../src/auth/types.js';
 import type { TreeOptions } from '../../src/types.js';
-import { UserRole, type UserInfo } from '../../src/types.js';
+import type { UserInfo } from '../../src/types.js';
 
 /** What a test has made read-only: the instance, or some projects. */
 export interface TestFreeze {
@@ -32,7 +32,7 @@ const isFrozen = (prefix?: string) =>
 // Reading is all that a freeze leaves, to everyone but admins.
 const unlessFrozen =
   (user: UserInfo, prefix?: string) => (request: { action: string }) =>
-    user.role === UserRole.Admin ||
+    mockRoleOf(user) === MockRole.Admin ||
     !isFrozen(prefix) ||
     request.action === 'project.read';
 
@@ -69,9 +69,9 @@ export function roleApp(
   return createApp(
     auth,
     directory,
+    policy,
     opts,
     exportPrefixes,
     multiProjectRoot,
-    policy,
   );
 }

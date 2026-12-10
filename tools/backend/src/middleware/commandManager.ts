@@ -9,7 +9,7 @@ import type {
   Workspace,
 } from '@cyberismo/data-handler';
 import { getCurrentUser } from './auth.js';
-import { UserRole, type UserInfo } from '../types.js';
+import type { UserInfo } from '../types.js';
 import type { ProjectEvents } from '../routes/events/project-events.js';
 import type { EventsByProject } from '../routes/events/events-by-project.js';
 import type { AccessPolicy } from '../auth/policy.js';
@@ -31,7 +31,7 @@ declare module 'hono' {
 /** The actor a user acts as. */
 export function actorOf(user: UserInfo): ActorRef {
   return {
-    kind: user.role === UserRole.Connector ? 'connector' : 'user',
+    kind: user.kind ?? 'user',
     id: user.id,
     name: user.name,
   };

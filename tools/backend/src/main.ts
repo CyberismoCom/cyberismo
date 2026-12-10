@@ -29,9 +29,9 @@ function createAuthProvider(): AuthProvider {
   }
 
   if (authMode === 'idp') {
-    // Signed-in users need a policy that says what each may do, and the
-    // open-source server has none: a multi-user host composes the server
-    // with its own (createServer's `policy`).
+    // Signed-in users need an auth provider and a policy that says what
+    // each may do, and the open-source server has neither: a multi-user host
+    // composes the server with its own (createServer's `auth` and `policy`).
     console.error(
       'Fatal: AUTH_MODE=idp is no longer served: the open-source server allows everyone everything. Host it with your own policy through createServer.',
     );

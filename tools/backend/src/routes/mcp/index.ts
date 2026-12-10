@@ -9,7 +9,7 @@ import { demand, type ProjectDirectory } from '@cyberismo/data-handler';
 import type { AccessPolicy } from '../../auth/policy.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { UserRole, type AppVars, type UserInfo } from '../../types.js';
+import type { AppVars, UserInfo } from '../../types.js';
 
 const MAX_SESSIONS = 100;
 const MAX_SESSIONS_PER_USER = 5;
@@ -72,7 +72,7 @@ function mcpUserOf(user: UserInfo, policy: AccessPolicy): McpUser {
     id: user.id,
     name: user.name,
     email: user.email,
-    kind: user.role === UserRole.Connector ? 'connector' : 'user',
+    kind: user.kind ?? 'user',
     permits: (prefix) => policy.project(user, prefix),
   };
 }

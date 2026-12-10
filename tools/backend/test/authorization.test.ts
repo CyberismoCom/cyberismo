@@ -319,11 +319,10 @@ describe('the endpoints that are not data-handler operations', () => {
     const checking: string[] = [];
     for (const file of files.filter((name) => name.endsWith('.ts'))) {
       const source = await readFile(path.join(routes, file), 'utf-8');
-      if (/requireRole|isAtLeastRole|UserRole\.|\.role\b/.test(source)) {
+      if (/requireRole|isAtLeastRole|MockRole\.|\.role\b/.test(source)) {
         checking.push(file);
       }
     }
-    // The MCP route reads the role only to say whether a connector acts.
-    expect(checking).toEqual([path.join('mcp', 'index.ts')]);
+    expect(checking).toEqual([]);
   });
 });

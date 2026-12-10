@@ -19,24 +19,16 @@ export interface TreeOptions {
 }
 
 /**
- * User roles, as an identity provider gives them. What a role may do is the
- * host's policy's to say; the mock users' are MOCK_ROLE_GRANTS (auth/mock.ts).
- */
-export enum UserRole {
-  Admin = 'admin',
-  Editor = 'editor',
-  Reader = 'reader',
-  Connector = 'connector',
-}
-
-/**
- * User information returned by the /me endpoint
+ * Who a request is from, as the auth provider says. What they may do is the
+ * host's policy's to say; a provider may give its policy more to go by in
+ * fields of its own.
  */
 export interface UserInfo {
   id: string;
   email: string;
   name: string;
-  role: UserRole;
+  /** A service account; its changes are recorded as a connector's. */
+  kind?: 'connector';
 }
 
 /**

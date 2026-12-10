@@ -9,7 +9,7 @@ import {
   MOCK_USER_COOKIE,
   MockAuthProvider,
 } from '../../src/auth/mock.js';
-import { UserRole } from '../../src/types.js';
+import { MockRole, mockRoleOf } from '../../src/auth/mock.js';
 
 describe('MockAuthProvider', () => {
   it('returns default admin user', async () => {
@@ -22,7 +22,7 @@ describe('MockAuthProvider', () => {
       id: 'mock-user',
       email: 'admin@cyberismo.local',
       name: 'Local Admin',
-      role: UserRole.Admin,
+      role: MockRole.Admin,
       exp: expect.any(Number),
     });
   });
@@ -40,7 +40,7 @@ describe('MockAuthProvider', () => {
       id: 'mock-user',
       email: 'custom@example.com',
       name: 'Custom User',
-      role: UserRole.Admin,
+      role: MockRole.Admin,
       exp: expect.any(Number),
     });
   });
@@ -53,7 +53,7 @@ describe('MockAuthProvider', () => {
       }),
     );
 
-    expect(user!.role).toBe(UserRole.Editor);
+    expect(mockRoleOf(user!)).toBe(MockRole.Editor);
   });
 
   it('uses the connector role from cookie', async () => {
@@ -64,7 +64,19 @@ describe('MockAuthProvider', () => {
       }),
     );
 
-    expect(user!.role).toBe(UserRole.Connector);
+    expect(mockRoleOf(user!)).toBe(MockRole.Connector);
+    // A connector acts as one; no other role does.
+    expect(user!.kind).toBe('connector');
+  });
+
+  it('lets no role but a connector act as one', async () => {
+    const provider = new MockAuthProvider();
+    const user = await provider.authenticate(
+      new Request('http://localhost/api/test', {
+        headers: { cookie: `${MOCK_ROLE_COOKIE}=editor` },
+      }),
+    );
+    expect(user!.kind).toBeUndefined();
   });
 
   it('falls back to admin for an unrecognized cookie value', async () => {
@@ -81,8 +93,8 @@ describe('MockAuthProvider', () => {
       }),
     );
 
-    expect(unknown!.role).toBe(UserRole.Admin);
-    expect(prototypeKey!.role).toBe(UserRole.Admin);
+    expect(mockRoleOf(unknown!)).toBe(MockRole.Admin);
+    expect(mockRoleOf(prototypeKey!)).toBe(MockRole.Admin);
   });
 
   it('is case-insensitive for the cookie value', async () => {
@@ -93,7 +105,7 @@ describe('MockAuthProvider', () => {
       }),
     );
 
-    expect(user!.role).toBe(UserRole.Reader);
+    expect(mockRoleOf(user!)).toBe(MockRole.Reader);
   });
 
   it('ignores unrelated cookies', async () => {
@@ -104,7 +116,7 @@ describe('MockAuthProvider', () => {
       }),
     );
 
-    expect(user!.role).toBe(UserRole.Admin);
+    expect(mockRoleOf(user!)).toBe(MockRole.Admin);
   });
 
   it('returns the roster identity for a case-insensitive mock-user cookie', async () => {
@@ -119,7 +131,7 @@ describe('MockAuthProvider', () => {
       id: 'mock-user-carol',
       email: 'carol@example.com',
       name: 'Carol',
-      role: UserRole.Reader,
+      role: MockRole.Reader,
       exp: expect.any(Number),
     });
   });
@@ -138,7 +150,7 @@ describe('MockAuthProvider', () => {
       id: 'mock-user-carol',
       email: 'carol@example.com',
       name: 'Carol',
-      role: UserRole.Editor,
+      role: MockRole.Editor,
       exp: expect.any(Number),
     });
   });
@@ -149,7 +161,7 @@ describe('MockAuthProvider', () => {
       id: 'mock-user',
       email: 'admin@cyberismo.local',
       name: 'Local Admin',
-      role: UserRole.Admin,
+      role: MockRole.Admin,
       exp: expect.any(Number),
     };
 
@@ -180,7 +192,7 @@ describe('MockAuthProvider', () => {
       id: 'mock-user',
       email: 'admin@cyberismo.local',
       name: 'Local Admin',
-      role: UserRole.Admin,
+      role: MockRole.Admin,
       exp: expect.any(Number),
     });
   });
@@ -195,7 +207,7 @@ describe('MockAuthProvider', () => {
       id: 'mock-user-bob',
       name: 'Bob',
       email: 'bob@example.com',
-      role: UserRole.Editor,
+      role: MockRole.Editor,
       exp: expect.any(Number),
     });
   });
@@ -214,7 +226,7 @@ describe('MockAuthProvider', () => {
       id: 'mock-user-carol',
       name: 'Carol',
       email: 'carol@example.com',
-      role: UserRole.Reader,
+      role: MockRole.Reader,
       exp: expect.any(Number),
     });
   });
@@ -240,7 +252,7 @@ describe('MockAuthProvider', () => {
       id: 'mock-user',
       email: 'admin@cyberismo.local',
       name: 'Local Admin',
-      role: UserRole.Admin,
+      role: MockRole.Admin,
       exp: expect.any(Number),
     });
   });
@@ -339,7 +351,7 @@ describe('MockAuthProvider expiry', () => {
       id: 'mock-user-bob',
       email: 'bob@example.com',
       name: 'Bob',
-      role: UserRole.Editor,
+      role: MockRole.Editor,
       exp,
     });
   });
