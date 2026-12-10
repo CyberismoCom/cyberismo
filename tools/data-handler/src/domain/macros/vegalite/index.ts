@@ -7,6 +7,7 @@ import macroMetadata from '@cyberismo/model/macros/vegalite/metadata';
 import type TaskQueue from '../task-queue.js';
 import { createMacro, validateMacroContent } from '../registry.js';
 import type { VegaLiteMacroInput } from '@cyberismo/model';
+import { vegaLogger } from '../../../shared/utils/vega-logger.js';
 
 class VegaLiteMacro extends BaseMacro {
   constructor(tasksQueue: TaskQueue) {
@@ -20,7 +21,9 @@ class VegaLiteMacro extends BaseMacro {
   handleStatic = async (_: MacroGenerationContext, input: unknown) => {
     const options = this.validate(input) as VegaLiteMacroInput;
     const vegaLite = await import('vega-lite');
-    const compiled = vegaLite.compile(options.spec).spec;
+    const compiled = vegaLite.compile(options.spec, {
+      logger: vegaLogger(this.logger),
+    }).spec;
     return createMacro('vega', {
       spec: compiled,
     });

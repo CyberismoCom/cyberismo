@@ -11,7 +11,7 @@ This page is a tutorial on implementing reports. Before reading this tutorial, f
 
 == Example 1: Empty report
 
-The first piece of advice for writing a Cyberismo report is to develop it incrementally. We also recommend using the Handlebars `log` helper to understand the structure of the result object. Using `log` produces debug output to the console.
+The first piece of advice for writing a Cyberismo report is to develop it incrementally. We also recommend using the Handlebars `log` helper to understand the structure of the result object. Using `log` produces debug output on standard error of the Cyberismo process: the terminal where `cyberismo app` runs, or where you ran the command (such as `cyberismo export`) that rendered the report. It does not go to the log file.
 
 Start with an empty report. The query of this report is a single comment line (as otherwise Cyberismo produces an error), and the report template is the following:
 
@@ -44,7 +44,7 @@ We have implemented the empty report as `docs/reports/example1` in this document
   "name": "docs/reports/example1"
 {{/report}}
 
-The report will not produce anything on the page, but Cyberismo produces the following log on the console:
+The report will not produce anything on the page, but Cyberismo prints the following in that terminal:
 
 ----
 This is the output of an empty query:
@@ -103,7 +103,7 @@ This example has been implemented as `docs/reports/example2`, so the following r
 {{/raw}}
 ```
 
-Cyberismo produces the following log on the console:
+Cyberismo prints the following in that terminal:
 
 ----
 The results of Example 2:
@@ -178,7 +178,7 @@ The report template has been implemented as follows. Note that logging is again 
 
 The `each` block iterates over the `results` array and produces a hierarchical AsciiDoc list.
 
-Cyberismo produces the following log on the console:
+Cyberismo prints the following in that terminal:
 
 ----
 The results of Example 3:
@@ -416,7 +416,7 @@ The report template has been implemented as follows.
 {{/raw}}
 ```
 
-At the time of writing this documentation topic, Cyberismo produced the following log on the console. Note that due to the rounding errors of integer division, the percentages do not necessarily add up to 100%.
+At the time of writing this documentation topic, Cyberismo printed the following in that terminal. Note that due to the rounding errors of integer division, the percentages do not necessarily add up to 100%.
 
 ----
 The results of Example 5:

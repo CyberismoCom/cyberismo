@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import Handlebars from 'handlebars';
+import { createHandlebars } from '../shared/utils/handlebars.js';
 import { workflowGraph } from '@cyberismo/assets';
 
 import { queries } from '@cyberismo/model';
@@ -70,7 +70,7 @@ export interface GraphRequest {
   parameters?: Record<string, unknown>;
 }
 
-const workflowGraphHandlebars = Handlebars.create();
+const workflowGraphHandlebars = createHandlebars();
 registerClingoHelpers(workflowGraphHandlebars);
 const workflowGraphView = workflowGraphHandlebars.compile<{
   workflow: string;
