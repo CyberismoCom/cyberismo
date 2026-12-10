@@ -5,7 +5,7 @@ import { Link as RouterLink } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Box, Link, Stack } from '@mui/joy';
 import NoticeBanner from '@/components/NoticeBanner';
-import InstanceSettingsPage from './configuration/instance-settings';
+import InstanceSettingsPage from './instance-settings';
 import { useNavigationGuard } from '@/lib/hooks';
 
 /**

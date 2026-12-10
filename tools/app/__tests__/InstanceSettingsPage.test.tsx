@@ -27,7 +27,7 @@ vi.mock('@/lib/api', () => ({
   useNotices: () => ({ data: [] }),
 }));
 
-import InstanceSettingsPage from '@/pages/configuration/instance-settings';
+import InstanceSettingsPage from '@/pages/instance-settings';
 
 describe('InstanceSettingsPage', () => {
   it('keeps the form when a reload fails after the settings loaded', () => {
