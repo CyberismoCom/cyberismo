@@ -149,7 +149,6 @@ export function createApp(
       staticMode: exportMode,
       logoutUrl: process.env.APP_LOGOUT_URL || '',
       defaultProject: process.env.CYBERISMO_DEFAULT_PROJECT || undefined,
-      extensionUrl: process.env.APP_EXTENSION_URL || undefined,
       features: { notices: !!notices },
     } satisfies AppConfig);
   });

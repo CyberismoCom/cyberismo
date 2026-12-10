@@ -103,6 +103,16 @@ if (args.export) {
     process.exit(1);
   }
 } else {
+  // Settings the server once read; now nothing reads them.
+  for (const name of [
+    'APP_EXTENSION_URL',
+    'CYBERISMO_OVERLAY_URL',
+    'CYBERISMO_OVERLAY_TOKEN',
+  ]) {
+    if (process.env[name]) {
+      console.warn(`${name} is no longer read, and does nothing`);
+    }
+  }
   const auth = createAuthProvider();
   let failed;
   try {

@@ -13,7 +13,6 @@ export interface AppConfig {
   staticMode: boolean;
   logoutUrl?: string;
   defaultProject?: string;
-  extensionUrl?: string;
   /** Unset where none is offered, as on a static site. */
   features?: AppFeatures;
 }
