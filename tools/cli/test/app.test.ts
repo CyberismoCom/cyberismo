@@ -13,10 +13,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import program from '../src/index.js';
 
 const createServer = vi.hoisted(() => vi.fn());
+const mockRolePolicy = vi.hoisted(() => ({
+  project: () => () => true,
+  directory: () => () => true,
+}));
 vi.mock('@cyberismo/backend', () => ({
   createServer,
   MockAuthProvider: class {},
-  mockRolePolicy: {},
+  mockRolePolicy,
 }));
 vi.mock('../src/lib/prompts.js', () => ({ confirm: async () => true }));
 
@@ -50,6 +54,10 @@ describe('app', () => {
     await app(join(root, 'mini'));
 
     expect(createServer.mock.calls[0][0].multiProject).toBe(false);
+    expect(createServer).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ policy: mockRolePolicy }),
+    );
   });
 
   it('serves a collection as its root', async () => {
