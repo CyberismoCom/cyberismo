@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import AppToolbar from '../components/AppToolbar';
-import ExtensionSlot from '../components/ExtensionSlot';
 import NoticeBanner from '../components/NoticeBanner';
 import {
   useNavigationGuard,
@@ -125,7 +124,6 @@ export default function Layout() {
           }}
           onMenuClick={() => setDrawerOpen(true)}
         />
-        <ExtensionSlot />
         <NoticeBanner />
         <AppModalsProvider
           value={{
