@@ -56,9 +56,10 @@ The rule for data-handler, backend, mcp and migrations:
 - never choose a log destination and never read logging configuration from env
   or flags. Only process entry points set up logging.
 
-In data-handler, mcp and migrations, eslint's `no-console` enforces the
-second point. The one exception is a report template's `{{log}}`, which
-data-handler writes to stderr for the report's author.
+In data-handler, backend (all but its entry point `main.ts`), mcp and
+migrations, eslint's `no-console` enforces the second point. The one
+exception is a report template's `{{log}}`, which data-handler writes to
+stderr for the report's author.
 
 A logger obtained before `configureLogging` works afterwards: the handle
 resolves the current destinations on every call. Unconfigured, logging is a

@@ -20,7 +20,7 @@ import {
 
 import { CommandWithPath } from '../lib/args.js';
 import { gitAuthorConfig } from '../lib/git-author.js';
-import { printWarnings } from '../lib/output.js';
+import { printListening, printWarnings } from '../lib/output.js';
 import { isProjectFolder } from '../lib/open.js';
 import { confirm } from '../lib/prompts.js';
 import { validation } from './validate.js';
@@ -123,9 +123,10 @@ export function registerApp(program: Command) {
     }
 
     // Project creation only in multi-project mode.
-    await createServer(
+    const { port } = await createServer(
       { projectPath: basePath, multiProject: !isSingleProject },
       { auth: new MockAuthProvider(user), directory, policy: mockRolePolicy },
     );
+    printListening(port);
   });
 }

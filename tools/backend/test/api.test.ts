@@ -4,7 +4,7 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, beforeAll, afterAll, onTestFinished, vi } from 'vitest';
+import { expect, test, beforeAll, afterAll, onTestFinished } from 'vitest';
 import { logToStream } from '@cyberismo/node-common/log';
 import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
@@ -398,25 +398,29 @@ test.skipIf(process.platform === 'win32').each([false, true])(
 test.runIf(process.platform === 'linux')(
   '/api/cards/export-pdf logs failure diagnostics instead of sending them',
   async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const response = await withPdfStub(
-        'cat > /dev/null\necho "asciidoctor: ERROR: /srv/secret/path" >&2\nexit 1\n',
-        exportPdf,
-      );
-      expect(response.status).toBe(500);
-      const message = 'Asciidoctor-pdf failed with code 1';
-      expect(await response.json()).toEqual({
-        error: message,
-        code: 'internal',
-        message,
-      });
-      expect(errorSpy.mock.calls.flat().join(' ')).toContain(
-        '/srv/secret/path',
-      );
-    } finally {
-      errorSpy.mockRestore();
-    }
+    const records: Record<string, unknown>[] = [];
+    logToStream({
+      stream: { write: (line) => records.push(JSON.parse(line)) },
+    });
+    const response = await withPdfStub(
+      'cat > /dev/null\necho "asciidoctor: ERROR: /srv/secret/path" >&2\nexit 1\n',
+      exportPdf,
+    );
+    expect(response.status).toBe(500);
+    const message = 'Asciidoctor-pdf failed with code 1';
+    expect(await response.json()).toEqual({
+      error: message,
+      code: 'internal',
+      message,
+    });
+    const failures = records.filter((record) => record.level === 50);
+    expect(failures).toEqual([
+      expect.objectContaining({
+        msg: 'Request failed',
+        err: expect.objectContaining({ message }),
+        diagnostics: [expect.stringContaining('/srv/secret/path')],
+      }),
+    ]);
   },
 );
 

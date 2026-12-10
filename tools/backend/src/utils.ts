@@ -3,6 +3,9 @@
 
 import path from 'node:path';
 import { serve, type ServerType } from '@hono/node-server';
+import { getLogger } from '@cyberismo/node-common/log';
+
+const logger = getLogger({ module: 'server' });
 
 /**
  * The static frontend directory. The single-binary build points
@@ -41,7 +44,7 @@ export function listen(
     );
     server.once('error', (err: NodeJS.ErrnoException) => {
       if (err.code === 'EADDRINUSE' && port < maxPort) {
-        console.log(`Port ${port} is already in use, trying next port...`);
+        logger.info({ port }, 'Port is in use, trying the next one');
         resolve(listen(fetch, port + 1, host, maxPort));
       } else {
         reject(err);
