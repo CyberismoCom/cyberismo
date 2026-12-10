@@ -22,7 +22,9 @@ export class ContentWatcher {
     this.watcher = watch(
       this.watchPath,
       {
-        persistent: true,
+        // Never keeps the process alive: on Linux a recursive watch opens a
+        // watcher for each folder, and unref() reaches only the first.
+        persistent: false,
         recursive: true,
         signal: this.abortController.signal,
       },
@@ -36,7 +38,6 @@ export class ContentWatcher {
       ContentWatcher.logger.error(error, 'Watch error');
       this.close();
     });
-    this.watcher.unref();
   }
 
   private static readonly logger = getLogger({ module: 'contentWatcher' });

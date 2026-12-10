@@ -39,7 +39,18 @@ describe('mcp', () => {
     project = await buildProject({
       git: true,
       templates: [{ name: 'page', cards: [{ title: 'Template page' }] }],
-      cards: [{ title: 'Alpha' }],
+      reports: {
+        debug: { query: '', content: '{{log "report-log-marker"}}Reported' },
+      },
+      cards: [
+        { title: 'Alpha' },
+        // Rendering them warns and logs: neither may reach stdout.
+        { title: 'Xref', content: 'See xref:nonexistent_card.adoc[x].' },
+        {
+          title: 'Report',
+          content: '{{#report}}"name": "test/reports/debug"{{/report}}',
+        },
+      ],
     });
     // The local user comes from git; pin it with a home folder of its own, so
     // that the developer's own git configuration does not matter.
@@ -143,12 +154,9 @@ describe('mcp', () => {
     }
   }, 60_000);
 
-  it('answers on stdout with one JSON message on each line, and exits when stdin closes', async () => {
-    // Without the SDK client: it skips lines that are not JSON, and it also
-    // signals the process on close. -w keeps file watchers open. Nothing on
-    // this path writes to the console, so the test does not show that console
-    // output goes to stderr.
-    const child = spawn(process.execPath, [bin, 'mcp', '-w'], {
+  it('finishes a write in flight when stdin closes, then exits', async () => {
+    // -w: the file watchers must not keep the process alive either.
+    const child = spawn(process.execPath, [bin, 'mcp', '--autocommit', '-w'], {
       cwd: project.path,
       env,
     });
@@ -156,8 +164,99 @@ describe('mcp', () => {
       let stdout = '';
       child.stdout.on('data', (chunk) => (stdout += String(chunk)));
       const exited = new Promise<number | null>((resolve) =>
-        child.on('exit', (code) => resolve(code)),
+        child.on('close', (code) => resolve(code)),
       );
+      const commits = async () =>
+        Number(
+          (
+            await run('git', ['rev-list', '--count', 'HEAD'], {
+              cwd: project.path,
+              env,
+            })
+          ).stdout,
+        );
+      const before = await commits();
+      // Ends stdin right after the write, before the server answers it.
+      child.stdin.end(
+        [
+          {
+            jsonrpc: '2.0',
+            id: 0,
+            method: 'initialize',
+            params: {
+              protocolVersion: '2025-06-18',
+              capabilities: {},
+              clientInfo: { name: 'test-client', version: '1.0.0' },
+            },
+          },
+          { jsonrpc: '2.0', method: 'notifications/initialized' },
+          {
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: {
+              name: 'create_card',
+              arguments: {
+                projectPrefix: 'test',
+                template: 'test/templates/page',
+              },
+            },
+          },
+        ]
+          .map((r) => JSON.stringify(r) + '\n')
+          .join(''),
+      );
+      expect(await exited).toBe(0);
+
+      const response = stdout
+        .trimEnd()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+        .find((message) => message.id === 1);
+      expect(response.result.isError).toBeFalsy();
+      const { created } = JSON.parse(response.result.content[0].text);
+      expect(created).toHaveLength(1);
+      expect(await commits()).toBe(before + 1);
+      const { stdout: files } = await run(
+        'git',
+        ['show', '--name-only', '--format=', 'HEAD'],
+        { cwd: project.path, env },
+      );
+      expect(files).toContain(created[0].key);
+    } finally {
+      child.kill();
+    }
+  }, 60_000);
+
+  it('answers on stdout with one JSON-RPC message on each line, and exits when stdin closes', async () => {
+    // Without the SDK client: it skips lines that are not JSON, and it also
+    // signals the process on close. -w keeps file watchers open, which must
+    // not keep the process alive. Nothing redirects the console, so this
+    // shows that no package under the server prints: rendering the cards
+    // below warns (an unresolved xref) and logs (a report's {{log}}), and
+    // only the tool result and stderr show it.
+    const child = spawn(process.execPath, [bin, 'mcp', '-w'], {
+      cwd: project.path,
+      env,
+    });
+    try {
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk) => (stdout += String(chunk)));
+      child.stderr.on('data', (chunk) => (stderr += String(chunk)));
+      // 'close', not 'exit': output may still arrive after 'exit'.
+      const exited = new Promise<number | null>((resolve) =>
+        child.on('close', (code) => resolve(code)),
+      );
+      const getCard = (id: number, cardKey: string) => ({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: {
+          name: 'get_card',
+          arguments: { projectPrefix: 'test', cardKey },
+        },
+      });
       const requests = [
         {
           jsonrpc: '2.0',
@@ -176,15 +275,40 @@ describe('mcp', () => {
           method: 'tools/call',
           params: { name: 'list_projects', arguments: {} },
         },
+        getCard(2, project.keys[1]),
+        getCard(3, project.keys[2]),
       ];
       child.stdin.write(requests.map((r) => JSON.stringify(r) + '\n').join(''));
+      // The get_card calls may answer in either order.
       await expect
-        .poll(() => stdout.includes('"id":1'), { timeout: 10_000 })
+        .poll(() => stdout.includes('"id":2') && stdout.includes('"id":3'), {
+          timeout: 30_000,
+        })
         .toBe(true);
       child.stdin.end();
       expect(await exited).toBe(0);
-      const lines = stdout.trimEnd().split('\n');
-      expect(lines.map((line) => JSON.parse(line).id)).toEqual([0, 1]);
+
+      const messages = stdout
+        .trimEnd()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      for (const message of messages) {
+        expect(message.jsonrpc).toBe('2.0');
+      }
+      expect(messages.map((message) => message.id).sort()).toEqual([
+        0, 1, 2, 3,
+      ]);
+      const card = (id: number) => {
+        const { result } = messages.find((message) => message.id === id);
+        expect(result.isError).toBeFalsy();
+        return JSON.parse(result.content[0].text).card;
+      };
+      expect(card(2).warnings).toEqual([
+        expect.objectContaining({ code: 'xref-unresolved' }),
+      ]);
+      expect(card(3).parsedContent).toContain('Reported');
+      expect(stdout).not.toContain('report-log-marker');
+      expect(stderr).toContain('report-log-marker');
     } finally {
       child.kill();
     }

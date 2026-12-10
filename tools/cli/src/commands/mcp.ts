@@ -18,20 +18,12 @@ const LOCAL_USER_ID = 'local-user';
 const DEFAULT_NAME = 'Local Admin';
 const DEFAULT_EMAIL = 'admin@cyberismo.local';
 
-// Standard output carries the protocol, and each line there must be a protocol
-// message. Send the console output of all packages to standard error.
-function keepStdoutForProtocol() {
-  const toStderr = (...args: unknown[]) => console.error(...args);
-  console.log = toStderr;
-  console.info = toStderr;
-  console.debug = toStderr;
-  console.warn = toStderr;
-}
-
 export function registerMcp(program: Command) {
   // Serves the MCP server over stdio. An MCP client, such as Claude Code,
   // starts this command as a child process. No prompts: standard input
-  // carries the protocol.
+  // carries the protocol. Standard output carries only protocol messages:
+  // the packages under it never print (see tools/node-common/ARCHITECTURE.md),
+  // and this command prints to standard error.
   const mcpCmd = new CommandWithPath('mcp')
     .description(
       'Serves the MCP server over stdio, without the app. An AI agent starts it as a child process',
@@ -42,7 +34,6 @@ export function registerMcp(program: Command) {
     );
   program.addCommand(mcpCmd);
   mcpCmd.action(async (options: StartCommandOptions) => {
-    keepStdoutForProtocol();
     // An MCP client starts the command without a shell, so a '~' in the path
     // arrives as it is. Expand it once for all uses of the path.
     const basePath = resolveTilde(options.projectPath || process.cwd());
@@ -82,7 +73,9 @@ export function registerMcp(program: Command) {
       // anything in every project.
       permits: () => PERMIT_ALL,
     };
-    // The process ends when the client closes standard input.
+    // The process ends when the client closes standard input: nothing else
+    // keeps it alive (-w's file watchers do not), and a write in flight, with
+    // its autocommit and push, ends first.
     await serveStdio(directory, user);
   });
 }
