@@ -13,7 +13,7 @@ import { UserRole, type UserInfo } from '../types.js';
 import type { ProjectEvents } from '../routes/events/project-events.js';
 import type { EventsByProject } from '../routes/events/events-by-project.js';
 import type { AccessPolicy } from '../auth/policy.js';
-import { connectorPermits, isConnectorRoute } from '../auth/connector.js';
+import { isConnectorRoute } from '../auth/connector.js';
 
 // Extend Hono Context type to include our custom properties
 declare module 'hono' {
@@ -70,8 +70,8 @@ export const attachProjectDirectory = (
     }
     const identity = { name: user.name, email: user.email };
     const permits =
-      user.role === UserRole.Connector && isConnectorRoute(c)
-        ? connectorPermits(prefix)
+      policy.connectorRoutes && isConnectorRoute(c)
+        ? policy.connectorRoutes(user, prefix)
         : policy.project(user, prefix);
     const ws = await directory.open(prefix, actorOf(user), permits, identity);
     c.set('directory', directory);

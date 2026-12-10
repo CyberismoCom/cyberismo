@@ -4,7 +4,7 @@
 import { expect, test, beforeAll } from 'vitest';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import {
   openTestWorkspace,
@@ -14,7 +14,7 @@ import {
 const fileUrl = fileURLToPath(import.meta.url);
 const dirname = path.dirname(fileUrl);
 
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 
 beforeAll(async () => {
   const ws = await openTestWorkspace(
@@ -23,7 +23,7 @@ beforeAll(async () => {
       '../../data-handler/test/test-data/valid/decision-records',
     ),
   );
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
 });
 
 test('/api/logicPrograms returns logic program for a valid card', async () => {

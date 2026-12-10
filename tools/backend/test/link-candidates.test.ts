@@ -3,14 +3,14 @@
 
 import { expect, test, beforeAll } from 'vitest';
 import path from 'node:path';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
 import {
   openTestWorkspace,
   directoryOf,
 } from './helpers/open-test-workspace.js';
 
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 
 beforeAll(async () => {
   const ws = await openTestWorkspace(
@@ -19,7 +19,7 @@ beforeAll(async () => {
       '../../data-handler/test/test-data/valid/decision-records',
     ),
   );
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
 });
 
 const post = (query: string, role?: string) =>

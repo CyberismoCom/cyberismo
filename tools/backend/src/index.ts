@@ -6,19 +6,23 @@ import { Hono } from 'hono';
 import path from 'node:path';
 import { frontendFallback, serveFrontend } from './frontend.js';
 import { listen } from './utils.js';
-import { startPolicyPolling } from './overlay.js';
+import type { AccessPolicy } from './auth/policy.js';
 import { createApp } from './app.js';
 import type { AuthProvider } from './auth/types.js';
 import {
   localFolder,
   type LogicBackendFactory,
-  PERMIT_READ,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 import type { ProjectErrors } from '@cyberismo/model';
-export { MockAuthProvider } from './auth/mock.js';
+export {
+  MockAuthProvider,
+  mockRolePolicy,
+  MOCK_ROLE_GRANTS,
+} from './auth/mock.js';
 export type { MockUserConfig } from './auth/mock.js';
 export type { AuthProvider, AuthResult } from './auth/types.js';
+export { allowAll, type AccessPolicy } from './auth/policy.js';
 export { KeycloakAuthProvider } from './auth/keycloak.js';
 export type { KeycloakConfig } from './auth/keycloak.js';
 export { UserRole } from './types.js';
@@ -106,6 +110,8 @@ export interface ServerParts {
   directory?: ProjectDirectory;
   /** The logic backend of each project the server opens; clingo when unset. */
   logic?: LogicBackendFactory;
+  /** What users may do; when unset, everyone may do anything. */
+  policy?: AccessPolicy;
 }
 
 /** A running server. */
@@ -114,7 +120,7 @@ export interface Server {
   port: number;
   /** The projects that failed to open, when the server opened them. */
   failed: ProjectErrors[];
-  /** Stops listening and polling the policy; the projects stay open. */
+  /** Stops listening; the projects stay open. */
   close(): Promise<void>;
 }
 
@@ -122,12 +128,24 @@ export interface Server {
  * Starts the server. It listens on PORT (or the next free port after it)
  * and HOST, or on a port the system assigns with CYBERISMO_E2E_OSPORT=true.
  * @throws if a directory is given with git options or a logic backend, if
- *   the projects cannot be scanned, or if the server cannot listen.
+ *   the overlay service's variables are set without a policy, if the
+ *   projects cannot be scanned, or if the server cannot listen.
  */
+// What the overlay service set. It is gone, and the freezes it gave with it.
+const OVERLAY_VARIABLES = ['CYBERISMO_OVERLAY_URL', 'CYBERISMO_OVERLAY_TOKEN'];
+
 export async function createServer(
   config: ServerConfig,
   parts: ServerParts,
 ): Promise<Server> {
+  // Started as before, what the overlay froze would silently become
+  // writable; a host that gives a policy has taken its place.
+  const overlay = OVERLAY_VARIABLES.filter((name) => process.env[name]);
+  if (overlay.length > 0 && !parts.policy) {
+    throw new Error(
+      `${overlay.join(' and ')} no longer make anything read-only: give createServer a policy instead, or unset them`,
+    );
+  }
   if (
     parts.directory &&
     (parts.logic || config.autocommit || config.autopush)
@@ -156,22 +174,13 @@ export async function createServer(
     undefined,
     undefined,
     config.multiProject ? config.projectPath : undefined,
+    parts.policy,
   );
-  const stopPolling = startPolicyPolling(async () =>
-    (await projects.list(() => PERMIT_READ)).map((p) => ({ prefix: p.prefix })),
-  );
-  let bound: Awaited<ReturnType<typeof startApp>>;
-  try {
-    bound = await startApp(app, port, !useOsAssigned);
-  } catch (error) {
-    stopPolling();
-    throw error;
-  }
+  const bound = await startApp(app, port, !useOsAssigned);
   return {
     port: bound.port,
     failed,
     close: async () => {
-      stopPolling();
       await new Promise<void>((resolve, reject) =>
         bound.server.close((error) => (error ? reject(error) : resolve())),
       );

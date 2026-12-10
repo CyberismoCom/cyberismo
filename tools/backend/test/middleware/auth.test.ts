@@ -10,7 +10,7 @@ import {
 import { UserRole } from '../../src/types.js';
 import type { UserInfo } from '../../src/types.js';
 import type { AuthProvider } from '../../src/auth/types.js';
-import { setPolicy } from '../../src/overlay.js';
+import { setPolicy } from '../helpers/policy.js';
 
 const adminUser: UserInfo = {
   id: 'admin-1',

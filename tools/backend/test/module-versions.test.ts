@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { type Workspace } from '@cyberismo/data-handler';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
 import {
@@ -29,7 +29,7 @@ const parent: Mod = {
   dep: 'modb',
 };
 const child: Mod = { name: 'modb', location: 'file:/nowhere/modb' };
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 let ws: Workspace;
 let dir: string;
 
@@ -67,7 +67,7 @@ async function open(roots: Mod[], transitive: Mod[] = []) {
     );
   }
   ws = await openTestWorkspace(dir);
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
 }
 
 const call = (method: string, url: string, body?: unknown, role = 'admin') =>

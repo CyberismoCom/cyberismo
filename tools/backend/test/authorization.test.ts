@@ -5,23 +5,22 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Workspace } from '@cyberismo/data-handler';
-import { createApp } from '../src/app.js';
+import { roleApp, setPolicy } from './helpers/policy.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
-import { setPolicy } from '../src/overlay.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
 import {
   directoryOf,
   openTestWorkspace,
 } from './helpers/open-test-workspace.js';
 
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 let ws: Workspace;
 let tempTestDataPath: string;
 
 beforeAll(async () => {
   tempTestDataPath = await createTempTestData('decision-records');
   ws = await openTestWorkspace(tempTestDataPath);
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
 });
 
 afterAll(async () => {
@@ -73,7 +72,7 @@ describe('data-handler decides, and the backend answers 403', () => {
   // The route looks up which container holds the card, which reads the
   // project, before it writes the card.
   test('a card write by key needs the read permit too', async () => {
-    const writeOnly = createApp(
+    const writeOnly = roleApp(
       new MockAuthProvider(),
       directoryOf(ws),
       undefined,
@@ -251,7 +250,7 @@ describe('data-handler decides, and the backend answers 403', () => {
 
     // Changing the configuration without cards.write covers template cards;
     // reading finds the card's container.
-    const configuring = createApp(
+    const configuring = roleApp(
       new MockAuthProvider(),
       directoryOf(ws),
       undefined,
@@ -302,7 +301,7 @@ describe('the endpoints that are not data-handler operations', () => {
     // A connector changes calculations, but reads nothing.
     expect((await list('connector')).projects).toEqual([]);
 
-    const grantingNothing = createApp(
+    const grantingNothing = roleApp(
       new MockAuthProvider(),
       directoryOf(ws),
       undefined,

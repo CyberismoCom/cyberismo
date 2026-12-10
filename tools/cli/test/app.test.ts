@@ -16,6 +16,7 @@ const createServer = vi.hoisted(() => vi.fn());
 vi.mock('@cyberismo/backend', () => ({
   createServer,
   MockAuthProvider: class {},
+  mockRolePolicy: {},
 }));
 vi.mock('../src/lib/prompts.js', () => ({ confirm: async () => true }));
 

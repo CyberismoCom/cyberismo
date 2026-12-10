@@ -15,6 +15,12 @@ watched without waiting out the default stream lifetime; `?ttl=default`
 clears it. `?user=`, `?as=` and `?ttl=` all need the roster, so `cyberismo app`
 sessions can neither switch identity nor expire; `?role=` works either way.
 
+The open-source server has no access rules of its own: given no policy,
+`createServer` lets everyone do anything. The development server and
+`cyberismo app` give `mockRolePolicy`, so that the app can be tried as each
+mock role (`MOCK_ROLE_GRANTS`). A host with signed-in users composes the
+server with its own policy; `AUTH_MODE=idp` is no longer served.
+
 Locally: `pnpm dev`, then visit `/api/auth/me?user=alice` and `?user=bob` in
 separate browser profiles, reloading the app after a change. In one profile,
 open the app as Alice and drive Bob from the console with `?as=bob`: his SSE

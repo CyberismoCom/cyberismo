@@ -9,7 +9,7 @@ import {
   type LogicBackendFactory,
 } from '@cyberismo/data-handler';
 
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
 
@@ -31,12 +31,12 @@ const logic: LogicBackendFactory = (owner) => {
 
 describe('a logic failure thrown in a route', () => {
   let projectPath: string;
-  let app: ReturnType<typeof createApp>;
+  let app: ReturnType<typeof roleApp>;
 
   beforeAll(async () => {
     projectPath = await createTempTestData('decision-records');
     const { directory } = await localFolder(projectPath, { logic });
-    app = createApp(new MockAuthProvider(), directory);
+    app = roleApp(new MockAuthProvider(), directory);
   });
 
   afterAll(async () => {

@@ -34,8 +34,7 @@ import type { AppVars, TreeOptions } from './types.js';
 import treeMiddleware from './middleware/tree.js';
 import projectRouter from './routes/project/index.js';
 import { createMcpRouter } from './routes/mcp/index.js';
-import { defaultPolicy, type AccessPolicy } from './auth/policy.js';
-import { writableProjects } from './overlay.js';
+import { allowAll, type AccessPolicy } from './auth/policy.js';
 import { createAuthRouter } from './routes/auth/index.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import type { AuthProvider } from './auth/types.js';
@@ -97,7 +96,7 @@ export function createApp(
   opts?: TreeOptions,
   exportPrefixes?: string[],
   multiProjectRoot?: string,
-  policy: AccessPolicy = defaultPolicy,
+  policy: AccessPolicy = allowAll,
 ) {
   const app = new Hono<{ Variables: AppVars }>();
   const exportMode = exportPrefixes !== undefined;
@@ -242,7 +241,7 @@ export function createApp(
   }
 
   // MCP endpoint for AI assistant integration
-  app.route('/mcp', createMcpRouter(writableProjects(directory), policy));
+  app.route('/mcp', createMcpRouter(directory, policy));
 
   app.use('*', serveFrontend(staticFrontendDirRelative));
 

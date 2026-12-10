@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, test, describe, beforeEach, afterEach } from 'vitest';
-import { createApp } from '../src/app.js';
+import { roleApp, setPolicy } from './helpers/policy.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
 import type { AccessPolicy } from '../src/auth/policy.js';
-import { setPolicy } from '../src/overlay.js';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,10 +23,10 @@ import {
 type ProjectsResponse = ProjectList;
 
 describe('GET /api/projects', () => {
-  let app: ReturnType<typeof createApp>;
+  let app: ReturnType<typeof roleApp>;
   let tempTestDataPath: string;
 
-  const listAs = async (target: ReturnType<typeof createApp>, role: string) =>
+  const listAs = async (target: ReturnType<typeof roleApp>, role: string) =>
     (await (
       await target.request('/api/projects', {
         headers: { cookie: `${MOCK_ROLE_COOKIE}=${role}` },
@@ -36,7 +35,7 @@ describe('GET /api/projects', () => {
 
   // An app serving the test project's folder as its multi-project root.
   const multiProjectApp = async (policy?: AccessPolicy) =>
-    createApp(
+    roleApp(
       new MockAuthProvider(),
       directoryOf(await openTestWorkspace(tempTestDataPath)),
       undefined,
@@ -48,7 +47,7 @@ describe('GET /api/projects', () => {
   beforeEach(async () => {
     tempTestDataPath = await createTempTestData('decision-records');
     const ws = await openTestWorkspace(tempTestDataPath);
-    app = createApp(new MockAuthProvider(), directoryOf(ws));
+    app = roleApp(new MockAuthProvider(), directoryOf(ws));
   });
 
   afterEach(async () => {
@@ -132,7 +131,7 @@ describe('GET /api/projects', () => {
       project: () => (request) => request.action === 'configuration.write',
       directory: () => () => false,
     };
-    const custom = createApp(
+    const custom = roleApp(
       new MockAuthProvider(),
       directoryOf(ws),
       undefined,
@@ -146,7 +145,7 @@ describe('GET /api/projects', () => {
   test('returns empty array when no projects', async () => {
     const empty = await mkdtemp(join(tmpdir(), 'cyberismo-test-'));
     const { directory } = await localFolder(empty);
-    const emptyApp = createApp(new MockAuthProvider(), directory);
+    const emptyApp = roleApp(new MockAuthProvider(), directory);
 
     const response = await emptyApp.request('/api/projects');
 
@@ -175,7 +174,7 @@ describe('POST /api/projects', () => {
   });
 
   test('returns 403 in single-project mode', async () => {
-    const app = createApp(new MockAuthProvider(), registry);
+    const app = roleApp(new MockAuthProvider(), registry);
 
     const response = await app.request('/api/projects', {
       method: 'POST',
@@ -191,7 +190,7 @@ describe('POST /api/projects', () => {
 
   test('returns 409 for duplicate prefix', async () => {
     const multiRoot = join(tempDir, '..');
-    const app = createApp(
+    const app = roleApp(
       new MockAuthProvider(),
       registry,
       undefined,
@@ -213,7 +212,7 @@ describe('POST /api/projects', () => {
 
   test('creates a new project successfully', async () => {
     const multiRoot = join(tempDir, '..');
-    const app = createApp(
+    const app = roleApp(
       new MockAuthProvider(),
       registry,
       undefined,
@@ -251,7 +250,7 @@ describe('POST /api/projects', () => {
 
   test('validates required fields', async () => {
     const multiRoot = join(tempDir, '..');
-    const app = createApp(
+    const app = roleApp(
       new MockAuthProvider(),
       registry,
       undefined,
@@ -284,7 +283,7 @@ describe('POST /api/projects/clone', () => {
   });
 
   test('returns 403 in single-project mode', async () => {
-    const app = createApp(new MockAuthProvider(), registry);
+    const app = roleApp(new MockAuthProvider(), registry);
 
     const response = await app.request('/api/projects/clone', {
       method: 'POST',
@@ -300,7 +299,7 @@ describe('POST /api/projects/clone', () => {
 
   test('validates url is required', async () => {
     const multiRoot = join(tempDir, '..');
-    const app = createApp(
+    const app = roleApp(
       new MockAuthProvider(),
       registry,
       undefined,

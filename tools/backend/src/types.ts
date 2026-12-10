@@ -18,7 +18,10 @@ export interface TreeOptions {
   includeHidden?: boolean;
 }
 
-/** User roles; what each may do is ROLE_GRANTS in auth/policy.ts. */
+/**
+ * User roles, as an identity provider gives them. What a role may do is the
+ * host's policy's to say; the mock users' are MOCK_ROLE_GRANTS (auth/mock.ts).
+ */
 export enum UserRole {
   Admin = 'admin',
   Editor = 'editor',
