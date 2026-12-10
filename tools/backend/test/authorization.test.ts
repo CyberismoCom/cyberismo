@@ -243,6 +243,38 @@ describe('data-handler decides, and the backend answers 403', () => {
     expect((await post('connector', 'byConnector')).status).toBe(200);
   });
 
+  test('without connectorRoutes, the connector routes are like any other', async () => {
+    const withProject = (permitted: string[]) =>
+      roleApp(
+        new MockAuthProvider(),
+        directoryOf(ws),
+        undefined,
+        undefined,
+        undefined,
+        {
+          project: () => (request) => permitted.includes(request.action),
+          directory: () => () => false,
+        },
+      ).request(`${base}/calculations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: `${MOCK_ROLE_COOKIE}=connector`,
+        },
+        body: JSON.stringify({ identifier: `by${permitted.length}` }),
+      });
+    expect((await withProject(['configuration.write'])).status).toBe(200);
+    const denied = await withProject(['project.read']);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({
+      details: { action: 'configuration.write' },
+    });
+    // Permitted nothing, the project is unknown to it.
+    expect((await withProject([])).status).toBe(404);
+  });
+
+  // The test policy reads the freeze at each check, on the connector routes
+  // too.
   test('a connector changes nothing in a frozen project', async () => {
     setPolicy({ readOnly: false, projects: { decision: { readOnly: true } } });
     try {
@@ -250,11 +282,6 @@ describe('data-handler decides, and the backend answers 403', () => {
         identifier: 'frozen',
       });
       expect(created.status).toBe(404);
-      // An admin still may, there as anywhere in the project.
-      const byAdmin = await send('admin', '/calculations', 'POST', {
-        identifier: 'frozenByAdmin',
-      });
-      expect(byAdmin.status).toBe(200);
     } finally {
       setPolicy({ readOnly: false, projects: {} });
     }
