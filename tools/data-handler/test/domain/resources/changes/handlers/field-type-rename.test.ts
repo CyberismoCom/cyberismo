@@ -214,6 +214,6 @@ describe('FieldTypeRenameHandler', () => {
           { kind: 'replay', modulePrefix: 'mymod' },
         ),
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ warnings: [] });
   });
 });

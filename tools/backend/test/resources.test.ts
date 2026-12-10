@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test, beforeAll, afterAll } from 'vitest';
 import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
@@ -147,6 +149,47 @@ test('/api/projects/decision/resources/decision/cardTypes/decision/operation per
     'decision/cardTypes/decision',
   );
   expect(cardTypeRestored.displayName).toBe(originalDisplayName);
+});
+
+test('/api/projects/decision/resources/decision/fieldTypes/obsoletedBy/operation returns the values a data type change left', async () => {
+  const path = await createTempTestData('decision-records');
+  try {
+    const metadataFile = join(path, 'cardRoot', 'decision_5', 'index.json');
+    const metadata = JSON.parse(readFileSync(metadataFile, 'utf-8'));
+    metadata['decision/fieldTypes/obsoletedBy'] = 'private card text';
+    writeFileSync(metadataFile, JSON.stringify(metadata));
+    const changing = roleApp(
+      new MockAuthProvider(),
+      directoryOf(await openTestWorkspace(path)),
+    );
+
+    const response = await changing.request(
+      '/api/projects/decision/resources/decision/fieldTypes/obsoletedBy/operation',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          updateKey: { key: 'dataType' },
+          operation: { name: 'change', target: 'shortText', to: 'integer' },
+        }),
+      },
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toEqual({
+      message: 'Updated',
+      warnings: [
+        expect.objectContaining({
+          code: 'field-value-not-converted',
+          details: expect.objectContaining({ cardKey: 'decision_5' }),
+        }),
+      ],
+    });
+    expect(JSON.stringify(body)).not.toContain('private card text');
+  } finally {
+    await cleanupTempTestData(path);
+  }
 });
 
 test('/api/projects/decision/resources/decision/cardTypes/decision/operation accepts scalar change without target', async () => {

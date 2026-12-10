@@ -27,6 +27,13 @@ domain operations on the checkout.
 No relative `import()` in `src/`: it hides a cycle from these rules.
 
 Logging goes through `@cyberismo/node-common/log`; see `tools/node-common/ARCHITECTURE.md`.
+eslint's `no-console` holds for `src/`. What the user should know about an
+operation that succeeded (a CSV row skipped, a project folder skipped, an
+xref a PDF could not resolve) is a `Warning` (`@cyberismo/model`: `code`,
+`message`, optional `details`) in the operation's result, under `warnings`;
+the CLI prints it on stderr, the backend returns it in the response body,
+MCP in the tool result and the app shows it as a warning toast. Only the
+operations that warn have the field.
 
 Inside `domain/`, `cards`, `actions` and `hooks` are layers. `cards` has
 the plain card writes and knows nothing of the other two; `actions` has the

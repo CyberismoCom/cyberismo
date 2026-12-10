@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { join, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { pathExists, resolveTilde } from '../../shared/utils/file-utils.js';
-import { readJsonFileSync } from '../../shared/utils/json.js';
+import { errorFunction } from '../../shared/utils/error-utils.js';
 
 /**
  * Whether the folder at `path` is a project: it has `.cards` and `cardRoot`.
@@ -56,41 +57,50 @@ export async function projectFolders(root: string): Promise<string[]> {
 
 /**
  * The project folders at `root` with the prefix each one's configuration
- * names. A folder inside `root` whose configuration names no prefix or name
- * is skipped with a warning.
+ * names, and the folders inside `root` it skipped because their
+ * configuration names no prefix or name, with the reason.
  * @throws if `root` is not a folder, or is a project without a valid
  *   configuration.
  */
-export async function configuredFolders(
-  root: string,
-): Promise<{ path: string; prefix: string }[]> {
+export async function configuredFolders(root: string): Promise<{
+  folders: { path: string; prefix: string }[];
+  skipped: { path: string; reason: string }[];
+}> {
   const direct = isProjectFolder(resolve(resolveTilde(root)));
-  const configured: { path: string; prefix: string }[] = [];
+  const folders: { path: string; prefix: string }[] = [];
+  const skipped: { path: string; reason: string }[] = [];
   for (const path of await projectFolders(root)) {
     try {
-      configured.push({ path, prefix: prefixOf(path) });
+      folders.push({ path, prefix: prefixOf(path) });
     } catch (error) {
       if (direct) {
         throw error;
       }
-      console.warn(
-        `Skipping project directory '${path}': ${error instanceof Error ? error.message : error}`,
-      );
+      skipped.push({ path, reason: errorFunction(error) });
     }
   }
-  return configured;
+  return { folders, skipped };
 }
 
-// The prefix in the configuration of the project at `path`.
+const CONFIG_FILE = join('.cards', 'local', 'cardsConfig.json');
+
+// The prefix in the configuration of the project at `path`. Errors name the
+// configuration file relative to `path`, so that they can be shown to users
+// who must not see the server's paths.
 function prefixOf(path: string): string {
-  const configPath = join(path, '.cards', 'local', 'cardsConfig.json');
-  const config = readJsonFileSync(configPath) as {
-    cardKeyPrefix?: string;
-    name?: string;
-  };
+  let config: { cardKeyPrefix?: string; name?: string } | undefined;
+  try {
+    config = JSON.parse(readFileSync(join(path, CONFIG_FILE), 'utf-8'));
+  } catch (error) {
+    const reason =
+      error instanceof SyntaxError
+        ? `Invalid JSON in '${CONFIG_FILE}': ${error.message}`
+        : `Cannot read '${CONFIG_FILE}': ${(error as NodeJS.ErrnoException).code ?? 'unknown error'}`;
+    throw new Error(reason, { cause: error });
+  }
   if (!config?.cardKeyPrefix || !config?.name) {
     throw new Error(
-      `Invalid project configuration at '${configPath}': missing cardKeyPrefix or name`,
+      `Invalid project configuration in '${CONFIG_FILE}': missing cardKeyPrefix or name`,
     );
   }
   return config.cardKeyPrefix;

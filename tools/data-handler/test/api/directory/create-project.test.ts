@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -52,6 +52,23 @@ const config = (path: string) =>
   );
 
 describe('createProject', () => {
+  it('returns a warning when it cannot write .gitignore, and creates the project', async () => {
+    const path = join(root, 'new');
+    // A folder where the file would go.
+    await mkdir(join(path, '.gitignore'), { recursive: true });
+
+    const result = await createOffline(path, { name: 'New', prefix: 'newp' });
+
+    expect(config(path).cardKeyPrefix).toBe('newp');
+    expect(result.failures).toEqual([]);
+    expect(result.warnings).toEqual([
+      {
+        code: 'gitignore-not-written',
+        message: 'Could not write .gitignore - EISDIR',
+      },
+    ]);
+  });
+
   it('writes a valid project with the given values, committed as the actor', async () => {
     const path = join(root, 'new');
 

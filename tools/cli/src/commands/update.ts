@@ -11,11 +11,20 @@ import {
 } from '@cyberismo/data-handler';
 import { resolveTilde } from '@cyberismo/data-handler/utils/file-utils';
 import { readJsonFile } from '@cyberismo/data-handler/utils/json';
-import type { Operation, UpdateKey, UpdateOperations } from '@cyberismo/model';
+import type {
+  Operation,
+  UpdateKey,
+  UpdateOperations,
+  Warning,
+} from '@cyberismo/model';
 
 import { CommandWithPath } from '../lib/args.js';
 import { onProject } from '../lib/errors.js';
-import { cleanNote, printResultWithNote } from '../lib/output.js';
+import {
+  cleanNote,
+  printResultWithNote,
+  printWarnings,
+} from '../lib/output.js';
 import type { UpdateCommandOptions } from '../options.js';
 
 const additionalHelpForUpdate = `Sub-command help:
@@ -75,7 +84,7 @@ export function registerUpdate(program: Command) {
         newValue: string,
         options: UpdateCommandOptions,
       ) => {
-        const note = await onProject(
+        const { note, warnings } = await onProject(
           Object.assign({}, options, program.opts()),
           (ws) =>
             update(
@@ -84,17 +93,19 @@ export function registerUpdate(program: Command) {
               options,
             ),
         );
+        printWarnings(warnings);
         printResultWithNote(note);
       },
     );
 }
 
-// Applies the edit; returns the clean note when it may have left values.
+// Applies the edit; returns its warnings, and the clean note when it may
+// have left values.
 async function update(
   ws: Workspace,
   args: string[],
   options: UpdateCommandOptions,
-): Promise<string | undefined> {
+): Promise<{ note?: string; warnings: Warning[] }> {
   const [resource, operation, key, value, newValue] = args;
   let parsedValue: unknown;
   try {
@@ -142,7 +153,7 @@ async function update(
   }
 
   const target = resourceName(resource);
-  await ws.changes.apply({
+  const { warnings } = await ws.changes.apply({
     kind: 'edit',
     target,
     updateKey: parseUpdateKey(key),
@@ -161,8 +172,12 @@ async function update(
     key === 'customFields' &&
     (operation === 'remove' || operation === 'change')
   ) {
-    return cleanNote(ws, resourceNameToString(target));
+    return {
+      note: await cleanNote(ws, resourceNameToString(target)),
+      warnings,
+    };
   }
+  return { warnings };
 }
 
 // Builds the discriminated update operation from the CLI's flat

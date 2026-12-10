@@ -63,10 +63,11 @@ beforeEach(async () => {
     git: true,
     templates: [{ name: 'page', cards: [{ title: 'Template page' }] }],
     calculations: { extra: '' },
+    fieldTypes: [{ name: 'note', dataType: 'shortText' }],
     cards: [
       { title: 'Alpha', children: [{ title: 'Child' }] },
       { title: 'Beta' },
-      { title: 'Gamma' },
+      { title: 'Gamma', fields: { 'test/fieldTypes/note': 'private text' } },
       { title: 'Labelled', labels: ['keep', 'drop'] },
     ],
   });
@@ -436,6 +437,23 @@ describe('MCP resource write tools', () => {
     expect(await resource('test/workflows/default')).toMatchObject({
       displayName: 'Default flow',
     });
+  });
+
+  test('update_file_resource returns the values a data type change left', async () => {
+    const result = await write('update_file_resource', {
+      resource: 'test/fieldTypes/note',
+      query: {
+        key: 'dataType',
+        operation: { name: 'change', target: 'shortText', to: 'integer' },
+      },
+    });
+    expect(result.warnings).toEqual([
+      expect.objectContaining({
+        code: 'field-value-not-converted',
+        details: expect.objectContaining({ cardKey: gamma }),
+      }),
+    ]);
+    expect(JSON.stringify(result)).not.toContain('private text');
   });
 
   // A top-level union input schema is listed without properties, so

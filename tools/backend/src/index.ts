@@ -14,7 +14,7 @@ import {
   type LogicBackendFactory,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
-import type { ProjectErrors } from '@cyberismo/model';
+import type { ProjectErrors, Warning } from '@cyberismo/model';
 export {
   MockAuthProvider,
   MockRole,
@@ -120,6 +120,8 @@ export interface Server {
   port: number;
   /** The projects that failed to open, when the server opened them. */
   failed: ProjectErrors[];
+  /** The project folders skipped, when the server opened them. */
+  warnings: Warning[];
   /** Stops listening; the projects stay open. */
   close(): Promise<void>;
 }
@@ -144,8 +146,9 @@ export async function createServer(
   }
   let directory = parts.directory;
   let failed: ProjectErrors[] = [];
+  let warnings: Warning[] = [];
   if (!directory) {
-    ({ directory, failed } = await localFolder(config.projectPath, {
+    ({ directory, failed, warnings } = await localFolder(config.projectPath, {
       autocommit: config.autocommit,
       autopush: config.autopush,
       logic: parts.logic,
@@ -169,6 +172,7 @@ export async function createServer(
   return {
     port: bound.port,
     failed,
+    warnings,
     close: async () => {
       await new Promise<void>((resolve, reject) =>
         bound.server.close((error) => (error ? reject(error) : resolve())),

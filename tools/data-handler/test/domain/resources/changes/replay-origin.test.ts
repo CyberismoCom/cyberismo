@@ -32,7 +32,7 @@ describe('ResourceMutations replay origin', () => {
         },
         { kind: 'replay', modulePrefix: 'test' },
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ warnings: [] });
     expect(logSpy).not.toHaveBeenCalled();
   });
 
@@ -51,6 +51,7 @@ describe('ResourceMutations replay origin', () => {
     const { handler, classification } = dispatch({
       checkout: stubProject,
       input,
+      warnings: [],
     });
     expect(classification).toBe('migratable');
     const apply = vi.spyOn(handler, 'apply').mockResolvedValue(undefined);
