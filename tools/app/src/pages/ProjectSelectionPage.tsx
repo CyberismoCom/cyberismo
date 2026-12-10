@@ -13,8 +13,6 @@ export default function ProjectSelectionPage() {
 
   return (
     <Stack sx={{ height: '100vh', bgcolor: 'background.body' }}>
-      {/* The whole instance's notices, as there is no project yet. */}
-      <NoticeBanner />
       <Box
         sx={{
           display: 'flex',
@@ -32,6 +30,9 @@ export default function ProjectSelectionPage() {
             /* non-dismissable on this page */
           }}
           dismissable={false}
+          // The whole instance's notices, as there is no project yet; inside
+          // the dialog, which hides the page behind it from screen readers.
+          header={<NoticeBanner />}
         />
       </Box>
     </Stack>
