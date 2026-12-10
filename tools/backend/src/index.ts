@@ -7,7 +7,7 @@ import path from 'node:path';
 import { frontendFallback, serveFrontend } from './frontend.js';
 import { listen } from './utils.js';
 import type { AccessPolicy } from './auth/policy.js';
-import { createApp } from './app.js';
+import { createApp, type HostServices } from './app.js';
 import type { AuthProvider } from './auth/types.js';
 import {
   localFolder,
@@ -25,6 +25,7 @@ export {
 export type { MockUserConfig, MockUserInfo } from './auth/mock.js';
 export type { AuthProvider, AuthResult } from './auth/types.js';
 export { allowAll, type AccessPolicy } from './auth/policy.js';
+export type { HostServices } from './app.js';
 export type { UserInfo } from './types.js';
 export {
   exportSite,
@@ -102,8 +103,11 @@ export interface ServerConfig {
   autopush?: boolean;
 }
 
-/** What the server is composed of. */
-export interface ServerParts {
+/**
+ * What the server is composed of. What instance settings make read-only is
+ * the policy's to enforce: it reads them.
+ */
+export interface ServerParts extends HostServices {
   auth: AuthProvider;
   /** The projects, opened already; when unset the server opens them. */
   directory?: ProjectDirectory;
@@ -162,6 +166,7 @@ export async function createServer(
     undefined,
     undefined,
     config.multiProject ? config.projectPath : undefined,
+    { settings: parts.settings, notices: parts.notices },
   );
   const bound = await startApp(app, port, !useOsAssigned);
   return {

@@ -34,6 +34,8 @@ import type { AppVars, TreeOptions } from './types.js';
 import treeMiddleware from './middleware/tree.js';
 import projectRouter from './routes/project/index.js';
 import { createMcpRouter } from './routes/mcp/index.js';
+import { createSettingsRouter } from './routes/settings/index.js';
+import { createNoticesRouter } from './routes/notices/index.js';
 import type { AccessPolicy } from './auth/policy.js';
 import { createAuthRouter } from './routes/auth/index.js';
 import { createAuthMiddleware } from './middleware/auth.js';
@@ -42,8 +44,11 @@ import { MockAuthProvider } from './auth/mock.js';
 import {
   AsciidoctorPdfError,
   PERMIT_READ,
+  type HostNoticeProvider,
+  type InstanceSettingsStore,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
+import type { AppConfig } from '@cyberismo/model';
 import { EventsByProject } from './routes/events/events-by-project.js';
 import { createProjectsRouter } from './routes/projects/index.js';
 import { simpleMcpAuthRouter } from '@hono/mcp';
@@ -81,6 +86,18 @@ function createProjectScopedRoutes(
 /** The number of requests a static site export runs at once. */
 const EXPORT_CONCURRENCY = 5;
 
+/** What a host adds to the server; nothing of it unless given. */
+export interface HostServices {
+  /**
+   * Where the instance settings are kept. With it, `/api/settings` is
+   * served. What the settings make read-only is the host's to enforce, in
+   * its policy.
+   */
+  settings?: InstanceSettingsStore;
+  /** The host's notices, served with the settings' announcements. */
+  notices?: HostNoticeProvider;
+}
+
 /**
  * Create the Hono app for the backend
  * @param authProvider - Authentication provider
@@ -89,6 +106,7 @@ const EXPORT_CONCURRENCY = 5;
  *   operation. `allowAll` lets everyone do anything.
  * @param exportPrefixes - The projects a static export serves; set only in
  *   export mode
+ * @param host - What the host adds: instance settings and notices.
  */
 export function createApp(
   authProvider: AuthProvider,
@@ -97,6 +115,7 @@ export function createApp(
   opts?: TreeOptions,
   exportPrefixes?: string[],
   multiProjectRoot?: string,
+  host: HostServices = {},
 ) {
   const app = new Hono<{ Variables: AppVars }>();
   const exportMode = exportPrefixes !== undefined;
@@ -130,7 +149,11 @@ export function createApp(
       logoutUrl: process.env.APP_LOGOUT_URL || '',
       defaultProject: process.env.CYBERISMO_DEFAULT_PROJECT || undefined,
       extensionUrl: process.env.APP_EXTENSION_URL || undefined,
-    });
+      features: {
+        settings: !exportMode && !!host.settings,
+        notices: !exportMode && !!(host.settings || host.notices),
+      },
+    } satisfies AppConfig);
   });
 
   // Mock-auth only: let `?role=` and, with the roster on, `?user=` set persistent
@@ -148,8 +171,20 @@ export function createApp(
   app.route('/api/auth', createAuthRouter());
   app.route(
     '/api/projects',
-    createProjectsRouter(directory, policy, multiProjectRoot),
+    createProjectsRouter(directory, policy, multiProjectRoot, !!host.settings),
   );
+  if (!exportMode && host.settings) {
+    app.route('/api/settings', createSettingsRouter(host.settings, policy));
+  }
+  if (!exportMode && (host.settings || host.notices)) {
+    app.route(
+      '/api/notices',
+      createNoticesRouter(
+        { settings: host.settings, notices: host.notices },
+        policy,
+      ),
+    );
+  }
 
   // Test-mode reset endpoint: wipes the project dir, restores it from the
   // golden snapshot, and reopens its projects in place. Used by the

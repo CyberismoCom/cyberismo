@@ -4,6 +4,7 @@
 // Browser-safe shared types and code. Nothing here may import Node built-ins.
 // Code that loads a library is under its own subpath (`./parts/*`), so the
 // root stays light for every consumer.
+export * from './interfaces/app-config.js';
 export * from './interfaces/authorization.js';
 export * from './interfaces/actor.js';
 export * from './interfaces/change-event.js';
@@ -11,6 +12,7 @@ export * from './interfaces/clean.js';
 export * from './interfaces/directory.js';
 export * from './interfaces/errors.js';
 export * from './interfaces/folder-content-interfaces.js';
+export * from './interfaces/instance-settings.js';
 export * from './interfaces/macros.js';
 export * from './interfaces/mutation-input.js';
 export * from './interfaces/operations.js';
