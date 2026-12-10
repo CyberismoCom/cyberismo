@@ -17,7 +17,9 @@ import {
   updateProjectSchema,
 } from './schema.js';
 import { getHubs, getProject } from './mapping.js';
+import { getLogger } from '@cyberismo/node-common/log';
 
+const logger = getLogger({ module: 'modules' });
 const router = new Hono();
 
 // Hub data is only refreshed on demand, so a project that has never fetched
@@ -30,7 +32,7 @@ async function populateHubCache(ws: Workspace) {
       throw error;
     }
     // An unreachable hub must not fail listing the hubs we already know about.
-    console.warn('Failed to populate the hub cache', error);
+    logger.warn({ err: error }, 'Failed to populate the hub cache');
   }
 }
 

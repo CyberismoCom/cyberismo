@@ -53,6 +53,9 @@ import type { AppConfig } from '@cyberismo/model';
 import { EventsByProject } from './routes/events/events-by-project.js';
 import { createProjectsRouter } from './routes/projects/index.js';
 import { simpleMcpAuthRouter } from '@hono/mcp';
+import { getLogger } from '@cyberismo/node-common/log';
+
+const logger = getLogger({ module: 'server' });
 
 /**
  * Create a Hono sub-app with all project-scoped routes.
@@ -279,16 +282,23 @@ export function createApp(
     }
     return frontendFallback(c, path.join(staticFrontendDir, 'index.html'));
   });
-  // Error handling
   // Only server faults are logged; client errors are answered, not logged.
   app.onError((err, c) => {
     const { status, body, headers } = errorResponse(err);
-    if (status >= 500 && !isSSGContext(c) && process.env.NODE_ENV !== 'test') {
-      console.error(err.stack);
-    }
     // Diagnostics can carry server paths: always logged, never sent.
-    if (err instanceof AsciidoctorPdfError) {
-      console.error(err.message, err.diagnostics.join('\n'));
+    if (status >= 500 && !isSSGContext(c)) {
+      logger.error(
+        {
+          err,
+          method: c.req.method,
+          path: c.req.path,
+          status,
+          ...(err instanceof AsciidoctorPdfError && {
+            diagnostics: err.diagnostics,
+          }),
+        },
+        'Request failed',
+      );
     }
     return c.json(body, status, headers);
   });

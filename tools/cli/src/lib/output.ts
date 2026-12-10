@@ -21,6 +21,12 @@ export function printWarnings(warnings: readonly Warning[]) {
   }
 }
 
+// Tells where a server the command started listens.
+export function printListening(port: number) {
+  console.log(`Running Cyberismo app on http://localhost:${port}`);
+  console.log('Press Control+C to stop.');
+}
+
 /** A command's outcome: status 200 succeeded, any other failed. */
 export interface CommandResult {
   statusCode: number;

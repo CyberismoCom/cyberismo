@@ -15,4 +15,11 @@ export default [
       },
     },
   },
+  // The backend logs through @cyberismo/node-common/log (see
+  // tools/node-common/ARCHITECTURE.md); only its entry point prints.
+  {
+    files: ['src/**/*.ts'],
+    ignores: ['src/main.ts'],
+    rules: { 'no-console': 'error' },
+  },
 ];

@@ -31,6 +31,20 @@ It holds no project rules; the data-handler owns them.
 - Errors map to status codes in one place (`common/errors.ts`); client-facing errors stay generic.
 - Adapter tests check mapping (status, shape, permits) and do not re-test Workspace behaviour.
 
+## Logging
+
+Entry points own logging; nothing else in the backend sets it up or prints
+(`no-console` in eslint, `main.ts` exempt).
+
+- `createServer` and `previewSite` never configure logging, and print
+  nothing: they log where they listen (`info`, `Listening`, with `host` and
+  `port`) and return the port, which the caller tells the user. `cyberismo app`
+  sets up `logToSystemFolder` and prints the URL; a program that embeds the
+  backend calls `logToStream` (or `logToSystemFolder`) before `createServer`.
+- `app.ts` logs each 5xx once at `error`: the error under `err`, with
+  method, path and status, and an `AsciidoctorPdfError`'s diagnostics, which
+  are never sent. A 4xx is answered, not logged.
+
 ## Authorization
 
 The backend authenticates; data-handler authorizes (its `ARCHITECTURE.md`,
