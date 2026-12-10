@@ -234,8 +234,5 @@ function permitsOf(user: UserInfo): Permits {
 export const mockRolePolicy: AccessPolicy = {
   project: (user) => permitsOf(user),
   directory: (user) => permitsOf(user),
-  connectorRoutes: (user, prefix) =>
-    mockRoleOf(user) === MockRole.Connector
-      ? (request) => request.action === 'configuration.write'
-      : mockRolePolicy.project(user, prefix),
+  connectorRoutes: () => (request) => request.action === 'configuration.write',
 };

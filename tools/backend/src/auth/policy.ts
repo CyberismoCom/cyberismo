@@ -27,10 +27,11 @@ export interface AccessPolicy {
    */
   directory(user: UserInfo): Permits;
   /**
-   * What `user` may do in the project `prefix` on the two routes that
-   * service accounts keep calculations up to date through
-   * (auth/connector.ts), in place of `project`. Unset, those routes are
-   * like any other. Connectors are to get rules of their own.
+   * What a connector (`kind: 'connector'`) may do in the project `prefix`
+   * on the two routes that service accounts keep calculations up to date
+   * through (auth/connector.ts), in place of `project`. Asked only for
+   * connectors: anyone else has `project` there too. Unset, those routes
+   * are like any other. Connectors are to get rules of their own.
    */
   connectorRoutes?(user: UserInfo, prefix: string): Permits;
 }
