@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import Handlebars from 'handlebars';
+import type Handlebars from 'handlebars';
+import { createHandlebars } from '../../shared/utils/handlebars.js';
 
 import action from './action/index.js';
 import createCards from './createCards/index.js';
@@ -254,7 +255,7 @@ export async function evaluateMacros(
     cardQueries: context.cardQueries ?? new Map(),
     parts: context.parts ?? new RenderParts(),
   };
-  const handlebars = Handlebars.create();
+  const handlebars = createHandlebars();
   const tasks = new TaskQueue();
   await registerMacros(handlebars, context, tasks);
   let result = content;

@@ -33,7 +33,10 @@ xref a PDF could not resolve) is a `Warning` (`@cyberismo/model`: `code`,
 `message`, optional `details`) in the operation's result, under `warnings`;
 the CLI prints it on stderr, the backend returns it in the response body,
 MCP in the tool result and the app shows it as a warning toast. Only the
-operations that warn have the field.
+operations that warn have the field. Third-party libraries are given our
+logger (Ajv, Vega, Vega-Lite); a template's `{{log}}` writes to stderr
+(`shared/utils/handlebars.ts`), so every Handlebars environment comes from
+`createHandlebars`.
 
 Inside `domain/`, `cards`, `actions` and `hooks` are layers. `cards` has
 the plain card writes and knows nothing of the other two; `actions` has the

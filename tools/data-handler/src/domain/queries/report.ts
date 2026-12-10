@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import Handlebars, { type HelperOptions } from 'handlebars';
+import type { HelperOptions } from 'handlebars';
+import { createHandlebars } from '../../shared/utils/handlebars.js';
 import type { CalculationEngine } from '../../state/engine/calculation-engine.js';
 import {
   registerEmptyMacros,
@@ -77,7 +78,7 @@ export async function generateReportContent(
     action,
   } = params;
 
-  const handlebars = Handlebars.create();
+  const handlebars = createHandlebars();
   registerComparisonHelpers(handlebars);
   registerMathHelpers(handlebars);
   registerQuotedHelper(handlebars);

@@ -1,7 +1,16 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
+import { logToStream } from '@cyberismo/node-common/log';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -100,6 +109,33 @@ describe('vega macros rendered on the server', () => {
     expect(result).toContain('image::data:image/svg+xml;base64,');
     expect(result).not.toContain('Macro Error');
     expect(decoded(result)).toContain('inline-label');
+  });
+
+  it('log the warnings of vega-lite, not print them', async () => {
+    const lines: string[] = [];
+    logToStream({ stream: { write: (line) => lines.push(line) } });
+    onTestFinished(() => logToStream({ stream: { write: () => {} } }));
+    const consoleWarn = vi.spyOn(console, 'warn');
+    onTestFinished(() => consoleWarn.mockRestore());
+
+    await renderStatic('vegaLite', {
+      data: { values: [{ a: 1, b: 'x' }] },
+      mark: 'bar',
+      encoding: {
+        x: { field: 'a', type: 'quantitative' },
+        shape: { field: 'b', type: 'nominal' },
+      },
+    });
+
+    expect(lines.map((line) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({
+        level: 40,
+        module: 'macro',
+        macro: 'vegaLite',
+        msg: expect.stringContaining('shape'),
+      }),
+    );
+    expect(consoleWarn).not.toHaveBeenCalled();
   });
 
   it('render a vega-lite chart with inline values', async () => {
