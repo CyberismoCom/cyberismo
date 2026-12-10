@@ -32,31 +32,60 @@ export const draftOf = (settings?: {
   announcement: settings?.announcement ?? '',
 });
 
-const sameDraft = (a: SettingsDraft, b: SettingsDraft) =>
-  a.readOnly === b.readOnly && a.announcement.trim() === b.announcement.trim();
+/** The fields of a form the user changed; the others follow the settings. */
+export type SettingsEdits = Partial<SettingsDraft>;
 
-const changeOf = (draft: SettingsDraft) => ({
-  readOnly: draft.readOnly,
-  announcement: draft.announcement.trim() || null,
+/** `edits` with the fields that `next` changed from `shown`. */
+export function withEdits(
+  edits: SettingsEdits | undefined,
+  shown: SettingsDraft,
+  next: SettingsDraft,
+): SettingsEdits {
+  return {
+    ...edits,
+    ...(next.readOnly !== shown.readOnly && { readOnly: next.readOnly }),
+    ...(next.announcement !== shown.announcement && {
+      announcement: next.announcement,
+    }),
+  };
+}
+
+/** What a form shows: the settings, with the user's edits over them. */
+export const shownDraft = (
+  current: SettingsDraft,
+  edits: SettingsEdits | undefined,
+): SettingsDraft => ({ ...current, ...edits });
+
+// The edited fields that differ from the settings, and only those, so that
+// a save does not undo what another admin changed in the others meanwhile.
+const changeOf = (edits: SettingsEdits, current: SettingsDraft) => ({
+  ...(edits.readOnly !== undefined &&
+    edits.readOnly !== current.readOnly && { readOnly: edits.readOnly }),
+  ...(edits.announcement !== undefined &&
+    edits.announcement.trim() !== current.announcement.trim() && {
+      announcement: edits.announcement.trim() || null,
+    }),
 });
 
 /**
- * The change that makes `settings` what the drafts say: only the instance,
- * or the projects, whose drafts differ from them.
- * @param instance The instance's draft; unset when it was not edited.
+ * The change that makes `settings` what the user edited: only the fields
+ * edited, of the instance or a project, that differ from them.
+ * @param instance The instance's edits; unset when it was not edited.
  */
 export function settingsChange(
   settings: InstanceSettings,
-  instance: SettingsDraft | undefined,
-  projects: Record<string, SettingsDraft>,
+  instance: SettingsEdits | undefined,
+  projects: Record<string, SettingsEdits>,
 ): InstanceSettingsChange {
   const change: InstanceSettingsChange = {};
-  if (instance && !sameDraft(instance, draftOf(settings))) {
-    Object.assign(change, changeOf(instance));
-  }
-  for (const [prefix, draft] of Object.entries(projects)) {
-    if (!sameDraft(draft, draftOf(projectSettingsOf(settings, prefix)))) {
-      change.projects = { ...change.projects, [prefix]: changeOf(draft) };
+  if (instance) Object.assign(change, changeOf(instance, draftOf(settings)));
+  for (const [prefix, edits] of Object.entries(projects)) {
+    const changed = changeOf(
+      edits,
+      draftOf(projectSettingsOf(settings, prefix)),
+    );
+    if (Object.keys(changed).length > 0) {
+      change.projects = { ...change.projects, [prefix]: changed };
     }
   }
   return change;
