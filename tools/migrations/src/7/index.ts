@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { getLogger } from '@cyberismo/node-common/log';
+
 import type { Migration } from '../migration-interfaces.js';
+
+const logger = getLogger({ module: 'migrations' });
 
 /**
  * Migration from schema version 6 to 7
@@ -13,13 +17,10 @@ import type { Migration } from '../migration-interfaces.js';
  *
  * Idempotent: it changes no files.
  */
-const migration: Migration = async (context) => {
-  console.log(
-    `Migrating from schema version ${context.fromVersion} to ${context.toVersion}`,
+const migration: Migration = async () => {
+  logger.info(
+    'Added the createLinks macro and the quoted helper; no files change',
   );
-  console.log('Schema changes:');
-  console.log('  - Added the createLinks macro');
-  console.log('No data transformation required.');
 };
 
 export default migration;

@@ -4,7 +4,11 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { getLogger } from '@cyberismo/node-common/log';
+
 import type { Migration } from '../migration-interfaces.js';
+
+const logger = getLogger({ module: 'migrations' });
 
 // A mustache, `{{...}}` or `{{{...}}}`. Text outside mustaches is left alone.
 const MUSTACHE = /\{\{[\s\S]*?\}\}/g;
@@ -35,16 +39,6 @@ const renameHelper = (content: string) =>
  * Idempotent: a template without `clingoEscape` is left untouched.
  */
 const migration: Migration = async (context) => {
-  console.log(
-    `Migrating from schema version ${context.fromVersion} to ${context.toVersion}`,
-  );
-  console.log('Schema changes:');
-  console.log('  - Added the action macro');
-  console.log('  - Renamed the clingoEscape helper to logicEscape');
-  console.log(
-    '  - templateCardKey facts hold the key as a constant; rules that compare it to a quoted string must drop the quotes',
-  );
-
   const roots = [join(context.cardsConfigPath, 'local')];
   const modulesFolder = join(context.cardsConfigPath, 'modules');
   for (const entry of await readdirOrEmpty(modulesFolder)) {
@@ -58,14 +52,17 @@ const migration: Migration = async (context) => {
       const updated = renameHelper(content);
       if (updated !== content) {
         await writeFile(file, updated, 'utf-8');
-        console.log(`Renamed clingoEscape to logicEscape in '${file}'.`);
+        logger.info(`Renamed clingoEscape to logicEscape in '${file}'`);
         changed++;
       }
     }
   }
   if (changed === 0) {
-    console.log('No templates call clingoEscape.');
+    logger.info('No templates call clingoEscape');
   }
+  return [
+    'templateCardKey facts now hold the template card key as a constant: logic rules that compare it to a quoted string must drop the quotes.',
+  ];
 };
 
 async function templates(dir: string): Promise<string[]> {

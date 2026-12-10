@@ -3,10 +3,16 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { runMigrationChain } from '../src/run-chain.js';
+import { MigrationChainError, runMigrationChain } from '../src/run-chain.js';
 
 import type { Migration } from '../src/migration-interfaces.js';
 
@@ -102,5 +108,39 @@ describe('runMigrationChain', () => {
     );
     expect(calls).toEqual([2]);
     expect(storedVersion()).toBe(2);
+  });
+
+  it('returns the notes in chain order, skipping steps without notes', async () => {
+    fillRegistry();
+    mocked.migrations[2] = async () => ['a'];
+    mocked.migrations[4] = async () => ['b'];
+    expect(await runMigrationChain(testDir, 1)).toEqual(['a', 'b']);
+  });
+
+  it('keeps the notes of completed steps on a failing step', async () => {
+    fillRegistry();
+    mocked.migrations[2] = async () => ['a'];
+    mocked.migrations[4] = async () => ['b'];
+    mocked.migrations[5] = async () => {
+      throw new Error('boom');
+    };
+    const error = await runMigrationChain(testDir, 1).catch((e) => e);
+    expect(error).toBeInstanceOf(MigrationChainError);
+    expect(error.message).toBe('Migration to schema 5 failed: boom');
+    expect(error.notes).toEqual(['a', 'b']);
+    expect(storedVersion()).toBe(4);
+  });
+
+  it('keeps the notes of completed steps when a stamp fails', async () => {
+    fillRegistry();
+    mocked.migrations[2] = async () => ['a'];
+    mocked.migrations[3] = async () => {
+      unlinkSync(configFile);
+      return ['not stamped'];
+    };
+    const error = await runMigrationChain(testDir, 1).catch((e) => e);
+    expect(error).toBeInstanceOf(MigrationChainError);
+    expect(error.message).toMatch(/^Migration to schema 3 failed: /);
+    expect(error.notes).toEqual(['a']);
   });
 });

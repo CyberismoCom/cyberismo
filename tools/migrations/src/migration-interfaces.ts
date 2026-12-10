@@ -17,6 +17,7 @@ export interface MigrationContext {
 
 /**
  * A schema migration: transforms a project tree in place from
- * `fromVersion` to `toVersion`. Throws on failure.
+ * `fromVersion` to `toVersion`. Throws on failure. Logs what it did, and
+ * returns notes for the user: what the project must change by hand.
  */
-export type Migration = (context: MigrationContext) => Promise<void>;
+export type Migration = (context: MigrationContext) => Promise<string[] | void>;
