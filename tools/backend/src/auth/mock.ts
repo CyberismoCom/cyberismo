@@ -3,9 +3,11 @@
 
 import type { Context, MiddlewareHandler } from 'hono';
 import { setCookie } from 'hono/cookie';
-import { UserRole } from '../types.js';
 import type { UserInfo } from '../types.js';
 import type { AuthProvider, AuthResult } from './types.js';
+import type { AccessPolicy } from './policy.js';
+import type { Permits } from '@cyberismo/data-handler';
+import { actionCovers } from '@cyberismo/model';
 
 export interface MockUserConfig {
   name?: string;
@@ -29,19 +31,23 @@ function noExpiry(): number {
   return Math.floor(Date.now() / 1000) + NO_EXPIRY_SECONDS;
 }
 
-const ROLE_ALIASES = new Map<string, UserRole>([
-  ['reader', UserRole.Reader],
-  ['editor', UserRole.Editor],
-  ['admin', UserRole.Admin],
-  ['connector', UserRole.Connector],
-]);
+/** The roles the mock users can take (`?role=`), for `mockRolePolicy`. */
+export const MockRole = {
+  Admin: 'admin',
+  Editor: 'editor',
+  Reader: 'reader',
+  Connector: 'connector',
+} as const;
+export type MockRole = (typeof MockRole)[keyof typeof MockRole];
 
-interface MockUser {
-  id: string;
-  name: string;
-  email: string;
-  role: UserRole;
+/** A mock user, with the role `mockRolePolicy` goes by. */
+export interface MockUserInfo extends UserInfo {
+  role: MockRole;
 }
+
+const ROLES: ReadonlySet<string> = new Set(Object.values(MockRole));
+
+type MockUser = MockUserInfo;
 
 // Opt-in: `cyberismo app` ships mock auth, where a roster identity would forge
 // git commit authorship. Dev and e2e need several users in one backend process.
@@ -52,7 +58,7 @@ const MOCK_USERS = new Map<string, MockUser>([
       id: 'mock-user-alice',
       name: 'Alice',
       email: 'alice@example.com',
-      role: UserRole.Admin,
+      role: MockRole.Admin,
     },
   ],
   [
@@ -61,7 +67,7 @@ const MOCK_USERS = new Map<string, MockUser>([
       id: 'mock-user-bob',
       name: 'Bob',
       email: 'bob@example.com',
-      role: UserRole.Editor,
+      role: MockRole.Editor,
     },
   ],
   [
@@ -70,14 +76,22 @@ const MOCK_USERS = new Map<string, MockUser>([
       id: 'mock-user-carol',
       name: 'Carol',
       email: 'carol@example.com',
-      role: UserRole.Reader,
+      role: MockRole.Reader,
     },
   ],
 ]);
 
-function parseRole(value: string | null | undefined): UserRole | null {
-  if (!value) return null;
-  return ROLE_ALIASES.get(value.toLowerCase()) ?? null;
+function parseRole(value: string | null | undefined): MockRole | null {
+  const role = value?.toLowerCase();
+  return role && ROLES.has(role) ? (role as MockRole) : null;
+}
+
+/** The user as the mock gives them: a connector acts as one. */
+function withRole(user: UserInfo, role: MockRole): MockUserInfo {
+  const identity: MockUserInfo = { ...user, role };
+  delete identity.kind;
+  if (role === MockRole.Connector) identity.kind = 'connector';
+  return identity;
 }
 
 function parseUser(value: string | null | undefined): MockUser | null {
@@ -143,7 +157,7 @@ export class MockAuthProvider implements AuthProvider {
       const asUser = parseUser(
         new URL(req.url).searchParams.get(MOCK_AS_PARAM),
       );
-      if (asUser) return { ...asUser, exp: noExpiry() };
+      if (asUser) return { ...withRole(asUser, asUser.role), exp: noExpiry() };
     }
     const rosterUser = this.userConfig.roster
       ? parseUser(readCookie(cookies, MOCK_USER_COOKIE))
@@ -154,13 +168,13 @@ export class MockAuthProvider implements AuthProvider {
     if (expiry !== null && expiry * 1000 <= Date.now()) return null;
     const exp = expiry ?? noExpiry();
 
-    const identity: UserInfo = rosterUser ?? {
+    const identity: MockUserInfo = rosterUser ?? {
       id: 'mock-user',
       email: this.userConfig.email ?? 'admin@cyberismo.local',
       name: this.userConfig.name ?? 'Local Admin',
-      role: UserRole.Admin,
+      role: MockRole.Admin,
     };
-    return { ...identity, role: cookieRole ?? identity.role, exp };
+    return { ...withRole(identity, cookieRole ?? identity.role), exp };
   }
 
   /**
@@ -184,3 +198,41 @@ export class MockAuthProvider implements AuthProvider {
     };
   }
 }
+
+/** An action a mock role may take, or a group of them ('*' is every action). */
+export type Grant = string;
+
+/** What each mock role may do under `mockRolePolicy`. */
+export const MOCK_ROLE_GRANTS: Record<MockRole, readonly Grant[]> = {
+  [MockRole.Reader]: ['project.read'],
+  [MockRole.Editor]: ['project.read', 'cards.write', 'projects.create'],
+  [MockRole.Admin]: ['*'],
+  // Nothing but the connector routes.
+  [MockRole.Connector]: [],
+};
+
+/** The mock role of a user; none for a user the mock did not give. */
+export function mockRoleOf(user: UserInfo): MockRole | undefined {
+  const role = (user as Partial<MockUserInfo>).role;
+  return typeof role === 'string' && ROLES.has(role) ? role : undefined;
+}
+
+function permitsOf(user: UserInfo): Permits {
+  const role = mockRoleOf(user);
+  const grants: readonly Grant[] = role ? MOCK_ROLE_GRANTS[role] : [];
+  return (request) =>
+    grants.some((grant) => actionCovers(grant, request.action));
+}
+
+/**
+ * A policy for trying the app as the mock users' roles (`?role=`), as the
+ * development server and the end-to-end tests do: each role may take the
+ * actions of MOCK_ROLE_GRANTS, and a connector, on its routes, may change
+ * the configuration. It is not a default: a server given no policy allows
+ * everything.
+ */
+export const mockRolePolicy: AccessPolicy = {
+  project: (user) => permitsOf(user),
+  directory: (user) => permitsOf(user),
+  connectorRoutes: () => (request) => request.action === 'configuration.write',
+};

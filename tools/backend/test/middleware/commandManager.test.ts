@@ -11,17 +11,17 @@ import {
   type Workspace,
 } from '@cyberismo/data-handler';
 import { attachProjectDirectory } from '../../src/middleware/commandManager.js';
-import { defaultPolicy } from '../../src/auth/policy.js';
+import { testPolicy } from '../helpers/policy.js';
 import { errorResponse } from '../../src/common/errors.js';
 import { EventsByProject } from '../../src/routes/events/events-by-project.js';
-import { UserRole } from '../../src/types.js';
+import { MockRole, type MockUserInfo } from '../../src/auth/mock.js';
 import type { UserInfo } from '../../src/types.js';
 
-const testUser: UserInfo = {
+const testUser: MockUserInfo = {
   id: 'user-1',
   email: 'alice@example.com',
   name: 'Alice',
-  role: UserRole.Editor,
+  role: MockRole.Editor,
 };
 
 // A directory whose handles carry what open was given.
@@ -73,7 +73,7 @@ function createApp(
   });
   app.use(
     '/projects/:projectPrefix/*',
-    attachProjectDirectory(directory, events, defaultPolicy),
+    attachProjectDirectory(directory, events, testPolicy),
   );
   app.get('/projects/:projectPrefix/test', (c) =>
     c.json(body(c.get('ws'), !!c.get('events'))),
@@ -81,7 +81,7 @@ function createApp(
   // Fixed prefix route (no :projectPrefix param)
   app.use(
     '/static/*',
-    attachProjectDirectory(directory, events, defaultPolicy, fixedPrefix),
+    attachProjectDirectory(directory, events, testPolicy, fixedPrefix),
   );
   app.get('/static/test', (c) => c.json({ ok: true }));
   app.onError((error, c) => {
@@ -130,7 +130,7 @@ describe('attachProjectDirectory', () => {
 
   it('records a connector account as a connector actor', async () => {
     const res = await createApp(fakeDirectory(['decision']), {
-      user: { ...testUser, role: UserRole.Connector },
+      user: { ...testUser, kind: 'connector' },
     }).request('/projects/decision/test');
     expect(res.status).toBe(200);
     expect(((await res.json()) as ContextBody).actor).toEqual({

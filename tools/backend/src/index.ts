@@ -6,22 +6,25 @@ import { Hono } from 'hono';
 import path from 'node:path';
 import { frontendFallback, serveFrontend } from './frontend.js';
 import { listen } from './utils.js';
-import { startPolicyPolling } from './overlay.js';
+import type { AccessPolicy } from './auth/policy.js';
 import { createApp } from './app.js';
 import type { AuthProvider } from './auth/types.js';
 import {
   localFolder,
   type LogicBackendFactory,
-  PERMIT_READ,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 import type { ProjectErrors } from '@cyberismo/model';
-export { MockAuthProvider } from './auth/mock.js';
-export type { MockUserConfig } from './auth/mock.js';
+export {
+  MockAuthProvider,
+  MockRole,
+  mockRoleOf,
+  mockRolePolicy,
+  MOCK_ROLE_GRANTS,
+} from './auth/mock.js';
+export type { MockUserConfig, MockUserInfo } from './auth/mock.js';
 export type { AuthProvider, AuthResult } from './auth/types.js';
-export { KeycloakAuthProvider } from './auth/keycloak.js';
-export type { KeycloakConfig } from './auth/keycloak.js';
-export { UserRole } from './types.js';
+export { allowAll, type AccessPolicy } from './auth/policy.js';
 export type { UserInfo } from './types.js';
 export {
   exportSite,
@@ -106,6 +109,8 @@ export interface ServerParts {
   directory?: ProjectDirectory;
   /** The logic backend of each project the server opens; clingo when unset. */
   logic?: LogicBackendFactory;
+  /** What users may do; `allowAll` lets everyone do anything. */
+  policy: AccessPolicy;
 }
 
 /** A running server. */
@@ -114,7 +119,7 @@ export interface Server {
   port: number;
   /** The projects that failed to open, when the server opened them. */
   failed: ProjectErrors[];
-  /** Stops listening and polling the policy; the projects stay open. */
+  /** Stops listening; the projects stay open. */
   close(): Promise<void>;
 }
 
@@ -153,25 +158,16 @@ export async function createServer(
   const app = createApp(
     parts.auth,
     projects,
+    parts.policy,
     undefined,
     undefined,
     config.multiProject ? config.projectPath : undefined,
   );
-  const stopPolling = startPolicyPolling(async () =>
-    (await projects.list(() => PERMIT_READ)).map((p) => ({ prefix: p.prefix })),
-  );
-  let bound: Awaited<ReturnType<typeof startApp>>;
-  try {
-    bound = await startApp(app, port, !useOsAssigned);
-  } catch (error) {
-    stopPolling();
-    throw error;
-  }
+  const bound = await startApp(app, port, !useOsAssigned);
   return {
     port: bound.port,
     failed,
     close: async () => {
-      stopPolling();
       await new Promise<void>((resolve, reject) =>
         bound.server.close((error) => (error ? reject(error) : resolve())),
       );

@@ -3,22 +3,19 @@
 
 /**
  * Who may take which action. data-handler declares and checks what every
- * operation needs; the host only says what an authenticated user may do,
- * as the Permits it opens the user's workspace with.
+ * operation needs; the host says what an authenticated user may do, as the
+ * Permits it opens the user's workspace with. The open-source server has no
+ * rules of its own: unless a host gives a policy, everyone may do anything.
  */
 
-import { actionCovers, type ActionRequest } from '@cyberismo/model';
-import type { Permits } from '@cyberismo/data-handler';
-import { isInstanceReadOnly, isProjectReadOnly } from '../overlay.js';
-import { UserRole, type UserInfo } from '../types.js';
-
-/** An action a role may take, or a group of them ('*' is every action). */
-export type Grant = string;
+import { PERMIT_ALL, type Permits } from '@cyberismo/data-handler';
+import type { UserInfo } from '../types.js';
 
 /**
  * The host's policy: the permits of a user. Permits are asked at each
- * check, and an open event stream keeps the ones it opened with, so a
- * policy whose answer can change answers from inside the permits.
+ * check, and an open event stream or MCP session keeps the ones it opened
+ * with, so a policy whose answer can change answers from inside the
+ * permits.
  */
 export interface AccessPolicy {
   /** What `user` may do in the project `prefix`. */
@@ -28,44 +25,18 @@ export interface AccessPolicy {
    * and connect to MCP, which needs 'cards.write'.
    */
   directory(user: UserInfo): Permits;
+  /**
+   * What a connector (`kind: 'connector'`) may do in the project `prefix`
+   * on the two routes that service accounts keep calculations up to date
+   * through (auth/connector.ts), in place of `project`. Asked only for
+   * connectors: anyone else has `project` there too. Unset, those routes
+   * are like any other. Connectors are to get rules of their own.
+   */
+  connectorRoutes?(user: UserInfo, prefix: string): Permits;
 }
 
-/** What each role may do. */
-export const ROLE_GRANTS: Record<UserRole, readonly Grant[]> = {
-  [UserRole.Reader]: ['project.read'],
-  [UserRole.Editor]: ['project.read', 'cards.write', 'projects.create'],
-  [UserRole.Admin]: ['*'],
-  // Service accounts that keep calculations up to date: nothing here, only
-  // the two routes of auth/connector.ts.
-  [UserRole.Connector]: [],
-};
-
-// What a frozen project still lets anyone but an administrator do.
-const FROZEN: readonly Grant[] = ['project.read'];
-
-function granted(grants: readonly Grant[], request: ActionRequest): boolean {
-  return grants.some((action) => actionCovers(action, request.action));
-}
-
-// The grants of `role`, with those of FROZEN only while `frozen` says so.
-// Administrators keep theirs: they are how a freeze gets lifted.
-function permitsOf(role: UserRole, frozen: () => boolean): Permits {
-  const grants: readonly Grant[] = Object.hasOwn(ROLE_GRANTS, role)
-    ? ROLE_GRANTS[role]
-    : [];
-  return (request) =>
-    granted(grants, request) &&
-    (role === UserRole.Admin || !frozen() || granted(FROZEN, request));
-}
-
-/**
- * The open-source host's policy: what a user may do follows their role,
- * and a project, or the whole instance, that the overlay has frozen lets
- * only administrators change it. The freeze is read at each check, so it
- * applies as soon as the overlay reports it.
- */
-export const defaultPolicy: AccessPolicy = {
-  project: (user, prefix) =>
-    permitsOf(user.role, () => isProjectReadOnly(prefix)),
-  directory: (user) => permitsOf(user.role, isInstanceReadOnly),
+/** The policy when a host gives none: everyone may do anything. */
+export const allowAll: AccessPolicy = {
+  project: () => PERMIT_ALL,
+  directory: () => PERMIT_ALL,
 };

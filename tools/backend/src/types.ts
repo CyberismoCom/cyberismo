@@ -18,22 +18,17 @@ export interface TreeOptions {
   includeHidden?: boolean;
 }
 
-/** User roles; what each may do is ROLE_GRANTS in auth/policy.ts. */
-export enum UserRole {
-  Admin = 'admin',
-  Editor = 'editor',
-  Reader = 'reader',
-  Connector = 'connector',
-}
-
 /**
- * User information returned by the /me endpoint
+ * Who a request is from, as the auth provider says. What they may do is the
+ * host's policy's to say; a provider may give its policy more to go by in
+ * fields of its own.
  */
 export interface UserInfo {
   id: string;
   email: string;
   name: string;
-  role: UserRole;
+  /** A service account; its changes are recorded as a connector's. */
+  kind?: 'connector';
 }
 
 /**

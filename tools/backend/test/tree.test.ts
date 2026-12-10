@@ -3,7 +3,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { QueryResult, ResourceTreeNode } from '@cyberismo/model';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
 import {
@@ -11,7 +11,7 @@ import {
   directoryOf,
 } from './helpers/open-test-workspace.js';
 
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 let tempTestDataPath: string;
 
 beforeAll(async () => {
@@ -29,7 +29,7 @@ beforeAll(async () => {
       to: 'hiddenInTreeView(decision_6).\n',
     },
   });
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
 });
 
 afterAll(async () => {

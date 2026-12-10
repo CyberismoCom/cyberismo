@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { localFolder } from '@cyberismo/data-handler';
 
 import { createApp } from '../../backend/src/app.js';
+import { allowAll } from '../../backend/src/auth/policy.js';
 import { MockAuthProvider } from '../../backend/src/auth/mock.js';
 import { buildProject } from '../../data-handler/test/helpers/project-builder.js';
 import {
@@ -168,6 +169,7 @@ describe('the CLI and the backend', () => {
     const app = createApp(
       new MockAuthProvider({ name: 'Ann', email: 'ann@example.com' }),
       directory,
+      allowAll,
       undefined,
       undefined,
       root,

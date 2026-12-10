@@ -4,8 +4,7 @@
 import { localFolder, PERMIT_READ } from '@cyberismo/data-handler';
 import { createServer } from './index.js';
 import { exportSite, formatExportWarnings } from './export.js';
-import { MockAuthProvider } from './auth/mock.js';
-import { KeycloakAuthProvider } from './auth/keycloak.js';
+import { MockAuthProvider, mockRolePolicy } from './auth/mock.js';
 import type { AuthProvider } from './auth/types.js';
 import { formatProjectErrors } from '@cyberismo/model';
 import { gitOptionsFromEnv } from './utils.js';
@@ -20,7 +19,7 @@ function createAuthProvider(): AuthProvider {
 
   if (!authMode) {
     console.error(
-      'Fatal: AUTH_MODE environment variable is required. Set to "mock" or "idp".',
+      'Fatal: AUTH_MODE environment variable is required. Set it to "mock".',
     );
     process.exit(1);
   }
@@ -30,21 +29,17 @@ function createAuthProvider(): AuthProvider {
   }
 
   if (authMode === 'idp') {
-    const issuer = process.env.OIDC_ISSUER;
-    const clientId = process.env.OIDC_CLIENT_ID;
-
-    if (!issuer || !clientId) {
-      console.error(
-        'Fatal: OIDC_ISSUER and OIDC_CLIENT_ID environment variables are required when AUTH_MODE=idp.',
-      );
-      process.exit(1);
-    }
-
-    return new KeycloakAuthProvider({ issuer, audience: clientId });
+    // Signed-in users need an auth provider and a policy that says what
+    // each may do, and the open-source server has neither: a multi-user host
+    // composes the server with its own (createServer's `auth` and `policy`).
+    console.error(
+      'Fatal: AUTH_MODE=idp is no longer served: the open-source server allows everyone everything. Host it with your own policy through createServer.',
+    );
+    process.exit(1);
   }
 
   console.error(
-    `Fatal: Unrecognized AUTH_MODE "${authMode}". Must be "mock" or "idp".`,
+    `Fatal: Unrecognized AUTH_MODE "${authMode}". It must be "mock".`,
   );
   process.exit(1);
 }
@@ -113,7 +108,8 @@ if (args.export) {
   try {
     ({ failed } = await createServer(
       { projectPath, multiProject: true, ...gitOptionsFromEnv() },
-      { auth },
+      // The mock users' roles, so that the app can be tried as each.
+      { auth, policy: mockRolePolicy },
     ));
   } catch (error) {
     failToStart(error);
