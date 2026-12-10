@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DHValidationError } from '../../src/shared/exceptions/index.js';
+import { LogicInvalidError } from '../../src/infra/logic/logic-backend.js';
 import { projects } from '../domain/cards/fixture.js';
 
 const open = projects();
@@ -441,6 +442,47 @@ describe('queries.runLogicProgram', () => {
     await expect(ws.queries.runLogicProgram('result(X :- ')).rejects.toThrow(
       /Parsing failed/,
     );
+  });
+});
+
+describe('queries.solve', () => {
+  it('gives the atoms the program shows, whatever their predicate', async () => {
+    const { ws, keys } = await open(spec);
+
+    const answer = await ws.queries.solve(
+      `child(C) :- parent(C, ${keys[0]}).\n#show child/1.`,
+    );
+
+    expect(answer.shownCount).toBe(2);
+    expect(answer.truncated).toBe(false);
+    expect(answer.shown).toEqual([
+      {
+        predicate: 'child/1',
+        count: 2,
+        atoms: [`child(${keys[1]})`, `child(${keys[2]})`].sort(),
+      },
+    ]);
+  });
+
+  it('gives a #count aggregate', async () => {
+    const { ws } = await open(spec);
+
+    const answer = await ws.queries.solve(
+      'cards(N) :- N = #count { C : card(C) }.\n#show cards/1.',
+    );
+
+    expect(answer.shown).toEqual([
+      { predicate: 'cards/1', count: 1, atoms: ['cards(4)'] },
+    ]);
+  });
+
+  it('refuses a program that does not parse', async () => {
+    const { ws } = await open(spec);
+
+    const solve = ws.queries.solve('p(X :- ');
+
+    await expect(solve).rejects.toThrow(/Parsing failed/);
+    await expect(solve).rejects.toBeInstanceOf(LogicInvalidError);
   });
 });
 

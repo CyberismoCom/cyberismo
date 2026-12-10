@@ -1240,10 +1240,17 @@ export function registerTools(
     'run_logic_program',
     {
       description:
-        'Execute a custom logic program (Clingo/ASP). AI can design and iterate on logic programs for calculations, validations, and derived fields.',
+        "Run a logic program (Clingo/ASP) over the project's facts, the same ones calculations and reports read. " +
+        'Returns only the atoms the program shows: add `#show name/arity.` for each predicate you want back, for example `open(C) :- field(C, "workflowState", "Open"). #show open/1.` ' +
+        'Atoms come back grouped by predicate as `shown: [{ predicate, count, atoms }]`; `shownCount` and `predicateCount` are the totals. ' +
+        'Large answers are cut short (`truncated: true`), but every count stays complete, so `#show` a `#count` aggregate to count. ' +
+        'Card keys are unquoted constants (`parent(C, decision_5)`). Field values are strings, except integer fields, which are numbers, and `templateCardKey`, which is a constant. ' +
+        'Use your own predicate names: result, childResult, childObject, order, queryError and field/4 belong to the query language, which shows them as well.',
       inputSchema: {
         projectPrefix: projectPrefixParam,
-        query: z.string().describe('Clingo/ASP logic program source code'),
+        query: z
+          .string()
+          .describe('Clingo/ASP logic program source, with #show directives'),
       },
     },
     async ({ projectPrefix, query }, extra) => {
@@ -1254,8 +1261,8 @@ export function registerTools(
           extra,
           server,
         );
-        const result = await ws.queries.runLogicProgram(query);
-        return toolResult({ result });
+        const answer = await ws.queries.solve(query);
+        return toolResult({ ...answer });
       } catch (error) {
         return toolError('running logic program', error);
       }

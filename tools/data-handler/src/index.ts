@@ -70,6 +70,7 @@ export type { SettingsUpdate } from './api/settings.js';
 export type { CardContainer, LinkEnd } from './domain/cards/index.js';
 export { linkEnds, linkHolder } from './domain/cards/index.js';
 export type { ContextOption, GraphRequest } from './api/queries.js';
+export type { ShownAtoms, ShownPredicate } from './domain/queries/index.js';
 export {
   queryOptions,
   type QueryOptions,
