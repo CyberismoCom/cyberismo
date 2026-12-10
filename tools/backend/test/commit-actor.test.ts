@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { type Workspace } from '@cyberismo/data-handler';
 import { roleApp } from './helpers/policy.js';
-import { UserRole, type UserInfo } from '../src/types.js';
+import { MockRole, type MockUserInfo } from '../src/auth/mock.js';
 import {
   buildProject,
   type BuiltProject,
@@ -16,11 +16,11 @@ import {
   directoryOf,
 } from './helpers/open-test-workspace.js';
 
-const user: UserInfo = {
+const user: MockUserInfo = {
   id: 'dana-1',
   email: 'dana@example.com',
   name: 'Dana Editor',
-  role: UserRole.Editor,
+  role: MockRole.Editor,
 };
 
 let project: BuiltProject;

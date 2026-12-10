@@ -17,7 +17,7 @@ import {
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 
-import { createServer, type Server } from '../src/index.js';
+import { allowAll, createServer, type Server } from '../src/index.js';
 import * as utils from '../src/utils.js';
 import {
   MockAuthProvider,
@@ -107,7 +107,7 @@ describe('createServer', () => {
   it('opens the projects with the logic backend and git options it is given', async () => {
     const server = await start(
       { projectPath, autocommit: false },
-      { auth, logic },
+      { auth, logic, policy: allowAll },
     );
 
     expect(localFolder).toHaveBeenCalledWith(
@@ -123,7 +123,7 @@ describe('createServer', () => {
   it('serves a given directory, creating projects in multi-project mode', async () => {
     const server = await start(
       { projectPath, multiProject: true },
-      { auth, directory: empty },
+      { auth, directory: empty, policy: allowAll },
     );
 
     expect(localFolder).not.toHaveBeenCalled();
@@ -139,7 +139,7 @@ describe('createServer', () => {
     await expect(
       createServer(
         { projectPath, ...options },
-        { auth, directory: empty, ...parts },
+        { auth, directory: empty, policy: allowAll, ...parts },
       ),
     ).rejects.toThrow(/apply only when the server opens the projects/);
     expect(localFolder).not.toHaveBeenCalled();
@@ -148,7 +148,7 @@ describe('createServer', () => {
   it('stops listening when closed', async () => {
     const server = await createServer(
       { projectPath },
-      { auth, directory: empty },
+      { auth, directory: empty, policy: allowAll },
     );
 
     await server.close();
@@ -160,11 +160,14 @@ describe('createServer', () => {
     listen.mockRejectedValueOnce(new Error('Cannot listen'));
 
     await expect(
-      createServer({ projectPath }, { auth, directory: empty }),
+      createServer(
+        { projectPath },
+        { auth, directory: empty, policy: allowAll },
+      ),
     ).rejects.toThrow('Cannot listen');
   });
 
-  it('allows everything without a policy, and serves with the one it is given', async () => {
+  it('serves with the policy it is given', async () => {
     const readerCanCreate = async (server: Server) =>
       (
         (await (
@@ -175,7 +178,7 @@ describe('createServer', () => {
       ).actions.includes('projects.create');
     const open = await start(
       { projectPath, multiProject: true },
-      { auth, directory: empty },
+      { auth, directory: empty, policy: allowAll },
     );
     expect(await readerCanCreate(open)).toBe(true);
     const ruled = await start(
@@ -183,17 +186,5 @@ describe('createServer', () => {
       { auth, directory: empty, policy: mockRolePolicy },
     );
     expect(await readerCanCreate(ruled)).toBe(false);
-  });
-
-  it('refuses to start with the overlay variables and no policy', async () => {
-    vi.stubEnv('CYBERISMO_OVERLAY_URL', 'http://overlay');
-    await expect(
-      createServer({ projectPath }, { auth, directory: empty }),
-    ).rejects.toThrow(/CYBERISMO_OVERLAY_URL no longer make/);
-    const server = await start(
-      { projectPath },
-      { auth, directory: empty, policy: mockRolePolicy },
-    );
-    expect(server.port).toBeGreaterThan(0);
   });
 });

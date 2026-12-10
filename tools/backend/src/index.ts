@@ -17,15 +17,14 @@ import {
 import type { ProjectErrors } from '@cyberismo/model';
 export {
   MockAuthProvider,
+  MockRole,
+  mockRoleOf,
   mockRolePolicy,
   MOCK_ROLE_GRANTS,
 } from './auth/mock.js';
-export type { MockUserConfig } from './auth/mock.js';
+export type { MockUserConfig, MockUserInfo } from './auth/mock.js';
 export type { AuthProvider, AuthResult } from './auth/types.js';
 export { allowAll, type AccessPolicy } from './auth/policy.js';
-export { KeycloakAuthProvider } from './auth/keycloak.js';
-export type { KeycloakConfig } from './auth/keycloak.js';
-export { UserRole } from './types.js';
 export type { UserInfo } from './types.js';
 export {
   exportSite,
@@ -110,8 +109,8 @@ export interface ServerParts {
   directory?: ProjectDirectory;
   /** The logic backend of each project the server opens; clingo when unset. */
   logic?: LogicBackendFactory;
-  /** What users may do; when unset, everyone may do anything. */
-  policy?: AccessPolicy;
+  /** What users may do; `allowAll` lets everyone do anything. */
+  policy: AccessPolicy;
 }
 
 /** A running server. */
@@ -128,24 +127,12 @@ export interface Server {
  * Starts the server. It listens on PORT (or the next free port after it)
  * and HOST, or on a port the system assigns with CYBERISMO_E2E_OSPORT=true.
  * @throws if a directory is given with git options or a logic backend, if
- *   the overlay service's variables are set without a policy, if the
- *   projects cannot be scanned, or if the server cannot listen.
+ *   the projects cannot be scanned, or if the server cannot listen.
  */
-// What the overlay service set. It is gone, and the freezes it gave with it.
-const OVERLAY_VARIABLES = ['CYBERISMO_OVERLAY_URL', 'CYBERISMO_OVERLAY_TOKEN'];
-
 export async function createServer(
   config: ServerConfig,
   parts: ServerParts,
 ): Promise<Server> {
-  // Started as before, what the overlay froze would silently become
-  // writable; a host that gives a policy has taken its place.
-  const overlay = OVERLAY_VARIABLES.filter((name) => process.env[name]);
-  if (overlay.length > 0 && !parts.policy) {
-    throw new Error(
-      `${overlay.join(' and ')} no longer make anything read-only: give createServer a policy instead, or unset them`,
-    );
-  }
   if (
     parts.directory &&
     (parts.logic || config.autocommit || config.autopush)
@@ -171,10 +158,10 @@ export async function createServer(
   const app = createApp(
     parts.auth,
     projects,
+    parts.policy,
     undefined,
     undefined,
     config.multiProject ? config.projectPath : undefined,
-    parts.policy,
   );
   const bound = await startApp(app, port, !useOsAssigned);
   return {

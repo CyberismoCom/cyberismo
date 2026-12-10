@@ -29,7 +29,7 @@ import { computeLifetimeMs } from '../src/routes/events/lifetime.js';
 import { ProjectEvents } from '../src/routes/events/project-events.js';
 import type { Delivery } from '../src/routes/events/project-events.js';
 import { EventsByProject } from '../src/routes/events/events-by-project.js';
-import { UserRole } from '../src/types.js';
+import { MockRole } from '../src/auth/mock.js';
 import type { AccessPolicy } from '../src/auth/policy.js';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
 import {
@@ -1080,7 +1080,7 @@ describe('stream rotation', () => {
         id: 'exp-user',
         email: 'exp-user@example.com',
         name: 'Exp User',
-        role: UserRole.Reader,
+        role: MockRole.Reader,
         exp: now / 1000 + 75,
       }),
     };

@@ -8,7 +8,8 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { roleApp, setPolicy } from './helpers/policy.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
-import { UserRole, type UserInfo } from '../src/types.js';
+import type { UserInfo } from '../src/types.js';
+import { MockRole, type MockUserInfo } from '../src/auth/mock.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
 import { buildProject } from '../../data-handler/test/helpers/project-builder.js';
 import {
@@ -72,11 +73,11 @@ describe('MCP HTTP Endpoint', () => {
     try {
       // The same user, renamed after initializing the session: commits must
       // follow each request's user, not the one the session started with.
-      let user: UserInfo = {
+      let user: MockUserInfo = {
         id: 'dana-1',
         email: 'dana@example.com',
         name: 'Dana Editor',
-        role: UserRole.Editor,
+        role: MockRole.Editor,
       };
       const sessionApp = roleApp(
         { authenticate: async () => user },
@@ -151,11 +152,11 @@ describe('MCP HTTP Endpoint', () => {
   });
 
   describe('a session belongs to the user who opened it', () => {
-    const owner: UserInfo = {
+    const owner: MockUserInfo = {
       id: 'owner-1',
       email: 'owner@example.com',
       name: 'Owner',
-      role: UserRole.Editor,
+      role: MockRole.Editor,
     };
     let user: UserInfo;
     let sessionApp: ReturnType<typeof roleApp>;
@@ -284,7 +285,7 @@ describe('MCP HTTP Endpoint', () => {
   });
 
   describe('what a user may do follows their permits', () => {
-    let role: UserRole;
+    let role: MockRole;
     let byRole: ReturnType<typeof roleApp>;
     let projectPath: string;
 
@@ -325,7 +326,7 @@ describe('MCP HTTP Endpoint', () => {
           .find((line) => line.startsWith('data: '))!
           .slice('data: '.length),
       );
-    const initialize = (asRole: UserRole) => {
+    const initialize = (asRole: MockRole) => {
       role = asRole;
       return post({
         jsonrpc: '2.0',
@@ -338,7 +339,7 @@ describe('MCP HTTP Endpoint', () => {
         },
       });
     };
-    const sessionAs = async (asRole: UserRole) => {
+    const sessionAs = async (asRole: MockRole) => {
       const init = await initialize(asRole);
       expect(init.status).toBe(200);
       const sessionId = init.headers.get('mcp-session-id')!;
@@ -376,7 +377,7 @@ describe('MCP HTTP Endpoint', () => {
         )
       ).result;
 
-    test.each([UserRole.Reader, UserRole.Connector])(
+    test.each([MockRole.Reader, MockRole.Connector])(
       'refuses a %s, who may not change cards',
       async (asRole) => {
         const response = await initialize(asRole);
@@ -388,15 +389,15 @@ describe('MCP HTTP Endpoint', () => {
     test('only an admin connects while the instance is frozen', async () => {
       setPolicy({ readOnly: true, projects: {} });
       try {
-        expect((await initialize(UserRole.Editor)).status).toBe(403);
-        expect((await initialize(UserRole.Admin)).status).toBe(200);
+        expect((await initialize(MockRole.Editor)).status).toBe(403);
+        expect((await initialize(MockRole.Admin)).status).toBe(200);
       } finally {
         setPolicy({ readOnly: false, projects: {} });
       }
     });
 
     test('an editor changes cards, and is refused a configuration change', async () => {
-      const sessionId = await sessionAs(UserRole.Editor);
+      const sessionId = await sessionAs(MockRole.Editor);
       // Every user is offered the same tools.
       expect(await tools(sessionId)).toEqual(
         expect.arrayContaining(['get_card', 'create_card', 'create_card_type']),
@@ -424,7 +425,7 @@ describe('MCP HTTP Endpoint', () => {
         projects: { decision: { readOnly: true } },
       });
       try {
-        const sessionId = await sessionAs(UserRole.Editor);
+        const sessionId = await sessionAs(MockRole.Editor);
         const read = await call(sessionId, 'get_card', {
           projectPrefix: 'decision',
           cardKey: 'decision_5',

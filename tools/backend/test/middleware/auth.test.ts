@@ -7,26 +7,26 @@ import {
   createAuthMiddleware,
   getCurrentUser,
 } from '../../src/middleware/auth.js';
-import { UserRole } from '../../src/types.js';
+import { MockRole, type MockUserInfo } from '../../src/auth/mock.js';
 import type { UserInfo } from '../../src/types.js';
 import type { AuthProvider } from '../../src/auth/types.js';
 import { setPolicy } from '../helpers/policy.js';
 
-const adminUser: UserInfo = {
+const adminUser: MockUserInfo = {
   id: 'admin-1',
   email: 'admin@example.com',
   name: 'Admin',
-  role: UserRole.Admin,
+  role: MockRole.Admin,
 };
 
-const editorUser: UserInfo = {
+const editorUser: MockUserInfo = {
   id: 'editor-1',
   email: 'editor@example.com',
   name: 'Editor',
-  role: UserRole.Editor,
+  role: MockRole.Editor,
 };
 
-function mockProvider(user: UserInfo | null): AuthProvider {
+function mockProvider(user: MockUserInfo | null): AuthProvider {
   return { authenticate: vi.fn().mockResolvedValue(user) };
 }
 
