@@ -43,8 +43,10 @@ export function createProjectNoticesRouter(sources: NoticeSources) {
    *     responses:
    *       200:
    *         description: The notices, each with its source (host or admin)
+   *       403:
+   *         description: The user may act in the project but not read it
    *       404:
-   *         description: No such project, or one the user may not read
+   *         description: No such project, or one where the user may do nothing
    */
   router.get('/', async (c) =>
     c.json(

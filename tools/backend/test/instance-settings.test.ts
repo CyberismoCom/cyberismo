@@ -197,6 +197,21 @@ describe('with a settings store', () => {
     expect((await put(1000)).status).toBe(200);
   });
 
+  test('refuses who may not change them before reading the body', async () => {
+    const store = memoryStore();
+    const app = appWith({ settings: store });
+    // Invalid, and larger than any change may be: still a 403.
+    const huge = { projects: { x: 'y'.repeat(5 * 1024 * 1024) } };
+    const refused = await send(app, 'editor', '/api/settings', 'PUT', huge);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'permission-denied' });
+    // To an admin, the size alone refuses it.
+    expect(
+      (await send(app, 'admin', '/api/settings', 'PUT', huge)).status,
+    ).toBe(413);
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
   test('makes nothing read-only by itself', async () => {
     const app = appWith({
       settings: memoryStore({ readOnly: true, projects: {} }),
@@ -335,6 +350,29 @@ describe('notices', () => {
     expect(asked).toEqual([]);
     // The instance's are anyone's.
     expect((await send(app, 'reader', '/api/notices')).status).toBe(200);
+  });
+
+  test('of a project need project.read, not only something there', async () => {
+    const app = createApp(
+      new MockAuthProvider(),
+      directoryOf(ws),
+      {
+        // Editing the cards, but not reading the project.
+        project: () => (request) => request.action === 'cards.write',
+        directory: () => () => false,
+      },
+      undefined,
+      undefined,
+      undefined,
+      { notices },
+    );
+    asked.length = 0;
+    const refused = await send(app, 'editor', '/api/projects/decision/notices');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({
+      details: { action: 'project.read' },
+    });
+    expect(asked).toEqual([]);
   });
 
   test('of an unknown project are not found', async () => {

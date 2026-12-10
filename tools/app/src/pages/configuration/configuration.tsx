@@ -174,10 +174,7 @@ export default function Configuration() {
             )}
 
             {canManageInstance && (
-              <LinkCard
-                to={`${basePath}/instance-settings`}
-                dataCy="configOverview-instanceSettings"
-              >
+              <LinkCard to="/settings" dataCy="configOverview-instanceSettings">
                 <LinkCardTitle title={t('instanceSettings.title')} />
                 <Typography level="body-sm" textColor="text.secondary">
                   {t('instanceSettings.overviewDescription')}

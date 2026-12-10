@@ -177,9 +177,10 @@ own; a standalone server has no instance settings.
   read, since the settings are what administrators see. The store applies
   a change as `applyInstanceSettingsChange` of `@cyberismo/model` does.
 - `noticesFor` merges a host's own notices (`HostNoticeProvider`, source
-  `host`) with the settings' announcements (source `admin`). It gives the
-  whole instance's notices to any caller, and a project's only when the
-  caller's permits for it allow `project.read`.
+  `host`) with the settings' announcements (source `admin`) for one scope:
+  the whole instance's, given to any caller, or those and one project's,
+  when the caller's permits for it allow `project.read`. The host's
+  provider is asked for the same scope.
 - data-handler does not enforce the read-only switches: the host turns
   them into permits (see `@cyberismo/backend`).
 

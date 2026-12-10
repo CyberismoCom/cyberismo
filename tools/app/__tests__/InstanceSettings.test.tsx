@@ -19,7 +19,8 @@ vi.mock('react-i18next', () => ({
       options?.text ? `${s}: ${options.text}` : s,
   }),
 }));
-vi.mock('react-redux', () => ({ useDispatch: () => vi.fn() }));
+const dispatch = vi.fn();
+vi.mock('react-redux', () => ({ useDispatch: () => dispatch }));
 vi.mock('@/lib/api', () => ({
   useAvailableProjects: () => projects(),
 }));
@@ -133,17 +134,13 @@ describe('InstanceSettingsEditor', () => {
       <InstanceSettingsEditor
         settings={SETTINGS}
         projects={[{ prefix: 'a', name: 'A' }]}
-        hostNotices={[
-          { source: 'host', text: 'Maintenance' },
-          { source: 'host', text: 'A moves', project: 'a' },
-        ]}
+        hostNotices={[{ source: 'host', text: 'Maintenance' }]}
         onSave={onSave}
       />,
     );
     const notes = screen.getAllByText(/instanceSettings.hostNotice/);
     expect(notes.map((note) => note.textContent)).toEqual([
       'instanceSettings.hostNotice: Maintenance',
-      'instanceSettings.hostNotice: A moves',
     ]);
     // Notes, not fields.
     expect(screen.queryByDisplayValue('Maintenance')).toBeNull();
@@ -162,5 +159,26 @@ describe('InstanceSettingsEditor', () => {
         projects: { a: { readOnly: false } },
       }),
     );
+  });
+
+  it('marks the page edited while a change is unsaved, and not once gone', () => {
+    dispatch.mockClear();
+    const { unmount } = render(
+      <InstanceSettingsEditor
+        settings={SETTINGS}
+        projects={[]}
+        hostNotices={[]}
+        onSave={vi.fn(async () => SETTINGS)}
+      />,
+    );
+    const edited = () =>
+      dispatch.mock.calls.map(
+        ([action]) => (action as { payload: boolean }).payload,
+      );
+    expect(edited()).toEqual([false]);
+    fireEvent.click(screen.getAllByRole('switch')[0]);
+    expect(edited().at(-1)).toBe(true);
+    unmount();
+    expect(edited().at(-1)).toBe(false);
   });
 });

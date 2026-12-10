@@ -12,24 +12,11 @@ export interface ProjectSummary {
 }
 
 /**
- * That a project, or the whole instance, is read-only, and who made it so:
- * the host that runs the instance, or the instance's administrators.
- */
-export interface ReadOnly {
-  by: 'host' | 'admin';
-}
-
-/**
  * A project of a directory as the project list gives it to a user, with
  * the actions the user may take in it.
  */
 export interface ProjectListing extends ProjectSummary {
   actions: ProjectAction[];
-  /**
-   * Set when the project is read-only, by itself or with the instance: what
-   * the host supplied, for showing it. `actions` says what the user may do.
-   */
-  readOnly?: ReadOnly;
 }
 
 /**
@@ -39,11 +26,6 @@ export interface ProjectListing extends ProjectSummary {
 export interface ProjectList {
   projects: ProjectListing[];
   actions: DirectoryAction[];
-  /**
-   * Set when the whole instance is read-only, for showing it; only to a user
-   * who may read a project or take an action outside one.
-   */
-  readOnly?: ReadOnly;
   /** Whether the server serves a folder of projects, whoever the user is. */
   multiProject: boolean;
 }

@@ -51,12 +51,15 @@ export default function InstanceSettingsPage() {
         <Typography level="body-sm">
           {t('instanceSettings.notAllowed')}
         </Typography>
-      ) : error ? (
-        <Typography level="body-sm" color="danger">
-          {error.message ?? t('failedToLoad')}
-        </Typography>
       ) : !settings ? (
-        <Typography level="body-sm">{t('loading')}</Typography>
+        // A failed reload keeps the settings, and the edits made to them.
+        error ? (
+          <Typography level="body-sm" color="danger">
+            {error.message ?? t('failedToLoad')}
+          </Typography>
+        ) : (
+          <Typography level="body-sm">{t('loading')}</Typography>
+        )
       ) : (
         <InstanceSettingsEditor
           settings={settings}
