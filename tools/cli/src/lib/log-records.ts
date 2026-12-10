@@ -38,6 +38,9 @@ function* linesBackwards(file: string): Generator<string> {
   }
 }
 
+/** The values of their fields the records looked for have. */
+export type RecordFilter = Record<string, string>;
+
 // `line` as a record: a JSON object; undefined when it is not one.
 function recordOf(line: string): Record<string, unknown> | undefined {
   try {
@@ -50,28 +53,40 @@ function recordOf(line: string): Record<string, unknown> | undefined {
   }
 }
 
-// Whether `line` is a record, of the project `prefix` when given.
-function isRecord(line: string, prefix?: string): boolean {
-  if (prefix === undefined) return recordOf(line) !== undefined;
-  if (!line.includes(`"project":${JSON.stringify(prefix)}`)) return false;
-  return recordOf(line)?.project === prefix;
+// Whether `line` is a record with the fields of `filter`, when given.
+function matches(line: string, filter?: RecordFilter): boolean {
+  const entries = Object.entries(filter ?? {});
+  // Most lines are not: skip parsing them.
+  if (
+    !entries.every(([key, value]) =>
+      line.includes(`${JSON.stringify(key)}:${JSON.stringify(value)}`),
+    )
+  ) {
+    return false;
+  }
+  const record = recordOf(line);
+  return (
+    record !== undefined &&
+    entries.every(([key, value]) => record[key] === value)
+  );
 }
 
 /**
  * The last `count` log records of `files` (newest first), oldest first, as
- * the lines they are written as; only those of the project `prefix` when
- * given. Lines that are not JSON objects are skipped. Reads each file from its end and stops once it has enough.
+ * the lines they are written as; only those with the fields of `filter`
+ * when given, e.g. `{ project: 'alpha' }`. Lines that are not JSON objects
+ * are skipped. Reads each file from its end and stops once it has enough.
  */
 export function lastRecords(
   files: string[],
   count: number,
-  prefix?: string,
+  filter?: RecordFilter,
 ): string[] {
   const found: string[] = [];
   for (const file of files) {
     for (const line of linesBackwards(file)) {
       if (found.length >= count) break;
-      if (isRecord(line, prefix)) found.push(line);
+      if (matches(line, filter)) found.push(line);
     }
     if (found.length >= count) break;
   }

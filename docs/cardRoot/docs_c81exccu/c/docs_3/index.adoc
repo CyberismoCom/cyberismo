@@ -41,7 +41,7 @@ Commands:
   app [options]                                                            Starts the cyberismo app, accessible with a web browser at http://localhost:3000
   clean [options]                                                          Remove dormant field values: values a card stores but that are not shown and not visible to logic programs (empty placeholders, fields the card type no longer declares, values on calculated fields)
   install-skills [options] [path]                                          Install the dynamic skill discovery bootstrap skill and MCP server configuration for an AI agent platform. Installs into the current directory by default — run it from (or pass) the directory your AI agent operates in, usually the repository root.
-  logs [options]                                                           Print the last log records of the project (in a project, or with '-p'); outside a project, the last records
+  logs [options]                                                           Print the last log records of the project (in a project, or with '-p'); outside a project, the last records; with '--request', those of one request
   help [command]                                                           display help for command
 ----
 
@@ -118,6 +118,15 @@ To print the last log records of a project, one JSON object per line, enter the 
 $ cyberismo logs -n 20
 ----
 
+Every request to the app's server gets an ID, such as `7F3K-92QD`, which the server sends in the `X-Request-Id` response header. To print the log records of that request, of whichever project, enter:
+
+[source,console]
+----
+$ cyberismo logs --request 7F3K-92QD
+----
+
+The ID can be given with or without the hyphen, in either case. IDs are short, so two requests within the two weeks of kept logs may share one: when the records found are of more than one project or more than a day apart, the command warns that they may be of different requests.
+
 When you ask for support, attach a report. The following command writes `cyberismo-report-YYYY-MM-DD.txt` in the log folder, next to the daily log files, and prints its path:
 
 [source,console]
@@ -125,4 +134,4 @@ When you ask for support, attach a report. The following command writes `cyberis
 $ cyberismo logs report
 ----
 
-The report lists the versions of Cyberismo, the operating system and Node.js, the schema version and modules of the project, and the last 500 log records of the project. Credentials in URLs, such as a token in the address of a module's repository, are replaced with `***`. Read the report before you send it: the log records name cards, files and folders of the project. Reports are not deleted with the old log files; delete a report once you no longer need it.
+The report lists the versions of Cyberismo, the operating system and Node.js, the schema version and modules of the project, and the last 500 log records of the project, or with `--request`, of that request (`cyberismo logs --request 7F3K-92QD report`). Credentials in URLs, such as a token in the address of a module's repository, are replaced with `***`. Read the report before you send it: the log records name cards, files and folders of the project. Reports are not deleted with the old log files; delete a report once you no longer need it.

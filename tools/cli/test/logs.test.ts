@@ -161,6 +161,87 @@ describe('cyberismo logs', { timeout: 60000 }, () => {
     }
   });
 
+  it("--request prints one request's records, of any project, in either form of its ID", async () => {
+    await writeFile(
+      join(folder, `cyberismo-${dayBefore(4)}.log`),
+      [
+        record('alpha', 'request started', { requestId: '7F3K-92QD' }),
+        record('alpha', 'another request', { requestId: '7F3K-92QE' }),
+        JSON.stringify({
+          level: 50,
+          msg: 'request failed',
+          requestId: '7F3K-92QD',
+        }),
+      ].join('\n') + '\n',
+    );
+
+    // In a project too: its record without a project is one of them.
+    for (const id of ['7F3K-92QD', '7F3K92QD', '7f3k-92qd']) {
+      const { code, stdout, stderr } = await cli(
+        project.path,
+        'logs',
+        '--request',
+        id,
+      );
+      expect(code).toBe(0);
+      expect(messages(stdout)).toEqual(['request started', 'request failed']);
+      expect(stderr).not.toContain('Warning');
+    }
+
+    const invalid = await cli(state, 'logs', '--request', '7F3K-92Q');
+    expect(invalid.code).not.toBe(0);
+    expect(invalid.stderr).toContain('Not a request ID');
+  });
+
+  it.each([
+    [
+      'of more than one project',
+      [
+        record('alpha', 'in alpha', { requestId: 'AAAA-0001' }),
+        record('beta', 'in beta', { requestId: 'AAAA-0001' }),
+      ],
+    ],
+    [
+      'more than a day apart',
+      [
+        record('alpha', 'first', { requestId: 'AAAA-0001', time: 0 }),
+        record('alpha', 'second', {
+          requestId: 'AAAA-0001',
+          time: 2 * 24 * 60 * 60 * 1000,
+        }),
+      ],
+    ],
+  ])(
+    '--request warns, in a report too, that records %s may be of several requests',
+    async (_, lines) => {
+      const file = join(folder, `cyberismo-${dayBefore(5)}.log`);
+      await writeFile(file, lines.join('\n') + '\n');
+      try {
+        const { code, stdout, stderr } = await cli(
+          state,
+          'logs',
+          '--request',
+          'AAAA-0001',
+        );
+        expect(code).toBe(0);
+        expect(messages(stdout)).toHaveLength(2);
+        expect(stderr).toContain('may be of different requests');
+
+        const report = await cli(
+          state,
+          'logs',
+          '--request',
+          'AAAA-0001',
+          'report',
+        );
+        expect(report.code).toBe(0);
+        expect(report.stderr).toContain('may be of different requests');
+      } finally {
+        await rm(file);
+      }
+    },
+  );
+
   it("shows a failed command's records, its failure among them", async () => {
     const failed = await cli(project.path, 'show', 'card', 'alpha_nope');
     expect(failed.code).toBe(1);
@@ -223,4 +304,27 @@ describe('cyberismo logs', { timeout: 60000 }, () => {
       }
     },
   );
+
+  it("writes a report with a request's records, with '--request'", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'cyberismo-report-'));
+    try {
+      const { code, stdout } = await cli(
+        cwd,
+        'logs',
+        '--request',
+        '7F3K-92QD',
+        'report',
+        '-p',
+        project.path,
+      );
+      expect(code).toBe(0);
+      const report = await readFile(stdout.trim(), 'utf8');
+      expect(report).toContain('Project: alpha\n');
+      expect(report).toContain('Last 2 log records of request 7F3K-92QD:\n');
+      expect(report).toContain('"msg":"request failed"');
+      expect(report).not.toContain('"msg":"Command failed"');
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  });
 });

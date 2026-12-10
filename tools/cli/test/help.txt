@@ -35,7 +35,7 @@ Commands:
   mcp [options]                                                                Serves the MCP server over stdio, without the app. An AI agent starts it as a child process
   publish [options]                                                            Publish the current version (creates annotated git tag, pushes to remote). Run "cyberismo create version" first to set the version.
   clean [options]                                                              Remove dormant field values: values a card stores but that are not shown and not visible to logic programs (empty placeholders, fields the card type no longer declares, values on calculated fields)
-  logs [options]                                                               Print the last log records of the project (in a project, or with '-p'); outside a project, the last records. Records are matched by the project's prefix, so copies of a project share them
+  logs [options]                                                               Print the last log records of the project (in a project, or with '-p'); outside a project, the last records; with '--request', those of one request. Records are matched by the project's prefix, so copies of a project share them
   help [command]                                                               display help for command
 
 $ cyberismo create --help

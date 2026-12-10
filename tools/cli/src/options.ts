@@ -27,6 +27,8 @@ export type CalcCommandOptions = ContextualCommandOptions;
 export interface LogsCommandOptions extends BaseCommandOptions {
   lines?: number;
   path?: boolean;
+  /** A request ID, as `parseRequestId` gives it. */
+  request?: string;
 }
 
 // Options for 'create' command

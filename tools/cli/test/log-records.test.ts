@@ -23,7 +23,10 @@ it('reads whole lines across the chunks a file is read in', () => {
   const file = join(dir, 'big.log');
   writeFileSync(file, lines.join('\n') + '\n');
   expect(lastRecords([file], 3000)).toEqual(lines);
-  expect(lastRecords([file], 2, 'odd')).toEqual([lines[2997], lines[2999]]);
+  expect(lastRecords([file], 2, { project: 'odd' })).toEqual([
+    lines[2997],
+    lines[2999],
+  ]);
   expect(lastRecords([join(dir, 'missing.log')], 5)).toEqual([]);
 });
 
@@ -35,6 +38,24 @@ it("redacts a password that holds '@', quotes or %-escapes", () => {
   ).toBe(
     'https://***@example.org/r https://***@example.org/r https://***@h/r https://***@h/r',
   );
+});
+
+it('finds the records with every field of the filter', () => {
+  const lines = [
+    { project: 'a', requestId: 'AAAA-AAAA', msg: 'one' },
+    { requestId: 'AAAA-AAAA', msg: 'two' },
+    { project: 'a', requestId: 'BBBB-BBBB', msg: 'three' },
+    { project: 'a', msg: 'mentions "requestId":"AAAA-AAAA"' },
+  ].map((record) => JSON.stringify(record));
+  const file = join(dir, 'requests.log');
+  writeFileSync(file, lines.join('\n') + '\n');
+  expect(lastRecords([file], 10, { requestId: 'AAAA-AAAA' })).toEqual([
+    lines[0],
+    lines[1],
+  ]);
+  expect(
+    lastRecords([file], 10, { project: 'a', requestId: 'AAAA-AAAA' }),
+  ).toEqual([lines[0]]);
 });
 
 it('redacts the user information of URLs only', () => {
