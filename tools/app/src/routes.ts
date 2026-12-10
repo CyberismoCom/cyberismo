@@ -12,7 +12,7 @@ import ResourceOverviewPage from './pages/configuration/resource-overview';
 import Layout from './pages/layout';
 import ConfigLayout from './pages/configuration/layout';
 import NotFoundPage from './pages/not-found';
-import ProjectNotFoundPage from './pages/project-not-found';
+import ProjectErrorPage from './pages/project-error';
 import ProjectSelectionPage from './pages/ProjectSelectionPage';
 import { store } from './lib/store.js';
 import {
@@ -27,11 +27,12 @@ import { fetchAvailableProjects } from './lib/projectUtils.js';
 import type { ProjectListing } from '@cyberismo/model';
 import { getConfig } from './lib/utils.js';
 
+// The projects the user may open; none when they cannot be listed.
+const projectsOrNone = () =>
+  fetchAvailableProjects().catch(() => [] as ProjectListing[]);
+
 // Resolve which project to use: try the given prefix first, then persisted, then first available
-async function resolveProject(urlPrefix?: string) {
-  const projects = await fetchAvailableProjects().catch(
-    () => [] as ProjectListing[],
-  );
+function resolveProject(projects: ProjectListing[], urlPrefix?: string) {
   const prefixes = projects.map((p) => p.prefix);
   const lastActive = selectProjectPrefix(store.getState());
 
@@ -56,7 +57,7 @@ export function createAppRouter() {
     {
       path: '/',
       loader: async () => {
-        const { prefix } = await resolveProject();
+        const { prefix } = resolveProject(await projectsOrNone());
         if (prefix) {
           return redirect(
             projectEntryPath(prefix, selectLastPathByPrefix(store.getState())),
@@ -70,9 +71,13 @@ export function createAppRouter() {
     {
       path: '/projects/:projectPrefix',
       Component: Layout,
-      ErrorBoundary: ProjectNotFoundPage,
+      ErrorBoundary: ProjectErrorPage,
       loader: async ({ params }) => {
-        const { prefix } = await resolveProject(params.projectPrefix);
+        // A failed listing is an error, not a missing project.
+        const { prefix } = resolveProject(
+          await fetchAvailableProjects(),
+          params.projectPrefix,
+        );
         if (prefix === params.projectPrefix) return null;
         throw new Response('Project not found', { status: 404 });
       },
@@ -149,7 +154,7 @@ export function createAppRouter() {
       path: '*',
       loader: async ({ request }) => {
         const active = selectProjectPrefix(store.getState());
-        const prefix = active ?? (await resolveProject()).prefix;
+        const prefix = active ?? resolveProject(await projectsOrNone()).prefix;
         const url = new URL(request.url);
         if (prefix) {
           return redirect(`/projects/${prefix}${url.pathname}`);
