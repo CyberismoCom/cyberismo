@@ -6,7 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 
-import { getLogger, logToSystemFolder } from '../../src/log/index.js';
+import {
+  getLogger,
+  logToSystemFolder,
+  systemLogFile,
+  systemLogFiles,
+  systemReportFile,
+} from '../../src/log/index.js';
 import { configureLogging } from '../../src/log/logging.js';
 
 afterEach(() => configureLogging([]));
@@ -63,4 +69,28 @@ test("moves to the next day's file at midnight and deletes the expired one", () 
   expect(read('2026-01-14')).toContain('"msg":"before"');
   expect(read('2026-01-14')).not.toContain('after');
   expect(read('2026-01-15')).toContain('"msg":"after"');
+});
+
+test('lists the daily files newest first, and none for a missing folder', () => {
+  const dir = folder();
+  logToSystemFolder({ folder: dir, now: () => new Date(2026, 0, 2) });
+  for (const name of [
+    'cyberismo-2025-12-31.log',
+    'cyberismo-2026-01-01.log',
+    'other.log',
+  ]) {
+    writeFileSync(join(dir, name), '');
+  }
+  expect(systemLogFiles(dir)).toEqual([
+    systemLogFile(new Date(2026, 0, 2), dir),
+    join(dir, 'cyberismo-2026-01-01.log'),
+    join(dir, 'cyberismo-2025-12-31.log'),
+  ]);
+  expect(systemLogFiles(join(dir, 'missing'))).toEqual([]);
+});
+
+test("names the day's report beside the daily files", () => {
+  expect(systemReportFile(new Date(2026, 0, 2), '/logs')).toBe(
+    join('/logs', 'cyberismo-report-2026-01-02.txt'),
+  );
 });

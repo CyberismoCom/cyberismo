@@ -7,12 +7,12 @@ project rules; those live in data-handler.
 
 ## Structure
 
-| Folder / file     | What it is                                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------------------------- |
-| `commands/`       | One file per top-level verb: a `registerX(program)` plus its action.                                    |
-| `lib/`            | CLI plumbing: `program.ts`, `args.ts`, `errors.ts` (`onProject`), `output.ts`, `prompts.ts`, `open.ts`. |
-| `install-skills/` | Logic behind `install-skills`; `commands/install-skills.ts` is its wrapper.                             |
-| root files        | `index.ts` builds the program; `options.ts` option types; `update-plan-lines.ts` plan renderer.         |
+| Folder / file     | What it is                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `commands/`       | One file per top-level verb: a `registerX(program)` plus its action.                                                      |
+| `lib/`            | CLI plumbing: `program.ts`, `args.ts`, `errors.ts` (`onProject`), `output.ts`, `prompts.ts`, `open.ts`, `log-records.ts`. |
+| `install-skills/` | Logic behind `install-skills`; `commands/install-skills.ts` is its wrapper.                                               |
+| root files        | `index.ts` builds the program; `options.ts` option types; `update-plan-lines.ts` plan renderer.                           |
 
 ## Dependencies
 
@@ -26,7 +26,7 @@ project rules; those live in data-handler.
 - Adapter only: arguments in, Workspace call, output out. No business rules, defaults or orchestration.
 - Project access goes through `onProject` and the public Workspace API, never `Checkout` or `state/`.
 - Logging is set up once, in a `preAction` hook, before any command opens a project (`logToSystemFolder`, stderr at `-L`). stdout carries only command output and the MCP protocol: an operation's warnings go to stderr as `Warning: …` lines (`printWarnings`), and `cyberismo mcp` relies on the packages under it never printing rather than redirecting the console.
-- The `preAction` hook binds the project's prefix to every record of the command (`setLogContext`), read from its configuration before opening it, so a command's failure is logged with the project.
+- The `preAction` hook binds the project's prefix to every record of the command (`setLogContext`), read from its configuration before opening it, so a command's failure is logged with the project. `cyberismo logs` reads the daily files of the system log folder (node-common's `systemLogFiles`) from the end and prints the project's records as written, oldest first; records are matched by prefix, so copies of a project share them; in a project whose configuration cannot be read both commands fail rather than show other projects' records. `logs report` writes them for support with versions and the project's modules to the day's report file in the log folder (`systemReportFile`). Both replace URL credentials with `***`.
 - Help text is a contract: refresh `test/help.txt` when it changes.
 - Adapter tests check mapping (args, Workspace call, printed output, exit code), not domain behaviour.
 

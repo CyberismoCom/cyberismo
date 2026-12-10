@@ -22,7 +22,11 @@ host; library code calls `getLogger({ module: '...' })`.
   running past midnight moves to the new day's file. Files older than two
   weeks are deleted when logging starts and at each new day. Logs never go
   inside a project: `.logs` is gitignored so they never travelled with it, and
-  a project may be read-only or not yet known at startup.
+  a project may be read-only or not yet known at startup. `systemLogFile`
+  and `systemLogFiles` give a day's file and the daily files there, for a
+  reader such as `cyberismo logs`; `systemReportFile` gives the day's support
+  report beside them (`cyberismo logs report`), which the cleanup leaves: a
+  report is the user's, to delete.
 - Hosts that collect output themselves (a server in a container, or a program
   that embeds the backend through `createServer`) call `logToStream`: JSON
   lines to stdout or to a stream they pass, at `info` unless given a level.
