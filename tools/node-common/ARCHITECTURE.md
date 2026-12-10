@@ -35,6 +35,10 @@ host; library code calls `getLogger({ module: '...' })`.
 operation on a project runs in `{ project: <prefix> }`; other bindings, such
 as a request's id, go in the same way. A key the logger or the log call sets
 wins, so no key is written twice. Outside any context it adds nothing.
+`setLogContext(bindings)` binds them to every record of the process, for a
+host that works on one project for its whole run (a CLI command); a
+context's bindings win over them. Set either where a host's work starts,
+not in library code.
 
 The destinations mechanism (`configureLogging`) is internal; add a new host
 kind as another function next to these two.

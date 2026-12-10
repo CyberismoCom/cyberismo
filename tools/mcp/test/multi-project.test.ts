@@ -5,6 +5,7 @@ import { beforeAll, afterAll, describe, expect, test } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { type ProjectDirectory, type Workspace } from '@cyberismo/data-handler';
+import { logToStream } from '@cyberismo/node-common/log';
 import { createMcpServer } from '../src/server.js';
 import { authenticated, testDataPath } from './test-utils.js';
 import {
@@ -115,5 +116,26 @@ describe('Multi-project MCP', () => {
     expect(result.isError).toBe(true);
     const text = contentOf(result)[0].text;
     expect(text).toContain("Unknown project 'other'");
+  });
+
+  test('what a tool call logs carries the project it names', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const records: any[] = [];
+    logToStream({
+      stream: { write: (line: string) => records.push(JSON.parse(line)) },
+      level: 'trace',
+    });
+    try {
+      await client.callTool({
+        name: 'get_card',
+        arguments: { projectPrefix: 'decision', cardKey: 'decision_5' },
+      });
+    } finally {
+      logToStream({ stream: { write: () => {} } });
+    }
+    expect(records.length).toBeGreaterThan(0);
+    for (const record of records) {
+      expect(record).toMatchObject({ project: 'decision' });
+    }
   });
 });

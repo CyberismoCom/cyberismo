@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import {
   openProjectAt,
   PERMIT_ALL,
+  projectInfoAt,
   Validate,
   type Workspace,
   type WorkspaceOptions,
@@ -104,6 +105,18 @@ export function projectPathOf(options: AllCommandOptions): string {
     throw new Error(`Input validation error: cannot find project '${path}'`);
   }
   return projectPath;
+}
+
+// The prefix of the command's project, read without opening it; undefined
+// when the project or its configuration is not found.
+export function projectPrefixOf(
+  options: AllCommandOptions,
+): string | undefined {
+  try {
+    return projectInfoAt(projectPathOf(options)).prefix;
+  } catch {
+    return undefined;
+  }
 }
 
 // The handle for a command's project.
