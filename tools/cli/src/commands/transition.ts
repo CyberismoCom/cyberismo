@@ -14,7 +14,7 @@ export function registerTransition(program: Command) {
     .argument('<cardKey>', 'card key of a card')
     .argument(
       '<transition>',
-      'Workflow state transition that is done.\nYou can list the workflows in a project with "show workflows" command.\nYou can see the available transitions with "show workflow <name>" command.',
+      'Workflow state transition that is done.\nYou can list the workflows in a workspace with "show workflows" command.\nYou can see the available transitions with "show workflow <name>" command.',
     );
   program.addCommand(transitionCmd);
   transitionCmd.action(

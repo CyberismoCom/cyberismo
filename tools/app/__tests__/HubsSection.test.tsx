@@ -189,7 +189,7 @@ describe('HubsSection', () => {
     render(<HubsSection disabled={false} />);
 
     expect(
-      screen.getByText('Project does not contain any hubs.'),
+      screen.getByText('Workspace does not contain any hubs.'),
     ).toBeInTheDocument();
   });
 });

@@ -211,7 +211,7 @@ describe('export.adoc', () => {
     await expectRefused(
       path,
       () => ws.export.adoc('test_zzzzzzzz'),
-      /Card 'test_zzzzzzzz' does not exist in the project/,
+      /Card 'test_zzzzzzzz' does not exist in the workspace/,
     );
   });
 

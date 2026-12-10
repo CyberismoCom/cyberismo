@@ -406,7 +406,7 @@ export class CalculationEngine {
     }
     if (!resource) {
       throw new Error(
-        `Resource '${resourceNameToString(resourceName)}' does not exist in the project`,
+        `Resource '${resourceNameToString(resourceName)}' does not exist in the workspace`,
       );
     }
 

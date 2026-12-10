@@ -118,7 +118,7 @@ async function createResource(
 
 export function registerCreate(program: Command) {
   const createCmd = new CommandGroup('create').description(
-    'Create cards, resources and other project items',
+    'Create cards, resources and other workspace items',
   );
   program.addCommand(createCmd);
 
@@ -315,18 +315,19 @@ export function registerCreate(program: Command) {
       await createResource(options, 'linkType', [name]);
     });
 
-  // Create project subcommand
+  // Create workspace subcommand; 'project' is its earlier name
   createCmd
-    .command('project')
-    .description('Create a new project')
-    .argument('<name>', 'Project name')
-    .argument('<prefix>', 'Project prefix')
-    .argument('<path>', 'Path where to create the project')
-    .argument('[category]', 'Project category (optional)')
-    .argument('[description]', 'Project description (optional)')
+    .command('workspace')
+    .alias('project')
+    .description('Create a new workspace')
+    .argument('<name>', 'Workspace name')
+    .argument('<prefix>', 'Workspace prefix')
+    .argument('<path>', 'Path where to create the workspace')
+    .argument('[category]', 'Workspace category (optional)')
+    .argument('[description]', 'Workspace description (optional)')
     .option(
       '-s, --skipModuleImport',
-      'Skip importing modules when creating a project',
+      'Skip importing modules when creating a workspace',
     )
     .action(
       async (
@@ -387,7 +388,7 @@ export function registerCreate(program: Command) {
               console.warn('Module import setup failed:', error.message);
             }
             console.log(
-              'Project created successfully, but module import was skipped',
+              'Workspace created successfully, but module import was skipped',
             );
           }
         }
@@ -492,7 +493,7 @@ export function registerCreate(program: Command) {
           );
           return;
         }
-        if (args[0] === 'project') {
+        if (args[0] === 'workspace' || args[0] === 'project') {
           await createProjectAt(
             options.projectPath || '',
             args.slice(1),
@@ -512,7 +513,7 @@ export function registerCreate(program: Command) {
   createCmd
     .command('version')
     .description(
-      'Bump the project version in cardsConfig.json and snapshot migration log. The first version is always 1.0.0 regardless of bump type.',
+      'Bump the workspace version in cardsConfig.json and snapshot migration log. The first version is always 1.0.0 regardless of bump type.',
     )
     .addArgument(
       new Argument('<bump>', 'Version bump type').choices([...validBumps]),

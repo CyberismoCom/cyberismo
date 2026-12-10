@@ -53,29 +53,29 @@ describe('Cli BAT test', function () {
       `cd ${moduleTestPath} && ${cli} validate`,
     );
     // If test is about to fail, show the all of the errors in the log.
-    if (!stdout.includes('Project structure validated')) {
+    if (!stdout.includes('Workspace structure validated')) {
       console.log(stdout);
     }
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Create and validate new project', async () => {
     const { stdout } = await execAsync(
       `cd ${tmpPath} && ${cli} create project "CLI Basic Acceptance Test" bat cyberismo-cli --skipModuleImport && cd cyberismo-cli && ${cli} validate`,
     );
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Import test-module', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && cp -r ${moduleTestPath} module-test && ${cli} import module ./module-test && ${cli} validate`,
     );
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Create a page', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} create card test/templates/page && ${cli} validate`,
     );
     expect(stdout).toContain('Created cards');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
     pageCardKey = stdout.substring(16, 28);
   });
   it('Create a label from outside the project with -p', async () => {
@@ -93,7 +93,7 @@ describe('Cli BAT test', function () {
       `cd ${cliPath} && ${cli} create card test/templates/page ${pageCardKey} && ${cli} validate`,
     );
     expect(stdout).toContain('Created cards');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
     decisionCardKey = stdout.substring(16, 28);
   });
   it('Approve the page in its workflow', async () => {
@@ -101,14 +101,14 @@ describe('Cli BAT test', function () {
       `cd ${cliPath} && ${cli} transition ${pageCardKey} Approve && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Approving a card cascades transition side effects to its descendants', async () => {
     const created = await execAsync(
       `cd ${cliPath} && ${cli} create card test/templates/sideEffects && ${cli} validate`,
     );
     expect(created.stdout).toContain('Created cards');
-    expect(created.stdout).toContain('Project structure validated');
+    expect(created.stdout).toContain('Workspace structure validated');
     // Template root card comes first in createCard's output.
     const [parent, ...descendants] =
       created.stdout.match(/bat_[a-z0-9]+/g) ?? [];
@@ -118,7 +118,7 @@ describe('Cli BAT test', function () {
       `cd ${cliPath} && ${cli} transition ${parent} Approve && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
     for (const key of descendants) {
       const shown = await execAsync(`cd ${cliPath} && ${cli} show card ${key}`);
       expect(shown.stdout).toContain('"workflowState": "Approved"');
@@ -129,49 +129,49 @@ describe('Cli BAT test', function () {
       `cd ${cliPath} && ${cli} create workflow workflowTest && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Create a new cardtype that uses the new workflow', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} create cardType cardTypeTest bat/workflows/workflowTest && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Create a new fieldtype', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} create fieldType fieldTypeTest number && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Create a new linktype', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} create linkType linkTypeTest && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Create a new template', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} create template templateTest && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Add a card of the new cardtype to the newly created template', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} add card bat/templates/templateTest bat/cardTypes/cardTypeTest && ${cli} validate`,
     );
     expect(stdout).toContain('was added to the template');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Create a card from the new template', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} create card bat/templates/templateTest && ${cli} validate`,
     );
     expect(stdout).toContain('Created cards');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
     newPageCardKey = stdout.substring(16, 28);
   });
   it('Add an attachment to a card', async () => {
@@ -179,34 +179,34 @@ describe('Cli BAT test', function () {
       `cd ${cliPath} && cp ../../tools/cli/test/cyberismo.png ./cyberismo.png && ${cli} create attachment ${newPageCardKey} ./cyberismo.png && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Add a link (of the new linktype) between two cards', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} create link ${pageCardKey} ${newPageCardKey} bat/linkTypes/linkTypeTest && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Move a card', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} move ${decisionCardKey} ${newPageCardKey} && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Change the rank of a card', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} rank card ${pageCardKey} ${newPageCardKey} && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Export the static documentation site', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} export adoc ${newPageCardKey} && ${cli} validate`,
     );
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
     expect(stdout).toContain('Creating output file');
   });
   it('Export a PDF document', async () => {
@@ -218,7 +218,7 @@ describe('Cli BAT test', function () {
       console.log(stdout);
     }
     expect(stdout).toContain('Content exported as PDF to ./test.pdf');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Export static site and preview it', async () => {
     const outputDir = 'out';
@@ -229,7 +229,7 @@ describe('Cli BAT test', function () {
     expect(stdout).toContain(
       `Run 'cyberismo preview ${outputDir}' to view the site`,
     );
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
     rmSync(`${cliPath}/${outputDir}`, { recursive: true, force: true });
   });
   it('Test calc run with tree query', async () => {
@@ -239,7 +239,7 @@ describe('Cli BAT test', function () {
     expect(stdout).toContain(decisionCardKey);
     expect(stdout).toContain(pageCardKey);
     expect(stdout).toContain(newPageCardKey);
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('calc run defaults to the commandLine context', async () => {
     const { stdout } = await execAsync(
@@ -252,14 +252,14 @@ describe('Cli BAT test', function () {
       `cd ${cliPath} && ${cli} remove attachment ${newPageCardKey} cyberismo.png && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Rename the project', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} rename cli && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
     pageCardKey = pageCardKey.replace('bat', 'cli');
     decisionCardKey = decisionCardKey.replace('bat', 'cli');
     newPageCardKey = newPageCardKey.replace('bat', 'cli');
@@ -269,49 +269,49 @@ describe('Cli BAT test', function () {
       `cd ${cliPath} && ${cli} remove link ${pageCardKey} ${newPageCardKey} cli/linkTypes/linkTypeTest && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Remove all cards of the new cardtype', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} remove card ${newPageCardKey} && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Remove the template', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} remove template cli/templates/templateTest && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Remove the cardtype', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} remove cardType cli/cardTypes/cardTypeTest && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Remove the workflow', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} remove workflow cli/workflows/workflowTest && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Remove the linktype', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} remove linkType cli/linkTypes/linkTypeTest && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Add default hub and remove it', async () => {
     const { stdout } = await execAsync(
       `cd ${cliPath} && ${cli} add hub default && ${cli} remove hub default && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Version and publish', async () => {
     const { stdout } = await execAsync(
@@ -342,7 +342,7 @@ describe('Cli BAT test', function () {
       `cd ${cliPath} && ${cli} add hub default && ${cli} fetch hubs && ${cli} validate`,
     );
     expect(stdout).toContain('Done');
-    expect(stdout).toContain('Project structure validated');
+    expect(stdout).toContain('Workspace structure validated');
   });
   it('Install skill discovery bootstrap (claude target)', async () => {
     const { stdout } = await execAsync(
@@ -375,7 +375,7 @@ describe('Module command namespace', function () {
   it('deprecated spellings are hidden from help', async () => {
     const help = await execAsync(`${cli} --help`);
     expect(help.stdout).toMatch(
-      /^\s*module\s+Manage the modules of the project/m,
+      /^\s*module\s+Manage the modules of the workspace/m,
     );
     expect(help.stdout).not.toContain('update-modules');
     expect(help.stdout).not.toContain('check-updates');
@@ -394,7 +394,7 @@ describe('Module command namespace', function () {
       `cd ${modulePath} && ${cli} module install ./module-test && ${cli} validate`,
     );
     expect(install.stdout).toContain('Done');
-    expect(install.stdout).toContain('Project structure validated');
+    expect(install.stdout).toContain('Workspace structure validated');
 
     const list = await execAsync(`cd ${modulePath} && ${cli} module list`);
     expect(list.stdout).toContain('"name": "test"');
@@ -408,13 +408,13 @@ describe('Module command namespace', function () {
       `cd ${modulePath} && ${cli} module update && ${cli} validate`,
     );
     expect(update.stdout).toContain('Done');
-    expect(update.stdout).toContain('Project structure validated');
+    expect(update.stdout).toContain('Workspace structure validated');
 
     const remove = await execAsync(
       `cd ${modulePath} && ${cli} module remove test && ${cli} validate`,
     );
     expect(remove.stdout).toContain('Done');
-    expect(remove.stdout).toContain('Project structure validated');
+    expect(remove.stdout).toContain('Workspace structure validated');
 
     for (const result of [install, list, listFromOutside, update, remove]) {
       expect(result.stderr).not.toContain('deprecated');

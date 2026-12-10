@@ -205,7 +205,7 @@ describe('validate cmd tests', () => {
     const valid = await validateCmd.validateWorkflowState(checkout, card);
     expect(valid.length).toBeGreaterThan(0);
   });
-  it('try to validateWorkflowState - workflow not found from project', async () => {
+  it('try to validateWorkflowState - workflow not found in the workspace', async () => {
     const checkout = getTestProject(
       'test/test-data/invalid/invalid-card-has-wrong-state/',
     );
@@ -352,7 +352,7 @@ describe('validate cmd tests', () => {
 
       const valid = await validateCmd.validate(tmp, () => getTestProject(tmp));
       expect(valid).to.include(
-        "field 'decision/fieldTypes/deletedField' is missing from project",
+        "field 'decision/fieldTypes/deletedField' is missing from the workspace",
       );
     } finally {
       rmSync(tmp, { recursive: true, force: true });
@@ -387,9 +387,9 @@ describe('validate cmd tests', () => {
     );
     const separatedErrors = errors.split('\n');
     const expectWrongPrefix1 =
-      "Wrong prefix in resource 'wrong/templates/decision'. Project prefixes are '[decision]'";
+      "Wrong prefix in resource 'wrong/templates/decision'. Workspace prefixes are '[decision]'";
     const expectWrongPrefix2 =
-      "Wrong prefix in resource 'wrong/cardTypesWrong/decisionWrong'. Project prefixes are '[decision]'";
+      "Wrong prefix in resource 'wrong/cardTypesWrong/decisionWrong'. Workspace prefixes are '[decision]'";
     const expectWrongName = `Resource 'name' wrong/cardTypesWrong/decisionWrong mismatch with file path 'test${sep}test-data${sep}invalid${sep}invalid-wrong-resource-names${sep}.cards${sep}local${sep}cardTypes${sep}decision.json'`;
     const expectWrongType = `Wrong type name in resource 'wrong/cardTypesWrong/decisionWrong'. Should match filename path: 'test${sep}test-data${sep}invalid${sep}invalid-wrong-resource-names${sep}.cards${sep}local${sep}cardTypes${sep}decision.json'`;
     expect(separatedErrors[0]).toBe(expectWrongPrefix1);

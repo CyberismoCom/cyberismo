@@ -179,7 +179,7 @@ export function createApp(
       ) {
         return c.json(
           {
-            error: `Refusing to reset suspicious project path: ${resolvedProject}`,
+            error: `Refusing to reset suspicious workspace path: ${resolvedProject}`,
           },
           400,
         );
@@ -198,7 +198,7 @@ export function createApp(
       if (projects.length === 0) {
         return c.json(
           {
-            error: `reset scan found no projects at ${resolvedProject}`,
+            error: `reset scan found no workspaces at ${resolvedProject}`,
           },
           500,
         );

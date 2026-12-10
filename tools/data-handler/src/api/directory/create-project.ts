@@ -110,7 +110,7 @@ export async function createAndOpen(
   } catch (error) {
     if (errorFunction(error).includes('ENOENT')) {
       throw new Error(
-        'git is required to create a project, but it was not found. Install git and make sure it is on PATH.',
+        'git is required to create a workspace, but it was not found. Install git and make sure it is on PATH.',
         { cause: error },
       );
     }
@@ -173,7 +173,7 @@ async function writeProjectFiles(
   projectPath = resolve(projectPath);
 
   if (!projectPath) {
-    throw new Error('Cannot create project without a path');
+    throw new Error('Cannot create workspace without a path');
   }
 
   const projectFolders: string[] = ['.cards/local', 'cardRoot'];
@@ -195,7 +195,7 @@ async function writeProjectFiles(
   }
   if (!Validate.isValidProjectName(projectName)) {
     throw new Error(
-      `Input validation error: invalid project name '${projectName}'`,
+      `Input validation error: invalid workspace name '${projectName}'`,
     );
   }
   if (!Validate.validatePrefix(projectPrefix)) {
@@ -205,12 +205,12 @@ async function writeProjectFiles(
   }
 
   if (Checkout.isCreated(projectPath)) {
-    throw new Error('Project already exists');
+    throw new Error('Workspace already exists');
   }
 
   if (!Validate.isValidProjectName(projectName)) {
     throw new Error(
-      `Input validation error: invalid project name '${projectName}'`,
+      `Input validation error: invalid workspace name '${projectName}'`,
     );
   }
 
@@ -252,6 +252,6 @@ async function writeProjectFiles(
       gitIgnoreContent.join('\n') + '\n',
     );
   } catch {
-    console.error('Failed to create project');
+    console.error('Failed to create workspace');
   }
 }

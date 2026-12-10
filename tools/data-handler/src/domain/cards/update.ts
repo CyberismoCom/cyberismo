@@ -408,7 +408,7 @@ function assertSameContainer(
     (destinationTree.kind === 'project')
   ) {
     throw new ContainerMismatchError(
-      `Cannot link project card and template card ('${source}' to '${destination}')`,
+      `Cannot link workspace card and template card ('${source}' to '${destination}')`,
     );
   }
 }

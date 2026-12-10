@@ -110,7 +110,7 @@ export async function applyModules(
           module: stage.name,
           err: error instanceof Error ? error.message : String(error),
         },
-        'failed to apply staged module; project is temporarily inconsistent for this module',
+        'failed to apply staged module; workspace is temporarily inconsistent for this module',
       );
     }
   }
@@ -294,7 +294,7 @@ function validatePrefix(
     return;
   }
   throw new Error(
-    `Imported project has a prefix '${modulePrefix}' that is already used in the project. Cannot import from module.`,
+    `Imported module has a prefix '${modulePrefix}' that is already used in the workspace. Cannot import from module.`,
   );
 }
 

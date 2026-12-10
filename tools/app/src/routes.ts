@@ -74,7 +74,7 @@ export function createAppRouter() {
       loader: async ({ params }) => {
         const { prefix } = await resolveProject(params.projectPrefix);
         if (prefix === params.projectPrefix) return null;
-        throw new Response('Project not found', { status: 404 });
+        throw new Response('Workspace not found', { status: 404 });
       },
       children: [
         {

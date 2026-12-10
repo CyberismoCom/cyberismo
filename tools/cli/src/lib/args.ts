@@ -67,7 +67,7 @@ abstract class CreateTypes {
     'card',
     'label',
     'link',
-    'project',
+    'workspace',
   ];
 
   private static TargetTypes = [
@@ -98,7 +98,7 @@ abstract class ShowTypes {
     'importableModules',
     'labels',
     'module',
-    'project',
+    'workspace',
   ];
 
   private static TargetTypes = [
@@ -150,6 +150,9 @@ abstract class RemoveTypes {
   }
 }
 
+// Earlier names of types, which keep working but are not listed in help.
+const legacyTypeNames = new Map([['project', 'workspace']]);
+
 // Parser that helps with certain commands that are related to resources (create, show, remove).
 export class ResourceTypeParser {
   private static parseTypes(
@@ -160,6 +163,12 @@ export class ResourceTypeParser {
     // Known type.
     if (types.includes(value)) {
       return value;
+    }
+
+    // An earlier name of a known type.
+    const current = legacyTypeNames.get(value);
+    if (current && types.includes(current)) {
+      return current;
     }
 
     // If it wasn't a known type, maybe it is a resource name
@@ -257,7 +266,7 @@ export function hubLocation(location: string): string {
 export const nameGuideline =
   'Name can contain letters (a-z|A-Z), spaces, underscores or hyphens.';
 export const pathGuideline =
-  'Path to the project root. Mandatory if not running inside a project tree.';
+  'Path to the workspace root. Mandatory if not running inside a workspace tree.';
 
 // Splits a "source@version" argument into source and version parts.
 // Leaves the "@" in SSH URLs like "git@github.com:foo/bar.git" intact by
@@ -289,7 +298,23 @@ export const contextOption = new Option(
   .choices(validContexts)
   .default('commandLine');
 
-const pathOption = new Option('-p, --project-path <path>', pathGuideline);
+const pathOption = new Option('-p, --workspace-path <path>', pathGuideline);
+// The earlier name of --workspace-path. It keeps working, but help omits it.
+const legacyPathOption = new Option(
+  '--project-path <path>',
+  pathGuideline,
+).hideHelp();
+
+/**
+ * Copies the value of --workspace-path to `projectPath`, the option that the
+ * commands read.
+ */
+export function useWorkspacePath(command: Command) {
+  const { workspacePath } = command.opts<{ workspacePath?: string }>();
+  if (workspacePath !== undefined) {
+    command.setOptionValue('projectPath', workspacePath);
+  }
+}
 
 // Custom Command class with pathOption pre-configured
 export class CommandWithPath extends Command {
@@ -300,6 +325,8 @@ export class CommandWithPath extends Command {
   constructor(name?: string) {
     super(name);
     this.addOption(pathOption);
+    this.addOption(legacyPathOption);
+    this.hook('preAction', (thisCommand) => useWorkspacePath(thisCommand));
   }
 }
 

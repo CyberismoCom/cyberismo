@@ -142,7 +142,7 @@ export class CardTypeResource extends FileResource<CardType> {
     if (!exists) {
       throw new ResourceNotFoundError(
         field.name,
-        `Field type '${field.name}' does not exist in the project`,
+        `Field type '${field.name}' does not exist in the workspace`,
       );
     }
     // Check that field type is defined in card type.
@@ -160,7 +160,7 @@ export class CardTypeResource extends FileResource<CardType> {
    * Creates a new card type object. Base class writes the object to disk automatically.
    * @param workflowName Workflow name that this card type uses.
    * @throws when workflow is empty, or
-   *         when workflow does not exist in the project.
+   *         when workflow does not exist in the workspace.
    */
   public async createCardType(workflowName: string) {
     if (!workflowName) {
@@ -179,7 +179,7 @@ export class CardTypeResource extends FileResource<CardType> {
     if (!workflow) {
       throw new ResourceNotFoundError(
         workflowName,
-        `Workflow '${workflowName}' does not exist in the project`,
+        `Workflow '${workflowName}' does not exist in the workspace`,
       );
     }
     const content = DefaultContent.cardType(

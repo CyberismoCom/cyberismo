@@ -2,7 +2,7 @@
 
 A report consists of a query and a Handlebars template for showing the results of the query. Users can include reports in the contents of cards with the `report` macro; see {{#xref}}"cardKey":"docs_r0brt7n1"{{/xref}}.
 
-Reports are versatile: you can use them to show data from your Cyberismo project, for example, as a table, a list, a JSON document, or an XML document. The fact that Cyberismo internally implements the graph macro as a report illustrates the power of Cyberismo reports.
+Reports are versatile: you can use them to show data from your Cyberismo workspace, for example, as a table, a list, a JSON document, or an XML document. The fact that Cyberismo internally implements the graph macro as a report illustrates the power of Cyberismo reports.
 
 See {{#xref}}"cardKey":"docs_chclhxsk"{{/xref}} for a detailed description of how Cyberismo executes logic programs to produce reports, and {{#xref}}"cardKey":"docs_j1ldnk0s"{{/xref}} for a longer tutorial on how to implement queries and report templates.
 
@@ -72,7 +72,7 @@ Cyberismo will create the following files:
 * Parameters schema file `.cards/local/reports/myReport/parameterSchema.json`
 * AsciiDoc template `.cards/local/reports/myReport/index.adoc.hbs`
 
-If the card prefix of your Cyberismo project is `example`, then the full name of the new report will be `example/reports/myReport`.
+If the card prefix of your Cyberismo workspace is `example`, then the full name of the new report will be `example/reports/myReport`.
 
 == Report macro parameter schema
 

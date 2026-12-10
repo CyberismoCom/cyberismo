@@ -84,7 +84,7 @@ function printModuleResult(result: ModuleUpdateResult | ModuleInstallResult) {
   }
   if ('newValidationErrors' in result && result.newValidationErrors) {
     console.error(
-      `There are new validations errors after importing the module. Check the project`,
+      `There are new validations errors after importing the module. Check the workspace`,
     );
   }
 }
@@ -258,14 +258,14 @@ export function registerImportModule(importCmd: Command) {
 export function registerModule(program: Command) {
   // Module command
   const moduleCmd = new CommandGroup('module').description(
-    'Manage the modules of the project',
+    'Manage the modules of the workspace',
   );
   program.addCommand(moduleCmd);
 
   moduleCmd
     .command('install')
     .description(
-      'Installs another project to this project as a module. Source can be local relative file path, git HTTPS URL, or module name from fetched module list.',
+      'Installs another workspace to this workspace as a module. Source can be local relative file path, git HTTPS URL, or module name from fetched module list.',
     )
     .addArgument(moduleSourceArg)
     .addArgument(moduleUseCredentialsArg)
@@ -289,7 +289,7 @@ export function registerModule(program: Command) {
 
   moduleCmd
     .command('remove')
-    .description('Removes an imported module from the project')
+    .description('Removes an imported module from the workspace')
     .argument('<name>', 'Name of the module to remove')
     .action(async (name: string, options: RemoveCommandOptions) => {
       await removeAction('module', name, undefined, undefined, options);
@@ -297,7 +297,7 @@ export function registerModule(program: Command) {
 
   moduleCmd
     .command('list')
-    .description('Lists the modules imported to the project')
+    .description('Lists the modules imported to the workspace')
     .action(async (options: ShowCommandOptions) => {
       await showAction('modules', undefined, options);
     });

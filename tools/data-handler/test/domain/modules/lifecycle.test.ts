@@ -177,7 +177,7 @@ describe('modules.install', () => {
       [
         'a path that is not there',
         (dir: string) => join(dir, 'nothing'),
-        /cannot find project/,
+        /cannot find workspace/,
       ],
       [
         'a folder name that is not valid',
@@ -304,7 +304,7 @@ describe('modules.remove', () => {
     await expectRefused(
       path,
       () => ws.modules.remove('nothing'),
-      /Module 'nothing' is not part of the project/,
+      /Module 'nothing' is not part of the workspace/,
     );
   });
 });
@@ -314,7 +314,7 @@ describe('reading modules', () => {
     const { ws } = await open();
 
     await expect(ws.modules.show('nothing')).rejects.toThrow(
-      "Module 'nothing' does not exist in the project",
+      "Module 'nothing' does not exist in the workspace",
     );
   });
 
