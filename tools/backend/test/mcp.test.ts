@@ -6,8 +6,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { createApp } from '../src/app.js';
-import { setPolicy } from '../src/overlay.js';
+import { roleApp, setPolicy } from './helpers/policy.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { UserRole, type UserInfo } from '../src/types.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
@@ -20,7 +19,7 @@ import {
 const fileUrl = fileURLToPath(import.meta.url);
 const dirname = path.dirname(fileUrl);
 
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 
 beforeAll(async () => {
   // Fixes weird issue with asciidoctor
@@ -31,7 +30,7 @@ beforeAll(async () => {
       '../../data-handler/test/test-data/valid/decision-records',
     ),
   );
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
 });
 
 describe('MCP HTTP Endpoint', () => {
@@ -79,7 +78,7 @@ describe('MCP HTTP Endpoint', () => {
         name: 'Dana Editor',
         role: UserRole.Editor,
       };
-      const sessionApp = createApp(
+      const sessionApp = roleApp(
         { authenticate: async () => user },
         directoryOf(ws),
       );
@@ -159,7 +158,7 @@ describe('MCP HTTP Endpoint', () => {
       role: UserRole.Editor,
     };
     let user: UserInfo;
-    let sessionApp: ReturnType<typeof createApp>;
+    let sessionApp: ReturnType<typeof roleApp>;
 
     beforeAll(async () => {
       const ws = await openTestWorkspace(
@@ -168,10 +167,7 @@ describe('MCP HTTP Endpoint', () => {
           '../../data-handler/test/test-data/valid/decision-records',
         ),
       );
-      sessionApp = createApp(
-        { authenticate: async () => user },
-        directoryOf(ws),
-      );
+      sessionApp = roleApp({ authenticate: async () => user }, directoryOf(ws));
     });
 
     const send = (method: string, sessionId: string, body?: object) =>
@@ -289,13 +285,13 @@ describe('MCP HTTP Endpoint', () => {
 
   describe('what a user may do follows their permits', () => {
     let role: UserRole;
-    let roleApp: ReturnType<typeof createApp>;
+    let byRole: ReturnType<typeof roleApp>;
     let projectPath: string;
 
     beforeAll(async () => {
       projectPath = await createTempTestData('decision-records');
       const ws = await openTestWorkspace(projectPath);
-      roleApp = createApp(
+      byRole = roleApp(
         {
           authenticate: async () => ({
             id: `${role}-user`,
@@ -313,7 +309,7 @@ describe('MCP HTTP Endpoint', () => {
     });
 
     const post = (body: object, sessionId?: string) =>
-      roleApp.request('/mcp', {
+      byRole.request('/mcp', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -422,19 +418,27 @@ describe('MCP HTTP Endpoint', () => {
       );
     });
 
-    test('a frozen project is hidden, from an admin too', async () => {
+    test("a project the policy leaves only reading is read, and refuses an editor's changes", async () => {
       setPolicy({
         readOnly: false,
         projects: { decision: { readOnly: true } },
       });
       try {
-        const sessionId = await sessionAs(UserRole.Admin);
+        const sessionId = await sessionAs(UserRole.Editor);
         const read = await call(sessionId, 'get_card', {
           projectPrefix: 'decision',
           cardKey: 'decision_5',
         });
-        expect(read.isError).toBe(true);
-        expect(JSON.stringify(read.content)).toContain('No projects available');
+        expect(read.isError).toBeFalsy();
+        const label = await call(sessionId, 'create_label', {
+          projectPrefix: 'decision',
+          cardKey: 'decision_5',
+          label: 'while-frozen',
+        });
+        expect(label.isError).toBe(true);
+        expect(JSON.stringify(label.content)).toContain(
+          'Not permitted: cards.write',
+        );
       } finally {
         setPolicy({ readOnly: false, projects: {} });
       }

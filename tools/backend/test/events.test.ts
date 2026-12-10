@@ -22,7 +22,7 @@ import {
 import { X_HONO_DISABLE_SSG_HEADER_KEY } from 'hono/ssg';
 import type { SSEMessage } from 'hono/streaming';
 import type { ChangeEvent } from '@cyberismo/model';
-import { createApp } from '../src/app.js';
+import { roleApp, setPolicy, testPolicy } from './helpers/policy.js';
 import type { AuthProvider } from '../src/auth/types.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { computeLifetimeMs } from '../src/routes/events/lifetime.js';
@@ -30,15 +30,14 @@ import { ProjectEvents } from '../src/routes/events/project-events.js';
 import type { Delivery } from '../src/routes/events/project-events.js';
 import { EventsByProject } from '../src/routes/events/events-by-project.js';
 import { UserRole } from '../src/types.js';
-import { defaultPolicy, type AccessPolicy } from '../src/auth/policy.js';
-import { setPolicy } from '../src/overlay.js';
+import type { AccessPolicy } from '../src/auth/policy.js';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
 import {
   openTestWorkspace,
   directoryOf,
 } from './helpers/open-test-workspace.js';
 
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 let tempTestDataPath: string;
 let ws: Workspace;
 let registry: ProjectDirectory;
@@ -52,7 +51,7 @@ beforeAll(async () => {
   tempTestDataPath = await createTempTestData('decision-records');
   ws = await openTestWorkspace(tempTestDataPath);
   registry = directoryOf(ws);
-  app = createApp(new MockAuthProvider({ roster: true }), registry);
+  app = roleApp(new MockAuthProvider({ roster: true }), registry);
 });
 afterEach(async () => {
   await Promise.all(readers.splice(0).map((reader) => reader.cancel()));
@@ -426,12 +425,12 @@ describe('project event stream over HTTP', () => {
       let revoked = false;
       const policy: AccessPolicy = {
         project: (user, prefix) => {
-          const permits = defaultPolicy.project(user, prefix);
+          const permits = testPolicy.project(user, prefix);
           return (request) => !revoked && permits(request);
         },
-        directory: defaultPolicy.directory,
+        directory: testPolicy.directory,
       };
-      const revocable = createApp(
+      const revocable = roleApp(
         new MockAuthProvider({ roster: true }),
         directoryOf(own),
         undefined,
@@ -464,7 +463,7 @@ describe('project event stream over HTTP', () => {
         (request.action === 'cards.write' && user.id === 'mock-user-bob'),
       directory: () => () => false,
     };
-    const ownApp = createApp(
+    const ownApp = roleApp(
       new MockAuthProvider({ roster: true }),
       directoryOf(own),
       undefined,
@@ -554,7 +553,7 @@ describe('project event stream over HTTP', () => {
     const ownPath = await createTempTestData('decision-records');
     try {
       const own = await openTestWorkspace(ownPath);
-      const ownApp = createApp(
+      const ownApp = roleApp(
         new MockAuthProvider({ roster: true }),
         directoryOf(own),
       );
@@ -600,7 +599,7 @@ describe('project event stream over HTTP', () => {
     process.env.CYBERISMO_GOLDEN_PATH = tempTestDataPath;
     try {
       const own = await openTestWorkspace(ownPath);
-      const ownApp = createApp(
+      const ownApp = roleApp(
         new MockAuthProvider({ roster: true }),
         directoryOf(own),
       );
@@ -1087,7 +1086,7 @@ describe('stream rotation', () => {
     };
     const { reader } = await connect(
       'irrelevant',
-      createApp(provider, directoryOf(own)),
+      roleApp(provider, directoryOf(own)),
     );
     vi.advanceTimersByTime(50_000);
     const names = await drainEventNames(reader);

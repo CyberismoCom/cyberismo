@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { type Workspace } from '@cyberismo/data-handler';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { UserRole, type UserInfo } from '../src/types.js';
 import {
   buildProject,
@@ -36,7 +36,7 @@ afterEach(async () => {
 });
 
 test('a REST write is committed as the user', async () => {
-  const app = createApp({ authenticate: async () => user }, directoryOf(ws));
+  const app = roleApp({ authenticate: async () => user }, directoryOf(ws));
   const response = await app.request(
     `/api/projects/test/cards/${project.keys[0]}/fields`,
     {

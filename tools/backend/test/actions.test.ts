@@ -3,7 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Workspace } from '@cyberismo/data-handler';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import {
   buildProject,
@@ -16,7 +16,7 @@ import {
 
 let project: BuiltProject;
 let ws: Workspace;
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 
 beforeEach(async () => {
   project = await buildProject({
@@ -24,7 +24,7 @@ beforeEach(async () => {
     cards: [{ title: 'Host' }],
   });
   ws = await openTestWorkspace(project.path);
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
 });
 
 afterEach(async () => {

@@ -6,6 +6,9 @@ import { setCookie } from 'hono/cookie';
 import { UserRole } from '../types.js';
 import type { UserInfo } from '../types.js';
 import type { AuthProvider, AuthResult } from './types.js';
+import type { AccessPolicy } from './policy.js';
+import type { Permits } from '@cyberismo/data-handler';
+import { actionCovers } from '@cyberismo/model';
 
 export interface MockUserConfig {
   name?: string;
@@ -184,3 +187,39 @@ export class MockAuthProvider implements AuthProvider {
     };
   }
 }
+
+/** An action a mock role may take, or a group of them ('*' is every action). */
+export type Grant = string;
+
+/** What each mock role may do under `mockRolePolicy`. */
+export const MOCK_ROLE_GRANTS: Record<UserRole, readonly Grant[]> = {
+  [UserRole.Reader]: ['project.read'],
+  [UserRole.Editor]: ['project.read', 'cards.write', 'projects.create'],
+  [UserRole.Admin]: ['*'],
+  // Nothing but the connector routes.
+  [UserRole.Connector]: [],
+};
+
+function permitsOf(role: UserRole): Permits {
+  const grants: readonly Grant[] = Object.hasOwn(MOCK_ROLE_GRANTS, role)
+    ? MOCK_ROLE_GRANTS[role]
+    : [];
+  return (request) =>
+    grants.some((grant) => actionCovers(grant, request.action));
+}
+
+/**
+ * A policy for trying the app as the mock users' roles (`?role=`), as the
+ * development server and the end-to-end tests do: each role may take the
+ * actions of MOCK_ROLE_GRANTS, and a connector, on its routes, may change
+ * the configuration. It is not a default: a server given no policy allows
+ * everything.
+ */
+export const mockRolePolicy: AccessPolicy = {
+  project: (user) => permitsOf(user.role),
+  directory: (user) => permitsOf(user.role),
+  connectorRoutes: (user, prefix) =>
+    user.role === UserRole.Connector
+      ? (request) => request.action === 'configuration.write'
+      : mockRolePolicy.project(user, prefix),
+};

@@ -5,7 +5,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, beforeAll, afterAll, vi } from 'vitest';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
 import { type QueryResult } from '@cyberismo/model';
 import type {
@@ -21,7 +21,7 @@ import {
   directoryOf,
 } from './helpers/open-test-workspace.js';
 
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 let tempTestDataPath: string;
 
 beforeAll(async () => {
@@ -29,7 +29,7 @@ beforeAll(async () => {
   process.argv = [];
   tempTestDataPath = await createTempTestData('decision-records');
   const ws = await openTestWorkspace(tempTestDataPath);
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
 });
 
 afterAll(async () => {
@@ -280,7 +280,7 @@ test.skipIf(process.platform === 'win32').each([false, true])(
         { flag: 'a' },
       );
       const ws = await openTestWorkspace(path);
-      const hiddenApp = createApp(new MockAuthProvider(), directoryOf(ws));
+      const hiddenApp = roleApp(new MockAuthProvider(), directoryOf(ws));
 
       const source = await withPdfStub('cat\n', async () =>
         (

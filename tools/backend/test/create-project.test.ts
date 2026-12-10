@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { localFolder, PERMIT_ALL } from '@cyberismo/data-handler';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
 import {
   isolatedGitEnv,
@@ -40,7 +40,7 @@ describe('POST /api/projects', { timeout: 30_000 }, () => {
     ['with autocommit', true],
   ])('%s', async (_, autocommit) => {
     const { directory } = await localFolder(root, { autocommit });
-    const app = createApp(
+    const app = roleApp(
       new MockAuthProvider({ name: 'Bea', email: 'bea@example.com' }),
       directory,
       undefined,
@@ -69,7 +69,7 @@ describe('POST /api/projects', { timeout: 30_000 }, () => {
 
   test('a reader may not create or clone a project', async () => {
     const { directory } = await localFolder(root);
-    const app = createApp(
+    const app = roleApp(
       new MockAuthProvider(),
       directory,
       undefined,
@@ -106,7 +106,7 @@ describe('POST /api/projects', { timeout: 30_000 }, () => {
 
   test('an editor creates a project', async () => {
     const { directory } = await localFolder(root);
-    const app = createApp(
+    const app = roleApp(
       new MockAuthProvider(),
       directory,
       undefined,

@@ -4,7 +4,7 @@
 import { expect, test, beforeAll, afterAll } from 'vitest';
 import { cp } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { createTempTestData, cleanupTempTestData } from './test-utils.js';
 import {
@@ -17,7 +17,7 @@ import {
 // find it under its own prefix. The project 'test' has the resources of the
 // project 'decision-records' installed as the module 'decision'.
 
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 let tempTestDataPath: string;
 let moduleSourcePath: string;
 
@@ -30,7 +30,7 @@ beforeAll(async () => {
     { recursive: true },
   );
   const ws = await openTestWorkspace(tempTestDataPath);
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
 });
 
 afterAll(async () => {

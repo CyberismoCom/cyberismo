@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Workspace } from '@cyberismo/data-handler';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
 import {
@@ -15,7 +15,7 @@ import {
 
 const base = '/api/projects/decision/cards';
 
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 let ws: Workspace;
 let tempTestDataPath: string;
 // A card of the decision workflow under decision_5, in state Draft.
@@ -24,7 +24,7 @@ let card: string;
 beforeEach(async () => {
   tempTestDataPath = await createTempTestData('decision-records');
   ws = await openTestWorkspace(tempTestDataPath);
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
   [{ key: card }] = await ws.cards.create(
     'decision/templates/decision',
     'decision_5',
@@ -230,7 +230,7 @@ describe('a link stored on a template card, shown on a project card', () => {
     metadata.links = [{ linkType, cardKey: 'decision_5' }];
     await writeFile(index, JSON.stringify(metadata, null, 4));
     ws = await openTestWorkspace(tempTestDataPath);
-    app = createApp(new MockAuthProvider(), directoryOf(ws));
+    app = roleApp(new MockAuthProvider(), directoryOf(ws));
   }
 
   const refusedToEditor = async (method: string, body: object) => {

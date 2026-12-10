@@ -18,9 +18,12 @@ import {
 } from '@cyberismo/data-handler';
 
 import { createServer, type Server } from '../src/index.js';
-import type * as overlay from '../src/overlay.js';
 import * as utils from '../src/utils.js';
-import { MockAuthProvider } from '../src/auth/mock.js';
+import {
+  MockAuthProvider,
+  MOCK_ROLE_COOKIE,
+  mockRolePolicy,
+} from '../src/auth/mock.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
 
 // The real localFolder, recording how the server opens the projects.
@@ -29,13 +32,6 @@ vi.mock('@cyberismo/data-handler', async (importOriginal) => {
   return { ...original, localFolder: vi.fn(original.localFolder) };
 });
 const localFolder = vi.mocked(dataHandler.localFolder);
-
-// The policy polling, recording when the server stops it.
-const { stopPolling } = vi.hoisted(() => ({ stopPolling: vi.fn() }));
-vi.mock('../src/overlay.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof overlay>()),
-  startPolicyPolling: () => stopPolling,
-}));
 
 // The real listen, which a test can make fail.
 vi.mock('../src/utils.js', async (importOriginal) => {
@@ -100,7 +96,6 @@ describe('createServer', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     labels.length = 0;
     localFolder.mockClear();
-    stopPolling.mockClear();
   });
 
   afterEach(async () => {
@@ -150,25 +145,55 @@ describe('createServer', () => {
     expect(localFolder).not.toHaveBeenCalled();
   });
 
-  it('stops listening and polling the policy when closed', async () => {
+  it('stops listening when closed', async () => {
     const server = await createServer(
       { projectPath },
       { auth, directory: empty },
     );
-    expect(stopPolling).not.toHaveBeenCalled();
 
     await server.close();
 
-    expect(stopPolling).toHaveBeenCalledOnce();
     await expect(get(server, '/api/projects')).rejects.toThrow();
   });
 
-  it('stops polling the policy when it cannot listen', async () => {
+  it('fails when it cannot listen', async () => {
     listen.mockRejectedValueOnce(new Error('Cannot listen'));
 
     await expect(
       createServer({ projectPath }, { auth, directory: empty }),
     ).rejects.toThrow('Cannot listen');
-    expect(stopPolling).toHaveBeenCalledOnce();
+  });
+
+  it('allows everything without a policy, and serves with the one it is given', async () => {
+    const readerCanCreate = async (server: Server) =>
+      (
+        (await (
+          await fetch(`http://127.0.0.1:${server.port}/api/projects`, {
+            headers: { cookie: `${MOCK_ROLE_COOKIE}=reader` },
+          })
+        ).json()) as { actions: string[] }
+      ).actions.includes('projects.create');
+    const open = await start(
+      { projectPath, multiProject: true },
+      { auth, directory: empty },
+    );
+    expect(await readerCanCreate(open)).toBe(true);
+    const ruled = await start(
+      { projectPath, multiProject: true },
+      { auth, directory: empty, policy: mockRolePolicy },
+    );
+    expect(await readerCanCreate(ruled)).toBe(false);
+  });
+
+  it('refuses to start with the overlay variables and no policy', async () => {
+    vi.stubEnv('CYBERISMO_OVERLAY_URL', 'http://overlay');
+    await expect(
+      createServer({ projectPath }, { auth, directory: empty }),
+    ).rejects.toThrow(/CYBERISMO_OVERLAY_URL no longer make/);
+    const server = await start(
+      { projectPath },
+      { auth, directory: empty, policy: mockRolePolicy },
+    );
+    expect(server.port).toBeGreaterThan(0);
   });
 });
