@@ -5,6 +5,8 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
+import { getLogger } from '@cyberismo/node-common/log';
+
 import {
   ModuleRequestError,
   redactUserinfo,
@@ -18,6 +20,8 @@ import { versionToTag, type Version } from '../../shared/utils/version.js';
 import type { FetchTarget, SourceLayer } from './source.js';
 import type { Source } from '@cyberismo/model';
 import type { ProjectSettings } from '@cyberismo/model';
+
+const logger = getLogger({ module: 'gitSource' });
 
 function cloneOptions(ref?: string): string[] {
   // A clone's own -c is saved into the clone's config, so later pulls keep
@@ -148,7 +152,12 @@ export class GitSourceLayer implements SourceLayer {
         .filter(Boolean)
         .map((s) => parseSealFileName(basename(s)))
         .filter((s): s is SealFile => s !== undefined);
-    } catch {
+    } catch (error) {
+      // A missing migrations folder lists as empty; this is a git failure.
+      logger.warn(
+        { err: error },
+        `Cannot list the migration logs of '${redactUserinfo(source.location)}' at ${ref}; reading it as having none`,
+      );
       seals = [];
     }
     return { config, seals };
@@ -161,8 +170,8 @@ export class GitSourceLayer implements SourceLayer {
     for (const p of paths) {
       try {
         await rm(await p, { recursive: true, force: true });
-      } catch {
-        /* best effort */
+      } catch (error) {
+        logger.warn({ err: error }, 'Cannot remove a temporary module clone');
       }
     }
   }
