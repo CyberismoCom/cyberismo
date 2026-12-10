@@ -41,6 +41,14 @@ Entry points own logging; nothing else in the backend sets it up or prints
   `port`) and return the port, which the caller tells the user. `cyberismo app`
   sets up `logToSystemFolder` and prints the URL; a program that embeds the
   backend calls `logToStream` (or `logToSystemFolder`) before `createServer`.
+- `main.ts`, the standalone server, calls `logToStream` at `LOG_LEVEL`
+  (`info` when unset) and stops on an unknown level. Serving, its stdout
+  carries only JSON log lines; skipped folders (`warn`) and projects that
+  failed to load (`error`, one each) are records there, not printed, so a
+  host that collects both streams gets each once. Its messages for people
+  (the URL, startup failures) go to stderr. Exporting, it logs to stderr
+  next to its messages (skipped folders, project errors, export warnings),
+  which stay plain text.
 - `app.ts` logs each 5xx once at `error`: the error under `err`, with
   method, path and status, and an `AsciidoctorPdfError`'s diagnostics, which
   are never sent. A 4xx is answered, not logged.
