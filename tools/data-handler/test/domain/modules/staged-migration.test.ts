@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SCHEMA_VERSION } from '@cyberismo/migrations';
+import { logToStream } from '@cyberismo/node-common/log';
 import { ensureStagedSchemas } from '../../../src/domain/modules/staged-migration.js';
 import { copyDir } from '../../../src/shared/utils/file-utils.js';
 import { readJsonFileSync } from '../../../src/shared/utils/json.js';
@@ -58,6 +59,7 @@ describe('ensureStagedSchemas', () => {
 
   afterEach(() => {
     rmSync(testDir, { recursive: true, force: true });
+    logToStream({ stream: { write: () => {} } });
   });
 
   it('migrates an older staged tree up to the current schema', async () => {
@@ -67,6 +69,34 @@ describe('ensureStagedSchemas', () => {
     expect(config.schemaVersion).toBe(SCHEMA_VERSION);
     // migration 5 removed the old-format snapshot, proving it ran
     expect(existsSync(oldSnapshot)).toBe(false);
+  });
+
+  it("logs the migration and the module's notes", async () => {
+    const records: Array<{ level: number; msg: string }> = [];
+    logToStream({
+      stream: { write: (line) => records.push(JSON.parse(line)) },
+    });
+    setSchemaVersion(7);
+
+    await ensureStagedSchemas([entry()]);
+
+    const fromModules = records.filter(
+      (r) => (r as { module?: string }).module === 'modules',
+    );
+    expect(fromModules).toContainEqual(
+      expect.objectContaining({
+        level: 30,
+        msg: `Migrated staged module 'decision' from schema 7 to ${SCHEMA_VERSION}`,
+      }),
+    );
+    expect(fromModules).toContainEqual(
+      expect.objectContaining({
+        level: 40,
+        msg: expect.stringMatching(
+          /^Module 'decision' after migration: .*templateCardKey/,
+        ),
+      }),
+    );
   });
 
   it('leaves a current staged tree untouched', async () => {

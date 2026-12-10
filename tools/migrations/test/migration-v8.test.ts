@@ -100,6 +100,8 @@ describe('migration v8 (logicEscape, action macro)', () => {
 
   it('runs on a project without templates', async () => {
     rmSync(cardsConfigPath, { recursive: true, force: true });
-    await expect(v8()(ctx)).resolves.toBeUndefined();
+    await expect(v8()(ctx)).resolves.toEqual([
+      expect.stringContaining('templateCardKey'),
+    ]);
   });
 });
