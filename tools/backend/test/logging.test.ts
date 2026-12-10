@@ -5,7 +5,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectDirectory, Workspace } from '@cyberismo/data-handler';
-import { logToStream } from '@cyberismo/node-common/log';
+import { getLogger, logToStream } from '@cyberismo/node-common/log';
 
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { roleApp } from './helpers/policy.js';
@@ -31,6 +31,8 @@ function bound<T extends object>(target: T, overrides: Partial<T>): T {
 describe('request logging', () => {
   let path: string;
   let app: ReturnType<typeof roleApp>;
+  let unopenable: ReturnType<typeof roleApp>;
+  let logging: ReturnType<typeof roleApp>;
   let records: Record<string, unknown>[];
 
   beforeAll(async () => {
@@ -46,6 +48,30 @@ describe('request logging', () => {
         }),
     });
     app = roleApp(new MockAuthProvider(), directory);
+    unopenable = roleApp(
+      new MockAuthProvider(),
+      bound<ProjectDirectory>(real, {
+        open: async () => {
+          throw new Error('cannot reopen');
+        },
+      }),
+    );
+    // Logs while the project opens and while the route reads it.
+    const logger = getLogger({ module: 'test' });
+    logging = roleApp(
+      new MockAuthProvider(),
+      bound<ProjectDirectory>(real, {
+        open: async (...args) => {
+          logger.info('opening');
+          return bound<Workspace>(await real.open(...args), {
+            consistent: async () => {
+              logger.info('reading');
+              throw new Error('disk on fire');
+            },
+          });
+        },
+      }),
+    );
   });
 
   afterAll(async () => {
@@ -63,7 +89,7 @@ describe('request logging', () => {
   const errors = () =>
     records.filter((record) => (record.level as number) >= 50);
 
-  it('logs a server fault once, with its stack', async () => {
+  it('logs a server fault once, with its stack and project', async () => {
     const response = await app.request('/api/projects/decision/project');
 
     expect(response.status).toBe(500);
@@ -78,11 +104,36 @@ describe('request logging', () => {
         method: 'GET',
         path: '/api/projects/decision/project',
         status: 500,
+        project: 'decision',
         err: expect.objectContaining({
           message: 'disk on fire',
           stack: expect.stringContaining('Error: disk on fire'),
         }),
       }),
+    ]);
+  });
+
+  it('logs a project that fails to open with its project', async () => {
+    const response = await unopenable.request('/api/projects/decision/project');
+
+    expect(response.status).toBe(500);
+    expect(errors()).toEqual([
+      expect.objectContaining({
+        msg: 'Request failed',
+        status: 500,
+        project: 'decision',
+        err: expect.objectContaining({ message: 'cannot reopen' }),
+      }),
+    ]);
+  });
+
+  it("logs opening the project and the route's work with its project", async () => {
+    await logging.request('/api/projects/decision/project');
+
+    const logged = records.filter((record) => record.module === 'test');
+    expect(logged).toEqual([
+      expect.objectContaining({ msg: 'opening', project: 'decision' }),
+      expect.objectContaining({ msg: 'reading', project: 'decision' }),
     ]);
   });
 

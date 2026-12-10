@@ -35,6 +35,8 @@ export interface UserInfo {
  * Extended app variables including authentication info
  */
 export interface AppVars {
+  /** Prefix of the project the request is for, set before it is opened. */
+  project?: string;
   tree?: TreeOptions;
   user?: UserInfo;
 }

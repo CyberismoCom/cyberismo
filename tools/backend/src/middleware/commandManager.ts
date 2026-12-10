@@ -14,6 +14,7 @@ import type { ProjectEvents } from '../routes/events/project-events.js';
 import type { EventsByProject } from '../routes/events/events-by-project.js';
 import type { AccessPolicy } from '../auth/policy.js';
 import { isConnectorRoute } from '../auth/connector.js';
+import { withLogContext } from '@cyberismo/node-common/log';
 
 // Extend Hono Context type to include our custom properties
 declare module 'hono' {
@@ -43,7 +44,8 @@ export function actorOf(user: UserInfo): ActorRef {
  * auth/connector.ts), and puts the handle, those permits, the
  * project's events and the directory on the context. An unknown project is
  * refused with ProjectNotFoundError (404); what the user may do there is
- * checked by data-handler as they do it.
+ * checked by data-handler as they do it. What the route logs carries the
+ * project's prefix as `project`.
  *
  * @param directory - Directory the project is opened from.
  * @param events - Events of the directory's projects.
@@ -64,22 +66,28 @@ export const attachProjectDirectory = (
     if (!prefix) {
       return c.json({ error: 'Project prefix is required' }, 400);
     }
-    const user = getCurrentUser(c);
-    if (!user) {
-      throw new Error('A project handle expects a user');
-    }
-    const identity = { name: user.name, email: user.email };
-    const permits =
-      policy.connectorRoutes && user.kind === 'connector' && isConnectorRoute(c)
-        ? policy.connectorRoutes(user, prefix)
-        : policy.project(user, prefix);
-    const ws = await directory.open(prefix, actorOf(user), permits, identity);
-    c.set('directory', directory);
-    c.set('eventsByProject', events);
-    c.set('events', await events.for(prefix));
-    c.set('ws', ws);
-    c.set('permits', permits);
-    c.set('projectPath', ws.path);
-    await next();
+    c.set('project', prefix);
+    // Opening the project included.
+    await withLogContext({ project: prefix }, async () => {
+      const user = getCurrentUser(c);
+      if (!user) {
+        throw new Error('A project handle expects a user');
+      }
+      const identity = { name: user.name, email: user.email };
+      const permits =
+        policy.connectorRoutes &&
+        user.kind === 'connector' &&
+        isConnectorRoute(c)
+          ? policy.connectorRoutes(user, prefix)
+          : policy.project(user, prefix);
+      const ws = await directory.open(prefix, actorOf(user), permits, identity);
+      c.set('directory', directory);
+      c.set('eventsByProject', events);
+      c.set('events', await events.for(prefix));
+      c.set('ws', ws);
+      c.set('permits', permits);
+      c.set('projectPath', ws.path);
+      await next();
+    });
   };
 };

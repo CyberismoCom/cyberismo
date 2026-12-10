@@ -44,6 +44,12 @@ Entry points own logging; nothing else in the backend sets it up or prints
 - `app.ts` logs each 5xx once at `error`: the error under `err`, with
   method, path and status, and an `AsciidoctorPdfError`'s diagnostics, which
   are never sent. A 4xx is answered, not logged.
+- `attachProjectDirectory` opens the project and runs the rest of the
+  request in `withLogContext({ project: prefix })`, so what opening it and
+  a project's routes log carries `project`. It also puts the prefix on the
+  Hono context, so a 5xx, logged outside, carries `project` too. Creating a
+  project runs in the context of the new prefix. data-handler sets no
+  project of its own for what a request runs.
 
 ## Authorization
 

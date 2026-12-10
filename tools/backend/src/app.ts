@@ -293,6 +293,7 @@ export function createApp(
           method: c.req.method,
           path: c.req.path,
           status,
+          project: c.get('project'),
           ...(err instanceof AsciidoctorPdfError && {
             diagnostics: err.diagnostics,
           }),

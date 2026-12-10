@@ -12,6 +12,7 @@ import {
 import type { AccessPolicy } from '../../auth/policy.js';
 import { errorBody } from '../../common/errors.js';
 import { actorOf } from '../../middleware/commandManager.js';
+import { withLogContext } from '@cyberismo/node-common/log';
 import { createProjectSchema, cloneProjectSchema } from './schema.js';
 
 export function createProjectsRouter(
@@ -88,11 +89,14 @@ export function createProjectsRouter(
     const params = c.req.valid('json');
 
     const user = c.get('user');
-    const { prefix, failures, warnings } = await directory.create(
-      params,
-      actorOf(user),
-      policy.directory(user),
-      { name: user.name, email: user.email },
+    // What creating the project logs carries its prefix.
+    const { prefix, failures, warnings } = await withLogContext(
+      { project: params.prefix },
+      () =>
+        directory.create(params, actorOf(user), policy.directory(user), {
+          name: user.name,
+          email: user.email,
+        }),
     );
     // The project's path stays on the server.
     return c.json(
