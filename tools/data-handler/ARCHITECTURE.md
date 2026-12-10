@@ -212,7 +212,11 @@ from then on the checkout refuses every read and write.
   odds with the declared modules `ModuleConflictError` (`conflict`), a
   malformed range `DHValidationError` (`validation`), and a source that
   does not answer `ModuleUnreachableError` (`module-unreachable`). Git's
-  text stays in their `detail`, which only the CLI shows.
+  text stays in their `detail`, which only the CLI shows. A failed
+  update's replay or validation error is a `WriteFailedError`: it says
+  the project may be partly updated until the checkout's rollback
+  restores the files and marks it rolled back. Where it stopped is in its
+  details.
 
 ## Known debt
 

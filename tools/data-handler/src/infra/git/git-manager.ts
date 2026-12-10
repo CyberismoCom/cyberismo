@@ -88,18 +88,33 @@ export class GitManager {
     return (await this.git.revparse(['HEAD'])).trim();
   }
 
-  /** Rollback: restore cardRoot and .cards to last committed state. */
-  async rollback(): Promise<void> {
+  /**
+   * Rollback: restore cardRoot and .cards to last committed state.
+   * @returns whether both were restored; a failure is logged, not thrown.
+   */
+  async rollback(): Promise<boolean> {
     this.logger.info('Rollback starting');
-    // Restore modified tracked files (ignore errors if paths have no tracked content)
     try {
-      await this.git.checkout(['--', 'cardRoot', '.cards']);
-    } catch {
-      this.logger.debug('No tracked files to restore');
+      // A failed commit leaves the write staged; checkout restores from the index.
+      await this.git.reset(['-q', 'HEAD', '--', 'cardRoot', '.cards']);
+      // A path git tracks nothing under would fail the checkout.
+      const tracked: string[] = [];
+      for (const path of ['cardRoot', '.cards']) {
+        if ((await this.git.raw(['ls-files', '--', path])).trim() !== '') {
+          tracked.push(path);
+        }
+      }
+      if (tracked.length > 0) {
+        await this.git.checkout(['--', ...tracked]);
+      }
+      // Remove new untracked files created during the failed write
+      await this.git.clean('f', ['-d', 'cardRoot', '.cards']);
+    } catch (error) {
+      this.logger.error({ error }, 'Rollback failed');
+      return false;
     }
-    // Remove new untracked files created during the failed write
-    await this.git.clean('f', ['-d', 'cardRoot', '.cards']);
     this.logger.info('Rollback completed');
+    return true;
   }
 
   /** List all version tags (v*) sorted by version descending. */

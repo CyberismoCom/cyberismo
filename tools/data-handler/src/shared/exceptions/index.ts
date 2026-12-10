@@ -11,6 +11,41 @@ import type { ActionRequest, ErrorCode } from '@cyberismo/model';
 export abstract class DomainError extends Error {
   abstract readonly code: ErrorCode;
   public details?: Record<string, unknown>;
+  /**
+   * More text for CLI users, such as git's output. Only the CLI shows it;
+   * the backend sends 'code', 'message' and 'details' alone.
+   */
+  public detail?: string;
+}
+
+/**
+ * A failed write that says what it kept: the project may be partly updated,
+ * until the write's rollback reports it restored the project's files.
+ */
+export abstract class WriteFailedError extends DomainError {
+  private restored = false;
+
+  constructor(
+    /** What failed, as a sentence. */
+    private readonly summary: string,
+    options?: ErrorOptions,
+  ) {
+    super(`${summary} The project may be partly updated.`, options);
+  }
+
+  /** Whether the write's rollback restored the project's files. */
+  get rolledBack(): boolean {
+    return this.restored;
+  }
+
+  /** Called by the write's rollback once it restored the project's files. */
+  markRolledBack(): void {
+    const message = `${this.summary} No changes were kept.`;
+    // A function, so that '$' in the message is not read as a pattern.
+    this.stack = this.stack?.replace(this.message, () => message);
+    this.message = message;
+    this.restored = true;
+  }
 }
 
 export class DHValidationError extends DomainError {
@@ -61,9 +96,10 @@ export class ModuleRequestError extends DomainError {
   constructor(
     message: string,
     /** Redacted git text for CLI users; never for API responses. */
-    public readonly detail?: string,
+    detail?: string,
   ) {
     super(message);
+    this.detail = detail;
     this.name = 'ModuleRequestError';
   }
 }
@@ -74,9 +110,10 @@ export class ModuleUnreachableError extends DomainError {
   constructor(
     message: string,
     /** Redacted git text for CLI users; never for API responses. */
-    public readonly detail?: string,
+    detail?: string,
   ) {
     super(message);
+    this.detail = detail;
     this.name = 'ModuleUnreachableError';
   }
 }

@@ -13,6 +13,8 @@ import {
   MacroError,
   ModuleConflictError,
   ModuleNotFoundError,
+  ModuleReplayFailedError,
+  ModuleValidationFailedError,
   ModuleRequestError,
   ModuleUnreachableError,
   PermissionDeniedError,
@@ -97,6 +99,50 @@ describe('errorResponse', () => {
     ),
   ])("keeps a module request's git detail off the wire: %s", (error) => {
     expect(JSON.stringify(errorResponse(error).body)).not.toContain('fatal');
+  });
+
+  it('serves a failed module replay as 500 with its own message', () => {
+    const error = new ModuleReplayFailedError(
+      'mod',
+      'seal.jsonl',
+      2,
+      new Error('cascade exploded'),
+    );
+    error.markRolledBack();
+
+    expect(errorResponse(error)).toEqual({
+      status: 500,
+      body: {
+        error: "Updating module 'mod' failed. No changes were kept.",
+        code: 'replay-failed',
+        message: "Updating module 'mod' failed. No changes were kept.",
+        details: {
+          module: 'mod',
+          seal: 'seal.jsonl',
+          entry: 2,
+        },
+      },
+    });
+  });
+
+  it('keeps the cause of a failed module replay off the wire', () => {
+    const error = new ModuleReplayFailedError(
+      'mod',
+      'seal.jsonl',
+      2,
+      new Error("EACCES: open '/srv/projects/p/index.json'"),
+    );
+
+    expect(JSON.stringify(errorResponse(error).body)).not.toContain('/srv');
+  });
+
+  it('serves a project left invalid by a module update as 500', () => {
+    const error = new ModuleValidationFailedError('bad', []);
+
+    expect(errorResponse(error)).toMatchObject({
+      status: 500,
+      body: { code: 'replay-failed', message: error.message },
+    });
   });
 
   it('serves any other error as 500, whatever its Node error code', () => {

@@ -13,7 +13,9 @@ import { CommanderError } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ModuleReplayFailedError,
   ModuleRequestError,
+  ModuleUnreachableError,
   ModuleValidationFailedError,
 } from '@cyberismo/data-handler';
 import type { UpdatePlan } from '@cyberismo/model';
@@ -302,6 +304,34 @@ describe('module commands', () => {
   });
 
   it.each([
+    new ModuleRequestError("Couldn't read module 'm'", 'fatal: bad object'),
+    new ModuleUnreachableError(
+      "Couldn't fetch module: 'm' is unreachable",
+      'fatal: repository not found',
+    ),
+    new ModuleReplayFailedError(
+      'm',
+      'seal.jsonl',
+      2,
+      new Error('cascade exploded'),
+    ),
+    new ModuleValidationFailedError("Card 'a' is invalid", []),
+  ])('module update prints the detail of %s', async (error) => {
+    stub(
+      'update',
+      vi.fn(async () => {
+        throw error;
+      }),
+    );
+
+    expect(await cli('module update')).toBe(exitCodeFor(error.code));
+    expect({ stdout, stderr }).toEqual({
+      stdout: '',
+      stderr: `${error.message}\n${error.detail}\n`,
+    });
+  });
+
+  it.each([
     ['module install src', 'install', installed],
     ['module update', 'update', updated],
   ])('%s gives the clean note', async (argv, method, result) => {
@@ -413,7 +443,7 @@ describe('module results', () => {
       expect(await cli(argv)).toBe(exitCodeFor(error.code));
       expect({ stdout, stderr }).toEqual({
         stdout: REPLAYED,
-        stderr: `${SKIPPED}${error.message}\n`,
+        stderr: `${SKIPPED}${error.message}\n${error.detail}\n`,
       });
     },
   );

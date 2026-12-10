@@ -160,8 +160,7 @@ describe('GitManager', () => {
       const contentBefore = await readFile(filePath, 'utf-8');
       expect(contentBefore).toBe('modified');
 
-      // Rollback
-      await gm.rollback();
+      expect(await gm.rollback()).toBe(true);
 
       const contentAfter = await readFile(filePath, 'utf-8');
       expect(contentAfter).toBe('original');
@@ -172,10 +171,44 @@ describe('GitManager', () => {
       const newFile = join(dir, 'cardRoot', 'untracked.txt');
       await writeFile(newFile, 'should be removed');
 
-      // Rollback
-      await gm.rollback();
+      // Nothing under cardRoot is tracked yet.
+      expect(await gm.rollback()).toBe(true);
 
       await expect(readFile(newFile, 'utf-8')).rejects.toThrow('ENOENT');
+    });
+
+    it('should revert changes a failed commit left staged', async () => {
+      const kept = join(dir, 'cardRoot', 'kept.json');
+      const removed = join(dir, 'cardRoot', 'removed.json');
+      const added = join(dir, 'cardRoot', 'added.json');
+      await writeFile(kept, 'original');
+      await writeFile(removed, 'original');
+      await gm.commit('Add data');
+
+      await writeFile(kept, 'modified');
+      await rm(removed);
+      await writeFile(added, 'added');
+      const git = testGit(dir);
+      await git.add(['cardRoot']);
+
+      expect(await gm.rollback()).toBe(true);
+
+      expect(await readFile(kept, 'utf-8')).toBe('original');
+      expect(await readFile(removed, 'utf-8')).toBe('original');
+      await expect(readFile(added, 'utf-8')).rejects.toThrow('ENOENT');
+      expect((await git.status()).isClean()).toBe(true);
+    });
+
+    it('reports that it could not restore modified files', async () => {
+      const filePath = join(dir, 'cardRoot', 'data.json');
+      await writeFile(filePath, 'original');
+      await gm.commit('Add data');
+      await writeFile(filePath, 'modified');
+      // Another git process holds the index.
+      await writeFile(join(dir, '.git', 'index.lock'), '');
+
+      expect(await gm.rollback()).toBe(false);
+      expect(await readFile(filePath, 'utf-8')).toBe('modified');
     });
   });
 
