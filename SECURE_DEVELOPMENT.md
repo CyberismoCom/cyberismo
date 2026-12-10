@@ -32,7 +32,7 @@ Core card storage is file-based with Git integration. These rules apply wherever
 - Use parameterised queries or the query builder's own bindings. Never assemble SQL by string concatenation or template interpolation with a caller-supplied value.
 - Table and column names cannot be parameterised. If one has to be dynamic, resolve it against an allowlist rather than passing input through.
 - Put the scope that limits rows to a tenant or project into the query itself. Fetching everything and filtering in application code is a data leak waiting for someone to forget the filter.
-- Where the database supports row-level security, use it to enforce tenant isolation, so a query that forgets its scope returns nothing instead of another tenant's rows. The overlay Postgres database works this way: every table is scoped to `app.tenant_id`, set per transaction, and new tables stay under the same policy.
+- Where the database supports row-level security, use it to enforce tenant isolation, so a query that forgets its scope returns nothing instead of another tenant's rows.
 
 ## Path and file handling
 
