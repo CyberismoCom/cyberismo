@@ -12,7 +12,7 @@ export * from './interfaces/clean.js';
 export * from './interfaces/directory.js';
 export * from './interfaces/errors.js';
 export * from './interfaces/folder-content-interfaces.js';
-export * from './interfaces/instance-settings.js';
+export * from './interfaces/notices.js';
 export * from './interfaces/macros.js';
 export * from './interfaces/mutation-input.js';
 export * from './interfaces/operations.js';

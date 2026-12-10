@@ -34,7 +34,6 @@ import type { AppVars, TreeOptions } from './types.js';
 import treeMiddleware from './middleware/tree.js';
 import projectRouter from './routes/project/index.js';
 import { createMcpRouter } from './routes/mcp/index.js';
-import { createSettingsRouter } from './routes/settings/index.js';
 import {
   createNoticesRouter,
   createProjectNoticesRouter,
@@ -47,9 +46,7 @@ import { MockAuthProvider } from './auth/mock.js';
 import {
   AsciidoctorPdfError,
   PERMIT_READ,
-  type HostNoticeProvider,
-  type NoticeSources,
-  type InstanceSettingsStore,
+  type NoticeProvider,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 import type { AppConfig } from '@cyberismo/model';
@@ -62,7 +59,7 @@ import { simpleMcpAuthRouter } from '@hono/mcp';
  */
 function createProjectScopedRoutes(
   middleware: MiddlewareHandler,
-  notices?: NoticeSources,
+  notices?: NoticeProvider,
 ): Hono<{ Variables: AppVars }> {
   const projectScoped = new Hono<{ Variables: AppVars }>();
   projectScoped.use('*', middleware);
@@ -96,14 +93,8 @@ const EXPORT_CONCURRENCY = 5;
 
 /** What a host adds to the server; nothing of it unless given. */
 export interface HostServices {
-  /**
-   * Where the instance settings are kept. With it, `/api/settings` is
-   * served. What the settings make read-only is the host's to enforce, in
-   * its policy.
-   */
-  settings?: InstanceSettingsStore;
-  /** The host's notices, served with the settings' announcements. */
-  notices?: HostNoticeProvider;
+  /** The host's notices. With it, `/api/notices` is served. */
+  notices?: NoticeProvider;
 }
 
 /**
@@ -114,7 +105,7 @@ export interface HostServices {
  *   operation. `allowAll` lets everyone do anything.
  * @param exportPrefixes - The projects a static export serves; set only in
  *   export mode
- * @param host - What the host adds: instance settings and notices.
+ * @param host - What the host adds: notices.
  */
 export function createApp(
   authProvider: AuthProvider,
@@ -129,10 +120,7 @@ export function createApp(
   const exportMode = exportPrefixes !== undefined;
   const events = new EventsByProject(directory);
   // Where notices come from; none on a static site.
-  const notices: NoticeSources | undefined =
-    !exportMode && (host.settings || host.notices)
-      ? { settings: host.settings, notices: host.notices }
-      : undefined;
+  const notices = exportMode ? undefined : host.notices;
 
   // First, so that every route of the export waits here.
   if (exportMode) {
@@ -162,10 +150,7 @@ export function createApp(
       logoutUrl: process.env.APP_LOGOUT_URL || '',
       defaultProject: process.env.CYBERISMO_DEFAULT_PROJECT || undefined,
       extensionUrl: process.env.APP_EXTENSION_URL || undefined,
-      features: {
-        settings: !exportMode && !!host.settings,
-        notices: !!notices,
-      },
+      features: { notices: !!notices },
     } satisfies AppConfig);
   });
 
@@ -184,14 +169,8 @@ export function createApp(
   app.route('/api/auth', createAuthRouter());
   app.route(
     '/api/projects',
-    createProjectsRouter(directory, policy, multiProjectRoot, !!host.settings),
+    createProjectsRouter(directory, policy, multiProjectRoot),
   );
-  if (!exportMode && host.settings) {
-    app.route(
-      '/api/settings',
-      createSettingsRouter(host.settings, policy, directory),
-    );
-  }
   if (notices) {
     app.route('/api/notices', createNoticesRouter(notices, policy));
   }

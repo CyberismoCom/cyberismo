@@ -103,10 +103,7 @@ export interface ServerConfig {
   autopush?: boolean;
 }
 
-/**
- * What the server is composed of. What instance settings make read-only is
- * the policy's to enforce: it reads them.
- */
+/** What the server is composed of. */
 export interface ServerParts extends HostServices {
   auth: AuthProvider;
   /** The projects, opened already; when unset the server opens them. */
@@ -166,7 +163,7 @@ export async function createServer(
     undefined,
     undefined,
     config.multiProject ? config.projectPath : undefined,
-    { settings: parts.settings, notices: parts.notices },
+    { notices: parts.notices },
   );
   const bound = await startApp(app, port, !useOsAssigned);
   return {

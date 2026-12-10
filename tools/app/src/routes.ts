@@ -8,7 +8,6 @@ import CardPage from './pages/cards/card-view';
 import Configuration from './pages/configuration/configuration';
 import Resource from './pages/configuration/resource';
 import General from './pages/configuration/general';
-import SettingsLayout from './pages/SettingsLayout';
 import ResourceOverviewPage from './pages/configuration/resource-overview';
 import Layout from './pages/layout';
 import ConfigLayout from './pages/configuration/layout';
@@ -67,10 +66,6 @@ export function createAppRouter() {
         return null;
       },
       Component: ProjectSelectionPage,
-    },
-    {
-      path: '/settings',
-      Component: SettingsLayout,
     },
     {
       path: '/projects/:projectPrefix',

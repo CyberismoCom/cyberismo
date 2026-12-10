@@ -103,7 +103,6 @@ The actions (`Action` in `@cyberismo/model`) are coarse:
 | `cards.write`         | Changing project cards (`ws.cards`): create from a template, edit, transition, move and rank, links, labels, attachments, remove, CSV import, running an action (also needs `project.read`; its effects and the hooks they set off change project cards only).                                           |
 | `configuration.write` | Changing the project's definition: resources, template cards (`ws.templateCards`, see below), modules, hubs, settings and prefix, versions, clean; and the lookups made to prepare that (hubs, importable modules, versions offered, update plans, skill previews (also need `project.read`), dry runs). |
 | `projects.create`     | Creating or cloning a project; checked by the directory, not a handle.                                                                                                                                                                                                                                   |
-| `settings.write`      | Reading and changing the instance settings (`readInstanceSettings`, `writeInstanceSettings`); checked outside any project, and `configuration.write` does not cover it.                                                                                                                                  |
 
 - `@requires(action)` on an API method or getter declares the one action
   it needs, whatever its arguments, and refuses a call the permits do not
@@ -164,29 +163,19 @@ The actions (`Action` in `@cyberismo/model`) are coarse:
   `rename` and `renameProject` need `configuration.write` on the project,
   `renameProject` from the permits of the handle it is given.
 
-## Instance settings and notices
+## Notices
 
-A host may keep settings of its instance as a whole (`InstanceSettings` in
-`@cyberismo/model`: read-only switches and announcements, for the instance
-and per project) behind an `InstanceSettingsStore` port
-(`api/directory/instance-settings.ts`). data-handler has no store of its
-own; a standalone server has no instance settings.
+A host may give notices to show users as banners: for the whole instance,
+or for one project's readers (`Notice` in `@cyberismo/model`, each with an
+optional `from` label). They come from the host's `NoticeProvider`
+(`api/directory/notices.ts`); data-handler keeps none of its own.
 
-- `readInstanceSettings`, `writeInstanceSettings` and
-  `writeProjectSettings` take the caller's permits outside any one project
-  and `demand` `settings.write`, also to read, since the settings are what
-  administrators see. A change is to one scope: the instance's own
-  settings (`writeInstance`), or one project's (`writeProject`, which a
-  null change resets), as `applyInstanceSettingsChange` and
-  `applyProjectSettingsChange` of `@cyberismo/model` do.
-- `noticesFor` merges a host's own notices (`HostNoticeProvider`, source
-  `host`) with the settings' announcements (source `admin`) for one scope:
-  the whole instance's, or those and one project's. It `demand`s
-  `project.read`, the right to read anything: of the caller's permits
-  outside any one project for the instance's notices, and in the project
-  for a project's. The host's provider is asked for the same scope.
-- data-handler does not enforce the read-only switches: the host turns
-  them into permits (see `@cyberismo/backend`).
+- `noticesFor` gives the notices of one scope: the whole instance's, or
+  those and one project's. It `demand`s `project.read`, the right to read
+  anything: of the caller's permits outside any one project for the
+  instance's notices, and in the project for a project's. The provider is
+  asked for the same scope, and a notice of another project it gives is
+  dropped.
 
 ## Logic backend
 

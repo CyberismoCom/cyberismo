@@ -3,15 +3,7 @@
 
 /** The optional parts of the server that the app may offer. */
 export interface AppFeatures {
-  /**
-   * The server keeps instance settings (`/api/settings`): the host gave it
-   * a store for them.
-   */
-  settings: boolean;
-  /**
-   * The server gives notices (`/api/notices`): the host gave it a source of
-   * notices, or a store of instance settings.
-   */
+  /** The server gives notices (`/api/notices`): the host gave it a source of them. */
   notices: boolean;
 }
 

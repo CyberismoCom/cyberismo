@@ -26,4 +26,3 @@ export * from './projects';
 export * from './presence';
 export * from './publicKey';
 export * from './notices';
-export * from './instanceSettings';

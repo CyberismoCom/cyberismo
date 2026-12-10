@@ -22,7 +22,8 @@ export interface AccessPolicy {
   project(user: UserInfo, prefix: string): Permits;
   /**
    * What `user` may do outside any one project: create and clone projects,
-   * and connect to MCP, which needs 'cards.write'.
+   * read the instance's notices, and connect to MCP, which needs
+   * 'cards.write'.
    */
   directory(user: UserInfo): Permits;
   /**

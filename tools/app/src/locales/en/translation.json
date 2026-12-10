@@ -421,22 +421,6 @@
     "changeVersionSuccess": "Module version changed",
     "close": "Close"
   },
-  "instanceSettings": {
-    "title": "Instance settings",
-    "intro": "Settings of this server as a whole. While a project is read-only, or every project when the whole instance is, only those who may change these settings can change it; everyone else can still read it.",
-    "instance": "Whole instance",
-    "projects": "Projects",
-    "readOnly": "Read-only",
-    "readOnlyInstanceHelp": "Every project is read-only, and no project can be created.",
-    "readOnlyProjectHelp": "Users can read the project but not change it.",
-    "announcement": "Announcement",
-    "announcementInstanceHelp": "Shown as a banner to every user.",
-    "announcementProjectHelp": "Shown as a banner to everyone who can read the project.",
-    "hostNotice": "From the host: {{text}}",
-    "saved": "Instance settings saved",
-    "notAllowed": "You cannot change the instance settings.",
-    "toProjects": "Projects"
-  },
   "invalid": "Invalid",
   "invalidResource": "Invalid resource",
   "isCalculated": "Is calculated",
@@ -544,10 +528,6 @@
     "goHome": "Browse cards"
   },
   "notVisible": "Not visible",
-  "notices": {
-    "host": "Cyberismo",
-    "admin": "Administrator"
-  },
   "notifications": "Notifications",
   "notificationsAndChecks": "Notifications and checks",
   "optionallyVisibleFields": "Optionally visible fields",
