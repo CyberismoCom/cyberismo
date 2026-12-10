@@ -6,6 +6,7 @@ import { Box, Stack, Typography } from '@mui/joy';
 import InstanceSettingsEditor from '@/components/instance-settings/InstanceSettingsEditor';
 import {
   updateInstanceSettings,
+  updateInstanceProjectSettings,
   useAvailableProjects,
   useInstanceSettings,
   useNotices,
@@ -67,7 +68,8 @@ export default function InstanceSettingsPage() {
           hostNotices={(notices ?? []).filter(
             (notice) => notice.source === 'host',
           )}
-          onSave={updateInstanceSettings}
+          onSaveInstance={updateInstanceSettings}
+          onSaveProject={updateInstanceProjectSettings}
         />
       )}
     </Stack>

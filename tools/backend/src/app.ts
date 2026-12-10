@@ -187,10 +187,13 @@ export function createApp(
     createProjectsRouter(directory, policy, multiProjectRoot, !!host.settings),
   );
   if (!exportMode && host.settings) {
-    app.route('/api/settings', createSettingsRouter(host.settings, policy));
+    app.route(
+      '/api/settings',
+      createSettingsRouter(host.settings, policy, directory),
+    );
   }
   if (notices) {
-    app.route('/api/notices', createNoticesRouter(notices));
+    app.route('/api/notices', createNoticesRouter(notices, policy));
   }
 
   // Test-mode reset endpoint: wipes the project dir, restores it from the

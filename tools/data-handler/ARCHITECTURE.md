@@ -172,15 +172,19 @@ and per project) behind an `InstanceSettingsStore` port
 (`api/directory/instance-settings.ts`). data-handler has no store of its
 own; a standalone server has no instance settings.
 
-- `readInstanceSettings` and `writeInstanceSettings` take the caller's
-  permits outside any one project and `demand` `settings.write`, also to
-  read, since the settings are what administrators see. The store applies
-  a change as `applyInstanceSettingsChange` of `@cyberismo/model` does.
+- `readInstanceSettings`, `writeInstanceSettings` and
+  `writeProjectSettings` take the caller's permits outside any one project
+  and `demand` `settings.write`, also to read, since the settings are what
+  administrators see. A change is to one scope: the instance's own
+  settings (`writeInstance`), or one project's (`writeProject`, which a
+  null change resets), as `applyInstanceSettingsChange` and
+  `applyProjectSettingsChange` of `@cyberismo/model` do.
 - `noticesFor` merges a host's own notices (`HostNoticeProvider`, source
   `host`) with the settings' announcements (source `admin`) for one scope:
-  the whole instance's, given to any caller, or those and one project's,
-  when the caller's permits for it allow `project.read`. The host's
-  provider is asked for the same scope.
+  the whole instance's, or those and one project's. It `demand`s
+  `project.read`, the right to read anything: of the caller's permits
+  outside any one project for the instance's notices, and in the project
+  for a project's. The host's provider is asked for the same scope.
 - data-handler does not enforce the read-only switches: the host turns
   them into permits (see `@cyberismo/backend`).
 

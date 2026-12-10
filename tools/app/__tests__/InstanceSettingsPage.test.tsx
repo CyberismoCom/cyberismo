@@ -21,6 +21,7 @@ vi.mock('react-redux', () => ({ useDispatch: () => vi.fn() }));
 vi.mock('@/lib/auth', () => ({ useCanManageInstanceSettings: () => true }));
 vi.mock('@/lib/api', () => ({
   updateInstanceSettings: vi.fn(),
+  updateInstanceProjectSettings: vi.fn(),
   useAvailableProjects: () => ({ data: undefined }),
   useInstanceSettings: () => settings(),
   useNotices: () => ({ data: [] }),

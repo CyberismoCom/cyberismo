@@ -3,10 +3,14 @@
 
 import { Hono } from 'hono';
 import { noticesFor, type NoticeSources } from '@cyberismo/data-handler';
+import type { AccessPolicy } from '../../auth/policy.js';
 import type { AppVars } from '../../types.js';
 
-/** The notices of the whole instance, for every user. */
-export function createNoticesRouter(sources: NoticeSources) {
+/** The notices of the whole instance, for those who may read. */
+export function createNoticesRouter(
+  sources: NoticeSources,
+  policy: AccessPolicy,
+) {
   const router = new Hono<{ Variables: AppVars }>();
 
   /**
@@ -14,12 +18,16 @@ export function createNoticesRouter(sources: NoticeSources) {
    * /api/notices:
    *   get:
    *     summary: Notices of the instance
-   *     description: The host's notices and the administrators' announcement for the whole instance.
+   *     description: The host's notices and the administrators' announcement for the whole instance. Needs project.read outside any one project.
    *     responses:
    *       200:
    *         description: The notices, each with its source (host or admin)
+   *       403:
+   *         description: The user may not read
    */
-  router.get('/', async (c) => c.json(await noticesFor(sources)));
+  router.get('/', async (c) =>
+    c.json(await noticesFor(sources, policy.directory(c.get('user')!))),
+  );
 
   return router;
 }
@@ -50,10 +58,11 @@ export function createProjectNoticesRouter(sources: NoticeSources) {
    */
   router.get('/', async (c) =>
     c.json(
-      await noticesFor(sources, {
-        project: c.req.param('projectPrefix')!,
-        permits: c.get('permits'),
-      }),
+      await noticesFor(
+        sources,
+        c.get('permits'),
+        c.req.param('projectPrefix')!,
+      ),
     ),
   );
 

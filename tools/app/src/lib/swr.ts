@@ -28,6 +28,8 @@ export const globalApiPaths = {
   user: () => '/api/auth/me',
   publicKey: () => '/api/public-key',
   settings: () => '/api/settings',
+  projectSettings: (prefix: string) =>
+    `/api/settings/projects/${encodeURIComponent(prefix)}`,
   notices: (project?: string) =>
     project
       ? `/api/projects/${encodeURIComponent(project)}/notices`

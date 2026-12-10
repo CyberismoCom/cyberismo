@@ -28,7 +28,11 @@ vi.mock('@/lib/utils', () => ({ getConfig: () => config() }));
 
 import { useCanManageInstanceSettings } from '@/lib/auth/useCan';
 import InstanceSettingsEditor from '@/components/instance-settings/InstanceSettingsEditor';
-import { settingsChange, withEdits } from '@/lib/instanceSettings';
+import {
+  instanceChange,
+  projectChange,
+  withEdits,
+} from '@/lib/instanceSettings';
 
 const listWith = (actions: ProjectList['actions']): ProjectList => ({
   projects: [],
@@ -71,45 +75,31 @@ const SETTINGS: InstanceSettings = {
   projects: { a: { readOnly: true } },
 };
 
-describe('settingsChange', () => {
-  const same = { readOnly: false, announcement: 'Hello' };
-
-  it('is empty when nothing was edited, or edited back', () => {
-    expect(settingsChange(SETTINGS, undefined, {})).toEqual({});
+describe('instanceChange and projectChange', () => {
+  it('are empty when nothing was edited, or edited back', () => {
+    expect(instanceChange(SETTINGS, undefined)).toEqual({});
+    expect(instanceChange(SETTINGS, { announcement: ' Hello ' })).toEqual({});
     expect(
-      settingsChange(
-        SETTINGS,
-        { ...same, announcement: ' Hello ' },
-        {
-          a: { readOnly: true, announcement: '' },
-        },
-      ),
+      projectChange(SETTINGS, 'a', { readOnly: true, announcement: '' }),
     ).toEqual({});
   });
 
-  it('gives what differs, an emptied announcement as null', () => {
+  it('give what differs, an emptied announcement as null', () => {
     expect(
-      settingsChange(
-        SETTINGS,
-        { readOnly: false, announcement: '' },
-        {
-          a: { readOnly: false, announcement: '' },
-          b: { readOnly: false, announcement: 'New' },
-        },
-      ),
-    ).toEqual({
-      announcement: null,
-      projects: {
-        a: { readOnly: false },
-        b: { announcement: 'New' },
-      },
+      instanceChange(SETTINGS, { readOnly: false, announcement: '' }),
+    ).toEqual({ announcement: null });
+    expect(projectChange(SETTINGS, 'a', { readOnly: false })).toEqual({
+      readOnly: false,
+    });
+    expect(projectChange(SETTINGS, 'b', { announcement: 'New' })).toEqual({
+      announcement: 'New',
     });
   });
 
-  it('leaves out the fields not edited, which another admin may have changed', () => {
+  it('leave out the fields not edited, which another admin may have changed', () => {
     // Since the form opened, someone else changed the announcement.
     const changed = { ...SETTINGS, announcement: 'Changed meanwhile' };
-    expect(settingsChange(changed, { readOnly: true }, {})).toEqual({
+    expect(instanceChange(changed, { readOnly: true })).toEqual({
       readOnly: true,
     });
   });
@@ -129,13 +119,15 @@ describe('withEdits', () => {
 
 describe('InstanceSettingsEditor', () => {
   it("shows the host's notices, and saves only what was changed", async () => {
-    const onSave = vi.fn(async () => SETTINGS);
+    const onSaveInstance = vi.fn(async () => SETTINGS);
+    const onSaveProject = vi.fn(async () => SETTINGS);
     render(
       <InstanceSettingsEditor
         settings={SETTINGS}
         projects={[{ prefix: 'a', name: 'A' }]}
         hostNotices={[{ source: 'host', text: 'Maintenance' }]}
-        onSave={onSave}
+        onSaveInstance={onSaveInstance}
+        onSaveProject={onSaveProject}
       />,
     );
     const notes = screen.getAllByText(/instanceSettings.hostNotice/);
@@ -155,10 +147,46 @@ describe('InstanceSettingsEditor', () => {
     fireEvent.click(switches[1]);
     fireEvent.click(save);
     await waitFor(() =>
-      expect(onSave).toHaveBeenCalledWith({
-        projects: { a: { readOnly: false } },
-      }),
+      expect(onSaveProject).toHaveBeenCalledWith('a', { readOnly: false }),
     );
+    expect(onSaveInstance).not.toHaveBeenCalled();
+  });
+
+  it('saves each scope on its own, and keeps one that fails edited', async () => {
+    const onSaveInstance = vi.fn(async () => SETTINGS);
+    const onSaveProject = vi.fn(async () => {
+      throw new Error('Project refused');
+    });
+    dispatch.mockClear();
+    render(
+      <InstanceSettingsEditor
+        settings={SETTINGS}
+        projects={[{ prefix: 'a', name: 'A' }]}
+        hostNotices={[]}
+        onSaveInstance={onSaveInstance}
+        onSaveProject={onSaveProject}
+      />,
+    );
+    const switches = screen.getAllByRole('switch');
+    fireEvent.click(switches[0]);
+    fireEvent.click(switches[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'save' }));
+    await waitFor(() =>
+      expect(onSaveInstance).toHaveBeenCalledWith({ readOnly: true }),
+    );
+    await waitFor(() =>
+      expect(
+        dispatch.mock.calls.some(
+          ([action]) =>
+            (action as { payload?: { message?: string } }).payload?.message ===
+            'Project refused',
+        ),
+      ).toBe(true),
+    );
+    // The instance's change was saved; the project's is still there.
+    const after = screen.getAllByRole('switch') as HTMLInputElement[];
+    expect(after[1].checked).toBe(false);
+    expect(screen.getByRole('button', { name: 'save' })).toBeEnabled();
   });
 
   it('marks the page edited while a change is unsaved, and not once gone', () => {
@@ -168,7 +196,8 @@ describe('InstanceSettingsEditor', () => {
         settings={SETTINGS}
         projects={[]}
         hostNotices={[]}
-        onSave={vi.fn(async () => SETTINGS)}
+        onSaveInstance={vi.fn(async () => SETTINGS)}
+        onSaveProject={vi.fn(async () => SETTINGS)}
       />,
     );
     const edited = () =>
