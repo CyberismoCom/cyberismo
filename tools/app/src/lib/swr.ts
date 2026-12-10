@@ -30,7 +30,7 @@ export const globalApiPaths = {
   settings: () => '/api/settings',
   notices: (project?: string) =>
     project
-      ? `/api/notices?project=${encodeURIComponent(project)}`
+      ? `/api/projects/${encodeURIComponent(project)}/notices`
       : '/api/notices',
 };
 

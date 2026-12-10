@@ -7,7 +7,7 @@ import type {
   InstanceSettingsChange,
   Notice,
 } from '@cyberismo/model';
-import { allows, demand, type Permits } from '../authorization.js';
+import { demand, type Permits } from '../authorization.js';
 
 /**
  * Where a host keeps the settings of its instance (see InstanceSettings in
@@ -25,8 +25,11 @@ export interface InstanceSettingsStore {
   write(change: InstanceSettingsChange): Promise<InstanceSettings>;
 }
 
-/** The host's own notices, for every user or for a project's readers. */
-export type HostNoticeProvider = () => Promise<HostNotice[]>;
+/**
+ * The host's own notices: those of the whole instance, and with `project`
+ * also that project's. Only those: nothing of another project.
+ */
+export type HostNoticeProvider = (project?: string) => Promise<HostNotice[]>;
 
 /**
  * The instance settings, for those who may change them.
@@ -65,43 +68,50 @@ export interface NoticeSources {
   notices?: HostNoticeProvider;
 }
 
+/** The project whose notices are asked for, with the user's permits there. */
+export interface NoticeScope {
+  project: string;
+  /** The host's policy for the user in the project; needs 'project.read'. */
+  permits: Permits;
+}
+
 /**
- * The notices a user sees: the host's and the administrators', those for
- * the whole instance and those of the projects the user may read. Any
- * authenticated user sees the instance's.
- * @param permitsFor The host's policy for the user per project; only the
- *   notices of the projects it lets the user read ('project.read') are
- *   given.
- * @param project Only the notices of this project, with the instance's.
+ * The notices of the host and of the administrators: the whole instance's,
+ * which every authenticated user sees, and with `scope` also the project's.
+ * @throws ActionDeniedError if `scope.permits` do not let the user read the
+ *   project.
  */
 export async function noticesFor(
   sources: NoticeSources,
-  permitsFor: (prefix: string) => Permits,
-  project?: string,
+  scope?: NoticeScope,
 ): Promise<Notice[]> {
+  const project = scope?.project;
+  if (scope) demand(scope.permits, { action: 'project.read' });
   const [hostNotices, settings] = await Promise.all([
-    sources.notices?.() ?? [],
+    sources.notices?.(project) ?? [],
     sources.settings?.read(),
   ]);
-  const notices: Notice[] = hostNotices.map(({ text, project }) =>
-    project === undefined
-      ? { source: 'host', text }
-      : { source: 'host', text, project },
-  );
+  const notices: Notice[] = hostNotices
+    // A host that gave more than it was asked for still shows only these.
+    .filter(
+      (notice) => notice.project === undefined || notice.project === project,
+    )
+    .map(({ text, project }) =>
+      project === undefined
+        ? { source: 'host', text }
+        : { source: 'host', text, project },
+    );
   if (settings?.announcement) {
     notices.push({ source: 'admin', text: settings.announcement });
   }
-  for (const [prefix, { announcement }] of Object.entries(
-    settings?.projects ?? {},
-  )) {
-    if (announcement) {
-      notices.push({ source: 'admin', text: announcement, project: prefix });
-    }
+  const ofProject =
+    project !== undefined &&
+    settings &&
+    Object.hasOwn(settings.projects, project)
+      ? settings.projects[project].announcement
+      : undefined;
+  if (ofProject) {
+    notices.push({ source: 'admin', text: ofProject, project });
   }
-  return notices.filter(
-    (notice) =>
-      notice.project === undefined ||
-      ((project === undefined || notice.project === project) &&
-        allows(permitsFor(notice.project), { action: 'project.read' })),
-  );
+  return notices;
 }

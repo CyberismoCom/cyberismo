@@ -13,23 +13,17 @@ export interface NoticeBanner {
 }
 
 /**
- * The banners `notices` make in the project `project`: at most one per
- * source, with the whole instance's texts and then the project's.
+ * The banners `notices` make: at most one per source, with the whole
+ * instance's texts and then the project's.
  */
-export function noticeBanners(
-  notices: readonly Notice[],
-  project: string | undefined,
-): NoticeBanner[] {
+export function noticeBanners(notices: readonly Notice[]): NoticeBanner[] {
   return SOURCES.map((source) => {
     const ofSource = notices.filter((notice) => notice.source === source);
     return {
       source,
       texts: [
         ...ofSource.filter((notice) => notice.project === undefined),
-        ...ofSource.filter(
-          (notice) =>
-            notice.project !== undefined && notice.project === project,
-        ),
+        ...ofSource.filter((notice) => notice.project !== undefined),
       ].map((notice) => notice.text),
     };
   }).filter((banner) => banner.texts.length > 0);
