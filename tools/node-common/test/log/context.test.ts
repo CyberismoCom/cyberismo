@@ -1,0 +1,73 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { afterEach, expect, test } from 'vitest';
+import { withLogContext } from '../../src/log/context.js';
+import { configureLogging, getLogger } from '../../src/log/logging.js';
+
+// Created at import, as library modules create theirs.
+const logger = getLogger({ module: 'early' });
+
+const sink = () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const lines: any[] = [];
+  configureLogging([
+    { stream: { write: (s: string) => lines.push(JSON.parse(s)) } },
+  ]);
+  return lines;
+};
+
+afterEach(() => configureLogging([]));
+
+test('records logged in a context carry its bindings, also after an await', async () => {
+  const lines = sink();
+  await withLogContext({ project: 'decision' }, async () => {
+    logger.info('before');
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    logger.info('after');
+  });
+  expect(lines).toMatchObject([
+    { module: 'early', project: 'decision', msg: 'before' },
+    { module: 'early', project: 'decision', msg: 'after' },
+  ]);
+});
+
+test('records outside a context carry none of its bindings', async () => {
+  const lines = sink();
+  logger.info('before');
+  withLogContext({ project: 'decision' }, () => {});
+  logger.info('after');
+  expect(lines).toHaveLength(2);
+  for (const line of lines) expect(line).not.toHaveProperty('project');
+});
+
+test('nested contexts merge, the inner value winning', () => {
+  const lines = sink();
+  withLogContext({ project: 'outer', requestId: 'r1' }, () => {
+    withLogContext({ project: 'inner' }, () => logger.info('inner'));
+    logger.info('outer');
+  });
+  expect(lines).toMatchObject([
+    { project: 'inner', requestId: 'r1', msg: 'inner' },
+    { project: 'outer', requestId: 'r1', msg: 'outer' },
+  ]);
+});
+
+test("a key the logger or the call sets is written once, with the logger's or call's value", () => {
+  const raw: string[] = [];
+  configureLogging([{ stream: { write: (s: string) => raw.push(s) } }]);
+  withLogContext({ module: 'context', project: 'context' }, () => {
+    logger.info('bound');
+    getLogger().info({ project: 'call' }, 'call');
+  });
+  expect(raw[0].match(/"module"/g)).toHaveLength(1);
+  expect(JSON.parse(raw[0])).toMatchObject({
+    module: 'early',
+    project: 'context',
+  });
+  expect(raw[1].match(/"project"/g)).toHaveLength(1);
+  expect(JSON.parse(raw[1])).toMatchObject({
+    module: 'context',
+    project: 'call',
+  });
+});

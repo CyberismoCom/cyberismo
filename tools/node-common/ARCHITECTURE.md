@@ -29,6 +29,13 @@ host; library code calls `getLogger({ module: '...' })`.
   `base` adds fields to every record, such as the name of the service. It
   never writes files.
 
+`withLogContext(bindings, fn)` adds `bindings` to every record logged while
+`fn` runs, through what it awaits (AsyncLocalStorage, read by pino's
+`mixin`), loggers made at import included. Nested contexts merge. An
+operation on a project runs in `{ project: <prefix> }`; other bindings, such
+as a request's id, go in the same way. A key the logger or the log call sets
+wins, so no key is written twice. Outside any context it adds nothing.
+
 The destinations mechanism (`configureLogging`) is internal; add a new host
 kind as another function next to these two.
 
