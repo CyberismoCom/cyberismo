@@ -15,10 +15,7 @@ import {
   writeInstanceSettings,
   type InstanceSettingsStore,
 } from '../../../src/api/directory/instance-settings.js';
-import {
-  PERMIT_READ,
-  type Permits,
-} from '../../../src/api/authorization.js';
+import { PERMIT_READ, type Permits } from '../../../src/api/authorization.js';
 import { ActionDeniedError } from '../../../src/shared/exceptions/index.js';
 
 function memoryStore(initial: InstanceSettings = DEFAULT_INSTANCE_SETTINGS) {
