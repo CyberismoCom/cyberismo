@@ -5,7 +5,6 @@ export {
   listAllows,
   useCan,
   useCanInDirectory,
-  useCanManageInstanceSettings,
   useCanWriteCard,
 } from './useCan';
 export { Gate } from './Gate';

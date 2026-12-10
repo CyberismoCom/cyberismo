@@ -17,9 +17,6 @@
  *   instead of cards.write
  * - projects.create: create or clone a project; acts on a directory of
  *   projects, not on a project
- * - settings.write: read and change the instance settings, which can make
- *   projects read-only; acts on the whole instance, not on a project, and
- *   configuration.write does not cover it
  *
  * Names are dotted paths, and an action covers the actions under it: a
  * finer 'cards.write.transition' added later is taken by whoever may take
@@ -35,7 +32,7 @@ export const PROJECT_ACTIONS = [
 ] as const;
 
 /** The actions taken on a directory of projects, outside any one project. */
-export const DIRECTORY_ACTIONS = ['projects.create', 'settings.write'] as const;
+export const DIRECTORY_ACTIONS = ['projects.create'] as const;
 
 /** An action taken in one project. */
 export type ProjectAction = (typeof PROJECT_ACTIONS)[number];

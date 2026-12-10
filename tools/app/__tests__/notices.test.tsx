@@ -13,9 +13,6 @@ const notices = vi.fn<(project?: string) => { data: Notice[] | undefined }>(
 const params = vi.fn(() => ({}) as Record<string, string | undefined>);
 
 vi.mock('react-router', () => ({ useParams: () => params() }));
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (s: string) => s }),
-}));
 vi.mock('@/lib/api/notices', () => ({
   useNotices: (project?: string) => notices(project),
 }));
@@ -24,27 +21,34 @@ import NoticeBanner from '@/components/NoticeBanner';
 
 // As the server gives them for project 'a'.
 const NOTICES: Notice[] = [
-  { source: 'admin', text: 'Admins say hi' },
-  { source: 'host', text: 'A moves', project: 'a' },
-  { source: 'host', text: 'Maintenance tonight' },
-  { source: 'admin', text: 'A is frozen', project: 'a' },
-  { source: 'host', text: 'Upgrade soon' },
+  { from: 'Cyberismo', text: 'Maintenance tonight' },
+  { from: 'Administrator', text: 'Admins say hi' },
+  { from: 'Cyberismo', text: 'A moves', project: 'a' },
+  { from: 'Administrator', text: 'A is frozen', project: 'a' },
+  { from: 'Cyberismo', text: 'Upgrade soon' },
 ];
 
 describe('noticeBanners', () => {
-  it('makes one banner per source, the instance texts first', () => {
+  it('makes one banner per sender, the instance texts first', () => {
     expect(noticeBanners(NOTICES)).toEqual([
       {
-        source: 'host',
+        from: 'Cyberismo',
         texts: ['Maintenance tonight', 'Upgrade soon', 'A moves'],
       },
-      { source: 'admin', texts: ['Admins say hi', 'A is frozen'] },
+      { from: 'Administrator', texts: ['Admins say hi', 'A is frozen'] },
     ]);
   });
 
-  it('makes no banner for a source without texts', () => {
-    expect(noticeBanners([{ source: 'admin', text: 'x' }])).toEqual([
-      { source: 'admin', texts: ['x'] },
+  it('puts the notices without a label in a banner of their own', () => {
+    expect(
+      noticeBanners([
+        { text: 'x' },
+        { from: 'Host', text: 'y' },
+        { text: 'z' },
+      ]),
+    ).toEqual([
+      { from: undefined, texts: ['x', 'z'] },
+      { from: 'Host', texts: ['y'] },
     ]);
     expect(noticeBanners([])).toEqual([]);
   });
@@ -70,15 +74,21 @@ describe('NoticeBanner', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("asks for the project's notices, and shows a banner per source", () => {
+  it("asks for the project's notices, and shows a banner per sender, labelled as the host says", () => {
     notices.mockReturnValue({ data: NOTICES });
     render(<NoticeBanner />);
     expect(notices).toHaveBeenCalledWith('a');
     const banners = screen.getAllByRole('status');
     expect(banners).toHaveLength(2);
-    expect(banners[0]).toHaveTextContent('notices.host');
+    expect(banners[0]).toHaveTextContent('Cyberismo');
     expect(banners[0]).toHaveTextContent('A moves');
-    expect(banners[1]).toHaveTextContent('Admins say hi');
+    expect(banners[1]).toHaveTextContent('Administrator');
     expect(banners[1]).toHaveTextContent('A is frozen');
+  });
+
+  it('shows a notice without a label as its text alone', () => {
+    notices.mockReturnValue({ data: [{ text: 'Just this' }] });
+    render(<NoticeBanner />);
+    expect(screen.getByRole('status').textContent).toBe('Just this');
   });
 });
