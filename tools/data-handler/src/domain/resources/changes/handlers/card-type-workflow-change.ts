@@ -92,9 +92,13 @@ export class CardTypeWorkflowChangeHandler implements Handler<EditInput> {
     await settleAll(updatePromises);
 
     if (unmappedStates.length > 0) {
-      logger.warn(
-        `Found unmapped states that were not updated: ${unmappedStates.join(', ')}`,
-      );
+      const message = `Found unmapped states that were not updated: ${unmappedStates.join(', ')}`;
+      logger.warn(message);
+      ctx.warnings.push({
+        code: 'workflow-state-not-mapped',
+        message,
+        details: { cardType: cardTypeName, states: unmappedStates },
+      });
     }
   }
 

@@ -121,7 +121,7 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
     'update test/cardTypes/c change workflow a b',
     'changes.apply',
     [edit({ key: 'workflow' }, { name: 'change', target: 'a', to: 'b' })],
-    undefined,
+    { warnings: [] },
     'Done',
   ],
   [
@@ -133,14 +133,14 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
         { name: 'change', target: undefined, to: 'x' },
       ),
     ],
-    undefined,
+    { warnings: [] },
     'Done',
   ],
   [
     'update test/cardTypes/c add customFields {"name":"f"}',
     'changes.apply',
     [edit({ key: 'customFields' }, { name: 'add', target: { name: 'f' } })],
-    undefined,
+    { warnings: [] },
     'Done',
   ],
   [
@@ -152,7 +152,7 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
         { name: 'rank', target: 'f', newIndex: 2 },
       ),
     ],
-    undefined,
+    { warnings: [] },
     'Done',
   ],
   [
@@ -164,7 +164,7 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
         { name: 'remove', target: 'f', replacementValue: 'g' },
       ),
     ],
-    undefined,
+    { warnings: [] },
     'Done',
   ],
   [
@@ -176,7 +176,7 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
         { name: 'change', target: undefined, to: 'a' },
       ),
     ],
-    undefined,
+    { warnings: [] },
     'Done',
   ],
   [
@@ -266,6 +266,9 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(
     (text) => (stdout += `${text}\n`),
   );
+  vi.spyOn(console, 'error').mockImplementation(
+    (text) => (stderr += `${text}\n`),
+  );
 });
 
 afterEach(() => {
@@ -345,7 +348,7 @@ describe('the clean note', () => {
   ])('%s', async (argv, scan) => {
     stub(
       'changes.apply',
-      vi.fn(async () => undefined),
+      vi.fn(async () => ({ warnings: [] })),
     );
     stub(
       'resources.remove',
@@ -409,12 +412,32 @@ describe('update', () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  it('prints Done on stdout and each warning on stderr', async () => {
+    stub(
+      'changes.apply',
+      vi.fn(async () => ({
+        warnings: [
+          { code: 'field-value-not-converted', message: 'Not converted.' },
+          { code: 'card-not-updated', message: 'Not updated.' },
+        ],
+      })),
+    );
+
+    expect(
+      await cli('update test/fieldTypes/f change dataType shortText integer'),
+    ).toBe(0);
+    expect({ stdout, stderr }).toEqual({
+      stdout: 'Done\n',
+      stderr: 'Warning: Not converted.\nWarning: Not updated.\n',
+    });
+  });
+
   it('passes the state mapping of a workflow change', async () => {
     const file = join(dir, 'mapping.json');
     writeFileSync(file, JSON.stringify({ stateMapping: { A: 'B' } }));
     const apply = stub(
       'changes.apply',
-      vi.fn(async () => undefined),
+      vi.fn(async () => ({ warnings: [] })),
     );
 
     expect(

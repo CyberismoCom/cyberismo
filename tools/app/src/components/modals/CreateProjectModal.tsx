@@ -30,6 +30,8 @@ import {
 } from './CreateProject/projectFormUtils.js';
 import { ModulesStep } from './CreateProject/ModulesStep';
 import { listAllows } from '@/lib/auth';
+import { ApiCallError } from '@/lib/swr';
+import type { Warning } from '@cyberismo/model';
 
 type WizardStep = 'method' | 'clone' | 'projectInfo' | 'modules';
 
@@ -65,6 +67,12 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
     createdPrefix ?? undefined,
   );
 
+  const notifyWarnings = (warnings: Warning[]) => {
+    for (const warning of warnings) {
+      dispatch(addNotification({ message: warning.message, type: 'warning' }));
+    }
+  };
+
   const resetState = () => {
     setStep('method');
     setIsLoading(false);
@@ -98,6 +106,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
           type: 'success',
         }),
       );
+      notifyWarnings(result.warnings);
       if (result.projects.length > 0) {
         handleNavigateToProject(result.projects[0].prefix);
       } else {
@@ -113,6 +122,12 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
           type: 'error',
         }),
       );
+      if (
+        error instanceof ApiCallError &&
+        Array.isArray(error.details?.warnings)
+      ) {
+        notifyWarnings(error.details.warnings as Warning[]);
+      }
       setIsLoading(false);
     }
   };
@@ -133,6 +148,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
           type: 'success',
         }),
       );
+      notifyWarnings(result.warnings);
       // Installing modules changes the new project's configuration.
       const projects = await refreshProjects();
       if (listAllows(projects, result.prefix, 'configuration.write')) {

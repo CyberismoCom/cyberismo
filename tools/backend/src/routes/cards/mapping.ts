@@ -8,12 +8,15 @@ import type {
   RenderedCardContent,
 } from '@cyberismo/model';
 import type { Workspace } from '@cyberismo/data-handler';
+import { getLogger } from '@cyberismo/node-common/log';
 import {
   addExportWarning,
   exportedKeys,
   getCardQueryResult,
 } from '../../export.js';
 import type { TreeOptions } from '../../types.js';
+
+const logger = getLogger({ module: 'render' });
 
 // The card responses differ between the app and the static site, which
 // publishes only what its pages read.
@@ -51,15 +54,20 @@ export async function getCardContent(
         context: 'exportedSite' as const,
         mode: 'staticSite' as const,
         exported: await exportedKeys(ws, tree),
-        onWarning: (message: string) =>
-          addExportWarning(ws.settings.prefix, message),
       }
     : {};
-  const { content, parts } = await ws.render.card(key, {
+  const { content, parts, warnings } = await ws.render.card(key, {
     ...site,
     fallback: '',
     mermaid: 'html',
   });
+  for (const warning of warnings ?? []) {
+    if (staticMode) {
+      addExportWarning(ws.settings.prefix, warning);
+    } else {
+      logger.debug({ cardKey: key, warning }, warning.message);
+    }
+  }
   return { adocContent: content, parts };
 }
 

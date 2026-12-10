@@ -9,6 +9,7 @@ import type {
   Context,
   QueryResult,
   RenderedContent,
+  Warning,
 } from '@cyberismo/model';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import {
@@ -35,8 +36,6 @@ export interface CardContentOptions {
    * text. Undefined means the whole project.
    */
   exported?: ReadonlySet<string>;
-  /** Receives the xref warnings; console.warn by default. */
-  onWarning?: (message: string) => void;
   /**
    * 'html' turns mermaid blocks into HTML passthrough blocks that the app
    * draws; 'source' (the default) leaves them as they are.
@@ -47,15 +46,16 @@ export interface CardContentOptions {
 /**
  * The card's content as AsciiDoc for a view: its macros evaluated, then
  * (with mermaid 'html') its mermaid blocks made passthrough, then its xrefs
- * to other cards outside mermaid blocks rewritten into links. Throws if the
- * checkout does not hold the card.
+ * to other cards outside mermaid blocks rewritten into links, with a warning
+ * for each xref target it could not resolve or the export leaves out. Throws
+ * if the checkout does not hold the card.
  */
 export async function renderCardContent(
   checkout: Checkout,
   cardKey: string,
   options: CardContentOptions,
 ): Promise<RenderedContent> {
-  const { context, mode, fallback, exported, onWarning } = options;
+  const { context, mode, fallback, exported } = options;
   // Refuses an unknown card, also when the content is given.
   const stored = findCard(checkout, cardKey);
   const content = options.content ?? stored.content ?? '';
@@ -69,15 +69,17 @@ export async function renderCardContent(
     options.mermaid === 'html'
       ? mermaidBlocksAsHtml(evaluated.content)
       : evaluated.content;
+  const warnings: Warning[] = [];
   return {
     ...evaluated,
     content: rewriteAsciidocCardXrefs(
       prepared,
       checkout,
       mode,
-      onWarning,
+      (warning) => warnings.push(warning),
       exported,
     ),
+    warnings,
   };
 }
 
@@ -214,5 +216,6 @@ export async function cardView(
     renderedContent: rendered.content,
     renderedParts: rendered.parts,
     ...(rendered.error !== undefined ? { renderError: rendered.error } : {}),
+    ...(rendered.warnings?.length ? { renderWarnings: rendered.warnings } : {}),
   };
 }

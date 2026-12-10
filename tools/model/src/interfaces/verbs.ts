@@ -4,6 +4,7 @@
 import type { CardAttachment, Context } from './project-interfaces.js';
 import type { QueryResult } from '../types/queries.js';
 import type { RenderedParts } from './parts.js';
+import type { Warning } from './warnings.js';
 
 // Parameters of a report run; the card is the report's context.
 export interface ReportParameters {
@@ -40,11 +41,13 @@ export interface RenderOptions {
 }
 
 // Rendered content, the parts its references name (by id), and the macro
-// failure it stands for, if any. A failed render has no parts.
+// failure it stands for, if any. A failed render has no parts. A card's
+// render has the warnings of its xrefs to other cards.
 export interface RenderedContent {
   content: string;
   parts: RenderedParts;
   error?: string;
+  warnings?: Warning[];
 }
 
 // A card's rendered content as the card API serves it: AsciiDoc in which
@@ -54,10 +57,12 @@ export interface RenderedCardContent {
   parts: RenderedParts;
 }
 
-// A rendered PDF and the warnings asciidoctor-pdf reported while rendering.
+// A rendered PDF, with what it left out or drew differently: xrefs it could
+// not resolve, mermaid diagrams it could not draw, and the warnings
+// asciidoctor-pdf reported.
 export interface ExportedPdf {
   pdf: Uint8Array;
-  warnings: string[];
+  warnings: Warning[];
 }
 
 // An AsciiDoc export: file contents by path relative to the export folder.
@@ -97,4 +102,6 @@ export interface CardViewResult extends QueryResult<'card'> {
   renderedParts?: RenderedParts;
   // The message of the macro error 'renderedContent' shows, if any.
   renderError?: string;
+  // The xrefs to other cards that 'renderedContent' could not resolve, if any.
+  renderWarnings?: Warning[];
 }

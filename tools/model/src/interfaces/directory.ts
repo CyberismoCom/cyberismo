@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { DirectoryAction, ProjectAction } from './authorization.js';
+import type { Warning } from './warnings.js';
 
 /** A project of a directory, as its list gives it. */
 export interface ProjectSummary {
@@ -48,11 +49,15 @@ export interface CreateProjectResult {
   path: string;
   prefix: string;
   failures: string[];
-  warnings: string[];
+  warnings: Warning[];
 }
 
-/** The projects a clone added, and the prefixes it skipped as present. */
+/**
+ * The projects a clone added, the prefixes it skipped as present, and the
+ * cloned folders it skipped otherwise.
+ */
 export interface CloneProjectResult {
   projects: { prefix: string; name: string }[];
   skippedDuplicates?: string[];
+  warnings: Warning[];
 }

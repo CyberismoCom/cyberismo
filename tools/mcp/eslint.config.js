@@ -15,4 +15,7 @@ export default [
       },
     },
   },
+  // The MCP server's stdout carries the protocol; it logs through
+  // @cyberismo/node-common/log (see tools/node-common/ARCHITECTURE.md).
+  { files: ['src/**/*.ts'], rules: { 'no-console': 'error' } },
 ];

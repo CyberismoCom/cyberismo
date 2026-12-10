@@ -11,6 +11,7 @@ import type {
   CreateProjectParams,
   CreateProjectResult,
   ProjectFile,
+  Warning,
 } from '@cyberismo/model';
 import { Validate } from '../../domain/validation/index.js';
 import {
@@ -105,7 +106,7 @@ export async function createAndOpen(
   options?: CheckoutOptions,
 ): Promise<{ checkout: Checkout; result: CreateProjectResult }> {
   const path = resolve(projectPath);
-  await writeProjectFiles(path, params);
+  const fileWarnings = await writeProjectFiles(path, params);
   // Before the checkout opens: with autocommit it would make the initial
   // commit itself, without the actor's identity.
   try {
@@ -129,7 +130,12 @@ export async function createAndOpen(
       );
   return {
     checkout,
-    result: { path, prefix: params.prefix, ...outcome },
+    result: {
+      path,
+      prefix: params.prefix,
+      failures: outcome.failures,
+      warnings: [...fileWarnings, ...outcome.warnings],
+    },
   };
 }
 
@@ -149,23 +155,31 @@ async function addDefaultHub(
     const unread = await ws.modules.fetchHubs();
     return {
       failures: [],
-      warnings: unread.map(
-        (hub) => `Could not fetch hub data - ${hub.location}: ${hub.message}`,
-      ),
+      warnings: unread.map((hub) => ({
+        code: 'hub-not-fetched',
+        message: `Could not fetch hub data - ${hub.location}: ${hub.message}`,
+        details: { location: hub.location },
+      })),
     };
   } catch (error) {
     return {
       failures: [],
-      warnings: [`Could not fetch hub data - ${errorFunction(error)}`],
+      warnings: [
+        {
+          code: 'hub-not-fetched',
+          message: `Could not fetch hub data - ${errorFunction(error)}`,
+        },
+      ],
     };
   }
 }
 
-// Writes a new project's files at `projectPath`.
+// Writes a new project's files at `projectPath`; returns a warning for a
+// file that could not be written but does not stop the project from working.
 async function writeProjectFiles(
   projectPath: string,
   params: CreateProjectParams,
-) {
+): Promise<Warning[]> {
   const {
     prefix: projectPrefix,
     name: projectName,
@@ -254,7 +268,13 @@ async function writeProjectFiles(
       join(projectPath, '.gitignore'),
       gitIgnoreContent.join('\n') + '\n',
     );
-  } catch {
-    console.error('Failed to create project');
+  } catch (error) {
+    return [
+      {
+        code: 'gitignore-not-written',
+        message: `Could not write .gitignore - ${(error as NodeJS.ErrnoException).code ?? 'unknown error'}`,
+      },
+    ];
   }
+  return [];
 }

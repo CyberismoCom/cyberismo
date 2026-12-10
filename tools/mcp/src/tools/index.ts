@@ -465,6 +465,7 @@ export function registerTools(
         - labels, links, children, parent, attachments
         - deniedOperations: What operations are blocked (transitions, move, delete, editFields, editContent)
         - notifications: Warnings or alerts about the card
+        - warnings: Present when the content has xrefs to cards that could not be resolved; each has code and message
         - policyChecks: Policy check results with successes and failures`,
       inputSchema: {
         projectPrefix: projectPrefixParam,
@@ -1049,7 +1050,7 @@ export function registerTools(
     'update_file_resource',
     {
       description:
-        'Update a file based resource (card types, field types, workflows, link types)',
+        "Update a file based resource (card types, field types, workflows, link types). The result's warnings (each with code, message and details) name the cards whose value a dataType change could not convert, or that it could not update; their values are left as they were.",
       inputSchema: {
         projectPrefix: projectPrefixParam,
         query: z.strictObject({
@@ -1084,7 +1085,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.changes.apply({
+        const { warnings } = await ws.changes.apply({
           kind: 'edit',
           target: resourceName(resource),
           updateKey: { key },
@@ -1095,6 +1096,7 @@ export function registerTools(
           key,
           operation,
           text: 'Successfully updated',
+          warnings,
         });
       } catch (error) {
         return toolError('updating resource', error);

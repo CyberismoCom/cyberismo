@@ -167,6 +167,10 @@ export default [
     rules: sharedBoundary,
   },
   { files: ['src/**/*.ts'], rules: NO_RELATIVE_DYNAMIC_IMPORT },
+  // data-handler logs through @cyberismo/node-common/log and returns what the
+  // user should see; stdout belongs to the host (see
+  // tools/node-common/ARCHITECTURE.md).
+  { files: ['src/**/*.ts'], rules: { 'no-console': 'error' } },
   // File-wide exemptions, reasons only (tickets to file): resource-object.ts
   // imports Validate lazily to break a cycle (V-series). api/export.ts lazily
   // imports a module it also imports statically, left as-is in a moves-only PR.

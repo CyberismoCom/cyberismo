@@ -36,7 +36,7 @@ import {
   renameCardAttachment,
 } from '../../domain/cards/index.js';
 import { removeCard } from '../../domain/cards/index.js';
-import { importCsv } from '../../domain/cards/index.js';
+import { importCsv, type CsvImportResult } from '../../domain/cards/index.js';
 import { createCard } from '../../domain/cards/index.js';
 import {
   moveCard,
@@ -428,14 +428,15 @@ export class Cards implements CardWrites {
   /**
    * Creates a card per row of a CSV text (title, template, description,
    * labels and custom field columns), optionally under a parent card.
-   * Returns the keys of the cards created.
+   * Returns the keys of the cards created, and warnings for the rows and
+   * labels it left out.
    */
   @requires('cards.write')
   @writes(theParent, () => 'Import cards from CSV')
   public async importCsv(
     csv: string,
     parentCardKey?: string,
-  ): Promise<string[]> {
+  ): Promise<CsvImportResult> {
     const visited: Visited = new Map();
     return importCsv(this.checkout, csv, parentCardKey, (template, parent) =>
       this.createWithHooks(template, parent, visited),

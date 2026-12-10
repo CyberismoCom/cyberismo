@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { join } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import type {
   ActorRef,
   CloneProjectResult,
@@ -9,8 +9,9 @@ import type {
   CreateProjectResult,
   ProjectErrors,
   ProjectSummary,
+  Warning,
 } from '@cyberismo/model';
-import { cloneProject } from './clone-project.js';
+import { cloneProject, invalidFolderWarning } from './clone-project.js';
 import { Checkout } from '../../state/checkout/checkout.js';
 import {
   ProjectExistsError,
@@ -18,6 +19,7 @@ import {
   WorkspaceDisposedError,
 } from '../../shared/exceptions/index.js';
 import { getLogger } from '@cyberismo/node-common/log';
+import { resolveTilde } from '../../shared/utils/file-utils.js';
 import {
   configuredFolders,
   isProjectFolder,
@@ -67,19 +69,32 @@ export async function openProjectAt(
 /**
  * The projects in the folder `root`, or `root` itself when it is a project.
  * Every project is opened here; one that fails to load is left out and
- * reported in `failed`.
+ * reported in `failed`. A folder skipped for an invalid configuration, or
+ * for a prefix an earlier folder has, is reported in `warnings`, named
+ * relative to `root`.
  * @throws if `root` cannot be scanned.
  */
 export async function localFolder(
   root: string,
   options?: WorkspaceOptions,
-): Promise<{ directory: ProjectDirectory; failed: ProjectErrors[] }> {
+): Promise<{
+  directory: ProjectDirectory;
+  failed: ProjectErrors[];
+  warnings: Warning[];
+}> {
   const directory = new LocalFolder(root, options);
   const failed: ProjectErrors[] = [];
+  const { folders, skipped } = await configuredFolders(root);
+  const base = resolve(resolveTilde(root));
+  const warnings = skipped.map(({ path, reason }) =>
+    invalidFolderWarning(relative(base, path), reason),
+  );
   const seen = new Map<string, string>();
-  for (const { path, prefix } of await configuredFolders(root)) {
+  for (const { path, prefix } of folders) {
     const project = await openFolder(path, prefix, options);
-    if (isDuplicate(seen, path, project)) {
+    const duplicate = duplicateWarning(seen, relative(base, path), project);
+    if (duplicate) {
+      warnings.push(duplicate);
       continue;
     }
     if (project.checkout) {
@@ -97,7 +112,7 @@ export async function localFolder(
       });
     }
   }
-  return { directory, failed };
+  return { directory, failed, warnings };
 }
 
 type Opened =
@@ -119,24 +134,26 @@ async function openFolder(
   }
 }
 
-// Whether an earlier folder had the project's prefix; the later one is
-// dropped with a warning.
-function isDuplicate(
+// The warning when an earlier folder had the project's prefix; the later one
+// is then dropped. `path` is relative to the projects directory, as are the
+// paths in `seen`.
+function duplicateWarning(
   seen: Map<string, string>,
   path: string,
   project: Opened,
-): boolean {
+): Warning | undefined {
   const existing = seen.get(project.prefix);
   if (existing === undefined) {
     seen.set(project.prefix, path);
-    return false;
+    return undefined;
   }
-  console.warn(
-    `Skipping project '${path}': duplicate prefix '${project.prefix}' (already registered from '${existing}')`,
-  );
   // Nothing uses the checkout yet, and dispose never rejects.
   void project.checkout?.dispose();
-  return true;
+  return {
+    code: 'duplicate-project-prefix',
+    message: `Skipped the folder '${path}': prefix '${project.prefix}' is already used by '${existing}'`,
+    details: { path, prefix: project.prefix, existing },
+  };
 }
 
 const logger = getLogger({ module: 'localFolder' });
@@ -298,7 +315,7 @@ class LocalFolder implements ProjectDirectory {
 
   async clone(url: string, permits: Permits): Promise<CloneProjectResult> {
     demand(permits, { action: 'projects.create' });
-    const folders = await cloneProject(url, this.root);
+    const { folders, warnings } = await cloneProject(url, this.root);
 
     return this.serially(async () => {
       const registered: { prefix: string; name: string }[] = [];
@@ -307,7 +324,13 @@ class LocalFolder implements ProjectDirectory {
 
       for (const { path, prefix } of folders) {
         const project = await openFolder(path, prefix, this.options);
-        if (isDuplicate(seen, path, project)) {
+        const duplicate = duplicateWarning(
+          seen,
+          relative(this.root, path),
+          project,
+        );
+        if (duplicate) {
+          warnings.push(duplicate);
           continue;
         }
         if (this.holds(project.prefix)) {
@@ -328,6 +351,7 @@ class LocalFolder implements ProjectDirectory {
       return {
         projects: registered,
         ...(skippedDuplicates.length > 0 && { skippedDuplicates }),
+        warnings,
       };
     });
   }
@@ -373,7 +397,7 @@ class LocalFolder implements ProjectDirectory {
           this.failed.delete(prefix);
         } catch (error) {
           this.failed.set(prefix, { path, error });
-          logger.error({ error, prefix }, 'Reopening the project failed');
+          logger.error({ err: error, prefix }, 'Reopening the project failed');
           throw error;
         }
       } finally {
