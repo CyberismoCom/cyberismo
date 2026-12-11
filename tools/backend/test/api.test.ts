@@ -203,6 +203,27 @@ test('/api/projects/decision/cards/decision_1/a/the-needle.heic returns an attac
   expect(response.body).not.toBe(null);
 });
 
+test('an attachment whose name is not Latin-1 is served', async () => {
+  // macOS names screenshots with a narrow no-break space (U+202F) before AM/PM.
+  const fileName = 'Screenshot 2026-12-11 at 10.15.32 AM ä.png';
+  const form = new FormData();
+  form.append('files', new File(['png'], fileName, { type: 'image/png' }));
+  const upload = await app.request(
+    '/api/projects/decision/cards/decision_5/attachments',
+    { method: 'POST', body: form },
+  );
+  expect(upload.status).toBe(200);
+
+  const response = await app.request(
+    `/api/projects/decision/cards/decision_5/a/${encodeURIComponent(fileName)}`,
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toBe('image/png');
+  expect(response.headers.get('content-disposition')).toBe(
+    `attachment; filename="Screenshot 2026-12-11 at 10.15.32_AM _.png"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+  );
+});
+
 test('/api/cards/export-pdf returns a PDF buffer', async () => {
   const response = await app.request(
     '/api/projects/decision/cards/export-pdf',
