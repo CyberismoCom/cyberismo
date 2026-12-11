@@ -873,6 +873,18 @@ router.put('/:key/links', zValidator('json', updateLinkSchema), async (c) => {
   return c.json({ message: 'Link updated successfully' });
 });
 
+// A header value must be Latin-1, and a file name need not be: a macOS
+// screenshot's has a narrow no-break space. The quoted name keeps printable
+// ASCII only; filename* (RFC 6266, RFC 8187) carries the name exactly.
+function contentDisposition(filename: string): string {
+  const fallback = filename.replace(/[^\x20-\x7e]|["\\]/g, '_');
+  const encoded = encodeURIComponent(filename).replace(
+    /['()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
 /**
  * @swagger
  * /api/cards/{key}/a/{attachment}:
@@ -902,14 +914,14 @@ router.get(
   zValidator('param', attachmentParamSchema),
   async (c) => {
     const ws = c.get('ws');
-    const { key, attachment } = c.req.valid('param');
-    const filename = decodeURI(attachment);
+    // Hono has already decoded the parameter.
+    const { key, attachment: filename } = c.req.valid('param');
 
     const attachmentResponse = await ws.cards.attachment(key, filename);
     return new Response(attachmentResponse.fileBuffer, {
       headers: {
         'Content-Type': attachmentResponse.mimeType,
-        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Content-Disposition': contentDisposition(filename),
         'Cache-Control': 'no-store',
       },
     });
