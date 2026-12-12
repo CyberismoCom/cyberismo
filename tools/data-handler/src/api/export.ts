@@ -24,9 +24,9 @@ import { Checkout } from '../state/checkout/checkout.js';
 import { ROOT } from '../shared/utils/constants.js';
 import { read } from '../infra/tx/rw-lock.js';
 import { sortItems } from '../shared/utils/lexorank.js';
-import { exportedTree } from '../shared/utils/card-utils.js';
-import { findCard } from '../domain/cards/index.js';
+import { findCard, visibleCardTree } from '../domain/cards/index.js';
 import { LogicUnavailableError } from '../infra/logic/logic-backend.js';
+import { requires, type Permits } from './authorization.js';
 
 // The document the PDF is rendered from.
 type PdfDocument = Omit<ExportPdfOptions, 'date'> & { date?: Date };
@@ -64,9 +64,13 @@ export class Export {
   /**
    * Creates an instance of export.
    * @param checkout Project to use
+   * @param permits The handle's permits.
    * @internal
    */
-  constructor(checkout: Checkout) {
+  constructor(
+    checkout: Checkout,
+    private readonly permits: Permits,
+  ) {
     this.checkout = checkout;
   }
 
@@ -254,7 +258,11 @@ export class Export {
       if (card.attachments) {
         const attachments = await Promise.all(
           card.attachments.map((attachment) =>
-            readFile(join(attachment.path, attachment.fileName)),
+            readFile(
+              this.checkout
+                .treeOf(attachment.card)
+                .attachmentPathOf(attachment.card, attachment.fileName),
+            ),
           ),
         );
         card.attachments.forEach((attachment, index) => {
@@ -316,7 +324,6 @@ export class Export {
   ): Promise<CardWithChildrenCards> {
     const card: CardWithChildrenCards = {
       key: treeQueryResult.key,
-      path: '',
       parent: ROOT,
       children: [],
       childrenCards: [],
@@ -341,7 +348,6 @@ export class Export {
       asciiDocContent = `Macro error: ${error instanceof Error ? error.message : 'Unknown error'}\n\n${asciiDocContent}`;
     }
 
-    card.path = cardDetailsResponse.path;
     card.metadata = cardDetailsResponse.metadata;
     card.metadata!.progress = treeQueryResult.progress;
     card.content = asciiDocContent;
@@ -397,6 +403,7 @@ export class Export {
    * @throws AsciidoctorPdfError when asciidoctor-pdf fails; its diagnostics
    *   stay off the message.
    */
+  @requires('project.read')
   @read
   public async pdf(options: ExportPdfOptions): Promise<ExportedPdf> {
     return this.renderPdf({
@@ -416,22 +423,17 @@ export class Export {
    * @param cardKey If not exporting the whole card tree, card key of parent card.
    * @param options.includeHidden Export the hidden cards too.
    */
+  @requires('project.read')
   @read
   public async adoc(
     cardKey?: string,
     options: { includeHidden?: boolean } = {},
   ): Promise<AdocFiles> {
-    // An unknown key is refused before it reaches the logic program.
-    if (cardKey) findCard(this.checkout, cardKey);
-
-    const tree = exportedTree(
-      await this.checkout.calculationEngine.runQuery(
-        'tree',
-        'exportedDocument',
-        cardKey ? { cardKey, recursive: true } : {},
-      ),
-      { cardKey, includeHidden: options.includeHidden },
-    );
+    const tree = await visibleCardTree(this.checkout, 'exportedDocument', {
+      cardKey,
+      recursive: true,
+      includeHidden: options.includeHidden,
+    });
     let cards: CardWithChildrenCards[] = [];
     for (const treeQueryResult of tree) {
       cards.push(await this.treeQueryResultToCard(treeQueryResult));

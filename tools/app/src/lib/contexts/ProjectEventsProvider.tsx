@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from 'react';
 import { z } from 'zod';
+import { useSWRConfig } from 'swr';
+import type { ProjectList } from '@cyberismo/model';
 import { getConfig } from '../utils';
 import { callApi, globalApiPaths, projectApiPaths } from '../swr';
 import { store } from '../store';
@@ -31,6 +33,7 @@ const entrySchema = z.object({
 });
 const readySchema = z.object({
   connectionId: z.string(),
+  actions: z.array(z.string()),
 });
 const presenceSchema = z.object({
   cardKey: z.string(),
@@ -67,6 +70,7 @@ export function ProjectEventsProvider({
   });
   const sendRef = useRef<() => void>(() => {});
   const { staticMode } = getConfig();
+  const { cache, mutate } = useSWRConfig();
 
   const subscribeToCardUpdates = useCallback(
     (listener: (event: CardUpdatedEvent) => void) => {
@@ -114,6 +118,25 @@ export function ProjectEventsProvider({
     let staleTimer: ReturnType<typeof setTimeout> | undefined;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
 
+    // Each `ready` reports what the user may do in the project; the server
+    // reconnects the stream when that changes. The project list, which the
+    // app decides from, reloads when `ready` says otherwise. One still
+    // loading reloads too: it may have been computed before the change, and
+    // would otherwise show the old actions until its next revalidation.
+    // The same actions cost no request, as on every token rotation.
+    const followActions = (actions: string[]) => {
+      const key = globalApiPaths.projects();
+      const list: ProjectList | undefined = cache.get(key)?.data;
+      if (!list) {
+        void mutate(key);
+        return;
+      }
+      const listed = list.projects.find(
+        (project) => project.prefix === projectPrefix,
+      )?.actions;
+      if (String(listed) !== String(actions)) void mutate(key);
+    };
+
     const send = () => {
       if (!connectionId || disposed) return;
       const { cardKey, mode } = desired.current;
@@ -155,6 +178,7 @@ export function ProjectEventsProvider({
         setPresence({});
         armWatchdog();
         send();
+        followActions(parsed.data.actions);
       });
       current.addEventListener('hb', () => {
         if (stale()) return;
@@ -234,7 +258,7 @@ export function ProjectEventsProvider({
       window.removeEventListener('pagehide', close);
       window.removeEventListener('pageshow', reopen);
     };
-  }, [projectPrefix, staticMode]);
+  }, [projectPrefix, staticMode, cache, mutate]);
 
   return (
     <ProjectEventsContext.Provider

@@ -3,14 +3,25 @@
 
 import { convert } from '@asciidoctor/core';
 import {
+  LogicError,
+  LogicUnavailableError,
   type Workspace,
   macroErrorText,
-  omitHiddenCards,
 } from '@cyberismo/data-handler';
-import type { QueryResult } from '@cyberismo/model';
+import type {
+  CardTransition,
+  CardViewField,
+  CardViewResult,
+  QueryResult,
+  RenderedContent,
+} from '@cyberismo/model';
 
-// Special constant for transitions that work from any state
-const ANY_STATE = '*';
+import { resolvingParts } from './part-source.js';
+
+/**
+ * Available transition that can be performed on the card
+ */
+export type AvailableTransition = Omit<CardTransition, 'denied'>;
 
 /**
  * Enum value definition with display information
@@ -36,15 +47,6 @@ export interface FieldInfo {
   calculatedValue?: unknown;
   visibility?: 'always' | 'optional';
   enumValues?: EnumOption[];
-}
-
-/**
- * Available transition that can be performed on the card
- */
-export interface AvailableTransition {
-  name: string;
-  toState: string;
-  toStateCategory?: string;
 }
 
 /**
@@ -104,7 +106,6 @@ export interface RenderedCard {
   // Attachments
   attachments: Array<{
     card: string;
-    path: string;
     fileName: string;
     mimeType: string | null;
   }>;
@@ -127,198 +128,146 @@ export interface RenderedCard {
       fieldName?: string;
     }[];
   };
-
-  // Calculations (if any)
-  calculations?: unknown[];
 }
 
 /**
  * Render a card with full macro evaluation, HTML conversion, and extended metadata.
- * Wraps all read operations in a consistent lock to prevent interleaved writes.
+ * If the card query fails, e.g. on a broken calculation or on an error the
+ * query language reports, the card is given without what the query adds.
+ * Any other error, and an unavailable logic backend, fails the call.
  */
 export async function renderCard(
   ws: Workspace,
   cardKey: string,
-  options: { raw?: boolean } = {},
 ): Promise<RenderedCard> {
-  return ws.consistent(async () => {
-    // details throws on invalid keys, so no null-check needed
-    const card = await ws.cards.details(cardKey);
-    const rawContent = card.content || '';
-    let parsedContent = rawContent;
-
-    let cardQueryResult: QueryResult<'card'> | null = null;
-
-    if (!options.raw) {
-      // Evaluate macros (Clingo, graphs, reports)
-      const evaluated = await ws.render.macros(rawContent, {
-        context: 'localApp',
-        mode: 'inject',
-        cardKey: cardKey,
-      });
-      if (evaluated.error !== undefined) {
-        parsedContent = evaluated.content;
-      } else {
-        try {
-          // Rewrite native AsciiDoc xrefs that target other cards into
-          // /projects/<prefix>/cards/<key> links.
-          const asciidocContent = await ws.render.xrefs(
-            evaluated.content,
-            'inject',
-          );
-
-          // Convert AsciiDoc to HTML
-          parsedContent = (
-            await convert(asciidocContent, {
-              safe: 'secure',
-              attributes: {
-                imagesdir: `/api/cards/${cardKey}/a`,
-                icons: 'font',
-              },
-            })
-          ).toString();
-        } catch (error) {
-          parsedContent = macroErrorText(error, rawContent);
-        }
-      }
-
-      // Run the card query to get full details
-      try {
-        const results = await ws.queries.runQuery('card', 'localApp', {
-          cardKey,
-        });
-        if (results.length > 0) {
-          cardQueryResult = results[0];
-        }
-      } catch {
-        // Query may fail, continue without extended data
-      }
-    }
-
-    // Compute available transitions (skip in raw mode)
-    const availableTransitions = options.raw
-      ? []
-      : await computeAvailableTransitions(
-          ws,
-          card.metadata?.cardType,
-          cardQueryResult?.workflowState || card.metadata?.workflowState || '',
-          cardQueryResult?.deniedOperations?.transition || [],
-        );
-
-    const fields = transformFields(
-      cardQueryResult?.fields || [],
-      cardQueryResult?.deniedOperations?.editField || [],
-    );
-
-    // Transform links
-    const links = transformLinks(cardQueryResult?.links || []);
-
-    // Transform denied operations
-    const deniedOperations = transformDeniedOperations(
-      cardQueryResult?.deniedOperations,
-    );
-
-    // Transform notifications
-    const notifications = transformNotifications(
-      cardQueryResult?.notifications || [],
-    );
-
-    return {
-      key: card.key,
-      title: cardQueryResult?.title || card.metadata?.title || '',
-      cardType: cardQueryResult?.cardType || card.metadata?.cardType || '',
-      cardTypeDisplayName:
-        cardQueryResult?.cardTypeDisplayName || card.metadata?.cardType || '',
-      workflowState:
-        cardQueryResult?.workflowState || card.metadata?.workflowState || '',
-      availableTransitions,
-      rawContent,
-      parsedContent,
-      fields,
-      children: card.children || [],
-      parent: card.parent,
-      attachments: card.attachments || [],
-      labels: cardQueryResult?.labels || card.metadata?.labels || [],
-      links,
-      deniedOperations,
-      notifications,
-      policyChecks: cardQueryResult?.policyChecks || {
-        successes: [],
-        failures: [],
-      },
-      calculations:
-        (cardQueryResult as unknown as { calculations?: unknown[] })
-          ?.calculations || [],
-    };
-  });
-}
-
-/**
- * Compute available transitions based on workflow and current state
- */
-async function computeAvailableTransitions(
-  ws: Workspace,
-  cardTypeName: string | undefined,
-  currentState: string,
-  deniedTransitions: Array<{ transitionName: string; errorMessage: string }>,
-): Promise<AvailableTransition[]> {
-  if (!cardTypeName || !currentState) {
-    return [];
-  }
-
+  let view: CardViewResult;
   try {
-    // Get the card type to find the workflow
-    const cardType = await ws.resources.show(cardTypeName, 'cardTypes');
-    if (!cardType?.workflow) {
-      return [];
+    view = await ws.cards.view(cardKey);
+  } catch (error) {
+    if (
+      !(error instanceof LogicError) ||
+      error instanceof LogicUnavailableError
+    ) {
+      throw error;
     }
+    return renderCardDetails(ws, cardKey);
+  }
+  const rawContent = view.rawContent ?? '';
+  const parsedContent = await toHtml(
+    cardKey,
+    {
+      content: view.renderedContent ?? '',
+      parts: view.renderedParts ?? {},
+      ...(view.renderError !== undefined ? { error: view.renderError } : {}),
+    },
+    rawContent,
+  );
 
-    // Get the workflow
-    const workflow = await ws.resources.show(cardType.workflow, 'workflows');
-    if (!workflow?.transitions) {
-      return [];
+  return {
+    key: view.key,
+    title: view.title,
+    cardType: view.cardType,
+    cardTypeDisplayName: view.cardTypeDisplayName || view.cardType,
+    workflowState: view.workflowState,
+    // The tool lists only the transitions that can be made.
+    availableTransitions: view.transitions
+      .filter((transition) => transition.denied === undefined)
+      .map(({ name, toState, toStateCategory }) => ({
+        name,
+        toState,
+        toStateCategory,
+      })),
+    rawContent,
+    parsedContent,
+    fields: view.fields.map(toFieldInfo),
+    children: view.children,
+    parent: view.parent,
+    attachments: view.attachments,
+    labels: view.labels,
+    links: transformLinks(view.links),
+    deniedOperations: transformDeniedOperations(view.deniedOperations),
+    notifications: transformNotifications(view.notifications),
+    policyChecks: view.policyChecks,
+  };
+}
+
+// The card from its details alone: no fields, links, transitions or denials.
+// The details and the rendered content come from one snapshot.
+async function renderCardDetails(
+  ws: Workspace,
+  cardKey: string,
+): Promise<RenderedCard> {
+  const { card, parsedContent } = await ws.consistent(async () => {
+    const card = await ws.cards.details(cardKey);
+    const rawContent = card.content ?? '';
+    try {
+      const rendered = await ws.render.card(cardKey);
+      return {
+        card,
+        parsedContent: await toHtml(cardKey, rendered, rawContent),
+      };
+    } catch (error) {
+      if (error instanceof LogicUnavailableError) throw error;
+      return { card, parsedContent: macroErrorText(error, rawContent) };
     }
+  });
+  const rawContent = card.content ?? '';
+  const cardType = card.metadata?.cardType ?? '';
+  return {
+    key: card.key,
+    title: card.metadata?.title ?? '',
+    cardType,
+    cardTypeDisplayName: cardType,
+    workflowState: card.metadata?.workflowState ?? '',
+    availableTransitions: [],
+    rawContent,
+    parsedContent,
+    fields: [],
+    children: card.children ?? [],
+    parent: card.parent,
+    attachments: card.attachments ?? [],
+    labels: card.metadata?.labels ?? [],
+    links: [],
+    deniedOperations: {
+      transitions: [],
+      move: false,
+      delete: false,
+      editFields: [],
+      editContent: false,
+    },
+    notifications: [],
+    policyChecks: { successes: [], failures: [] },
+  };
+}
 
-    // Get denied transition names for filtering
-    const deniedNames = new Set(deniedTransitions.map((d) => d.transitionName));
-
-    // Filter transitions that are valid from current state and not denied
-    const available: AvailableTransition[] = [];
-    for (const transition of workflow.transitions) {
-      const canTransitionFrom =
-        transition.fromState.includes(currentState) ||
-        transition.fromState.includes(ANY_STATE);
-
-      if (canTransitionFrom && !deniedNames.has(transition.name)) {
-        // Find the target state category
-        const targetState = workflow.states?.find(
-          (s) => s.name === transition.toState,
-        );
-
-        available.push({
-          name: transition.name,
-          toState: transition.toState,
-          toStateCategory: targetState?.category,
-        });
-      }
-    }
-
-    return available;
-  } catch {
-    return [];
+// Rendered content as HTML. Content whose macros failed is shown as it is.
+async function toHtml(
+  cardKey: string,
+  rendered: RenderedContent,
+  rawContent: string,
+): Promise<string> {
+  if (rendered.error !== undefined) {
+    return rendered.content;
+  }
+  try {
+    return (
+      await convert(rendered.content, {
+        safe: 'secure',
+        extension_registry: resolvingParts(rendered.parts),
+        attributes: {
+          imagesdir: `/api/cards/${cardKey}/a`,
+          icons: 'font',
+        },
+      })
+    ).toString();
+  } catch (error) {
+    return macroErrorText(error, rawContent);
   }
 }
 
-/**
- * Transform card query fields to FieldInfo with enum values
- */
-export function transformFields(
-  fields: QueryResult<'card'>['fields'],
-  deniedEditFields: Array<{ fieldName: string; errorMessage: string }>,
-): FieldInfo[] {
-  const deniedFieldNames = new Set(deniedEditFields.map((d) => d.fieldName));
-
-  return fields.map((field) => ({
+// A field as the tool shows it, with its valid values.
+function toFieldInfo(field: CardViewField): FieldInfo {
+  return {
     key: field.key,
     displayName: field.fieldDisplayName || field.key,
     description: field.fieldDescription,
@@ -326,9 +275,7 @@ export function transformFields(
     value: field.value,
     isCalculated: field.isCalculated,
     isOverridable: field.isOverridable,
-    isEditable:
-      (!field.isCalculated || field.isOverridable) &&
-      !deniedFieldNames.has(field.key),
+    isEditable: field.isEditable,
     calculatedValue: field.calculatedValue,
     visibility: field.visibility,
     enumValues: field.enumValues?.map((ev) => ({
@@ -336,7 +283,7 @@ export function transformFields(
       displayValue: ev.enumDisplayValue || ev.enumValue,
       description: ev.enumDescription,
     })),
-  }));
+  };
 }
 
 /**
@@ -357,18 +304,8 @@ function transformLinks(links: QueryResult<'card'>['links']): CardLink[] {
  * Transform denied operations to a simpler format
  */
 function transformDeniedOperations(
-  deniedOps: QueryResult<'card'>['deniedOperations'] | undefined,
+  deniedOps: QueryResult<'card'>['deniedOperations'],
 ): DeniedOperations {
-  if (!deniedOps) {
-    return {
-      transitions: [],
-      move: false,
-      delete: false,
-      editFields: [],
-      editContent: false,
-    };
-  }
-
   return {
     transitions: deniedOps.transition?.map((t) => t.transitionName) || [],
     move: (deniedOps.move?.length || 0) > 0,
@@ -389,15 +326,4 @@ function transformNotifications(
     title: n.title,
     message: n.message,
   }));
-}
-
-/**
- * Get card tree with basic info (no content rendering).
- * Wraps operations in a consistent lock.
- */
-export async function getCardTree(ws: Workspace): Promise<unknown> {
-  return ws.consistent(async () => {
-    const result = await ws.queries.runQuery('tree', 'localApp', {});
-    return omitHiddenCards(result);
-  });
 }

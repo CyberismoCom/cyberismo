@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Stack, Typography, Textarea, IconButton, Tooltip } from '@mui/joy';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import type { GenericNode } from '@/lib/api/types';
 import {
@@ -18,21 +19,38 @@ import HubsSection from './HubsSection';
 import ModulesSection from './ModulesSection';
 import TextInput from './fields/TextInput';
 import TextareaInput from './fields/TextareaInput';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 import { FORM_FIELD_MAX_WIDTH } from '@/lib/constants';
 
 type GeneralEditorProps = {
   node: GenericNode<'general'>;
 };
 
+type DraftField = 'name' | 'category' | 'description' | 'gitRemoteUrl';
+type CarriedDrafts = Partial<Record<DraftField, string>>;
+
 export function GeneralEditor({ node }: GeneralEditorProps) {
   const { t } = useTranslation();
   const { general, isLoading } = useProjectSettings(undefined);
   const { publicKey } = usePublicKey();
-  const { isUpdating, updateProject } = useProjectSettingsMutations();
-  const isAdmin = useHasMinRole(UserRole.Admin);
+  const { isUpdating, updateProject, renamePrefix } =
+    useProjectSettingsMutations();
+  const canConfigure = useCan('configuration.write');
+  const navigate = useNavigate();
+  const location = useLocation();
 
-  const isDisabled = Boolean(node.readOnly) || !isAdmin;
+  // A prefix rename remounts this editor, so it carries unsaved edits over.
+  const [carried] = useState<CarriedDrafts>(
+    () => (location.state as { drafts?: CarriedDrafts } | null)?.drafts ?? {},
+  );
+  useEffect(() => {
+    // Without this, a reload would bring the carried edits back.
+    if (location.state) {
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location, navigate]);
+
+  const isDisabled = Boolean(node.readOnly) || !canConfigure;
 
   const nameField = useEditableField({
     initialValue: general?.name ?? node.data.name ?? '',
@@ -41,6 +59,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     isLoading,
     isUpdating,
     saveValue: (value) => updateProject({ name: value }, 'update-name'),
+    initialDraft: carried.name,
   });
 
   const cardKeyPrefixField = useEditableField({
@@ -49,27 +68,46 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     readOnly: isDisabled,
     isLoading,
     isUpdating,
-    saveValue: (value) =>
-      updateProject({ cardKeyPrefix: value }, 'update-cardKeyPrefix'),
+    // The project is served under its new prefix only.
+    saveValue: async (value) => {
+      const renamed = await renamePrefix(value);
+      const fields: [DraftField, typeof nameField][] = [
+        ['name', nameField],
+        ['category', categoryField],
+        ['description', descriptionField],
+        ['gitRemoteUrl', gitRemoteUrlField],
+      ];
+      const drafts: CarriedDrafts = {};
+      for (const [key, field] of fields) {
+        if (field.dirty) drafts[key] = field.value;
+      }
+      // The old prefix no longer exists, so stay on this page under the new one.
+      navigate(
+        `/projects/${encodeURIComponent(renamed)}/configuration/general`,
+        { replace: true, state: { drafts } },
+      );
+    },
   });
 
   const categoryField = useEditableField({
-    initialValue: general?.category ?? node.data.category ?? '',
+    initialValue: general?.category ?? '',
     actionKey: 'update-category',
     readOnly: isDisabled,
     isLoading,
     isUpdating,
     saveValue: (value) => updateProject({ category: value }, 'update-category'),
+    initialDraft: carried.category,
   });
 
   const descriptionField = useEditableField({
-    initialValue: general?.description ?? node.data.description ?? '',
+    initialValue: general?.description ?? '',
     actionKey: 'update-description',
     readOnly: isDisabled,
     isLoading,
     isUpdating,
     saveValue: (value) =>
       updateProject({ description: value }, 'update-description'),
+    initialDraft: carried.description,
   });
 
   const isGitRepo = general != null && general.gitRemoteUrl !== null;
@@ -82,6 +120,7 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
     isUpdating,
     saveValue: (value) =>
       updateProject({ gitRemoteUrl: value }, 'update-gitRemoteUrl'),
+    initialDraft: carried.gitRemoteUrl,
   });
 
   const [copied, setCopied] = useState(false);
@@ -195,7 +234,8 @@ export function GeneralEditor({ node }: GeneralEditorProps) {
 
         <ModulesSection disabled={isDisabled} />
 
-        <HubsSection disabled={isDisabled} />
+        {/* Hubs are looked up to change the modules, which needs configuration.write. */}
+        {canConfigure && <HubsSection disabled={isDisabled} />}
       </Stack>
     </BaseEditor>
   );

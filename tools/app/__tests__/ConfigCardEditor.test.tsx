@@ -12,6 +12,8 @@ import {
 } from '@testing-library/react';
 import type * as Utils from '@/lib/utils';
 import type * as HooksUtils from '@/lib/hooks/utils';
+import type * as Auth from '@/lib/auth';
+import type * as CardWriteAction from '@/lib/auth/cardWriteAction';
 
 // Regression coverage for INTDEV-1312: the dedicated, edit-first template card
 // editor. A single working draft is the source of truth, so every field is
@@ -23,7 +25,16 @@ import type * as HooksUtils from '@/lib/hooks/utils';
 vi.mock('@uiw/react-codemirror', () => ({ default: () => null }));
 vi.mock('@/components/AsciiDocToolbar', () => ({ default: () => null }));
 vi.mock('@/components/LabelEditor', () => ({ default: () => null }));
-vi.mock('@/components/toolbar/CardToolbar', () => ({ default: () => null }));
+// Shows which action the toolbar's writes ask.
+vi.mock('@/components/toolbar/CardToolbar', async () => {
+  const { useCardWriteAction } = await vi.importActual<typeof CardWriteAction>(
+    '@/lib/auth/cardWriteAction',
+  );
+  function CardToolbar() {
+    return <span data-cy="toolbarWriteAction">{useCardWriteAction()}</span>;
+  }
+  return { default: CardToolbar };
+});
 vi.mock('@/components/card/useAddAttachmentDialog', () => ({
   useAddAttachmentDialog: () => ({ open: () => {}, dialog: null }),
 }));
@@ -38,6 +49,7 @@ let previewCardArg:
   | {
       rawContent?: string;
       adocContent?: string;
+      parts?: unknown;
       fields?: { key: string; value: unknown }[];
     }
   | undefined;
@@ -56,7 +68,8 @@ vi.mock('@/components/card/CardLayout', () => ({
   },
 }));
 
-const updateCard = vi.fn().mockResolvedValue(undefined);
+const updateField = vi.fn().mockResolvedValue(undefined);
+const updateContent = vi.fn().mockResolvedValue(undefined);
 // The adapter is covered by templateCardView.test.ts; here it hands the editor
 // the fixture card.
 const { adapted } = vi.hoisted(() => ({
@@ -78,7 +91,7 @@ vi.mock('@/lib/api', () => ({
   }),
   useFieldTypes: () => ({ fieldTypes: [], isLoading: false, error: null }),
   useResourceTree: () => ({ resourceTree: [] }),
-  useCardMutations: () => ({ updateCard }),
+  useCardMutations: () => ({ updateField, updateContent }),
 }));
 
 const { dispatchSpy } = vi.hoisted(() => ({ dispatchSpy: vi.fn() }));
@@ -93,13 +106,29 @@ vi.mock('@/lib/hooks', async () => {
   };
 });
 
-vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => true,
+// What the project list says the user may do: an admin's by default.
+const ADMIN = ['project.read', 'cards.write', 'configuration.write'];
+let granted = ADMIN;
+vi.mock('@/lib/auth', async (orig) => ({
+  ...(await orig<typeof Auth>()),
+  useCan: (action: string) => granted.includes(action),
+}));
+
+const { PREVIEW_PARTS } = vi.hoisted(() => ({
+  PREVIEW_PARTS: {
+    ['a'.repeat(64)]: {
+      kind: 'macro',
+      macro: 'field',
+      options: { cardKey: 'c1', field: 'f1' },
+    },
+  },
 }));
 
 vi.mock('@/lib/api/actions/card', () => ({
-  parseContent: vi.fn().mockResolvedValue('preview adoc'),
+  parseContent: vi.fn().mockResolvedValue({
+    adocContent: 'preview adoc',
+    parts: PREVIEW_PARTS,
+  }),
 }));
 
 vi.mock('@/lib/utils', async (orig) => ({
@@ -184,7 +213,8 @@ const rowButton = (container: HTMLElement, key: string, dataCy: string) =>
 
 describe('ConfigCardEditor (template card editor)', () => {
   beforeEach(() => {
-    updateCard.mockClear();
+    updateField.mockClear();
+    updateContent.mockClear();
     dispatchSpy.mockClear();
     previewTitle = undefined;
     previewCardArg = undefined;
@@ -202,7 +232,7 @@ describe('ConfigCardEditor (template card editor)', () => {
     expect(save).not.toBeDisabled();
     fireEvent.click(save);
 
-    expect(updateCard).toHaveBeenCalledWith({ metadata: { f1: 'hello' } });
+    expect(updateField).toHaveBeenCalledWith('f1', 'hello');
   });
 
   it('cancel reverts the field to its saved value', () => {
@@ -215,7 +245,7 @@ describe('ConfigCardEditor (template card editor)', () => {
     fireEvent.click(rowButton(container, 'f1', 'fieldCancelButton'));
 
     expect((fieldInput(container, 'f1') as HTMLInputElement).value).toBe('');
-    expect(updateCard).not.toHaveBeenCalled();
+    expect(updateField).not.toHaveBeenCalled();
   });
 
   it('saves the title via keyboard (Enter and Ctrl+S)', () => {
@@ -226,16 +256,12 @@ describe('ConfigCardEditor (template card editor)', () => {
 
     fireEvent.change(title, { target: { value: 'Saved via Enter' } });
     fireEvent.keyDown(title, { key: 'Enter' });
-    expect(updateCard).toHaveBeenCalledWith({
-      metadata: { title: 'Saved via Enter' },
-    });
+    expect(updateField).toHaveBeenCalledWith('title', 'Saved via Enter');
 
-    updateCard.mockClear();
+    updateField.mockClear();
     fireEvent.change(title, { target: { value: 'Saved via Ctrl+S' } });
     fireEvent.keyDown(title, { key: 's', ctrlKey: true });
-    expect(updateCard).toHaveBeenCalledWith({
-      metadata: { title: 'Saved via Ctrl+S' },
-    });
+    expect(updateField).toHaveBeenCalledWith('title', 'Saved via Ctrl+S');
   });
 
   it('saves a metadata field via keyboard (Enter and Ctrl+S)', () => {
@@ -244,12 +270,12 @@ describe('ConfigCardEditor (template card editor)', () => {
 
     fireEvent.change(input, { target: { value: 'kbd enter' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(updateCard).toHaveBeenCalledWith({ metadata: { f1: 'kbd enter' } });
+    expect(updateField).toHaveBeenCalledWith('f1', 'kbd enter');
 
-    updateCard.mockClear();
+    updateField.mockClear();
     fireEvent.change(input, { target: { value: 'kbd ctrl-s' } });
     fireEvent.keyDown(input, { key: 's', ctrlKey: true });
-    expect(updateCard).toHaveBeenCalledWith({ metadata: { f1: 'kbd ctrl-s' } });
+    expect(updateField).toHaveBeenCalledWith('f1', 'kbd ctrl-s');
   });
 
   it('Escape reverts a dirty field without saving', () => {
@@ -262,7 +288,7 @@ describe('ConfigCardEditor (template card editor)', () => {
     fireEvent.keyDown(input, { key: 'Escape' });
 
     expect((fieldInput(container, 'f1') as HTMLInputElement).value).toBe('');
-    expect(updateCard).not.toHaveBeenCalled();
+    expect(updateField).not.toHaveBeenCalled();
   });
 
   it('each Preview shows the loading state until the draft is parsed', async () => {
@@ -274,6 +300,7 @@ describe('ConfigCardEditor (template card editor)', () => {
     await waitFor(() =>
       expect(previewCardArg?.adocContent).toBe('preview adoc'),
     );
+    expect(previewCardArg?.parts).toEqual(PREVIEW_PARTS);
 
     // Reopening must not show the earlier render while the new parse runs.
     fireEvent.click(screen.getByRole('button', { name: 'edit' }));
@@ -340,6 +367,24 @@ describe('ConfigCardEditor (template card editor)', () => {
         .querySelector('[data-cy="metadataView"]')
         ?.contains(titleEditor),
     ).toBe(false);
+  });
+
+  it("asks configuration.write for the toolbar's writes", () => {
+    const { container } = renderEditor();
+    expect(
+      container.querySelector('[data-cy="toolbarWriteAction"]')?.textContent,
+    ).toBe('configuration.write');
+  });
+
+  it('is read-only for a user who may write only project cards', () => {
+    granted = ['project.read', 'cards.write'];
+    try {
+      const { container } = renderEditor();
+      expect(container.querySelector('[data-cy="fieldSaveButton"]')).toBeNull();
+      expect(container.querySelector('[data-cy="titleSaveButton"]')).toBeNull();
+    } finally {
+      granted = ADMIN;
+    }
   });
 
   it('is read-only for a read-only node (no save controls)', () => {
@@ -481,7 +526,7 @@ describe('ConfigCardEditor (template card editor)', () => {
         rowButton(container, 'fover', 'fieldClearOverrideButton'),
       );
 
-      expect(updateCard).toHaveBeenCalledWith({ metadata: { fover: null } });
+      expect(updateField).toHaveBeenCalledWith('fover', null);
       // The editor follows the save; a draft left behind keeps the row dirty
       // holding a value that is no longer stored.
       expect((fieldInput(container, 'fover') as HTMLInputElement).value).toBe(
@@ -510,7 +555,7 @@ describe('ConfigCardEditor (template card editor)', () => {
       fireEvent.click(
         rowButton(container, 'flocked', 'fieldClearOverrideButton'),
       );
-      expect(updateCard).toHaveBeenCalledWith({ metadata: { flocked: null } });
+      expect(updateField).toHaveBeenCalledWith('flocked', null);
     });
 
     it('offers no Clear on a read-only calculated field with nothing stored', () => {

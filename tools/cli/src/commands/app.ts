@@ -9,13 +9,13 @@ import { MockAuthProvider, createServer } from '@cyberismo/backend';
 import { formatProjectErrors, type ProjectErrors } from '@cyberismo/model';
 import {
   localFolder,
-  SYSTEM_ACTOR,
+  PERMIT_READ,
   Validate,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 
 import { CommandWithPath } from '../lib/args.js';
-import { gitUser } from '../lib/git-user.js';
+import { gitAuthorConfig } from '../lib/git-author.js';
 import { isProjectFolder } from '../lib/open.js';
 import { confirm } from '../lib/prompts.js';
 import { validation } from './validate.js';
@@ -34,8 +34,8 @@ async function invalidProjects(
       error.replace(/^Failed to load project \(.*?\): /, ''),
     ),
   }));
-  for (const { prefix } of await directory.list()) {
-    const ws = await directory.open(prefix, SYSTEM_ACTOR);
+  for (const { prefix } of await directory.list(() => PERMIT_READ)) {
+    const ws = await directory.openAsSystem(prefix);
     const message = Validate.validateFolder(ws.path)
       ? await validation(ws)
       : `Input validation error: folder name '${ws.path}' is invalid`;
@@ -86,7 +86,8 @@ export function registerApp(program: Command) {
     // Single-project mode: basePath is itself a project (not a collection)
     const isSingleProject = isProjectFolder(resolve(basePath));
 
-    const projectCount = (await directory.list()).length + failed.length;
+    const projectCount =
+      (await directory.list(() => PERMIT_READ)).length + failed.length;
     if (projectCount === 0) {
       console.log('No projects found. Starting with empty project collection.');
     }
@@ -108,7 +109,7 @@ export function registerApp(program: Command) {
       }
     }
 
-    const user = await gitUser();
+    const user = await gitAuthorConfig(basePath);
     if (!user.name || !user.email) {
       console.warn(
         'Warning: git user.name or user.email is not configured. Using defaults.',

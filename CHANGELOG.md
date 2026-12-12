@@ -1,5 +1,100 @@
 # Changelog
 
+## [1.6.0] — 2026-12-09
+
+### Highlights
+
+The server now checks every request against an access policy that the data-handler enforces, and the app shows only what the policy allows. Changing template cards now needs the right to change the configuration (admins under the default policy), in the app and over MCP. Card content gets content styles, macro buttons a `variant` option, and Configuration a landing page. The schema version is now 9, so run `cyberismo migrate` on existing projects; it changes no files.
+
+### Breaking changes
+
+- Schema version 9: the `action`, `createCards` and `createLinks` macros take an optional `variant` option, and Cyberismo 1.5.0 and older can no longer open projects or modules at schema version 9; run `cyberismo migrate` to upgrade (no files change), and upgrade every user of a shared project or module before committing the bump (#1829)
+- Under the default policy, only admins can change template cards (content, fields, links stored on them, attachments, rank, move, delete, cards created under them) or look up hubs and importable modules; over MCP, editors are also refused the configuration tools the app already kept from them (#1764, #1765, #1802, #1804, #1805, #1806)
+- Links between a project card and a template card are refused, and an existing one can no longer be edited, only removed (#1790)
+- CLI `edit <cardKey> [file]` sets the card's content from a file or stdin instead of opening an editor; CLI JSON output and MCP `get_card` no longer carry disk paths (#1753)
+- MCP: `delete_resource` takes plural resource types, and `get_card` no longer returns `calculations` (#1752, #1756)
+
+### Features
+
+- Hosts can plug in their own access policy: every data-handler operation is checked against the permits of the handle it runs on (#1762, #1763)
+- The project list reports what the policy lets the user do, and an open project follows a freeze or a changed grant within about 30 seconds, without a reload (#1800, #1803)
+- Content styles for card content from AsciiDoc roles: tones on example and open blocks, badges, a grid of cards and a row of buttons; the `createCards`, `action` and `createLinks` buttons take a `variant` (solid, outlined, soft or plain) (#1820)
+- Configuration opens on a landing page with the project's details and a tile for each resource type, with counts for the project and its modules (#1737)
+
+### Fixes
+
+- Renaming a resource no longer rewrites references to other resources whose names start with its name (#1789)
+- A cached `@daysSince` result expires when its day count changes, instead of staying until the next write or restart (#1794)
+- When the open card is hidden in the tree, the tree selects its lowest visible ancestor instead of collapsing (#1826)
+- The app follows the project to its new prefix after a rename (#1783)
+- Resource lists come in one order everywhere, the single-binary CLI included: the project's own resources first, then each module's, by name (#1759)
+- Hidden cards are left out of the card tree the same way in the app, the static site, exports and MCP (#1754)
+- An xref inside a mermaid diagram stays diagram text (#1755)
+- A module whose configuration cannot be read no longer breaks the Configuration tree; the CLI acts as "Local user" when git has no identity (#1757)
+
+### Dependencies
+
+- 7 dependency updates, including pnpm 12.27.0, react-arborist 5 (with a fix for dragging attachments into the content editor in Firefox) and patched indirect dependencies (#1793, #1796, #1798, #1808, #1809, #1812, #1827)
+
+### Internal
+
+- The backend API the app uses: one route per card write, a route of its own for the prefix rename, the user's actions in the project list, and `permission-denied` refusals (#1717, #1718, #1801)
+- The backend's routes call one data-handler operation each, and its pass-through services are gone; several writes became single writes (#1719, #1720, #1721, #1722, #1758, #1760, #1761)
+- Pull request builds: timing of CLI commands, a comment on how to try the `cyberismo-dev` build, report scripts for older branches, bot detection, and the node-clingo smoke tests (#1815, #1816, #1824, #1825, #1828)
+- Dependabot updates GitHub Actions; the docs site builds with CLI 1.5.0 (#1791, #1795)
+- A definition of done, a skill for triaging Dependabot PRs, and the built-in code review in review-pr (#1724, #1792, #1811)
+- e2e test fixes (#1784, #1786, #1787)
+
+## [1.5.0] — 2026-12-02
+
+### Highlights
+
+Report templates can now place buttons with the new `{{#action}}` macro: a click runs logic programs that create, move, link, label, rank, transition or edit cards in one write. `cyberismo mcp` serves the MCP server over stdio, so AI agents can use a project without a running `cyberismo app`. The schema version is now 8, so run `cyberismo migrate` on existing projects; it renames the `clingoEscape` helper to `logicEscape` in your templates.
+
+### Breaking changes
+
+- The `clingoEscape` Handlebars helper is now `logicEscape`; `cyberismo migrate` rewrites calls in report and graph view templates (#1741, #1780)
+- `templateCardKey` facts hold the template card key as a constant instead of a string, so rules can match it against card keys directly; rules that compare it to a quoted string must drop the quotes (#1707)
+- Schema version 8: projects can no longer be opened by older Cyberismo versions; run `cyberismo migrate` to upgrade (#1780)
+- In static renders (PDF export, query and export APIs), `vega` charts no longer load data from URLs or files; put the data in the spec's `values` (#1768)
+- Local module installs refuse modules that contain symbolic links, and cloned projects and modules check symlinks out as plain files (#1774)
+- Every `cardsConfig.json` is validated when read, so a project or module with an invalid prefix or name is refused (#1773)
+
+### Features
+
+- New `{{#action}}` macro for report templates: a button that runs logic programs whose effects (create, move, setField, setContent, copyContent, addLabel, removeLabel, addLink, removeLink, transition, rank, rankFirst) are checked and applied as one write; created cards are listed as links (#1730, #1732, #1733)
+- Transition and creation hooks run through the same checks and write path as actions (#1731)
+- `cyberismo mcp` serves the MCP server over stdio, so MCP clients can start it themselves (#1704)
+- Enum, boolean, list, date and dateTime fields have a "Clear" button; the "None" option of enum and boolean editors is gone (#1709)
+- A checklist with the role `steps` is shown as numbered steps, with the next open step highlighted (#1735)
+- Corners, spacing and the selected row in the sidebar trees look the same across the app (#1725)
+
+### Fixes
+
+- A field change refreshes every card on screen, so field macros that show another card update without a reload (#1742)
+- "View workflow" and the other resource views work for resources that come from modules (#1708)
+- MCP `run_graph` and `run_query` work; `run_graph` returns SVG with the right type (#1700)
+- MCP tools reject arguments they don't declare instead of ignoring them (#1699)
+- MCP `update_file_resource` can be called by clients, and editing an unknown key names the editable keys (#1701)
+- Module paths always stay inside their folder under `.cards/modules/` (#1773)
+- Clicks on cards in the navigation tree are no longer lost (#1769)
+- Scrolling is instant when the system asks for reduced motion (#1771)
+- Logic queries inside one write see the card changes made earlier in that write (#1727)
+
+### Dependencies
+
+- 8 dependency updates (#1744, #1745, #1746, #1747, #1748, #1749, #1750, #1751)
+
+### Internal
+
+- The project's logic programs sit behind a logic backend port (#1676)
+- Interactive macros reach the app as referenced content parts (#1740)
+- `cyberismo-dev`, a single-binary build of a pull request's CLI, and its installer (#1697, #1715, #1736, #1739, #1778)
+- docs.cyberismo.com is built from the docs project and the base module (#1705, #1712)
+- Review agents and the review-pr skill (#1706, #1710)
+- CI: git long paths and copied packages on Windows, Docker layer cache only from main, test timeouts and settling of parallel file operations (#1713, #1714, #1770, #1775, #1776)
+- Removed `.github/CODEOWNERS` (#1743)
+
 ## [1.4.0] — 2026-11-19
 
 ### Highlights

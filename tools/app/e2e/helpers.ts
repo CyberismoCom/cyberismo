@@ -7,6 +7,8 @@ import t from '../src/locales/en/translation.json' with { type: 'json' };
 /** Click the "Edit body" button. */
 export async function editPage(page: Page) {
   await page.getByTestId('editBodyButton').click();
+  // The editor and its toolbar load on demand.
+  await page.locator('.cm-content').first().waitFor();
 }
 
 /** Create a card from the "Page" template via the toolbar dialog. */
@@ -89,13 +91,17 @@ export async function createExportCards(baseURL: string): Promise<ExportCards> {
     if (!res.ok) {
       throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
     }
-    return res.json();
+    return res.status === 204 ? null : res.json();
   };
   const create = async (parent: string, title: string, content = '') => {
     const [card] = (await api(`/cards/${parent}`, 'POST', {
       template: 'test/templates/page',
     })) as { key: string }[];
-    await api(`/cards/${card.key}`, 'PATCH', { metadata: { title }, content });
+    await api(`/cards/${card.key}/fields`, 'PATCH', {
+      field: 'title',
+      value: title,
+    });
+    await api(`/cards/${card.key}/content`, 'PUT', { content });
     return card.key;
   };
   const [{ key: rootCardKey }] = (await api('/tree')) as { key: string }[];

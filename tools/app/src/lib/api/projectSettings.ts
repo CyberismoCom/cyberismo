@@ -8,7 +8,7 @@ import type {
   ModuleSettingFromHub,
   UpdatePlan,
 } from '@cyberismo/model';
-import { projectApiPaths, callApi } from '../swr';
+import { globalApiPaths, projectApiPaths, callApi } from '../swr';
 import { useSWRHook } from './common';
 import type { Hub, HubFetchResult, ProjectSettingsUpdate } from './types';
 import { useUpdating } from '../hooks';
@@ -33,6 +33,27 @@ export const updateProjectSettings = async (
   await callApi(apiPaths.project(), 'PATCH', body);
   mutate(apiPaths.project());
   mutate(apiPaths.resourceTree());
+};
+
+/**
+ * Renames the project's card key prefix. The project is served under the new
+ * prefix from then on, so the caller moves to it; the old prefix's paths are
+ * not revalidated, as they no longer exist. Resolves once the project list
+ * has the new prefix.
+ * @returns the new prefix.
+ */
+export const renameProjectPrefix = async (
+  cardKeyPrefix: string,
+  projectPrefix?: string,
+): Promise<string> => {
+  const project = await callApi<{ cardKeyPrefix: string }>(
+    projectApiPaths(projectPrefix).projectPrefix(),
+    'PUT',
+    { cardKeyPrefix },
+  );
+  const renamed = project.cardKeyPrefix;
+  await mutate(globalApiPaths.projects());
+  return renamed;
 };
 
 // A `range` re-declares the module's version binding first.
@@ -180,6 +201,11 @@ export const useProjectSettingsMutations = (projectPrefix?: string) => {
     isUpdating: (action?: string) => isUpdating(action),
     updateProject: (body: ProjectSettingsUpdate, action: string = 'update') =>
       call(() => updateProjectSettings(body, projectPrefix), action),
+    renamePrefix: (cardKeyPrefix: string) =>
+      call(
+        () => renameProjectPrefix(cardKeyPrefix, projectPrefix),
+        'update-cardKeyPrefix',
+      ),
     updateModule: (moduleName: string, range?: string) =>
       call(
         () => updateProjectModule(moduleName, projectPrefix, range),

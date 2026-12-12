@@ -15,7 +15,6 @@ import { ROOT } from '../../../src/shared/utils/constants.js';
 function makeCard(key: string, title: string): CardNode {
   return {
     key,
-    path: '',
     parent: ROOT,
     metadata: {
       title,
@@ -263,6 +262,29 @@ describe('rewriteAsciidocCardXrefs', () => {
       const input = 'See <<Data types of custom fields>> below.';
       expect(rewriteAsciidocCardXrefs(input, checkout, 'inject')).toBe(input);
     });
+
+    it.each(['inject', 'staticSite', 'static'] as const)(
+      'leaves xrefs in mermaid blocks as written in %s mode',
+      (mode) => {
+        const literal =
+          '[mermaid]\r\n....\r\nA["xref:docs_12.adoc[Demo]"]\r\n....';
+        const listing = '[mermaid,id]\n----\nB["<<docs_2,Tutorial>>"]\n----';
+        const out = rewriteAsciidocCardXrefs(
+          `${literal}\n\nSee xref:docs_12.adoc[Demo].\n\n${listing}`,
+          checkout,
+          mode,
+          undefined,
+          new Set(['docs_12']),
+        );
+        const outside =
+          mode === 'static'
+            ? '<<docs_12,Demo>>'
+            : '/projects/docs/cards/docs_12[Demo]';
+        expect(out).toBe(
+          `${literal}\n\nSee ${mode === 'static' ? '' : 'link:'}${outside}.\n\n${listing}`,
+        );
+      },
+    );
   });
 
   describe('unknown / unparseable keys', () => {

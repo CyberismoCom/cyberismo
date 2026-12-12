@@ -62,9 +62,10 @@ export default function InlineField({
   const editable = !disabled;
   // A popover must not come back unasked when the field turns editable again.
   if (!editable && open) setOpen(false);
-  // A lock for what policy forbids; a reader or preview only gets the reason.
+  // A lock for what policy forbids; a user who may not write or a preview
+  // only gets the reason.
   const denied = cause === 'denied';
-  const reasonShown = denied || cause === 'role';
+  const reasonShown = denied || cause === 'permission';
 
   let value: ReactNode;
   if (editable) {

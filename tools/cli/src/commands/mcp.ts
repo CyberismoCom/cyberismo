@@ -4,12 +4,12 @@
 import { type Command } from 'commander';
 
 import { formatProjectErrors } from '@cyberismo/model';
-import { localFolder } from '@cyberismo/data-handler';
+import { localFolder, PERMIT_ALL, PERMIT_READ } from '@cyberismo/data-handler';
 import { resolveTilde } from '@cyberismo/data-handler/utils/file-utils';
 import { serveStdio, type McpUser } from '@cyberismo/mcp';
 
 import { CommandWithPath } from '../lib/args.js';
-import { gitUser } from '../lib/git-user.js';
+import { gitAuthorConfig } from '../lib/git-author.js';
 import type { StartCommandOptions } from '../options.js';
 
 // The local user. Name and email default as in `cyberismo app`.
@@ -66,16 +66,19 @@ export function registerMcp(program: Command) {
     if (failed.length > 0) {
       console.error(formatProjectErrors(failed));
     }
-    if ((await directory.list()).length === 0) {
+    if ((await directory.list(() => PERMIT_READ)).length === 0) {
       console.error(`No projects found in '${basePath}'.`);
     }
 
-    const git = await gitUser(basePath);
+    const git = await gitAuthorConfig(basePath);
     const user: McpUser = {
       id: LOCAL_USER_ID,
       name: git.name ?? DEFAULT_NAME,
       email: git.email ?? DEFAULT_EMAIL,
       kind: 'user',
+      // The server is the local user's own, as the CLI is: they may do
+      // anything in every project.
+      permits: () => PERMIT_ALL,
     };
     // The process ends when the client closes standard input.
     await serveStdio(directory, user);

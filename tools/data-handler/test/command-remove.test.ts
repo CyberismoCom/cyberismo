@@ -34,6 +34,7 @@ vi.mock('undici', async (importOriginal) => {
 import { CardNotFoundError } from '../src/shared/exceptions/index.js';
 import { SYSTEM_ACTOR } from '../src/infra/tx/tx-record.js';
 import { openTestWorkspace } from './helpers/open-test-workspace.js';
+import { PERMIT_ALL } from '../src/api/authorization.js';
 
 // Create test artifacts in a temp folder.
 const baseDir = getTestBaseDir(import.meta.dirname, import.meta.url);
@@ -56,10 +57,11 @@ describe('remove command', () => {
       const checkout = getTestProject(decisionRecordsPath);
       await checkout.populateCaches();
       await expect(
-        Workspace.over(checkout, SYSTEM_ACTOR).cards.removeAttachment(
-          cardId,
-          '',
-        ),
+        Workspace.over(
+          checkout,
+          SYSTEM_ACTOR,
+          PERMIT_ALL,
+        ).cards.removeAttachment(cardId, ''),
       ).rejects.toThrow();
     });
     it('try to remove attachment from non-existing card', async () => {
@@ -67,16 +69,21 @@ describe('remove command', () => {
       const checkout = getTestProject(decisionRecordsPath);
       await checkout.populateCaches();
       await expect(
-        Workspace.over(checkout, SYSTEM_ACTOR).cards.removeAttachment(
-          cardId,
-          'the-needle.heic',
-        ),
+        Workspace.over(
+          checkout,
+          SYSTEM_ACTOR,
+          PERMIT_ALL,
+        ).cards.removeAttachment(cardId, 'the-needle.heic'),
       ).rejects.toThrow();
     });
     it('try to remove non-existing module', async () => {
       const checkout = getTestProject(decisionRecordsPath);
       await checkout.populateCaches();
-      const removeCmd = Workspace.over(checkout, SYSTEM_ACTOR).modules;
+      const removeCmd = Workspace.over(
+        checkout,
+        SYSTEM_ACTOR,
+        PERMIT_ALL,
+      ).modules;
 
       await expect(removeCmd.remove('i-dont-exist')).rejects.toThrow();
     });
@@ -137,7 +144,9 @@ describe('remove card', () => {
 
   it('should remove card that has children', async () => {
     const cardId = 'decision_5';
-    await Workspace.over(checkoutOf(ws), SYSTEM_ACTOR).cards.remove(cardId);
+    await Workspace.over(checkoutOf(ws), SYSTEM_ACTOR, PERMIT_ALL).cards.remove(
+      cardId,
+    );
 
     expect(() => findCard(checkoutOf(ws), cardId)).toThrow(CardNotFoundError);
     // Since decision_6 is decision_5's child, it should have been removed as well.
@@ -238,6 +247,7 @@ describe('remove module — spec behaviours', () => {
         skipDefaultHub: true,
       },
       SYSTEM_ACTOR,
+      PERMIT_ALL,
     );
 
     const ws = await openTestWorkspace(projectDir, {});
@@ -280,6 +290,7 @@ describe('remove module — spec behaviours', () => {
         skipDefaultHub: true,
       },
       SYSTEM_ACTOR,
+      PERMIT_ALL,
     );
 
     const ws = await openTestWorkspace(projectDir, {});
@@ -309,6 +320,7 @@ describe('remove module — spec behaviours', () => {
       projectDir,
       { name: 'chain-proj', prefix: 'chpr', skipDefaultHub: true },
       SYSTEM_ACTOR,
+      PERMIT_ALL,
     );
 
     const ws = await openTestWorkspace(projectDir, {});
@@ -365,6 +377,7 @@ describe('remove module — spec behaviours', () => {
         skipDefaultHub: true,
       },
       SYSTEM_ACTOR,
+      PERMIT_ALL,
     );
 
     const ws = await openTestWorkspace(projectDir, {});
@@ -415,11 +428,11 @@ describe('remove hub', () => {
     const checkout = getTestProject(projectPath);
     await checkout.populateCaches();
     checkout.configuration.hubs = locations.map((location) => ({ location }));
-    const fetchCmd = Workspace.over(checkout, SYSTEM_ACTOR).modules;
+    const fetchCmd = Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).modules;
     return {
       checkout,
       fetchCmd,
-      hubs: Workspace.over(checkout, SYSTEM_ACTOR).settings.hubs,
+      hubs: Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).settings.hubs,
     };
   }
 

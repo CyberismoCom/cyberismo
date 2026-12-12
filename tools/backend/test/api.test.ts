@@ -70,12 +70,15 @@ test.each([
       fields: [],
       policyChecks: { successes: [], failures: [] },
       deniedOperations: { move: [], delete: [] },
+      transitions: expect.any(Array),
+      parent: expect.any(String),
+      children: expect.any(Array),
     },
-    ['rawContent', 'adocContent'],
+    ['rawContent', 'renderedContent', 'adocContent'],
   ],
   [
     '/content',
-    { adocContent: expect.stringContaining('= Decision Records') },
+    { adocContent: expect.stringContaining('= Decision Records'), parts: {} },
     ['rawContent', 'fields'],
   ],
   [
@@ -90,7 +93,7 @@ test.each([
       content: expect.stringContaining('{{#createCards}}'),
       attachments: [expect.objectContaining({ fileName: 'games.jpg' })],
     },
-    ['adocContent', 'fields'],
+    ['adocContent', 'fields', 'path'],
   ],
 ])(
   'GET /api/projects/decision/cards/decision_5%s returns its part of the card',
@@ -106,6 +109,37 @@ test.each([
     }
   },
 );
+
+test('POST /api/projects/decision/cards/decision_5/parse returns the parts of the posted content', async () => {
+  const response = await app.request(
+    '/api/projects/decision/cards/decision_5/parse',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content:
+          'Title: {{#field}}"field": "title", "display": "inline"{{/field}}',
+      }),
+    },
+  );
+  expect(response.status).toBe(200);
+  const result = await response.json();
+  const id = /^Title: cyberismo-part:([0-9a-f]{64})\[\]$/.exec(
+    result.adocContent.trim(),
+  )?.[1];
+  expect(result.parts).toEqual({
+    [id!]: {
+      kind: 'macro',
+      macro: 'field',
+      options: {
+        cardKey: 'decision_5',
+        field: 'title',
+        display: 'inline',
+        showLabel: false,
+      },
+    },
+  });
+});
 
 test.each(['', '/content', '/source'])(
   'GET /api/projects/decision/cards/bogus_999%s returns 404',
@@ -125,7 +159,7 @@ test.each(['/content', '/source'])(
       `/api/projects/decision/cards/decision_5${route}`,
       { headers: { cookie: `${MOCK_ROLE_COOKIE}=connector` } },
     );
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(404);
   },
 );
 
@@ -570,138 +604,6 @@ test('DELETE /api/projects/:prefix/cards/:key/links removes external link succes
   expect(result.message).toBe('Link removed successfully');
 });
 
-test('PUT /api/projects/:prefix/cards/:key/links changes link type', async () => {
-  // testTypes requires source=decision cardType, destination=simplepage cardType
-  // decision_6 is 'decision' cardType, decision_5 is 'simplepage' cardType
-  await app.request('/api/projects/decision/cards/decision_6/links', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      toCard: 'decision_5',
-      linkType: 'decision/linkTypes/test',
-      direction: 'outbound',
-    }),
-  });
-
-  const response = await app.request(
-    '/api/projects/decision/cards/decision_6/links',
-    {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        toCard: 'decision_5',
-        linkType: 'decision/linkTypes/testTypes',
-        direction: 'outbound',
-        previousToCard: 'decision_5',
-        previousLinkType: 'decision/linkTypes/test',
-        previousDirection: 'outbound',
-      }),
-    },
-  );
-  const result = (await response.json()) as { message: string };
-  expect(response.status).toBe(200);
-  expect(result.message).toBe('Link updated successfully');
-
-  // Cleanup
-  await app.request('/api/projects/decision/cards/decision_6/links', {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      toCard: 'decision_5',
-      linkType: 'decision/linkTypes/testTypes',
-      direction: 'outbound',
-    }),
-  });
-});
-
-test('PUT /api/projects/:prefix/cards/:key/links changes link direction', async () => {
-  // Create initial outbound link
-  await app.request('/api/projects/decision/cards/decision_5/links', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      toCard: 'decision_6',
-      linkType: 'decision/linkTypes/test',
-      direction: 'outbound',
-    }),
-  });
-
-  const response = await app.request(
-    '/api/projects/decision/cards/decision_5/links',
-    {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        toCard: 'decision_6',
-        linkType: 'decision/linkTypes/test',
-        direction: 'inbound',
-        previousToCard: 'decision_6',
-        previousLinkType: 'decision/linkTypes/test',
-        previousDirection: 'outbound',
-      }),
-    },
-  );
-  const result = (await response.json()) as { message: string };
-  expect(response.status).toBe(200);
-  expect(result.message).toBe('Link updated successfully');
-
-  // Cleanup
-  await app.request('/api/projects/decision/cards/decision_5/links', {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      toCard: 'decision_6',
-      linkType: 'decision/linkTypes/test',
-      direction: 'inbound',
-    }),
-  });
-});
-
-test('PUT /api/projects/:prefix/cards/:key/links changes link description', async () => {
-  // Create initial link without description
-  await app.request('/api/projects/decision/cards/decision_5/links', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      toCard: 'decision_6',
-      linkType: 'decision/linkTypes/test',
-      direction: 'outbound',
-    }),
-  });
-
-  const response = await app.request(
-    '/api/projects/decision/cards/decision_5/links',
-    {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        toCard: 'decision_6',
-        linkType: 'decision/linkTypes/test',
-        direction: 'outbound',
-        description: 'new description',
-        previousToCard: 'decision_6',
-        previousLinkType: 'decision/linkTypes/test',
-        previousDirection: 'outbound',
-      }),
-    },
-  );
-  const result = (await response.json()) as { message: string };
-  expect(response.status).toBe(200);
-  expect(result.message).toBe('Link updated successfully');
-
-  // Cleanup
-  await app.request('/api/projects/decision/cards/decision_5/links', {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      toCard: 'decision_6',
-      linkType: 'decision/linkTypes/test',
-      direction: 'outbound',
-      description: 'new description',
-    }),
-  });
-});
-
 test('PUT /api/projects/:prefix/cards/:key/links returns 400 when required fields are missing', async () => {
   const response = await app.request(
     '/api/projects/decision/cards/decision_5/links',
@@ -718,105 +620,6 @@ test('PUT /api/projects/:prefix/cards/:key/links returns 400 when required field
   expect(response.status).toBe(400);
 });
 
-test('PATCH /api/projects/:prefix/cards/:key updates a single metadata field and returns updated card', async () => {
-  const before = (await (
-    await app.request('/api/projects/decision/cards/decision_5')
-  ).json()) as CardApiResponse;
-
-  try {
-    const response = await app.request(
-      '/api/projects/decision/cards/decision_5',
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          metadata: { title: 'Updated Title' },
-        }),
-      },
-    );
-    expect(response.status).toBe(200);
-    const result = (await response.json()) as CardApiResponse;
-    expect(result.title).toBe('Updated Title');
-    expect(result).not.toHaveProperty('adocContent');
-  } finally {
-    // Restore original title
-    const restore = await app.request(
-      '/api/projects/decision/cards/decision_5',
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          metadata: { title: before.title },
-        }),
-      },
-    );
-    expect(restore.status).toBe(200);
-  }
-});
-
-test('PATCH /api/projects/:prefix/cards/:key updates labels and returns updated card', async () => {
-  const before = (await (
-    await app.request('/api/projects/decision/cards/decision_5')
-  ).json()) as CardApiResponse;
-
-  try {
-    const response = await app.request(
-      '/api/projects/decision/cards/decision_5',
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          metadata: { labels: ['new-label', 'another-label'] },
-        }),
-      },
-    );
-    expect(response.status).toBe(200);
-    const result = (await response.json()) as CardApiResponse;
-    expect(result.labels).toEqual(['new-label', 'another-label']);
-  } finally {
-    // Restore original labels
-    const restore = await app.request(
-      '/api/projects/decision/cards/decision_5',
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          metadata: { labels: before.labels },
-        }),
-      },
-    );
-    expect(restore.status).toBe(200);
-  }
-});
-
-test('PATCH /api/projects/:prefix/cards/:key returns 404 for unknown card key', async () => {
-  const response = await app.request('/api/projects/decision/cards/bogus_999', {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      metadata: { title: 'Should Fail' },
-    }),
-  });
-  expect(response.status).toBe(404);
-  expect(await response.json()).toMatchObject({ code: 'not-found' });
-});
-
-test('PATCH /api/projects/:prefix/cards/:key returns 400 for an invalid index', async () => {
-  const response = await app.request(
-    '/api/projects/decision/cards/decision_5',
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ index: -1 }),
-    },
-  );
-  expect(response.status).toBe(400);
-  expect(await response.json()).toMatchObject({
-    code: 'validation',
-    message: 'Index must be greater than 0',
-  });
-});
-
 test('POST /api/projects/:prefix/cards/:key returns 404 for an unknown template', async () => {
   const response = await app.request('/api/projects/decision/cards/root', {
     method: 'POST',
@@ -825,47 +628,4 @@ test('POST /api/projects/:prefix/cards/:key returns 404 for an unknown template'
   });
   expect(response.status).toBe(404);
   expect(await response.json()).toMatchObject({ code: 'not-found' });
-});
-
-test('PATCH /api/projects/:prefix/cards/:key does not override other metadata fields', async () => {
-  // Read original card state
-  const before = (await (
-    await app.request('/api/projects/decision/cards/decision_5')
-  ).json()) as CardApiResponse;
-
-  try {
-    // Update only the title
-    const response = await app.request(
-      '/api/projects/decision/cards/decision_5',
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          metadata: { title: 'Partial Update' },
-        }),
-      },
-    );
-    expect(response.status).toBe(200);
-    const after = (await response.json()) as CardApiResponse;
-
-    // Title should be updated
-    expect(after.title).toBe('Partial Update');
-    // Other fields should remain unchanged
-    expect(after.labels).toEqual(before.labels);
-    expect(after.workflowState).toBe(before.workflowState);
-    expect(after.cardType).toBe(before.cardType);
-  } finally {
-    // Restore original title
-    const restore = await app.request(
-      '/api/projects/decision/cards/decision_5',
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          metadata: { title: before.title },
-        }),
-      },
-    );
-    expect(restore.status).toBe(200);
-  }
 });

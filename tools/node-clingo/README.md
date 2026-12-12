@@ -60,7 +60,9 @@ ctx.removeProgram('facts');
   without solving. Useful for debugging.
 
 A module-level `clearCache()` clears the solve-result cache shared across all
-contexts.
+contexts. A cached result that calls `@today()` or `@daysSince(date)` also
+expires when an answer of either changes: at the next local midnight for
+`@today()`, when the count of whole days changes for `@daysSince(date)`.
 
 When a program fails to parse or solve, `solve` throws a `ClingoError` whose
 `details` field carries the raw `errors`, `warnings`, and (for syntax errors)

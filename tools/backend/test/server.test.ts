@@ -57,6 +57,9 @@ const empty: ProjectDirectory = {
   open: async (prefix) => {
     throw new dataHandler.ProjectNotFoundError(prefix);
   },
+  openAsSystem: async (prefix) => {
+    throw new dataHandler.ProjectNotFoundError(prefix);
+  },
   create: async () => {
     throw new Error('not supported');
   },
@@ -83,9 +86,9 @@ describe('createServer', () => {
   const canCreateProjects = async (server: Server) =>
     (
       (await (await get(server, '/api/projects')).json()) as {
-        canCreateProjects: boolean;
+        actions: string[];
       }
-    ).canCreateProjects;
+    ).actions.includes('projects.create');
 
   beforeAll(async () => {
     projectPath = await createTempTestData('decision-records');

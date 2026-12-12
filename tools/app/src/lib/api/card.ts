@@ -3,16 +3,23 @@
 
 import { useSWRHook } from './common';
 import { downloadBlob } from '@/lib/utils';
-import { callApi, projectApiPaths } from '../swr';
+import { ApiCallError, callApi, projectApiPaths } from '../swr';
 import { cardFetcher } from './card-batch';
 
 import type { SWRConfiguration } from 'swr';
 import { mutate } from 'swr';
-import type { CardUpdate, CardView } from './types';
+import type { CardView } from './types';
+import type { MetadataValue } from '../definitions';
 import { useAppDispatch, useUpdating } from '../hooks';
 import { cardDeleted } from '../actions';
 import { createLink, removeLink, updateLink } from './actions';
-import type { LinkDirection, Card, QueryResult } from '@cyberismo/model';
+import type {
+  ActionResult,
+  LinkDirection,
+  Card,
+  QueryResult,
+  RenderedCardContent,
+} from '@cyberismo/model';
 import type { CardAction } from './action-types';
 import { setRecentlyCreated } from '../slices/card';
 import { addNotification, removeNotification } from '../slices/notifications';
@@ -68,16 +75,16 @@ export const useCardSource = (
 /** Joins the three card reads into what the card view renders. */
 export function toCardView(
   data: QueryResult<'card'> | null,
-  content: { adocContent: string } | null,
+  content: RenderedCardContent | null,
   source: Card | null,
 ): CardView | null {
   return data && content && source
     ? {
         ...data,
         adocContent: content.adocContent,
+        parts: content.parts,
         rawContent: source.content ?? '',
         attachments: source.attachments,
-        path: source.path,
       }
     : null;
 }
@@ -96,8 +103,12 @@ export const useCardMutations = (
 
   return {
     isUpdating: (action?: CardAction) => isUpdating(action),
-    updateCard: async (update: CardUpdate) =>
-      (key && (await call(() => updateCard(key, update), 'update'))) || null,
+    updateContent: async (content: string) =>
+      (key && (await call(() => editCardContent(key, content), 'update'))) ||
+      null,
+    updateField: async (field: string, value: MetadataValue) =>
+      (key && (await call(() => editCardField(key, field, value), 'update'))) ||
+      null,
     deleteCard: async () => {
       if (!key) return;
       try {
@@ -127,26 +138,23 @@ export const useCardMutations = (
       dispatch(setRecentlyCreated(result.map((card) => card.key)));
       return result;
     },
-    moveCard: async (target: string, index?: number) =>
-      key &&
-      (await call(
-        () =>
-          updateCard(key, {
-            parent: target,
-            index,
-          }),
-        'move',
-      )),
+    runAction: async (programs: string[]) => {
+      if (!key) return null;
+      const result = await call(
+        () => runAction(key, programs, projectPrefix),
+        'action',
+      );
+      if (result.created.length > 0) {
+        dispatch(setRecentlyCreated(result.created.map((card) => card.key)));
+      }
+      return result;
+    },
+    moveCard: async (parent: string, index?: number) =>
+      key && (await call(() => moveCard(key, parent, index), 'move')),
 
-    updateWorkFlowState: async (state: string) =>
+    updateWorkFlowState: async (transition: string) =>
       (key &&
-        (await call(
-          () =>
-            updateCard(key, {
-              state,
-            }),
-          'updateState',
-        ))) ||
+        (await call(() => transitionCard(key, transition), 'updateState'))) ||
       null,
     createLink: async (
       target: string,
@@ -158,7 +166,7 @@ export const useCardMutations = (
         (await call(
           () =>
             createLink(key, target, type, linkDescription, direction).then(() =>
-              revalidateCardView(key, projectPrefix),
+              revalidateMountedCards(projectPrefix),
             ),
           'createLink',
         ))) ||
@@ -173,7 +181,7 @@ export const useCardMutations = (
         (await call(
           () =>
             removeLink(key, target, linkType, linkDescription, direction).then(
-              () => revalidateCardView(key, projectPrefix),
+              () => revalidateMountedCards(projectPrefix),
             ),
           'deleteLink',
         ))) ||
@@ -201,7 +209,7 @@ export const useCardMutations = (
               previousDirection,
               linkDescription,
               previousLinkDescription,
-            ).then(() => revalidateCardView(key, projectPrefix));
+            ).then(() => revalidateMountedCards(projectPrefix));
           }, 'editLink'))) ||
         null
       );
@@ -226,55 +234,86 @@ export const useCard = (key: string | null, options?: SWRConfiguration) => {
   return { ...cardData, ...mutations };
 };
 
-// Links show in the card data and, through macros, in the rendered content.
-function revalidateCardView(key: string, projectPrefix?: string) {
-  const apiPaths = projectApiPaths(projectPrefix);
-  return Promise.all([
-    mutate(apiPaths.card(key)),
-    mutate(apiPaths.cardContent(key)),
-  ]);
-}
-
 /**
- * Refetches every mounted card's data and rendered content. A write to one
- * card can change another's calculated values or the content that shows it.
+ * Refetches every mounted card's data, rendered content and source. Every
+ * card write calls it, and so does a remote write: a write to one card can
+ * change any card's calculated values, links or the content that shows them,
+ * in either direction between the page's card and the cards it shows.
  */
 export function revalidateMountedCards(projectPrefix?: string) {
   const cardsBase = `${projectApiPaths(projectPrefix).cards()}/`;
   return mutate((key) => {
     if (typeof key !== 'string' || !key.startsWith(cardsBase)) return false;
     const [, ...rest] = key.slice(cardsBase.length).split('/');
-    return rest.length === 0 || (rest.length === 1 && rest[0] === 'content');
+    return (
+      rest.length === 0 ||
+      (rest.length === 1 && (rest[0] === 'content' || rest[0] === 'source'))
+    );
   });
 }
 
-export async function updateCard(
-  key: string,
-  cardUpdate: CardUpdate,
+// Writes to a card answer with no body. The card's data and body, its place
+// in the trees and the trees' columns may have changed, so they are refetched.
+// Resolves once the mounted cards are refetched: editors leave edit mode on
+// resolve and must show the new values by then. The trees are not waited for.
+async function writeCard(
+  url: string,
+  method: 'PUT' | 'PATCH' | 'POST',
+  body: object,
   projectPrefix?: string,
 ) {
   const apiPaths = projectApiPaths(projectPrefix);
-  const swrKey = apiPaths.card(key);
-  const result = await callApi<QueryResult<'card'>>(
-    swrKey,
-    'PATCH',
-    cardUpdate,
-  );
+  await callApi(url, method, body);
 
-  mutate(swrKey, result, false);
-  const bodyRefetch = Promise.all([
-    mutate(apiPaths.cardContent(key)),
-    mutate(apiPaths.cardSource(key)),
-  ]);
+  // Includes this card's data, content and source.
+  const refetch = revalidateMountedCards(projectPrefix);
 
   mutate(apiPaths.tree());
   // Template-card moves/ranks also affect the configuration tree.
   mutate(apiPaths.resourceTree());
+  await refetch;
+}
 
-  // The editor leaves edit mode on resolve; the new body must be in by then.
-  if (cardUpdate.content != null) {
-    await bodyRefetch;
-  }
+export async function editCardContent(
+  key: string,
+  content: string,
+  projectPrefix?: string,
+) {
+  const url = projectApiPaths(projectPrefix).cardContent(key);
+  await writeCard(url, 'PUT', { content }, projectPrefix);
+}
+
+export async function editCardField(
+  key: string,
+  field: string,
+  value: MetadataValue,
+  projectPrefix?: string,
+) {
+  const url = projectApiPaths(projectPrefix).cardFields(key);
+  await writeCard(url, 'PATCH', { field, value }, projectPrefix);
+}
+
+export async function transitionCard(
+  key: string,
+  transition: string,
+  projectPrefix?: string,
+) {
+  const url = projectApiPaths(projectPrefix).cardTransition(key);
+  await writeCard(url, 'POST', { transition }, projectPrefix);
+}
+
+/**
+ * Moves a card under `parent` ('root' for the root of its own container),
+ * at `index` among its new siblings; last without one.
+ */
+export async function moveCard(
+  key: string,
+  parent: string,
+  index?: number,
+  projectPrefix?: string,
+) {
+  const url = projectApiPaths(projectPrefix).cardMove(key);
+  await writeCard(url, 'POST', { parent, index }, projectPrefix);
 }
 
 export async function deleteCard(key: string, projectPrefix?: string) {
@@ -285,6 +324,8 @@ export async function deleteCard(key: string, projectPrefix?: string) {
   mutate(swrKey, undefined, false);
   mutate(apiPaths.cardContent(key), undefined, false);
   mutate(apiPaths.cardSource(key), undefined, false);
+  // The deleted card's parent and linked cards can show values from it.
+  void revalidateMountedCards(projectPrefix);
 
   mutate(apiPaths.tree());
   // Template-card deletes also affect the configuration tree.
@@ -301,9 +342,61 @@ export async function createCard(
     template,
   });
 
-  // revalidate whole project
+  // The parent can show values calculated from its children.
+  void revalidateMountedCards(projectPrefix);
   mutate(apiPaths.tree());
 
+  return result;
+}
+
+/**
+ * Thrown when an action's request or its answer was lost: the action may have
+ * run. `refreshed` tells whether the view was refreshed afterwards.
+ */
+export class ActionLostError extends Error {
+  constructor(readonly refreshed: boolean) {
+    super('The action request or its answer was lost');
+    this.name = 'ActionLostError';
+  }
+}
+
+/**
+ * Runs an action's programs on a card, then refetches the tree and every
+ * mounted card: an action can change any card. Also after a failure, which
+ * without autocommit leaves the changes made before it.
+ * @throws ApiCallError when the server answers with an error
+ * @throws ActionLostError when no answer arrives
+ */
+export async function runAction(
+  cardKey: string,
+  programs: string[],
+  projectPrefix?: string,
+): Promise<ActionResult> {
+  const apiPaths = projectApiPaths(projectPrefix);
+  const refresh = () => {
+    mutate(apiPaths.tree());
+    return revalidateMountedCards(projectPrefix);
+  };
+  let result: ActionResult;
+  try {
+    result = await callApi<ActionResult>(apiPaths.cardAction(cardKey), 'POST', {
+      programs,
+    });
+  } catch (error) {
+    if (error instanceof ApiCallError) {
+      await refresh();
+      throw error;
+    }
+    // Refetch only if the server answers now, so a failed refetch adds no
+    // second message of its own.
+    const reachable = await callApi(apiPaths.card(cardKey), 'GET').then(
+      () => true,
+      () => false,
+    );
+    if (reachable) await refresh();
+    throw new ActionLostError(reachable);
+  }
+  await refresh();
   return result;
 }
 

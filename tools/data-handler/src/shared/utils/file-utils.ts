@@ -10,25 +10,48 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { existsSync, readdirSync } from 'node:fs';
-import { basename, dirname, join, sep } from 'node:path';
+import nodePath, {
+  basename,
+  dirname,
+  join,
+  relative,
+  sep,
+  type PlatformPath,
+} from 'node:path';
 import { homedir } from 'node:os';
 
 /**
  * Copies directory content (subdirectories and files) to destination.
  * Note that it won't create 'source', but copies all that is inside of 'source'.
+ * Throws before copying anything if 'source' holds a symbolic link or any
+ * other entry that is not a regular file or directory, so a link's target
+ * is never copied in its place.
  * @param source path to start from
  * @param destination path where to copy to
  */
 export async function copyDir(source: string, destination: string) {
-  const entries = await readdir(source, { withFileTypes: true });
+  // Dirents are lstat-based, and a recursive readdir does not follow links.
+  const entries = await readdir(source, {
+    recursive: true,
+    withFileTypes: true,
+  });
   for (const entry of entries) {
-    const sourcePath = join(source, entry.name);
-    const destinationPath = join(destination, entry.name);
+    if (!entry.isFile() && !entry.isDirectory()) {
+      const kind = entry.isSymbolicLink()
+        ? 'a symbolic link'
+        : 'not a regular file';
+      throw new Error(
+        `Cannot copy '${join(entry.parentPath, entry.name)}': it is ${kind}`,
+      );
+    }
+  }
+  for (const entry of entries) {
+    const sourcePath = join(entry.parentPath, entry.name);
+    const destinationPath = join(destination, relative(source, sourcePath));
     if (entry.isDirectory()) {
       await mkdir(destinationPath, { recursive: true });
-      await copyDir(sourcePath, destinationPath);
     } else {
-      await mkdir(destination, { recursive: true });
+      await mkdir(dirname(destinationPath), { recursive: true });
       await copyFile(sourcePath, destinationPath);
     }
   }
@@ -169,6 +192,37 @@ export function isValidFolderName(path: string): boolean {
     return false;
   }
   return !invalidNames.test(basename(path));
+}
+
+/**
+ * Joins `name` onto `parent`, refusing a name that would not land directly
+ * inside `parent`: a traversal (`..`), a path with separators, an absolute
+ * path, or a name that resolves to `parent` itself.
+ * @param parent folder the result must be an immediate child of
+ * @param name single path segment
+ * @returns `join(parent, name)`
+ * @throws if the joined path is not an immediate child of `parent`
+ */
+export function childPath(
+  parent: string,
+  name: string,
+  paths: PlatformPath = nodePath,
+): string {
+  const root = paths.resolve(parent);
+  const target = paths.resolve(root, name);
+  // At a filesystem root, dirname(root) is root itself, so the name and the
+  // target are checked on their own too.
+  if (
+    name === '' ||
+    name === '.' ||
+    name === '..' ||
+    target === root ||
+    paths.dirname(target) !== root ||
+    paths.basename(target) !== name
+  ) {
+    throw new Error(`'${name}' is not a valid folder name inside '${parent}'`);
+  }
+  return paths.join(parent, name);
 }
 
 /**

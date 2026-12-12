@@ -5,9 +5,15 @@
 
 export {
   addAttachment,
+  addAttachments,
   removeAttachment,
   renameCardAttachment,
 } from './attachments.js';
+export {
+  assertInContainer,
+  containerOf,
+  type CardContainer,
+} from './container.js';
 export { removeCard } from './delete.js';
 export { importCsv } from './import-csv.js';
 export { addCards, createCard } from './instantiate.js';
@@ -16,7 +22,8 @@ export {
   rankAfter,
   rankAt,
   rankFirst,
-  rebalanceAll,
+  rebalanceProject,
+  rebalanceTemplates,
   rebalanceUnder,
 } from './move.js';
 export {
@@ -29,14 +36,26 @@ export {
   listCards,
   rootCards,
   templateCardTrees,
+  visibleCardTree,
+  type CardTreeOptions,
 } from './read.js';
-export { transitionCard } from './transition.js';
+export { performTransition } from './transition.js';
+export {
+  cardView,
+  cardViews,
+  renderCardContent,
+  type CardContentOptions,
+} from './view.js';
 export {
   addLabel,
   addLink,
   editCardContent,
   editCardMetadata,
+  editLink,
+  linkEnds,
+  linkHolder,
   removeLabel,
   removeLink,
   updateCardMetadata,
 } from './update.js';
+export type { LinkEnd } from './update.js';

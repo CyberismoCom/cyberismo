@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
+  linkHolder,
   queryOptions,
   resourceName,
   type ProjectDirectory,
@@ -11,8 +12,8 @@ import {
 } from '@cyberismo/data-handler';
 import { z } from 'zod';
 import { toolResult, toolError } from '../lib/mcp-helpers.js';
-import { renderCard, getCardTree } from '../lib/render.js';
-import { callerOf, resolveWorkspace } from '../lib/resolve-project.js';
+import { renderCard } from '../lib/render.js';
+import { listedProjects, resolveWorkspace } from '../lib/resolve-project.js';
 
 import {
   resourceNameRegex,
@@ -24,7 +25,7 @@ import {
 } from './sharedSchemas.js';
 
 // The predefined queries run_query offers.
-const QUERY_NAMES = ['card', 'onCreation', 'onTransition', 'tree'] as const;
+const QUERY_NAMES = ['card', 'tree'] as const;
 
 const projectPrefixParam = z
   .string()
@@ -90,8 +91,7 @@ export function registerTools(
     },
     async (extra) => {
       try {
-        callerOf(extra);
-        const projects = await directory.list();
+        const projects = await listedProjects(directory, extra);
         return toolResult({ projects });
       } catch (error) {
         return toolError('listing projects', error);
@@ -153,7 +153,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.edit(cardKey, content);
+        await (await ws.cardsOf(cardKey)).edit(cardKey, content);
         return toolResult({ cardKey });
       } catch (error) {
         return toolError('editing content', error);
@@ -192,7 +192,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.editField(cardKey, field, value);
+        await (await ws.cardsOf(cardKey)).editField(cardKey, field, value);
         return toolResult({ cardKey, field, value });
       } catch (error) {
         return toolError('editing metadata', error);
@@ -248,7 +248,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.move(cardKey, destinationKey);
+        await (await ws.cardsOf(cardKey)).move(cardKey, destinationKey);
         return toolResult({ cardKey, newParent: destinationKey });
       } catch (error) {
         return toolError('moving card', error);
@@ -284,12 +284,9 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.addLink(
-          sourceKey,
-          destinationKey,
-          linkType,
-          description,
-        );
+        await (
+          await ws.cardsOf(linkHolder(sourceKey, destinationKey))
+        ).addLink(sourceKey, destinationKey, linkType, description);
         return toolResult({ sourceKey, destinationKey, linkType });
       } catch (error) {
         return toolError('creating link', error);
@@ -325,12 +322,9 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.removeLink(
-          sourceKey,
-          destinationKey,
-          linkType,
-          linkDescription,
-        );
+        await (
+          await ws.cardsOf(linkHolder(sourceKey, destinationKey))
+        ).removeLink(sourceKey, destinationKey, linkType, linkDescription);
         return toolResult({
           sourceKey,
           destinationKey,
@@ -363,7 +357,9 @@ export function registerTools(
           server,
         );
         const buffer = Buffer.from(content, 'base64');
-        await ws.cards.addAttachment(cardKey, filename, buffer);
+        await (
+          await ws.cardsOf(cardKey)
+        ).addAttachment(cardKey, filename, buffer);
         return toolResult({ cardKey, filename });
       } catch (error) {
         return toolError('creating attachment', error);
@@ -388,7 +384,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.remove(cardKey);
+        await (await ws.cardsOf(cardKey)).remove(cardKey);
         return toolResult({ removed: cardKey });
       } catch (error) {
         return toolError('removing card', error);
@@ -414,7 +410,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.addLabel(cardKey, label);
+        await (await ws.cardsOf(cardKey)).addLabel(cardKey, label);
         return toolResult({ cardKey, label });
       } catch (error) {
         return toolError('creating label', error);
@@ -440,7 +436,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.removeLabel(cardKey, label);
+        await (await ws.cardsOf(cardKey)).removeLabel(cardKey, label);
         return toolResult({ cardKey, label });
       } catch (error) {
         return toolError('removing label', error);
@@ -458,7 +454,7 @@ export function registerTools(
         - workflowState: Current workflow state name
         - availableTransitions: Array of {name, toState, toStateCategory} - valid transitions from current state
         - rawContent: Original AsciiDoc content
-        - parsedContent: HTML-rendered content with macros evaluated; field macros appear as <card-field> placeholders and their values are in fields
+        - parsedContent: HTML-rendered content with macros evaluated; each interactive macro (field, createCards, createLinks, mermaid, vega, a report's action button) appears as its macro source with the options the server resolved, in <code class="cyberismo-part" data-kind="macro"> inline or <pre class="cyberismo-part" data-kind="macro"> as a block; field values are in fields
         - fields: Array of field metadata including:
           - key, displayName, description, dataType, value
           - isCalculated, isEditable
@@ -518,7 +514,7 @@ export function registerTools(
           extra,
           server,
         );
-        const tree = await getCardTree(ws);
+        const tree = await ws.cards.tree();
         return toolResult({ cards: tree });
       } catch (error) {
         return toolError('listing cards', error);
@@ -661,7 +657,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.removeAttachment(cardKey, filename);
+        await (await ws.cardsOf(cardKey)).removeAttachment(cardKey, filename);
         return toolResult({ cardKey, filename });
       } catch (error) {
         return toolError('removing attachment', error);
@@ -710,7 +706,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.rankFirst(cardKey);
+        await (await ws.cardsOf(cardKey)).rankFirst(cardKey);
         return toolResult({ cardKey, position: 'first' });
       } catch (error) {
         return toolError('ranking card first', error);
@@ -736,7 +732,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.rank(cardKey, afterCardKey);
+        await (await ws.cardsOf(cardKey)).rank(cardKey, afterCardKey);
         return toolResult({ cardKey, afterCardKey });
       } catch (error) {
         return toolError('ranking card', error);
@@ -762,7 +758,7 @@ export function registerTools(
           extra,
           server,
         );
-        await ws.cards.rankAt(cardKey, index);
+        await (await ws.cardsOf(cardKey)).rankAt(cardKey, index);
         return toolResult({ cardKey, index });
       } catch (error) {
         return toolError('ranking card by index', error);
@@ -958,7 +954,7 @@ export function registerTools(
           extra,
           server,
         );
-        const cards = await ws.cards.addToTemplate(
+        const cards = await ws.templateCards.add(
           cardTypeName,
           templateName,
           parentCard,
@@ -974,27 +970,32 @@ export function registerTools(
   // --- Phase 3: Resource Management ---
 
   const removableResourceTypes = z.enum([
-    'calculation',
-    'cardType',
-    'fieldType',
-    'graphModel',
-    'graphView',
-    'linkType',
-    'report',
-    'template',
-    'workflow',
+    'calculations',
+    'cardTypes',
+    'fieldTypes',
+    'graphModels',
+    'graphViews',
+    'linkTypes',
+    'reports',
+    'templates',
+    'workflows',
   ]);
 
   server.registerTool(
     'delete_resource',
     {
-      description: 'Delete a project resource by type and name',
+      description:
+        'Delete a project resource by its plural type (e.g. "workflows") and its name',
       inputSchema: {
         projectPrefix: projectPrefixParam,
         resourceType: removableResourceTypes.describe(
-          'Type of resource to delete',
+          'Plural type of resource to delete, e.g. "cardTypes"',
         ),
-        name: z.string().describe('Resource name'),
+        name: z
+          .string()
+          .describe(
+            'Resource identifier in this project, or full resource name of that type',
+          ),
       },
     },
     async ({ projectPrefix, resourceType, name }, extra) => {
@@ -1032,12 +1033,11 @@ export function registerTools(
           extra,
           server,
         );
-        const parsed = resourceName(name);
-        const result = await ws.resources.validate(parsed);
+        const errors = await ws.resources.validate(name);
         return toolResult({
           name,
-          valid: result === '',
-          errors: result || undefined,
+          valid: errors.length === 0,
+          errors: errors.length ? errors.join('\n\n') : undefined,
         });
       } catch (error) {
         return toolError('validating resource', error);
@@ -1210,7 +1210,7 @@ export function registerTools(
     'run_query',
     {
       description:
-        "Run a predefined query against the project, with its inputs in options. 'card': card details with fields, links and allowed operations ({ cardKey } or { cardKeys }; none for all cards). 'tree': the card tree ({ cardKey, recursive? } for a subtree; none for the whole project). 'onCreation': fields and transitions that creating cards would set off ({ cardKeys }). 'onTransition': fields and transitions that a transition would set off ({ cardKey, transition }).",
+        "Run a predefined query against the project, with its inputs in options. 'card': card details with fields, links and allowed operations ({ cardKey } or { cardKeys }; none for all cards). 'tree': the card tree ({ cardKey, recursive? } for a subtree; none for the whole project).",
       inputSchema: {
         projectPrefix: projectPrefixParam,
         queryName: z.enum(QUERY_NAMES).describe('Query type to run'),
@@ -1228,11 +1228,7 @@ export function registerTools(
           extra,
           server,
         );
-        const results = await ws.queries.runQuery(
-          queryName,
-          'localApp',
-          options,
-        );
+        const results = await ws.queries.runQuery(queryName, options);
         return toolResult({ results });
       } catch (error) {
         return toolError('running query', error);
@@ -1244,10 +1240,17 @@ export function registerTools(
     'run_logic_program',
     {
       description:
-        'Execute a custom logic program (Clingo/ASP). AI can design and iterate on logic programs for calculations, validations, and derived fields.',
+        "Run a logic program (Clingo/ASP) over the project's facts, the same ones calculations and reports read. " +
+        'Returns only the atoms the program shows: add `#show name/arity.` for each predicate you want back, for example `open(C) :- field(C, "workflowState", "Open"). #show open/1.` ' +
+        'Atoms come back grouped by predicate as `shown: [{ predicate, count, atoms }]`; `shownCount` and `predicateCount` are the totals. ' +
+        'Large answers are cut short (`truncated: true`), but every count stays complete, so `#show` a `#count` aggregate to count. ' +
+        'Card keys are unquoted constants (`parent(C, decision_5)`). Field values are strings, except integer fields, which are numbers, and `templateCardKey`, which is a constant. ' +
+        'Use your own predicate names: result, childResult, childObject, order, queryError and field/4 belong to the query language, which shows them as well.',
       inputSchema: {
         projectPrefix: projectPrefixParam,
-        query: z.string().describe('Clingo/ASP logic program source code'),
+        query: z
+          .string()
+          .describe('Clingo/ASP logic program source, with #show directives'),
       },
     },
     async ({ projectPrefix, query }, extra) => {
@@ -1258,8 +1261,8 @@ export function registerTools(
           extra,
           server,
         );
-        const result = await ws.queries.runLogicProgram(query);
-        return toolResult({ result });
+        const answer = await ws.queries.solve(query);
+        return toolResult({ ...answer });
       } catch (error) {
         return toolError('running logic program', error);
       }
@@ -1364,11 +1367,10 @@ export function registerTools(
           extra,
           server,
         );
-        const result = await ws.queries.runReport(
-          reportName,
-          { ...parameters, cardKey },
-          'localApp',
-        );
+        const result = await ws.queries.runReport(reportName, {
+          ...parameters,
+          cardKey,
+        });
         return toolResult({ reportName, cardKey, report: result });
       } catch (error) {
         return toolError('running report', error);
@@ -1407,10 +1409,12 @@ export function registerTools(
           extra,
           server,
         );
-        const svg = await ws.queries.runGraph(
-          { model, view, cardKey, parameters },
-          'localApp',
-        );
+        const svg = await ws.queries.runGraph({
+          model,
+          view,
+          cardKey,
+          parameters,
+        });
         return { content: [{ type: 'text' as const, text: svg }] };
       } catch (error) {
         return toolError('running graph', error);

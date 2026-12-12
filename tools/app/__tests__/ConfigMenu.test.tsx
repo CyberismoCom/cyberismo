@@ -17,18 +17,18 @@ vi.mock('react-router', () => ({
   useParams: () => ({ projectPrefix: 'proj' }),
 }));
 
+let actions: string[] = [];
 vi.mock('@/lib/api', () => ({
   useResourceTree: () => ({ resourceTree: [] }),
-  useUser: () => ({
-    user: { id: 'u1', email: '', name: '', role: 'admin' },
+  useAvailableProjects: () => ({
+    data: { projects: [{ prefix: 'proj', name: 'Proj', actions }] },
   }),
-  useAvailableProjects: () => ({ data: undefined }),
 }));
 
 vi.mock('@/lib/api/project', () => ({
   useProject: () => ({
     project: { name: 'Test Project' },
-    updateCard: vi.fn(),
+    moveCard: vi.fn(),
   }),
 }));
 
@@ -36,9 +36,14 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (s: string) => s }),
 }));
 
-let baseTreeProps: { onBackClick?: () => void; title?: string } = {};
+type TreeProps = {
+  onBackClick?: () => void;
+  onMove?: unknown;
+  title?: string;
+};
+let baseTreeProps: TreeProps = {};
 vi.mock('@/components/BaseTreeComponent', () => ({
-  BaseTreeComponent: (props: { onBackClick?: () => void; title?: string }) => {
+  BaseTreeComponent: (props: TreeProps) => {
     baseTreeProps = props;
     return null;
   },
@@ -61,5 +66,21 @@ describe('ConfigMenu back button', () => {
     baseTreeProps.onBackClick?.();
 
     expect(push).toHaveBeenCalledWith('/projects/proj/cards');
+  });
+});
+
+describe('ConfigMenu moves', () => {
+  beforeEach(() => {
+    baseTreeProps = {};
+  });
+
+  it('lets the tree be rearranged only with configuration.write', () => {
+    actions = ['project.read', 'cards.write'];
+    render(<ConfigMenu />);
+    expect(baseTreeProps.onMove).toBeUndefined();
+
+    actions = ['project.read', 'configuration.write'];
+    render(<ConfigMenu />);
+    expect(baseTreeProps.onMove).toBeInstanceOf(Function);
   });
 });

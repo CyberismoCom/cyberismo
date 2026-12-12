@@ -14,6 +14,7 @@ import { openTestWorkspace } from '../../helpers/open-test-workspace.js';
 import { mockEnsureModuleListUpToDate } from '../../helpers/test-utils.js';
 import { renameProject } from '../../../src/api/directory/rename-project.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
+import { PERMIT_ALL } from '../../../src/api/authorization.js';
 
 const testData = join(import.meta.dirname, '../../test-data/valid');
 const writer: ActorRef = { kind: 'user', id: 'writer', name: 'Writer' };
@@ -127,7 +128,7 @@ describe('change feed', () => {
     },
     {
       write: 'a settings change',
-      run: () => ws.settings.setDescription('Described'),
+      run: () => ws.settings.update({ description: 'Described' }),
       changes: [{ kind: 'settings.changed' }],
     },
     {
@@ -189,11 +190,15 @@ describe('change feed', () => {
 
   it('gives a subscriber that writes its own event and commit', async () => {
     await open(true);
-    const bot = Workspace.over(checkoutOf(ws), {
-      kind: 'connector',
-      id: 'bot',
-      name: 'Bot',
-    });
+    const bot = Workspace.over(
+      checkoutOf(ws),
+      {
+        kind: 'connector',
+        id: 'bot',
+        name: 'Bot',
+      },
+      PERMIT_ALL,
+    );
     const unsubscribe = bot.changes.subscribe((event) => {
       if (event.actor.id === writer.id) {
         void bot.cards.edit('decision_6', 'Followed up');

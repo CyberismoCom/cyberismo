@@ -19,24 +19,17 @@ import {
 } from 'vitest';
 import '@testing-library/jest-dom';
 import { BrowserRouter } from 'react-router';
-import type * as SwrLib from 'swr';
 import type * as ApiModule from '@/lib/api';
 
 type Card = Record<string, unknown> & {
   deniedOperations: { editField: unknown[]; transition: unknown[] };
 };
-type Mutations = { updateCard: Mock; updateWorkFlowState: Mock };
+type Mutations = { updateField: Mock; updateWorkFlowState: Mock };
 const notifyError = vi.fn();
 let cards: Record<string, Card>;
 let errors: Record<string, Error>;
 let mutations: Record<string, Mutations>;
-let isEditor = true;
-
-const mutate = vi.fn();
-vi.mock('swr', async (importOriginal) => ({
-  ...(await importOriginal<typeof SwrLib>()),
-  mutate: (...args: unknown[]) => mutate(...args),
-}));
+let canWrite = true;
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
@@ -64,8 +57,8 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   }),
 }));
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => isEditor,
+  useCan: (action: string) => action === 'cards.write' && canWrite,
+  useCanWriteCard: () => canWrite,
 }));
 vi.mock('@/lib/hooks', async (importOriginal) => ({
   ...(await importOriginal<typeof HooksModule>()),
@@ -89,6 +82,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 import { renderCardHtml } from '@/components/card/renderCardContent';
+import type { RenderedParts } from '@cyberismo/model';
 
 const textField = (key: string, value: string) => ({
   key,
@@ -101,19 +95,30 @@ const textField = (key: string, value: string) => ({
   enumValues: [],
 });
 
+// The parts the server sent, as the macros in the HTML refer to them.
+const PARTS: RenderedParts = {};
+let partCount = 0;
+
 const placeholder = (
   field: string,
   showLabel = true,
   display: 'row' | 'inline' = 'row',
   cardKey = 'k_1',
-) =>
-  `<card-field options="${btoa(JSON.stringify({ cardKey, field, showLabel, display }))}"></card-field>`;
+) => {
+  const id = (++partCount).toString(16).padStart(64, '0');
+  PARTS[id] = {
+    kind: 'macro',
+    macro: 'field',
+    options: { cardKey, field, showLabel, display },
+  };
+  return `<cyberismo-part data-part-id="${id}"></cyberismo-part>`;
+};
 
 function Body({ html, preview = false }: { html: string; preview?: boolean }) {
   return (
     <BrowserRouter>
       <div className="doc">
-        {renderCardHtml(html, { macroKey: 'k_1', preview })}
+        {renderCardHtml(html, { parts: PARTS, macroKey: 'k_1', preview })}
       </div>
     </BrowserRouter>
   );
@@ -132,7 +137,7 @@ describe('Field macro', () => {
     deniedOperations: { editField: [], transition: [] },
   });
   const spies = () => ({
-    updateCard: vi.fn(),
+    updateField: vi.fn(),
     updateWorkFlowState: vi.fn(),
   });
 
@@ -140,8 +145,7 @@ describe('Field macro', () => {
 
   beforeEach(() => {
     notifyError.mockReset();
-    mutate.mockReset();
-    isEditor = true;
+    canWrite = true;
     cards = { k_1: cardOf('k_1', 'Card'), k_2: cardOf('k_2', 'Target') };
     mutations = { k_1: spies(), k_2: spies() };
     errors = {};
@@ -177,7 +181,7 @@ describe('Field macro', () => {
   ])(
     'shows an empty unlabelled row to $role as "$text"',
     ({ editor, text, editable }) => {
-      isEditor = editor;
+      canWrite = editor;
       cards.k_1.fields = [textField('m/fieldTypes/a', '')];
       render(<Body html={placeholder('m/fieldTypes/a', false)} />);
 
@@ -202,7 +206,7 @@ describe('Field macro', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /Finish/ }));
 
     expect(mutations.k_1.updateWorkFlowState).toHaveBeenCalledWith('Finish');
-    expect(mutations.k_1.updateCard).not.toHaveBeenCalled();
+    expect(mutations.k_1.updateField).not.toHaveBeenCalled();
   });
 
   it('disables a transition the server would refuse', () => {
@@ -221,7 +225,7 @@ describe('Field macro', () => {
   });
 
   it('explains a disabled state selector to a reader', async () => {
-    isEditor = false;
+    canWrite = false;
     render(<Body html={placeholder('workflowState')} />);
     const button = screen.getByRole('button', { name: /Draft/ });
 
@@ -232,7 +236,7 @@ describe('Field macro', () => {
 
     expect(button).toBeDisabled();
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'permissions.editorRequired',
+      'permissions.notPermitted',
     );
   });
 
@@ -257,15 +261,13 @@ describe('Field macro', () => {
         edit(shown, 'new');
 
         await waitFor(() =>
-          expect(mutations.k_1.updateCard).toHaveBeenCalledWith({
-            metadata: { [field]: 'new' },
-          }),
+          expect(mutations.k_1.updateField).toHaveBeenCalledWith(field, 'new'),
         );
       },
     );
 
     it('keeps the editor and its draft open when the save fails', async () => {
-      mutations.k_1.updateCard.mockRejectedValue(new Error('Save refused'));
+      mutations.k_1.updateField.mockRejectedValue(new Error('Save refused'));
       render(<Body html={placeholder('m/fieldTypes/a', false)} />);
 
       const input = edit('A', 'draft');
@@ -297,8 +299,8 @@ describe('Field macro', () => {
       field: 'm/fieldTypes/a',
       target: 'k_1',
       edit: editValue,
-      save: 'updateCard' as const,
-      args: [{ metadata: { 'm/fieldTypes/a': 'new' } }],
+      save: 'updateField' as const,
+      args: ['m/fieldTypes/a', 'new'],
       cross: false,
     },
     {
@@ -306,8 +308,8 @@ describe('Field macro', () => {
       field: 'm/fieldTypes/a',
       target: 'k_2',
       edit: editValue,
-      save: 'updateCard' as const,
-      args: [{ metadata: { 'm/fieldTypes/a': 'new' } }],
+      save: 'updateField' as const,
+      args: ['m/fieldTypes/a', 'new'],
       cross: true,
     },
     {
@@ -320,41 +322,26 @@ describe('Field macro', () => {
       cross: true,
     },
   ])(
-    'saves to, labels and refreshes the page only when it edits $name',
+    // The save itself refetches the mounted cards (see card-api.test.tsx),
+    // whichever card it edits.
+    'saves to and labels $name',
     async ({ field, target, edit, save, args, cross }) => {
       window.history.pushState({}, '', '/projects/TST/cards/k_1');
       render(<Body html={placeholder(field, true, 'row', target)} />);
 
       edit();
-      // The page refresh follows the save; the own-card editor closes after it.
       await waitFor(() =>
-        cross
-          ? expect(mutate).toHaveBeenCalled()
-          : expect(screen.queryByRole('textbox')).not.toBeInTheDocument(),
+        expect(mutations[target][save]).toHaveBeenCalledWith(...args),
       );
 
-      expect(mutations[target][save]).toHaveBeenCalledWith(...args);
       const link = screen.queryByRole('link', {
         name: `${target} · ${cards[target].title}`,
       });
-      const base = '/api/projects/TST';
-      const matcher = mutate.mock.calls
-        .map(([arg]) => arg)
-        .find((arg) => typeof arg === 'function');
       if (cross) {
         expect(mutations.k_1[save]).not.toHaveBeenCalled();
         expect(link).toHaveAttribute('href', `/cards/${target}`);
-        // The host's data and content, and any other mounted card's; nothing else.
-        expect(matcher(`${base}/cards/k_1`)).toBe(true);
-        expect(matcher(`${base}/cards/k_1/content`)).toBe(true);
-        expect(matcher(`${base}/cards/k_3`)).toBe(true);
-        expect(matcher(`${base}/cards/k_1/source`)).toBe(false);
-        expect(matcher(`${base}/cards/k_1/a`)).toBe(false);
-        expect(matcher(`${base}/tree`)).toBe(false);
-        expect(matcher(`/api/projects/OTHER/cards/k_1`)).toBe(false);
       } else {
         expect(link).not.toBeInTheDocument();
-        expect(matcher).toBeUndefined();
       }
     },
   );

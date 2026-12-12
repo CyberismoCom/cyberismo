@@ -293,14 +293,13 @@ describe('Card tree', () => {
       await tree.writeContent(card);
       expect(tree.content('test_1')).toBe('Updated content for test_1');
       await expect(
-        readFile(join(card.path, 'index.adoc'), 'utf-8'),
+        readFile(join(tree.pathOf(card.key), 'index.adoc'), 'utf-8'),
       ).resolves.toBe('Updated content for test_1');
     });
 
     it('refuses to write content for an unknown card', async () => {
       const unknown: Card = {
         key: 'non_existing_card',
-        path: join(testCardsPath, 'non_existing_card'),
         parent: ROOT,
         children: [],
         attachments: [],
@@ -325,7 +324,7 @@ describe('Card tree', () => {
       expect(stored.workflowState).toBe('Published');
 
       const onDisk = JSON.parse(
-        await readFile(join(card.path, 'index.json'), 'utf-8'),
+        await readFile(join(tree.pathOf(card.key), 'index.json'), 'utf-8'),
       );
       expect(onDisk.title).toBe('Updated Metadata Title');
     });
@@ -333,7 +332,6 @@ describe('Card tree', () => {
     it('refuses to write metadata for an unknown card', async () => {
       const unknown: Card = {
         key: 'non_existing_too',
-        path: join(testCardsPath, 'non_existing_too'),
         parent: ROOT,
         children: [],
         attachments: [],
@@ -379,7 +377,6 @@ describe('Card tree', () => {
         {
           card: 'test_1',
           fileName: 'test-attachment.txt',
-          path: join(testCardsPath, 'test_1', 'a'),
           mimeType: 'text/plain',
         },
       ]);
@@ -396,7 +393,6 @@ describe('Card tree', () => {
         {
           card: 'test_2',
           fileName: 'new.pdf',
-          path: attachmentFolder,
           mimeType: 'application/pdf',
         },
       ]);
@@ -452,9 +448,9 @@ describe('Card tree', () => {
       expect(
         tree
           .attachmentsOf('test_1')
-          .map((item) => [item.fileName, item.path])
+          .map((item) => item.fileName)
           .sort(),
-      ).toEqual([['flat.png', join(cardPath, 'a')]]);
+      ).toEqual(['flat.png']);
     });
 
     it('gives a nested card its own attachments', async () => {
@@ -479,7 +475,7 @@ describe('Card tree', () => {
       );
       const child = tree.attachmentsOf('test_2');
       expect(child.map((item) => item.fileName)).toEqual(['child.png']);
-      expect(child[0].path).toBe(join(childPath, 'a'));
+      expect(tree.attachmentFolderOf('test_2')).toBe(join(childPath, 'a'));
     });
 
     it("leaves a card's own files out of the listing", async () => {
@@ -549,7 +545,7 @@ describe('Card tree', () => {
       expect(after[0].fileName).toBe('renamed.svg');
       expect(after[0].mimeType).toBe('image/svg+xml');
       expect(after[0].card).toBe(CARD_KEY);
-      expect(after[0].path).toBe(join(cardPath, 'a'));
+      expect(tree.attachmentFolderOf(CARD_KEY)).toBe(join(cardPath, 'a'));
     });
 
     it('is a no-op when the name does not change', async () => {
@@ -677,7 +673,6 @@ describe('Card tree', () => {
           'key',
           'metadata',
           'parent',
-          'path',
         ]);
       }
     });
@@ -1091,8 +1086,8 @@ describe('Card tree', () => {
       );
       await templateResource.create();
       checkoutOf(ws).resources.changed();
-      await ws.cards.addToTemplate('decision/cardTypes/decision', name);
-      await ws.cards.addToTemplate('decision/cardTypes/simplepage', name);
+      await ws.templateCards.add('decision/cardTypes/decision', name);
+      await ws.templateCards.add('decision/cardTypes/simplepage', name);
 
       // Verify cards from template are in cache
       const templateCards = templateResource.cardTree.cards();
@@ -1117,7 +1112,7 @@ describe('Card tree', () => {
       checkoutOf(ws).resources.changed();
 
       const template = checkoutOf(ws).resources.byType(name, 'templates');
-      await ws.cards.addToTemplate('decision/cardTypes/decision', name);
+      await ws.templateCards.add('decision/cardTypes/decision', name);
 
       const templateCards = template.cardTree.cards();
       const templateCardKeys = templateCards.map((card) => card.key);
@@ -1138,7 +1133,10 @@ describe('Card tree', () => {
 
       const allTemplateCards = readAllTemplateCards(checkoutOf(ws));
       const baseTemplateCards = allTemplateCards.filter((card: Card) =>
-        card.path.includes(`base${sep}templates`),
+        checkoutOf(ws)
+          .treeOf(card.key)
+          .pathOf(card.key)
+          .includes(`base${sep}templates`),
       );
 
       expect(baseTemplateCards.length).toBeGreaterThan(0);
@@ -1157,7 +1155,10 @@ describe('Card tree', () => {
 
       const allTemplateCards = readAllTemplateCards(checkoutOf(ws));
       const baseTemplateCards = allTemplateCards.filter((card: Card) =>
-        card.path.includes(`base${sep}templates`),
+        checkoutOf(ws)
+          .treeOf(card.key)
+          .pathOf(card.key)
+          .includes(`base${sep}templates`),
       );
 
       // Verify that module template cards are in cache
@@ -1181,7 +1182,12 @@ describe('Card tree', () => {
       // Verify module template cards are gone from the cache after removal
       const remainingTemplateCards = readAllTemplateCards(
         checkoutOf(ws),
-      ).filter((card: Card) => card.path.includes(`base${sep}templates`));
+      ).filter((card: Card) =>
+        checkoutOf(ws)
+          .treeOf(card.key)
+          .pathOf(card.key)
+          .includes(`base${sep}templates`),
+      );
 
       expect(remainingTemplateCards.length).toBe(0);
       for (const card of baseTemplateCards) {

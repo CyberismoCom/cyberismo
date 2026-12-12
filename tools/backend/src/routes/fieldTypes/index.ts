@@ -1,0 +1,67 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { Hono } from 'hono';
+import { createFieldTypeSchema } from './schema.js';
+import { zValidator } from '../../middleware/zvalidator.js';
+
+const router = new Hono();
+
+/**
+ * @swagger
+ * /api/fieldTypes:
+ *   get:
+ *     summary: Returns a list of all field types in the defined project.
+ *     description: List of field types includes all field types in the project with all their details
+ *     responses:
+ *       200:
+ *        description: Object containing the project field types. See definitions.ts/FieldTypes for the structure.
+ *       400:
+ *         description: Error in reading project details.
+ *       500:
+ *         description: project_path not set or other internal error
+ */
+router.get('/', async (c) => {
+  const ws = c.get('ws');
+
+  return c.json(await ws.resources.contents('fieldTypes'));
+});
+
+/**
+ * @swagger
+ * /api/fieldTypes:
+ *   post:
+ *     summary: Create a new field type
+ *     description: Creates a new field type with the specified data type
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               fieldTypeName:
+ *                 type: string
+ *               dataType:
+ *                 type: string
+ *                 enum: [boolean, date, dateTime, enum, integer, list, longText, number, person, shortText]
+ *             required:
+ *               - fieldTypeName
+ *               - dataType
+ *     responses:
+ *       200:
+ *         description: Field type created successfully
+ *       400:
+ *         description: Invalid request body
+ *       500:
+ *         description: Server error
+ */
+router.post('/', zValidator('json', createFieldTypeSchema), async (c) => {
+  const ws = c.get('ws');
+  const { identifier, dataType } = c.req.valid('json');
+
+  await ws.resources.create(identifier, 'fieldTypes', { dataType });
+  return c.json({ message: 'Field type created successfully' });
+});
+
+export default router;

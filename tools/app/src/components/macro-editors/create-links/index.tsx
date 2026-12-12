@@ -13,13 +13,15 @@ import {
   Select,
 } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
-import CodeMirror from '@uiw/react-codemirror';
 import { EditorView } from '@codemirror/view';
-import { CODE_MIRROR_CONFIG_PROPS, CODE_MIRROR_THEMES } from '@/lib/constants';
-import { useIsDarkMode } from '@/lib/hooks';
+import { CodeEditor } from '@/components/code-editor';
 import { useLinkTypes } from '@/lib/api/linkTypes';
 import type { CreateLinksOptions } from '@cyberismo/model';
 import { BaseMacroModal } from '../shared/MacroModal';
+import {
+  ButtonVariantField,
+  variantOption,
+} from '../shared/ButtonVariantField';
 import {
   DEFAULT_CREATE_LINKS_FORM_VALUES,
   type MacroModalProps,
@@ -40,6 +42,7 @@ export function toCreateLinksOptions(
     direction: data.direction,
     ...(allowsDescription && linkDescription ? { linkDescription } : {}),
     ...(buttonLabel ? { buttonLabel } : {}),
+    ...variantOption(data.variant),
     query: data.query,
   };
 }
@@ -50,7 +53,6 @@ export function CreateLinksMacroModal({
   onInsert,
 }: MacroModalProps<CreateLinksOptions>) {
   const { t } = useTranslation();
-  const isDarkMode = useIsDarkMode();
   const { linkTypes } = useLinkTypes();
   // CodeMirror's editable element is not a labelable input
   const queryLabel = t('asciiDocEditor.macros.createLinks.queryLabel');
@@ -165,17 +167,21 @@ export function CreateLinksMacroModal({
         />
       </FormControl>
 
+      <Controller
+        name="variant"
+        control={control}
+        render={({ field }) => (
+          <ButtonVariantField value={field.value} onChange={field.onChange} />
+        )}
+      />
+
       <FormControl required>
         <FormLabel>{queryLabel}</FormLabel>
         <Controller
           name="query"
           control={control}
           render={({ field }) => (
-            <CodeMirror
-              {...CODE_MIRROR_CONFIG_PROPS}
-              theme={
-                isDarkMode ? CODE_MIRROR_THEMES.dark : CODE_MIRROR_THEMES.light
-              }
+            <CodeEditor
               extensions={queryExtensions}
               minHeight="160px"
               maxHeight="320px"

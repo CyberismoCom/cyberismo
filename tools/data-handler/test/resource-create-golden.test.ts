@@ -44,7 +44,9 @@ const workflowContent = {
 
 // The files and commit of each resource create, pinned before the creates
 // moved behind one door.
-describe('resource create (golden)', () => {
+// Each test creates a resource and commits it with git; slow CI runners have
+// taken over the 5 s default.
+describe('resource create (golden)', { timeout: 20_000 }, () => {
   let dir: string;
   let staticDir: string;
   let ws: Workspace;

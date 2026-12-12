@@ -33,7 +33,7 @@ jobs:
     outputs:
       version: ${{ steps.r.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: r
         run: |
           set -euo pipefail
@@ -57,15 +57,15 @@ jobs:
           - { os: macos-latest,     target: darwin-arm64     }
           - { os: windows-latest,   target: win32-x64        }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ vars.NODE_VERSION }}
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       # Host install is unused on the musl matrix (the docker run does its
       # own install inside the container) and only causes the container to
@@ -83,7 +83,7 @@ jobs:
       # than cached objects.
       - name: Cache clingo static libs
         id: cache-clingo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: tools/node-clingo/external/clingo/build/lib
           key: clingo-libs-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-node${{ vars.NODE_VERSION }}-${{ steps.clingo-sha.outputs.sha }}-${{ hashFiles('tools/node-clingo/scripts/build-clingo.cmake', 'tools/node-clingo/patches/**', 'tools/node-clingo/binding.gyp') }}
@@ -139,7 +139,7 @@ jobs:
       - name: Assemble per-platform package
         run: node tools/node-clingo/scripts/build-native-packages.js @cyberismo/node-clingo-${{ matrix.target }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: node-clingo-pkg-${{ matrix.target }}
           path: tools/node-clingo/dist-packages/@cyberismo/node-clingo-${{ matrix.target }}/
@@ -152,15 +152,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ vars.NODE_VERSION }}
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: native-packages
           pattern: node-clingo-pkg-*
@@ -175,9 +175,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ vars.NODE_VERSION }}
           cache: 'pnpm'
@@ -201,13 +201,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest,  label: linux-glibc  }
-          - { os: macos-15-intel, label: darwin-x64   }
-          - { os: macos-latest,   label: darwin-arm64 }
-          - { os: windows-latest, label: win32-x64    }
+          - { os: ubuntu-latest,  label: linux-glibc,  native: linux-x64-gnu }
+          - { os: macos-15-intel, label: darwin-x64,   native: darwin-x64    }
+          - { os: macos-latest,   label: darwin-arm64, native: darwin-arm64  }
+          - { os: windows-latest, label: win32-x64,    native: win32-x64     }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ vars.NODE_VERSION }}
       - name: npm install + import
@@ -218,12 +218,16 @@ jobs:
           mkdir -p smoke && cd smoke
           npm init -y >/dev/null
           npm pkg set type=module >/dev/null
-          for i in 1 2 3 4 5 6 7 8; do
-            npm view "@cyberismo/node-clingo@${VERSION}" version >/dev/null 2>&1 && break
-            [ "$i" -eq 8 ] && { echo "umbrella not on npm" >&2; exit 1; }
-            sleep 10
+          # The umbrella can be installable before the native package is,
+          # which then fails the import: wait for both.
+          for pkg in "@cyberismo/node-clingo" "@cyberismo/node-clingo-${{ matrix.native }}"; do
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              npm view "${pkg}@${VERSION}" version --prefer-online >/dev/null 2>&1 && break
+              [ "$i" -eq 12 ] && { echo "${pkg}@${VERSION} not on npm" >&2; exit 1; }
+              sleep 10
+            done
           done
-          npm install "@cyberismo/node-clingo@${VERSION}"
+          npm install --prefer-online "@cyberismo/node-clingo@${VERSION}"
           node --input-type=module -e "import { ClingoContext } from '@cyberismo/node-clingo'; const c = new ClingoContext(); console.log(await c.solve('a. b :- a.'));"
 
   smoke-alpine:
@@ -239,14 +243,18 @@ jobs:
           mkdir -p smoke && cd smoke
           npm init -y >/dev/null
           npm pkg set type=module >/dev/null
-          i=1
-          while [ "$i" -le 8 ]; do
-            npm view "@cyberismo/node-clingo@${VERSION}" version >/dev/null 2>&1 && break
-            [ "$i" -eq 8 ] && { echo "umbrella not on npm" >&2; exit 1; }
-            sleep 10
-            i=$((i + 1))
+          # The umbrella can be installable before the native package is,
+          # which then fails the import: wait for both.
+          for pkg in "@cyberismo/node-clingo" "@cyberismo/node-clingo-linux-x64-musl"; do
+            i=1
+            while [ "$i" -le 12 ]; do
+              npm view "${pkg}@${VERSION}" version --prefer-online >/dev/null 2>&1 && break
+              [ "$i" -eq 12 ] && { echo "${pkg}@${VERSION} not on npm" >&2; exit 1; }
+              sleep 10
+              i=$((i + 1))
+            done
           done
-          npm install "@cyberismo/node-clingo@${VERSION}"
+          npm install --prefer-online "@cyberismo/node-clingo@${VERSION}"
           node --input-type=module -e "import { ClingoContext } from '@cyberismo/node-clingo'; const c = new ClingoContext(); console.log(await c.solve('a. b :- a.'));"
 
   tag:
@@ -257,7 +265,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 

@@ -8,6 +8,16 @@ import { moduleInfos } from '../domain/modules/index.js';
 import { recordSettingsChange } from '../infra/tx/change-feed.js';
 import { read, write } from '../infra/tx/rw-lock.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
+import { DHValidationError } from '../shared/exceptions/index.js';
+import { requires, type Permits } from './authorization.js';
+
+/** Project settings to change; those left out stay as they are. */
+export interface SettingsUpdate {
+  name?: string;
+  description?: string;
+  category?: string;
+  gitRemoteUrl?: string;
+}
 
 // Project information; the project's own name, prefix and the like, with its
 // modules and card count.
@@ -39,12 +49,14 @@ export class Hubs {
     private readonly checkout: Checkout,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    private readonly permits: Permits,
   ) {}
 
   /**
    * Adds a hub; it is stored as a directory URL.
    * @throws if the location is empty, not an HTTP(S) URL, or already a hub.
    */
+  @requires('configuration.write')
   @write((location) => `Add hub ${location}`)
   public async add(location: string): Promise<void> {
     await this.checkout.configuration.addHub(location);
@@ -55,6 +67,7 @@ export class Hubs {
    * Removes a hub, named by any spelling of its location.
    * @throws if the project has no such hub.
    */
+  @requires('configuration.write')
   @write((location) => `Remove hub ${location}`)
   public async remove(location: string): Promise<void> {
     await this.checkout.configuration.removeHub(location);
@@ -78,31 +91,37 @@ export class Settings {
     private readonly checkout: Checkout,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    private readonly permits: Permits,
   ) {
-    this.hubs = new Hubs(checkout, actor, identity);
+    this.hubs = new Hubs(checkout, actor, identity, permits);
   }
 
   /** Project name. */
+  @requires('project.read')
   get name(): string {
     return this.checkout.configuration.name;
   }
 
   /** Card key prefix of the project. */
+  @requires('project.read')
   get prefix(): string {
     return this.checkout.configuration.cardKeyPrefix;
   }
 
   /** Project category; may be empty or unset. */
+  @requires('project.read')
   get category(): string | undefined {
     return this.checkout.configuration.category;
   }
 
   /** Project description; empty when unset. */
+  @requires('project.read')
   get description(): string {
     return this.checkout.configuration.description;
   }
 
   /** Project information, with its modules and card count. */
+  @requires('project.read')
   @read
   public async info(): Promise<ProjectMetadata> {
     return projectInfo(this.checkout);
@@ -113,6 +132,7 @@ export class Settings {
    * @returns the URL ('' if none is set), or null if the project is not a
    *   git repo.
    */
+  @requires('project.read')
   @read
   public async gitRemoteUrl(): Promise<string | null> {
     if (!(await this.checkout.git.isRepo())) {
@@ -122,43 +142,54 @@ export class Settings {
   }
 
   /**
-   * Sets the project name.
-   * @param name New project name.
-   * @throws if the name is not valid.
+   * Changes the project settings given; the rest stay as they are. An empty
+   * description or category clears it. An update that gives none changes
+   * nothing.
+   * @param changes.name New project name.
+   * @param changes.description New project description.
+   * @param changes.category New project category.
+   * @param changes.gitRemoteUrl New git remote URL of the project.
+   * @throws if the name is not valid, or a git remote URL is given for a
+   *   project that is not a git repository; nothing is changed then.
    */
-  @write(() => 'Set project name')
-  public async setName(name: string): Promise<void> {
-    await this.checkout.configuration.setProjectName(name);
-    recordSettingsChange(this.checkout.lock);
-  }
-
-  /**
-   * Sets the project description. An empty string clears it.
-   * @param description New project description.
-   */
-  @write(() => 'Set project description')
-  public async setDescription(description: string): Promise<void> {
-    await this.checkout.configuration.setDescription(description);
-    recordSettingsChange(this.checkout.lock);
-  }
-
-  /**
-   * Sets the project category. An empty string clears it.
-   * @param category New project category.
-   */
-  @write(() => 'Set project category')
-  public async setCategory(category: string): Promise<void> {
-    await this.checkout.configuration.setCategory(category);
-    recordSettingsChange(this.checkout.lock);
-  }
-
-  /**
-   * Sets the git remote URL for the project.
-   * @param url The remote URL to set.
-   */
-  @write(() => 'Set git remote URL')
-  public async setGitRemoteUrl(url: string): Promise<void> {
-    await this.checkout.git.setRemoteUrl(url);
-    recordSettingsChange(this.checkout.lock);
+  @requires('configuration.write')
+  @write(() => 'Update project settings')
+  public async update(changes: SettingsUpdate): Promise<void> {
+    const { name, description, category, gitRemoteUrl } = changes;
+    const { configuration, git, lock } = this.checkout;
+    if (gitRemoteUrl !== undefined && !(await git.isRepo())) {
+      throw new DHValidationError(
+        'Cannot set remote URL: directory is not a git repository',
+      );
+    }
+    // Each change is recorded as it is saved, so a later step that fails
+    // leaves a write that is known to have changed something.
+    // First: a name that is not valid is refused before anything is written.
+    if (name !== undefined) {
+      await configuration.setProjectName(name);
+      recordSettingsChange(lock);
+    }
+    if (description !== undefined) {
+      await configuration.setDescription(description);
+      recordSettingsChange(lock);
+    }
+    if (category !== undefined) {
+      await configuration.setCategory(category);
+      recordSettingsChange(lock);
+    }
+    // Last: the remote is in the git configuration, which a rollback of the
+    // project files does not restore; the write is given its undo.
+    if (gitRemoteUrl !== undefined) {
+      // setRemoteUrl changes the fetch URL, which differs from the push URL
+      // that getRemoteUrl gives when the remote has a separate push URL.
+      const previous = await git.getRemoteFetchUrl();
+      await git.setRemoteUrl(gitRemoteUrl);
+      lock
+        .currentTx()
+        ?.undo.push(() =>
+          previous === null ? git.removeRemote() : git.setRemoteUrl(previous),
+        );
+      recordSettingsChange(lock);
+    }
   }
 }

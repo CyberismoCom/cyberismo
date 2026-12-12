@@ -45,9 +45,10 @@ describe('SourceLayer.readMetadata', () => {
     await layoutModule(
       repo,
       {
-        cardKeyPrefix: 'A',
+        cardKeyPrefix: 'aaa',
+        name: 'aaa',
         version: '1.0.0',
-        modules: [{ name: 'B', location: 'x/B', version: '^1.0.0' }],
+        modules: [{ name: 'bbb', location: 'x/bbb', version: '^1.0.0' }],
       },
       [['0.9.0', '1.0.0']],
     );
@@ -61,7 +62,7 @@ describe('SourceLayer.readMetadata', () => {
       '1.0.0' as never,
       repo,
     );
-    expect(out.config.modules?.[0].name).toBe('B');
+    expect(out.config.modules?.[0].name).toBe('bbb');
     expect(out.seals.map((s) => s.fileName)).toContain(
       'migrationLog_0.9.0_1.0.0.jsonl',
     );
@@ -70,7 +71,7 @@ describe('SourceLayer.readMetadata', () => {
 
   it('git: a missing tag is an invalid request, not a clone failure', async () => {
     const repo = join(dir, 'repo-notag');
-    await layoutModule(repo, { cardKeyPrefix: 'A', modules: [] }, []);
+    await layoutModule(repo, { cardKeyPrefix: 'aaa', modules: [] }, []);
     const git = testGit(repo);
     await git.init().add('.').commit('init');
 
@@ -90,9 +91,11 @@ describe('SourceLayer.readMetadata', () => {
 
   it('file: reads config + seals from the source dir', async () => {
     const src = join(dir, 'src');
-    await layoutModule(src, { cardKeyPrefix: 'A', name: 'A', modules: [] }, [
-      ['1.0.0', '1.1.0'],
-    ]);
+    await layoutModule(
+      src,
+      { cardKeyPrefix: 'aaa', name: 'aaa', modules: [] },
+      [['1.0.0', '1.1.0']],
+    );
     const out = await new FileSourceLayer().readMetadata({
       location: `file:${src}`,
     });
@@ -101,15 +104,17 @@ describe('SourceLayer.readMetadata', () => {
 
   it('git: null version reads config + seals from HEAD', async () => {
     const repo = join(dir, 'repo-null');
-    await layoutModule(repo, { cardKeyPrefix: 'Z', modules: [] }, [
-      ['1.0.0', '2.0.0'],
-    ]);
+    await layoutModule(
+      repo,
+      { cardKeyPrefix: 'zzz', name: 'zzz', modules: [] },
+      [['1.0.0', '2.0.0']],
+    );
     const git = testGit(repo);
     await git.init().add('.').commit('init');
 
     const layer = new GitSourceLayer();
     const out = await layer.readMetadata({ location: repo }, null, repo);
-    expect(out.config.cardKeyPrefix).toBe('Z');
+    expect(out.config.cardKeyPrefix).toBe('zzz');
     expect(out.seals.map((s) => s.fileName)).toContain(
       'migrationLog_1.0.0_2.0.0.jsonl',
     );
@@ -118,13 +123,15 @@ describe('SourceLayer.readMetadata', () => {
 
   it('file: null version reads config + seals from the source dir', async () => {
     const src = join(dir, 'src-null');
-    await layoutModule(src, { cardKeyPrefix: 'B', name: 'B', modules: [] }, [
-      ['2.0.0', '2.1.0'],
-    ]);
+    await layoutModule(
+      src,
+      { cardKeyPrefix: 'bbb', name: 'bbb', modules: [] },
+      [['2.0.0', '2.1.0']],
+    );
     const out = await new FileSourceLayer().readMetadata({
       location: `file:${src}`,
     });
-    expect(out.config.cardKeyPrefix).toBe('B');
+    expect(out.config.cardKeyPrefix).toBe('bbb');
     expect(out.seals).toHaveLength(1);
   });
 });

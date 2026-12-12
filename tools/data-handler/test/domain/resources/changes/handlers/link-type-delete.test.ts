@@ -14,6 +14,7 @@ import { resourceName } from '../../../../../src/shared/utils/resource-utils.js'
 import { createLinkSeededProject } from '../helpers.js';
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const tmpDir = join(import.meta.dirname, 'tmp-link-type-delete');
 
@@ -29,7 +30,7 @@ describe('LinkTypeDeleteHandler', () => {
 
   it('apply strips matching links and deletes the resource', async () => {
     const linkTypeName = `${checkout.projectPrefix}/linkTypes/test`;
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(linkTypeName),
     });
@@ -129,7 +130,7 @@ describe('LinkTypeDeleteHandler module scope', () => {
   // The cascade is local-only: deleting a local link type strips it from local
   // cards but must leave module-owned card links untouched.
   it('local delete leaves module template card links untouched', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target: resourceName(`${checkout.projectPrefix}/linkTypes/test`),
     });
@@ -150,7 +151,7 @@ describe('LinkTypeDeleteHandler module scope', () => {
 
   it('rejects a module link-type delete before stripping local card links', async () => {
     await expect(
-      Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+      Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
         kind: 'delete',
         target: resourceName('mymod/linkTypes/dummy'),
       }),

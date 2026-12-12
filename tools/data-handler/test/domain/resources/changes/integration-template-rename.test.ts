@@ -12,6 +12,8 @@ import { ConfigurationLogger } from '../../../../src/infra/replay-log/configurat
 import { resourceName } from '../../../../src/shared/utils/resource-utils.js';
 import { Workspace } from '../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../src/infra/tx/tx-record.js';
+import { cardPath } from '../../../helpers/card-path.js';
+import { PERMIT_ALL } from '../../../../src/api/authorization.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-integration-template-rename');
@@ -34,7 +36,7 @@ describe('Leaf rename mutation engine end-to-end', () => {
   });
 
   it('apply → log entry for a template rename', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename',
       target: resourceName(TEMPLATE),
       newIdentifier: 'decision-v2',
@@ -56,7 +58,7 @@ describe('Leaf rename mutation engine end-to-end', () => {
     const cardsBefore = checkout.templateTree(TEMPLATE).cards();
     expect(cardsBefore.length).toBeGreaterThan(0);
 
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename',
       target: resourceName(TEMPLATE),
       newIdentifier: 'decision-v2',
@@ -70,17 +72,19 @@ describe('Leaf rename mutation engine end-to-end', () => {
     );
     expect(checkout.templateTree(TEMPLATE).cards()).toHaveLength(0);
     for (const card of cardsAfter) {
-      expect(card.path).toContain('decision-v2');
+      expect(cardPath(checkout, card.key)).toContain('decision-v2');
     }
 
-    const created = await Workspace.over(checkout, SYSTEM_ACTOR).cards.create(
-      newName,
-    );
+    const created = await Workspace.over(
+      checkout,
+      SYSTEM_ACTOR,
+      PERMIT_ALL,
+    ).cards.create(newName);
     expect(created.length).toBe(cardsBefore.length);
   });
 
   it('apply → log entry for a report rename', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename',
       target: resourceName(REPORT),
       newIdentifier: 'testReportV2',
@@ -99,7 +103,7 @@ describe('Leaf rename mutation engine end-to-end', () => {
   });
 
   it('apply → link-type card-type edit records NO log entry', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(LT),
       updateKey: { key: 'sourceCardTypes' },

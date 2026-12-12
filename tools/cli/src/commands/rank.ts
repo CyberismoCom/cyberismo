@@ -29,10 +29,14 @@ export function registerRank(program: Command) {
         afterCardKey: string,
         options: RankCommandOptions,
       ) => {
-        await onProject(Object.assign({}, options, program.opts()), (ws) =>
-          afterCardKey === 'first'
-            ? ws.cards.rankFirst(cardKey)
-            : ws.cards.rank(cardKey, afterCardKey),
+        await onProject(
+          Object.assign({}, options, program.opts()),
+          async (ws) => {
+            const cards = await ws.cardsOf(cardKey);
+            return afterCardKey === 'first'
+              ? cards.rankFirst(cardKey)
+              : cards.rank(cardKey, afterCardKey);
+          },
         );
         printResult();
       },
@@ -48,8 +52,13 @@ export function registerRank(program: Command) {
       'if null, rebalance the whole project, otherwise rebalance only the direct children',
     )
     .action(async (cardKey: string, options: RankCommandOptions) => {
-      await onProject(Object.assign({}, options, program.opts()), (ws) =>
-        cardKey ? ws.cards.rebalance(cardKey) : ws.cards.rebalanceAll(),
+      await onProject(Object.assign({}, options, program.opts()), async (ws) =>
+        cardKey
+          ? (await ws.cardsOf(cardKey)).rebalance(cardKey)
+          : ws.atomic(async () => {
+              await ws.cards.rebalanceAll();
+              await ws.templateCards.rebalanceAll();
+            }, 'Rebalance project'),
       );
       printResult();
     });

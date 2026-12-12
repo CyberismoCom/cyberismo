@@ -1,23 +1,34 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { Project, FieldTypes, MetadataValue } from '../definitions';
+import type { Project, FieldTypes } from '../definitions';
 import type {
-  Calculation,
+  CalculationTreeNode,
+  CardTreeNode,
   CardType,
+  CardTypeTreeNode,
   LinkType,
-  FieldType,
-  GraphModel,
-  GraphView,
-  Report,
-  Skill,
+  FieldTypeTreeNode,
+  FileTreeNode,
+  GeneralTreeNode,
+  GraphModelTreeNode,
+  GraphViewTreeNode,
+  LinkTypeTreeNode,
+  ModuleTreeNode,
+  ReportTreeNode,
+  ResourceGroupTreeNode,
+  ResourceItemTreeNode,
+  ResourceTreeNode,
+  SkillTreeNode,
   TemplateConfiguration,
-  Workflow,
+  TemplateTreeNode,
+  WorkflowTreeNode,
   Card,
   CardAttachment,
   ProjectModuleInfo,
-  ResourceFolderType,
   QueryResult,
+  RenderedCardContent,
+  RenderedParts,
 } from '@cyberismo/model';
 import type { SWRResponse } from 'swr';
 import { RESOURCES } from '@/lib/constants';
@@ -25,9 +36,10 @@ import { RESOURCES } from '@/lib/constants';
 /** The card query result joined with its rendered content and stored source. */
 export type CardView = QueryResult<'card'> & {
   adocContent: string;
+  /** The parts the server sent with `adocContent`, by id. */
+  parts: RenderedParts;
   rawContent: string;
   attachments: CardAttachment[];
-  path: string;
 };
 
 export type LogicProgramResponse = {
@@ -42,7 +54,6 @@ export type User = {
   id: string;
   email: string;
   name: string;
-  role: string;
 };
 
 export type ExternalItem = {
@@ -63,7 +74,7 @@ export type WorkflowGraphResponse = {
 export type Resources = {
   project: Project;
   card: QueryResult<'card'>;
-  cardContent: { adocContent: string };
+  cardContent: RenderedCardContent;
   cardSource: Card;
   connectors: Connector[];
   fieldTypes: FieldTypes;
@@ -98,24 +109,6 @@ export type SwrResult<T extends ResourceName, InitialData = null> = {
 } & Omit<SWRResponse<Resources[T]>, 'data'> &
   AdditionalProperties;
 
-export type FullCardUpdate = {
-  content: string;
-  metadata: Record<string, MetadataValue>;
-  state: string;
-  parent: string;
-  index: number;
-};
-
-export type CardUpdate = Partial<FullCardUpdate>;
-
-// Base resource node type
-interface BaseResourceNode {
-  id: string;
-  name: string;
-  children?: AnyNode[];
-  readOnly?: boolean;
-}
-
 // An installed module; `name` is the display name, `parents` are key prefixes.
 export type ProjectModule = ProjectModuleInfo & { cardKeyPrefix: string };
 
@@ -129,7 +122,7 @@ export interface GeneralSettings {
 }
 
 export type ProjectSettingsUpdate = Partial<
-  Pick<GeneralSettings, 'name' | 'cardKeyPrefix' | 'description' | 'category'>
+  Pick<GeneralSettings, 'name' | 'description' | 'category'>
 > & { gitRemoteUrl?: string };
 
 export interface HubModule {
@@ -158,135 +151,33 @@ export interface HubFetchResult {
   unreachable?: UnreachableHub[];
 }
 
-interface GeneralNode extends BaseResourceNode {
-  type: 'general';
-  data: GeneralSettings;
-  readonly: false;
-}
-
-// Resource group node (e.g., "cardTypes", "templates")
-interface ResourceGroupNode extends BaseResourceNode {
-  type: 'resourceGroup';
-  name: ResourceFolderType;
-}
-
-// Module node (e.g., "decision", "project")
-interface ModuleNode extends BaseResourceNode {
-  type: 'module';
-  name: string;
-  prefix: string;
-}
-
-// Individual resource nodes with proper data types
-interface CardTypeNode extends BaseResourceNode {
-  type: 'cardTypes';
-  data: CardType;
-}
-
-interface FieldTypeNode extends BaseResourceNode {
-  type: 'fieldTypes';
-  data: FieldType;
-}
-
-interface LinkTypeNode extends BaseResourceNode {
-  type: 'linkTypes';
-  data: LinkType;
-}
-
-interface CardNode extends BaseResourceNode {
-  type: 'card';
-  data: Card;
-}
-
-interface WorkflowNode extends BaseResourceNode {
-  type: 'workflows';
-  data: Workflow;
-}
-
-interface TemplateNode extends BaseResourceNode {
-  type: 'templates';
-  data: TemplateConfiguration; // Templates can be either resource metadata or card data
-}
-
-interface ReportNode extends BaseResourceNode {
-  type: 'reports';
-  data: Report;
-}
-
-interface SkillNode extends BaseResourceNode {
-  type: 'skills';
-  data: Skill;
-}
-
-interface GraphModelNode extends BaseResourceNode {
-  type: 'graphModels';
-  data: GraphModel;
-}
-
-interface GraphViewNode extends BaseResourceNode {
-  type: 'graphViews';
-  data: GraphView;
-}
-
-export interface CalculationNode extends BaseResourceNode {
-  type: 'calculations';
-  data: Calculation;
-}
-
-// File node for static sub-editors
-export interface FileNode extends BaseResourceNode {
-  type: 'file';
-  name: string;
-  displayName: string;
-  resourceName: string;
-  fileName: string;
-  data: {
-    content: string;
-  };
-}
-
-// Union type for all possible resource nodes
-export type AnyNode =
-  | CardNode
-  | FileNode
-  | GeneralNode
-  | ModuleNode
-  | ResourceGroupNode
-  | ResourceNode;
+// The resource tree's nodes, as the data handler builds them.
+export type FileNode = FileTreeNode;
+export type AnyNode = ResourceTreeNode;
 
 export type NodeKey = AnyNode['type'];
 // map key to node type
 export type NodeTypeMap = {
-  calculations: CalculationNode;
-  card: CardNode;
-  cardTypes: CardTypeNode;
-  fieldTypes: FieldTypeNode;
-  file: FileNode;
-  general: GeneralNode;
-  graphModels: GraphModelNode;
-  graphViews: GraphViewNode;
-  linkTypes: LinkTypeNode;
-  module: ModuleNode;
-  reports: ReportNode;
-  resourceGroup: ResourceGroupNode;
-  skills: SkillNode;
-  templates: TemplateNode;
-  workflows: WorkflowNode;
+  calculations: CalculationTreeNode;
+  card: CardTreeNode;
+  cardTypes: CardTypeTreeNode;
+  fieldTypes: FieldTypeTreeNode;
+  file: FileTreeNode;
+  general: GeneralTreeNode;
+  graphModels: GraphModelTreeNode;
+  graphViews: GraphViewTreeNode;
+  linkTypes: LinkTypeTreeNode;
+  module: ModuleTreeNode;
+  reports: ReportTreeNode;
+  resourceGroup: ResourceGroupTreeNode;
+  skills: SkillTreeNode;
+  templates: TemplateTreeNode;
+  workflows: WorkflowTreeNode;
 };
 
 export type GenericNode<T extends NodeKey> = NodeTypeMap[T];
 
-export type ResourceNode =
-  | CalculationNode
-  | CardTypeNode
-  | FieldTypeNode
-  | GraphModelNode
-  | GraphViewNode
-  | LinkTypeNode
-  | ReportNode
-  | SkillNode
-  | WorkflowNode
-  | TemplateNode;
+export type ResourceNode = ResourceItemTreeNode;
 export type NodeType = AnyNode['type'];
 
 // Type guard helpers for working with ResourceNode

@@ -197,16 +197,49 @@ describe('MCP Tools via Client', () => {
     ]);
   });
 
-  test('run_query refuses options its query needs but lacks', async () => {
+  test('run_logic_program returns the atoms the program shows', async () => {
     const result = await client.callTool({
-      name: 'run_query',
-      arguments: { projectPrefix: 'decision', queryName: 'onTransition' },
+      name: 'run_logic_program',
+      arguments: {
+        projectPrefix: 'decision',
+        query:
+          'me(C) :- card(C), C = decision_5.\nn(N) :- N = #count { C : card(C) }.\n#show me/1.\n#show n/1.',
+      },
+    });
+
+    expect(result.isError, contentOf(result)[0].text).toBeFalsy();
+    const parsed = JSON.parse(contentOf(result)[0].text);
+    expect(parsed.success).toBe(true);
+    expect(parsed.truncated).toBe(false);
+    expect(parsed.shownCount).toBe(2);
+    expect(parsed.shown.map((p: { predicate: string }) => p.predicate)).toEqual(
+      ['me/1', 'n/1'],
+    );
+    expect(parsed.shown[0].atoms).toEqual(['me(decision_5)']);
+  });
+
+  test('run_logic_program reports a program that does not parse', async () => {
+    const result = await client.callTool({
+      name: 'run_logic_program',
+      arguments: { projectPrefix: 'decision', query: 'p(X :- ' },
     });
 
     expect(result.isError).toBe(true);
-    expect(contentOf(result)[0].text).toMatch(
-      /Invalid options for query 'onTransition'/,
-    );
+    expect(contentOf(result)[0].text).toContain('Parsing failed');
+  });
+
+  test('run_query refuses options of the wrong type', async () => {
+    const result = await client.callTool({
+      name: 'run_query',
+      arguments: {
+        projectPrefix: 'decision',
+        queryName: 'tree',
+        options: { cardKey: 'decision_5', recursive: 'yes' },
+      },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(contentOf(result)[0].text).toMatch(/recursive/);
   });
 
   test('run_graph names a view that does not exist', async () => {

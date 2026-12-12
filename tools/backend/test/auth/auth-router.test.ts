@@ -3,7 +3,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { Hono } from 'hono';
-import { createAuthRouter } from '../../src/domain/auth/index.js';
+import { createAuthRouter } from '../../src/routes/auth/index.js';
 import { createAuthMiddleware } from '../../src/middleware/auth.js';
 import { MockAuthProvider } from '../../src/auth/mock.js';
 import { UserRole } from '../../src/types.js';

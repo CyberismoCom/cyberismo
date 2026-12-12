@@ -30,7 +30,18 @@ vi.mock('@/lib/api/actions', async (importOriginal) => ({
   addAttachments: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { deleteCard, updateCard, useCardMutations } from '@/lib/api/card';
+import {
+  ActionLostError,
+  createCard,
+  deleteCard,
+  editCardContent,
+  editCardField,
+  moveCard,
+  runAction,
+  transitionCard,
+  useCardMutations,
+} from '@/lib/api/card';
+import { ApiCallError } from '@/lib/swr';
 import { useAttachments } from '@/lib/api/attachments';
 
 const base = '/api/projects/TST';
@@ -40,8 +51,10 @@ const source = `${card}/source`;
 const tree = `${base}/tree`;
 const resourceTree = `${base}/resources/tree`;
 
-function hook<T>(use: () => T) {
-  const store = configureStore({ reducer: rootReducer });
+function hook<T>(
+  use: () => T,
+  store = configureStore({ reducer: rootReducer }),
+) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <Provider store={store}>
       <SWRConfig value={{ fetcher: () => new Promise(() => {}) }}>
@@ -57,17 +70,48 @@ beforeEach(() => {
   mutate.mockReset();
 });
 
+// Mounted card keys are matched by a function; the rest by name.
+const mutated = () =>
+  mutate.mock.calls.map(([key]) =>
+    typeof key === 'function' ? 'mounted cards' : key,
+  );
+const matcher = () =>
+  mutate.mock.calls.find(([key]) => typeof key === 'function')![0] as (
+    key: unknown,
+  ) => boolean;
+
 describe('card mutations', () => {
   it.each([
     {
-      action: 'updateCard metadata',
-      run: () => updateCard('TST_1', { metadata: { title: 'x' } }, 'TST'),
-      keys: [card, content, source, tree, resourceTree],
+      action: 'editCardContent',
+      run: () => editCardContent('TST_1', 'x', 'TST'),
+      keys: ['mounted cards', tree, resourceTree],
+    },
+    {
+      action: 'editCardField',
+      run: () => editCardField('TST_1', 'title', 'x', 'TST'),
+      keys: ['mounted cards', tree, resourceTree],
+    },
+    {
+      action: 'transitionCard',
+      run: () => transitionCard('TST_1', 'Approve', 'TST'),
+      keys: ['mounted cards', tree, resourceTree],
+    },
+    {
+      action: 'moveCard',
+      run: () => moveCard('TST_1', 'TST_2', 0, 'TST'),
+      keys: ['mounted cards', tree, resourceTree],
     },
     {
       action: 'deleteCard',
       run: () => deleteCard('TST_1', 'TST'),
-      keys: [card, content, source, tree, resourceTree],
+      keys: [card, content, source, 'mounted cards', tree, resourceTree],
+    },
+    {
+      // The parent can show values calculated from its children.
+      action: 'createCard',
+      run: () => createCard('TST_1', 'test/templates/page', 'TST'),
+      keys: ['mounted cards', tree],
     },
     {
       action: 'createLink',
@@ -76,7 +120,7 @@ describe('card mutations', () => {
           'TST_2',
           'relates',
         ),
-      keys: [card, content],
+      keys: ['mounted cards'],
     },
     {
       action: 'addAttachments',
@@ -89,24 +133,137 @@ describe('card mutations', () => {
   ])('$action revalidates its card entries', async ({ run, keys }) => {
     await run();
 
-    expect(mutate.mock.calls.map((call) => call[0]).sort()).toEqual(
-      [...keys].sort(),
-    );
+    expect(mutated().sort()).toEqual([...keys].sort());
   });
 
-  it('resolves a content save only after the new body is fetched', async () => {
+  it("refetches every mounted card's data, content and source", async () => {
+    await editCardField('TST_1', 'title', 'x', 'TST');
+
+    const mounted = matcher();
+    expect(mounted(card)).toBe(true);
+    expect(mounted(content)).toBe(true);
+    expect(mounted(source)).toBe(true);
+    expect(mounted(`${base}/cards/TST_2`)).toBe(true);
+    expect(mounted(`${card}/action`)).toBe(false);
+    expect(mounted(tree)).toBe(false);
+    expect(mounted('/api/projects/OTHER/cards/TST_1')).toBe(false);
+  });
+
+  it.each([
+    {
+      action: 'editCardContent',
+      run: () => editCardContent('TST_1', 'x', 'TST'),
+      call: [`${card}/content`, 'PUT', { content: 'x' }],
+    },
+    {
+      action: 'editCardField',
+      run: () => editCardField('TST_1', 'labels', [], 'TST'),
+      call: [`${card}/fields`, 'PATCH', { field: 'labels', value: [] }],
+    },
+    {
+      action: 'transitionCard',
+      run: () => transitionCard('TST_1', 'Approve', 'TST'),
+      call: [`${card}/transition`, 'POST', { transition: 'Approve' }],
+    },
+    {
+      action: 'moveCard',
+      run: () => moveCard('TST_1', 'root', 2, 'TST'),
+      call: [`${card}/move`, 'POST', { parent: 'root', index: 2 }],
+    },
+  ])('$action sends one request to its route', async ({ run, call }) => {
+    await run();
+
+    expect(callApi.mock.calls).toEqual([call]);
+  });
+
+  // Editors leave edit mode on resolve; the card must show the new values by
+  // then, and a transitioned card its new transitions.
+  it.each([
+    {
+      action: 'editCardContent',
+      run: () => editCardContent('TST_1', 'x', 'TST'),
+    },
+    {
+      action: 'editCardField',
+      run: () => editCardField('TST_1', 'title', 'x', 'TST'),
+    },
+    {
+      action: 'transitionCard',
+      run: () => transitionCard('TST_1', 'Approve', 'TST'),
+    },
+    {
+      action: 'moveCard',
+      run: () => moveCard('TST_1', 'TST_2', 0, 'TST'),
+    },
+  ])('$action resolves only after the card is refetched', async ({ run }) => {
     let fetched!: () => void;
-    mutate.mockImplementation((key: string) =>
-      key === content
+    mutate.mockImplementation((key: unknown) =>
+      typeof key === 'function'
         ? new Promise<void>((resolve) => (fetched = resolve))
         : Promise.resolve(),
     );
     const pending = Symbol('pending');
-    const save = updateCard('TST_1', { content: 'x' }, 'TST');
+    const write = run();
 
     await vi.waitFor(() => expect(fetched).toBeDefined());
-    expect(await Promise.race([save, Promise.resolve(pending)])).toBe(pending);
+    expect(await Promise.race([write, Promise.resolve(pending)])).toBe(pending);
     fetched();
-    await expect(save).resolves.toBeUndefined();
+    await expect(write).resolves.toBeUndefined();
   });
+});
+
+describe('runAction', () => {
+  const action = `${card}/action`;
+
+  it('posts the programs and refreshes the tree and the cards', async () => {
+    callApi.mockResolvedValueOnce({ created: [] });
+
+    expect(await runAction('TST_1', ['a.'], 'TST')).toEqual({ created: [] });
+    expect(callApi).toHaveBeenCalledWith(action, 'POST', { programs: ['a.'] });
+    expect(mutated()).toEqual([tree, 'mounted cards']);
+    // The source too: the card editor shows it.
+    const [mounted] = mutate.mock.calls[1];
+    expect(mounted(card)).toBe(true);
+    expect(mounted(source)).toBe(true);
+  });
+
+  it('marks the cards it created as recently created, from the hook', async () => {
+    const store = configureStore({ reducer: rootReducer });
+    callApi.mockResolvedValueOnce({
+      created: [{ key: 'TST_2', title: 'New' }],
+    });
+
+    await hook(() => useCardMutations('TST_1', 'TST'), store).runAction(['a.']);
+
+    expect(store.getState().card.recentlyCreated).toEqual(['TST_2']);
+  });
+
+  it('refreshes after an error answer and passes it on', async () => {
+    const error = new ApiCallError(new Response(null, { status: 400 }), 'no');
+    callApi.mockRejectedValueOnce(error);
+
+    await expect(runAction('TST_1', ['a.'], 'TST')).rejects.toBe(error);
+    expect(mutated()).toEqual([tree, 'mounted cards']);
+  });
+
+  it.each([
+    [true, [tree, 'mounted cards']],
+    [false, []],
+  ])(
+    'says the answer was lost, refreshing only a reachable server: %s',
+    async (reachable, refreshed) => {
+      callApi.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      if (reachable) callApi.mockResolvedValueOnce({});
+      else callApi.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+      const error = await runAction('TST_1', ['a.'], 'TST').catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(ActionLostError);
+      expect((error as ActionLostError).refreshed).toBe(reachable);
+      expect(callApi).toHaveBeenLastCalledWith(card, 'GET');
+      expect(mutated()).toEqual(refreshed);
+    },
+  );
 });

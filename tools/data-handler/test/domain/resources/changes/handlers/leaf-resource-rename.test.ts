@@ -10,6 +10,7 @@ import { resourceName } from '../../../../../src/shared/utils/resource-utils.js'
 import { copyDir } from '../../../../../src/shared/utils/file-utils.js';
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const FIXTURE_PATH = join(
   import.meta.dirname,
@@ -86,7 +87,7 @@ describe.each(CASES)(
     });
 
     it('apply renames the resource', async () => {
-      await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+      await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
         kind: 'rename',
         target: resourceName(oldName),
         newIdentifier,
@@ -98,7 +99,7 @@ describe.each(CASES)(
 
     it('apply throws when the resource does not exist', async () => {
       await expect(
-        Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+        Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
           kind: 'rename',
           target: resourceName(`decision/${type}/does-not-exist`),
           newIdentifier: 'whatever',
@@ -135,7 +136,7 @@ describe('LeafResourceRenameHandler (reports) card content cascade', () => {
     );
     // Sanity: the fixture card references the old report name to start with.
     expect(await readFile(cardContentPath, 'utf-8')).toContain(oldName);
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename',
       target: resourceName(oldName),
       newIdentifier: 'testReportV2',
@@ -185,7 +186,7 @@ describe('LeafResourceRenameHandler (graphModels) own model.lp cascade', () => {
   });
 
   it('apply rewrites references inside the graph model own model.lp', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename',
       target: resourceName(oldName),
       newIdentifier: 'test-v2',
@@ -253,7 +254,7 @@ describe('LeafResourceRenameHandler (skills)', () => {
   });
 
   it('apply renames the skill metadata and content folder', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename',
       target: resourceName(oldName),
       newIdentifier: 'testSkillV2',

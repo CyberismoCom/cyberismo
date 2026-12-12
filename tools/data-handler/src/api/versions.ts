@@ -16,6 +16,7 @@ import { entryToMutationInput } from '../domain/resources/index.js';
 import { recordSettingsChange } from '../infra/tx/change-feed.js';
 import { write } from '../infra/tx/rw-lock.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
+import { requires, type Permits } from './authorization.js';
 import { tagVersion } from '../domain/versions/index.js';
 import { errorFunction } from '../shared/utils/error-utils.js';
 
@@ -74,6 +75,7 @@ export class Versions {
     private readonly checkout: Checkout,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    private readonly permits: Permits,
   ) {}
 
   /**
@@ -81,6 +83,7 @@ export class Versions {
    * @throws if the bump type is not valid or the project has validation
    *   errors; the project is validated before the write starts.
    */
+  @requires('configuration.write')
   public async bump(bumpType: BumpType): Promise<VersionBump> {
     if (!(validBumps as readonly string[]).includes(bumpType)) {
       throw new Error(
@@ -108,6 +111,7 @@ export class Versions {
    * @throws if there is no version or it is already published; or, with the
    *   tag kept, if the push fails.
    */
+  @requires('configuration.write')
   public async publish(
     dryRun: boolean,
     remote?: string,

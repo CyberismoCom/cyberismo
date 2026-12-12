@@ -70,6 +70,7 @@ import type { StoredAttachment, StoredCard } from './card-tree-scan.js';
 import type { RankChange, RankedCard } from './rank-plan.js';
 import type { CardFactContext } from '../engine/clingo-facts.js';
 import type { CardKeyRegistry } from './card-keys.js';
+import { settleAll } from '../../shared/utils/settle.js';
 
 /**
  * Which kind of cards a tree holds. Project cards take part in workflow
@@ -230,7 +231,6 @@ export class CardTree {
   private nodeView(card: StoredCard): CardNode {
     return {
       key: card.key,
-      path: this.pathOfStored(card),
       children: [...card.children],
       metadata: card.metadata,
       parent: card.parent,
@@ -240,30 +240,26 @@ export class CardTree {
   // The fully hydrated card: identity, tree position, and copies of everything
   // a caller might modify.
   private cardView(card: StoredCard): Card {
-    const path = this.pathOfStored(card);
     return {
       key: card.key,
-      path,
       children: [...card.children],
       parent: card.parent,
       metadata: structuredClone(card.metadata),
       content: card.content,
       attachments: card.attachments.map((attachment) =>
-        CardTree.attachmentView(card.key, path, attachment),
+        CardTree.attachmentView(card.key, attachment),
       ),
     };
   }
 
-  // An attachment as callers see it: its folder and its mime type are derived
-  // from the card's path and the file's name.
+  // An attachment as callers see it: its mime type is derived from the
+  // file's name. Its folder is attachmentFolderOf the card.
   private static attachmentView(
     cardKey: string,
-    cardPath: string,
     attachment: StoredAttachment,
   ): CardAttachment {
     return {
       card: cardKey,
-      path: join(cardPath, ATTACHMENT_FOLDER),
       fileName: attachment.fileName,
       mimeType: mime.lookup(attachment.fileName) || null,
     };
@@ -465,10 +461,9 @@ export class CardTree {
       if (card.attachments.length === 0) {
         continue;
       }
-      const path = this.pathOfStored(card);
       attachments.push(
         ...card.attachments.map((attachment) =>
-          CardTree.attachmentView(card.key, path, attachment),
+          CardTree.attachmentView(card.key, attachment),
         ),
       );
     }
@@ -522,10 +517,8 @@ export class CardTree {
    * @throws CardNotFoundError if the tree does not hold the card
    */
   public attachmentsOf(cardKey: string): CardAttachment[] {
-    const card = this.stored(cardKey);
-    const path = this.pathOfStored(card);
-    return card.attachments.map((attachment) =>
-      CardTree.attachmentView(cardKey, path, attachment),
+    return this.stored(cardKey).attachments.map((attachment) =>
+      CardTree.attachmentView(cardKey, attachment),
     );
   }
 
@@ -568,6 +561,14 @@ export class CardTree {
    */
   public siblingsOf(cardKey: string): string[] {
     return this.rankedSiblingsOf(cardKey).map((sibling) => sibling.key);
+  }
+
+  /**
+   * The keys of the cards under a parent, in rank order.
+   * @param parentKey Parent card key, or 'root' for the tree's root cards.
+   */
+  public childrenInRankOrder(parentKey: string): string[] {
+    return this.siblingsUnder(parentKey).map((sibling) => sibling.key);
   }
 
   // The card's sibling set with ranks, in rank order.
@@ -625,14 +626,18 @@ export class CardTree {
    * other than the ranked card may be reranked too.
    * @param cardKey Card to rank.
    * @param afterKey Sibling to place it after.
+   * @returns the keys of the cards whose rank changed.
    * @throws CardNotFoundError if the tree does not hold either card; Error if
    *   the two cards are not siblings
    */
-  public async reorderAfter(cardKey: string, afterKey: string): Promise<void> {
+  public async reorderAfter(
+    cardKey: string,
+    afterKey: string,
+  ): Promise<string[]> {
     if (this.stored(cardKey).parent !== this.stored(afterKey).parent) {
       throw new DHValidationError(`Cards must be from the same parent`);
     }
-    await this.applyRanks(
+    return this.applyRanks(
       planAfter(this.rankedSiblingsOf(afterKey), cardKey, afterKey),
     );
   }
@@ -641,45 +646,54 @@ export class CardTree {
    * Places a card first among its siblings, and persists the ranks that takes.
    * Freeing the first rank may take demoting whoever holds it.
    * @param cardKey Card to rank.
+   * @returns the keys of the cards whose rank changed.
    * @throws CardNotFoundError if the tree does not hold the card
    */
-  public async reorderFirst(cardKey: string): Promise<void> {
-    await this.applyRanks(planFirst(this.rankedSiblingsOf(cardKey), cardKey));
+  public async reorderFirst(cardKey: string): Promise<string[]> {
+    return this.applyRanks(planFirst(this.rankedSiblingsOf(cardKey), cardKey));
   }
 
   /**
    * Spreads the ranks of the cards under a parent evenly across the rank
    * space, and persists them.
    * @param parentKey Parent whose children to rebalance, or 'root'.
+   * @returns the keys of the cards whose rank changed.
    */
-  public async rebalanceChildren(parentKey: string): Promise<void> {
-    await this.applyRanks(planRebalance(this.siblingsUnder(parentKey)));
+  public async rebalanceChildren(parentKey: string): Promise<string[]> {
+    return this.applyRanks(planRebalance(this.siblingsUnder(parentKey)));
   }
 
   /**
    * Spreads the ranks of every card in the tree evenly across the rank space,
    * level by level, and persists them.
+   * @returns the keys of the cards whose rank changed.
    */
-  public async rebalanceAll(): Promise<void> {
-    await this.applyRanks(
+  public async rebalanceAll(): Promise<string[]> {
+    return this.applyRanks(
       planRebalanceSubtree(this.siblingsUnder(ROOT), (cardKey) =>
         this.siblingsUnder(cardKey),
       ),
     );
   }
 
-  private async applyRanks(changes: RankChange[]): Promise<void> {
+  // Writes the ranks and gives the keys of the cards it rewrote.
+  private async applyRanks(changes: RankChange[]): Promise<string[]> {
+    const changed = new Set<string>();
     for (const { cardKey, rank } of changes) {
-      await this.writeRank(cardKey, rank);
+      if (await this.writeRank(cardKey, rank)) {
+        changed.add(cardKey);
+      }
     }
+    return [...changed];
   }
 
   // Ordering is not a card edit: no validation, and no 'lastUpdated' stamp.
-  private async writeRank(cardKey: string, rank: string): Promise<void> {
+  // Tells whether the card was rewritten.
+  private async writeRank(cardKey: string, rank: string): Promise<boolean> {
     this.assertWritable();
     const stored = this.stored(cardKey);
     if (!stored.metadata || stored.metadata.rank === rank) {
-      return;
+      return false;
     }
     const metadata = { ...stored.metadata, rank };
     await writeJsonFile(
@@ -688,6 +702,7 @@ export class CardTree {
     );
     stored.metadata = normalizedMetadata(metadata);
     this.options.onChange?.({ updated: [cardKey] });
+    return true;
   }
 
   /**
@@ -728,11 +743,11 @@ export class CardTree {
         }
         await mkdir(path, { recursive: true });
         await writeFile(join(path, CARD_CONTENT_FILE), card.content);
-        await this.persistMetadata(CardTree.asCard(card, path), path);
+        await this.persistMetadata(CardTree.asCard(card), path);
         if (card.attachments.length > 0) {
           const folder = join(path, ATTACHMENT_FOLDER);
           await mkdir(folder, { recursive: true });
-          await Promise.all(
+          await settleAll(
             card.attachments.map((attachment) =>
               copyFile(attachment.source, join(folder, attachment.fileName)),
             ),
@@ -741,7 +756,7 @@ export class CardTree {
       }
     } catch (error) {
       this.options.keys.release(keys);
-      await Promise.all(
+      await settleAll(
         roots.map((path) => rm(path, { recursive: true, force: true })),
       );
       throw error;
@@ -793,10 +808,9 @@ export class CardTree {
     return ordered;
   }
 
-  private static asCard(card: NewCard, path: string): Card {
+  private static asCard(card: NewCard): Card {
     return {
       key: card.key,
-      path,
       parent: card.parent,
       children: [],
       attachments: [],

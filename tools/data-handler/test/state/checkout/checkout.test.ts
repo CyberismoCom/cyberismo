@@ -31,6 +31,7 @@ import {
   listCardIds,
   listCards,
 } from '../../../src/domain/cards/read.js';
+import { cardPath } from '../../helpers/card-path.js';
 
 describe('project', () => {
   // Create test artifacts in a temp folder.
@@ -241,7 +242,7 @@ describe('project', () => {
     await updateCardMetadataKey(checkout, card.key, 'title', newTitle);
 
     // Read the metadata file directly from disk & verify that Card properties have not been stored
-    const metadataPath = join(card.path, 'index.json');
+    const metadataPath = join(cardPath(checkout, card.key), 'index.json');
     const savedMetadata = JSON.parse(readFileSync(metadataPath, 'utf-8'));
     expect(savedMetadata).not.toHaveProperty('parent');
     expect(savedMetadata).not.toHaveProperty('key');
@@ -273,7 +274,6 @@ describe('project', () => {
     expect(projectCards.length).toBe(1);
     const projectCard = projectCards.at(0)!;
     expect(projectCard.key).toBe('decision_5');
-    expect(projectCard.path).not.toBeUndefined();
     expect(projectCard.children).not.toBeUndefined();
     expect(projectCard.metadata).not.toBeUndefined();
     expect(projectCard.metadata?.title).toBe('Decision Records');
@@ -460,7 +460,9 @@ describe('project', () => {
     expect(card.parent).toBe('root'); // root card
     expect(checkout.treeOf(cardId).ancestorsOf(cardId)).toHaveLength(0);
     expect(checkout.treeOf(cardId).name).toBe('project'); // not a template card
-    expect(card.path).toBe(join(checkout.paths.cardRootFolder, cardId));
+    expect(cardPath(checkout, cardId)).toBe(
+      join(checkout.paths.cardRootFolder, cardId),
+    );
   });
   it('card position - project non-root card', async () => {
     const decisionRecordsPath = join(testDir, `valid${sep}decision-records`);
@@ -471,7 +473,7 @@ describe('project', () => {
     expect(card.key).toBe(cardId);
     expect(checkout.treeOf(cardId).name).toBe('project'); // not a template card
     expect(checkout.treeOf(cardId).ancestorsOf(cardId)).toHaveLength(1);
-    expect(card.path).toBe(
+    expect(cardPath(checkout, cardId)).toBe(
       join(checkout.paths.cardRootFolder, card.parent!, 'c', cardId),
     );
   });
@@ -555,12 +557,10 @@ describe('project', () => {
     const rootCard = flat.at(0)!;
     const childCard = flat.at(1)!;
     expect(rootCard.key).toBe('decision_5');
-    expect(rootCard.path).toContain('decision_5');
     expect(rootCard.metadata?.cardType).toBe('decision/cardTypes/simplepage');
     expect(rootCard.children.length).toBe(1);
     expect(rootCard.children).toContain('decision_6');
     expect(childCard.key).toBe('decision_6');
-    expect(childCard.path).toContain('decision_6');
     expect(childCard.metadata?.cardType).toBe('decision/cardTypes/decision');
     expect(childCard.children.length).toBe(0);
   });

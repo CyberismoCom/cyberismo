@@ -18,4 +18,10 @@ export type { ReplayStep } from './changes/replay/replay.js';
 export {
   ResourceMutations,
   createSubject,
+  removeSubject,
 } from './changes/resource-mutations.js';
+export {
+  setFieldVisibility,
+  type FieldVisibility,
+} from './field-visibility.js';
+export { resourceTree } from './tree.js';

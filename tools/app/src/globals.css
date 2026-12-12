@@ -617,6 +617,253 @@
 .doc td.tableblock ul.checklist {
   padding-left: calc(1.5em - 1.25em);
 }
+/*
+ * A checklist with the role "steps" ([.steps] before the list) is a path of
+ * numbered steps. A done step has a tick, the first open step is the next
+ * step, and the later open steps are dimmed. Only the top-level items are
+ * steps: a nested list inside a step keeps its own look. The state comes from
+ * the checklist markers (checklist-marker--checked and --unchecked).
+ */
+.doc .ulist.steps > ul.checklist {
+  counter-reset: step;
+  padding-left: 0;
+}
+.doc .ulist.steps > ul.checklist > li {
+  counter-increment: step;
+  position: relative;
+  min-height: 1.875rem;
+  padding: 0.25rem 0 1rem 2.75rem;
+}
+/* No gap between the steps, so that the line reaches the next circle */
+.doc .ulist.steps > ul.checklist > li + li {
+  margin-top: 0;
+}
+.doc .ulist.steps > ul.checklist > li:last-child {
+  padding-bottom: 0;
+}
+.doc .ulist.steps > ul.checklist > li > p:first-child > .checklist-marker {
+  display: none;
+}
+.doc .ulist.steps > ul.checklist > li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 50%;
+  font-size: 0.875rem;
+  font-weight: 700;
+  background: var(--joy-palette-neutral-softBg, #e1e1e1);
+  color: var(--joy-palette-text-primary, #333);
+}
+/* The line between the circles */
+.doc .ulist.steps > ul.checklist > li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 1.875rem;
+  bottom: 0;
+  left: calc(0.9375rem - 1.5px);
+  width: 3px;
+  background: currentColor;
+  opacity: 0.2;
+}
+.doc
+  .ulist.steps
+  > ul.checklist
+  > li:has(> p:first-child > .checklist-marker--checked)::before {
+  content: '\2713';
+  background: var(--joy-palette-success-solidBg, #1f7a1f);
+  color: var(--joy-palette-success-solidColor, #fff);
+}
+/* The first open step is the next step */
+.doc
+  .ulist.steps
+  > ul.checklist
+  > li:has(> p:first-child > .checklist-marker--unchecked):not(
+    li:has(> p:first-child > .checklist-marker--unchecked) ~ li
+  )::before {
+  background: var(--joy-palette-warning-400, #eda100);
+  color: #1a1a1a;
+}
+/* The open steps after the next step */
+.doc
+  .ulist.steps
+  > ul.checklist
+  > li:has(> p:first-child > .checklist-marker--unchecked)
+  ~ li:has(> p:first-child > .checklist-marker--unchecked)
+  > p:first-child {
+  opacity: 0.6;
+}
+/*
+ * Content styles: roles that module content puts on standard AsciiDoc
+ * blocks and words. Without these rules the content shows as plain AsciiDoc,
+ * so a module can use the roles in any version of the app.
+ * - A tone (primary, neutral, success, warning, or danger) on an example
+ *   block (====) or an open block (--) gives the block a soft fill.
+ * - A badge is inline text with the role badge and a tone, such as
+ *   [.badge.danger]*Not OK*. There is no primary badge: blue is for actions.
+ * - The role cards on an open block puts its blocks in a grid.
+ * - The role actions on an open block puts its macro buttons in one row.
+ * Asciidoctor writes the name of a WARNING admonition as a class too
+ * (admonitionblock warning), so each rule names the block class.
+ */
+.doc .openblock:is(.primary, .neutral, .success, .warning, .danger),
+.doc .openblock.cards,
+.doc .openblock.actions {
+  margin-top: 1rem;
+}
+.doc
+  :is(.exampleblock, .openblock):is(
+    .primary,
+    .neutral,
+    .success,
+    .warning,
+    .danger
+  )
+  > .content {
+  /* The border shows only in forced-colours mode, where the fill is gone */
+  border: 1px solid transparent;
+  border-radius: var(--joy-radius-sm, 6px);
+  padding: calc(0.75rem - 1px) calc(1rem - 1px);
+}
+.doc :is(.exampleblock, .openblock).primary > .content {
+  background: var(--joy-palette-primary-softBg, #e3effb);
+}
+.doc :is(.exampleblock, .openblock).neutral > .content {
+  background: var(--joy-palette-neutral-softBg, #f0f4f8);
+}
+.doc :is(.exampleblock, .openblock).success > .content {
+  background: var(--joy-palette-success-softBg, #e3fbe3);
+}
+.doc :is(.exampleblock, .openblock).warning > .content {
+  background: var(--joy-palette-warning-softBg, #fdf0e1);
+}
+.doc :is(.exampleblock, .openblock).danger > .content {
+  background: var(--joy-palette-danger-softBg, #fce4e4);
+}
+/*
+ * Links in a tinted block are underlined. In the light theme they are darker
+ * than the link colour of Joy, which is less than 4.5:1 on the danger fill.
+ * Macro buttons are not links.
+ */
+.doc
+  :is(.exampleblock, .openblock):is(
+    .primary,
+    .neutral,
+    .success,
+    .warning,
+    .danger
+  )
+  a:not(.MuiButton-root) {
+  text-decoration: underline;
+}
+[data-joy-color-scheme='light']
+  .doc
+  :is(.exampleblock, .openblock):is(
+    .primary,
+    .neutral,
+    .success,
+    .warning,
+    .danger
+  )
+  a:not(.MuiButton-root) {
+  color: var(--joy-palette-primary-600, #185ea5);
+}
+[data-joy-color-scheme='light']
+  .doc
+  :is(.exampleblock, .openblock):is(
+    .primary,
+    .neutral,
+    .success,
+    .warning,
+    .danger
+  )
+  a:not(.MuiButton-root):hover {
+  color: var(--joy-palette-primary-softColor, #12467b);
+}
+/*
+ * An outlined or soft button keeps the page fill, so that it shows on the
+ * tint. A soft button has the soft fill of its colour, the same as a block of
+ * that tone.
+ */
+.doc
+  :is(.exampleblock, .openblock):is(
+    .primary,
+    .neutral,
+    .success,
+    .warning,
+    .danger
+  )
+  :is(.MuiButton-variantOutlined, .MuiButton-variantSoft):not(:hover, :active) {
+  background: var(--joy-palette-background-body, #fff);
+}
+.doc .badge:is(.neutral, .success, .warning, .danger) {
+  display: inline-block;
+  /* The border shows only in forced-colours mode, where the fill is gone */
+  border: 1px solid transparent;
+  padding: 0 calc(0.5rem - 1px);
+  border-radius: var(--joy-radius-sm, 6px);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: calc(1.25rem - 2px);
+  color: #fff;
+}
+.doc .badge.neutral {
+  background: var(--joy-palette-neutral-solidBg, #636b74);
+}
+.doc .badge.success {
+  background: var(--joy-palette-success-solidBg, #1f7a1f);
+}
+.doc .badge.warning {
+  background: var(--joy-palette-warning-solidBg, #9a5b13);
+}
+.doc .badge.danger {
+  background: var(--joy-palette-danger-solidBg, #c41c1c);
+}
+/* Cards: a grid of blocks, and the blocks in one row have the same height */
+.doc .openblock.cards > .content {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1rem;
+}
+.doc .openblock.cards > .content > * {
+  margin: 0;
+}
+/* The content fills the height that a block title above it leaves */
+.doc .openblock.cards > .content > :has(> .content) {
+  display: flex;
+  flex-direction: column;
+}
+.doc .openblock.cards > .content > * > .content {
+  flex: 1 0 auto;
+}
+/*
+ * Actions: macro buttons in one row that wraps. The buttons of a report are
+ * inline, so they are in a paragraph.
+ */
+.doc .openblock.actions > .content,
+.doc .openblock.actions > .content > .paragraph > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.doc .openblock.actions > .content > * {
+  margin: 0;
+}
+.doc .openblock.actions .MuiButton-root {
+  margin-top: 0;
+}
+/* The site export has no buttons, so it leaves out the empty row */
+.doc .openblock.actions:not(:has(button)) {
+  display: none;
+}
 .doc .dlist .dlist,
 .doc .dlist .olist,
 .doc .dlist .ulist,
@@ -714,7 +961,13 @@
 .doc details.result > .content {
   margin-left: -1rem;
 }
-.doc .exampleblock > .content,
+/* An example block has the shape of a tinted block, with a thin frame */
+.doc .exampleblock > .content {
+  background: var(--joy-palette-background-body, #fff);
+  border: 1px solid var(--joy-palette-neutral-outlinedBorder, #cdd7e1);
+  border-radius: var(--joy-radius-sm, 6px);
+  padding: calc(0.75rem - 1px) calc(1rem - 1px);
+}
 .doc details.result > .content {
   background: var(--joy-palette-background-body, #fff);
   border: 0.25rem solid var(--joy-palette-neutral-500, #5d5d5d);
@@ -728,6 +981,10 @@
   clear: both;
 }
 .doc .exampleblock > .content > :first-child,
+.doc
+  .openblock:is(.primary, .neutral, .success, .warning, .danger)
+  > .content
+  > :first-child,
 .doc details > .content > :first-child {
   margin-top: 0;
 }

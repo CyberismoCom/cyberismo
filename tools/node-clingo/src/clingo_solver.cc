@@ -3,6 +3,8 @@
 
 #include "clingo_solver.h"
 
+#include <algorithm>
+#include <limits>
 #include <mutex>
 
 namespace node_clingo
@@ -50,6 +52,8 @@ namespace node_clingo
         std::vector<ClingoLogMessage> logMessages;
         std::vector<std::string> localAnswers;
         bool todayCalled = false;
+        // The last epoch millisecond at which every @daysSince answer holds.
+        int64_t daysSinceHoldsUntil = std::numeric_limits<int64_t>::max();
         std::string currentKey;
         auto timeStart = std::chrono::high_resolution_clock::now();
 
@@ -92,7 +96,7 @@ namespace node_clingo
 
             auto timeAfterAdd = std::chrono::high_resolution_clock::now();
 
-            const auto& handlers = node_clingo::get_function_handlers();
+            const auto handlers = node_clingo::get_function_handlers(daysSinceHoldsUntil);
 
             Clingo::GroundCallback ground_cb = [&todayCalled, &handlers](
                                                    Clingo::Location,
@@ -122,6 +126,18 @@ namespace node_clingo
 
             auto timeAfterSolve = std::chrono::high_resolution_clock::now();
 
+            // The result expires when an answer of @today or @daysSince
+            // changes.
+            int64_t validUntil = 0;
+            if (todayCalled)
+            {
+                validUntil = next_local_midnight_epoch_ms();
+            }
+            if (daysSinceHoldsUntil != std::numeric_limits<int64_t>::max())
+            {
+                validUntil = validUntil ? std::min(validUntil, daysSinceHoldsUntil) : daysSinceHoldsUntil;
+            }
+
             return {
                 .answers = std::move(localAnswers),
                 .logs = std::move(logMessages),
@@ -133,7 +149,7 @@ namespace node_clingo
                         .solve =
                             std::chrono::duration_cast<std::chrono::microseconds>(timeAfterSolve - timeAfterGround),
                     },
-                .valid_until = todayCalled ? next_local_midnight_epoch_ms() : 0,
+                .valid_until = validUntil,
             };
         }
         catch (const std::exception& e)

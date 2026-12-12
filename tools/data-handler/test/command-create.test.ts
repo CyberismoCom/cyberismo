@@ -14,6 +14,7 @@ import { DefaultContent } from '../src/domain/resources/create-defaults.js';
 import { checkoutOf } from '../src/state/checkout/internal.js';
 import { findCard } from '../src/domain/cards/read.js';
 import { openTestWorkspace } from './helpers/open-test-workspace.js';
+import { cardPath } from './helpers/card-path.js';
 
 describe('create command', () => {
   it('access default parameters for template (success)', () => {
@@ -64,7 +65,10 @@ describe('created cards and custom field values', () => {
     expect(nullCustomFieldKeys(card.metadata!)).toEqual([]);
 
     const persisted = JSON.parse(
-      readFileSync(join(card.path, 'index.json'), 'utf-8'),
+      readFileSync(
+        join(cardPath(checkoutOf(ws), card.key), 'index.json'),
+        'utf-8',
+      ),
     );
     expect(nullCustomFieldKeys(persisted)).toEqual([]);
   });
@@ -72,7 +76,7 @@ describe('created cards and custom field values', () => {
   it('cards added to a template get no null placeholders', async () => {
     // 'decision/cardTypes/decision' declares eight non-calculated custom fields;
     // the empty template keeps this out of the way of the tests below.
-    const added = await ws.cards.addToTemplate(
+    const added = await ws.templateCards.add(
       'decision/cardTypes/decision',
       'decision/templates/empty',
     );
@@ -83,13 +87,13 @@ describe('created cards and custom field values', () => {
     expect(customFieldKeys).toEqual([]);
   });
 
-  it('reports a card the template does not hold as not part of it', async () => {
+  it('reports a parent that is not a template card', async () => {
     await expect(
-      ws.cards.addToTemplate(
+      ws.templateCards.add(
         'decision/cardTypes/decision',
         'decision/templates/decision',
         'idontexist',
       ),
-    ).rejects.toThrow("Card 'idontexist' is not part of template");
+    ).rejects.toThrow("Card 'idontexist' is not a template card");
   });
 });

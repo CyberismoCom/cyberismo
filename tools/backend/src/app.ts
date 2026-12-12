@@ -6,41 +6,47 @@ import { staticFrontendDir, staticFrontendDirRelative } from './utils.js';
 import { frontendFallback, serveFrontend } from './frontend.js';
 import { attachProjectDirectory } from './middleware/commandManager.js';
 import { errorResponse } from './common/errors.js';
-import calculationsRouter from './domain/calculations/index.js';
-import cardsRouter from './domain/cards/index.js';
-import cardTypesRouter from './domain/cardTypes/index.js';
-import connectorsRouter from './domain/connectors/index.js';
-import eventsRouter from './domain/events/index.js';
-import fieldTypesRouter from './domain/fieldTypes/index.js';
-import graphModelsRouter from './domain/graphModels/index.js';
-import graphViewsRouter from './domain/graphViews/index.js';
-import linkCandidatesRouter from './domain/linkCandidates/index.js';
-import linkTypesRouter from './domain/linkTypes/index.js';
-import reportsRouter from './domain/reports/index.js';
-import skillsRouter from './domain/skills/index.js';
-import templatesRouter from './domain/templates/index.js';
-import treeRouter from './domain/tree/index.js';
-import workflowsRouter from './domain/workflows/index.js';
-import labelsRouter from './domain/labels/index.js';
+import calculationsRouter from './routes/calculations/index.js';
+import cardsRouter from './routes/cards/index.js';
+import cardTypesRouter from './routes/cardTypes/index.js';
+import connectorsRouter from './routes/connectors/index.js';
+import eventsRouter from './routes/events/index.js';
+import fieldTypesRouter from './routes/fieldTypes/index.js';
+import graphModelsRouter from './routes/graphModels/index.js';
+import graphViewsRouter from './routes/graphViews/index.js';
+import linkCandidatesRouter from './routes/linkCandidates/index.js';
+import linkTypesRouter from './routes/linkTypes/index.js';
+import reportsRouter from './routes/reports/index.js';
+import skillsRouter from './routes/skills/index.js';
+import templatesRouter from './routes/templates/index.js';
+import treeRouter from './routes/tree/index.js';
+import workflowsRouter from './routes/workflows/index.js';
+import labelsRouter from './routes/labels/index.js';
 import * as fs from 'node:fs/promises';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path, { join } from 'node:path';
-import resourcesRouter from './domain/resources/index.js';
-import logicProgramsRouter from './domain/logicPrograms/index.js';
+import resourcesRouter from './routes/resources/index.js';
+import logicProgramsRouter from './routes/logicPrograms/index.js';
+import { concurrencyLimit } from './middleware/concurrency.js';
 import { isSSGContext } from 'hono/ssg';
 import type { AppVars, TreeOptions } from './types.js';
 import treeMiddleware from './middleware/tree.js';
-import projectRouter from './domain/project/index.js';
-import { createMcpRouter } from './domain/mcp/index.js';
+import projectRouter from './routes/project/index.js';
+import { createMcpRouter } from './routes/mcp/index.js';
+import { defaultPolicy, type AccessPolicy } from './auth/policy.js';
 import { writableProjects } from './overlay.js';
-import { createAuthRouter } from './domain/auth/index.js';
+import { createAuthRouter } from './routes/auth/index.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import type { AuthProvider } from './auth/types.js';
 import { MockAuthProvider } from './auth/mock.js';
-import type { ProjectDirectory } from '@cyberismo/data-handler';
-import { EventsByProject } from './domain/events/events-by-project.js';
-import { createProjectsRouter } from './domain/projects/index.js';
+import {
+  AsciidoctorPdfError,
+  PERMIT_READ,
+  type ProjectDirectory,
+} from '@cyberismo/data-handler';
+import { EventsByProject } from './routes/events/events-by-project.js';
+import { createProjectsRouter } from './routes/projects/index.js';
 import { simpleMcpAuthRouter } from '@hono/mcp';
 
 /**
@@ -73,12 +79,17 @@ function createProjectScopedRoutes(
   return projectScoped;
 }
 
+/** The number of requests a static site export runs at once. */
+const EXPORT_CONCURRENCY = 5;
+
 /**
  * Create the Hono app for the backend
  * @param authProvider - Authentication provider
  * @param directory - Directory the projects are opened from
  * @param exportPrefixes - The projects a static export serves; set only in
  *   export mode
+ * @param policy - What users may do; data-handler checks it on every
+ *   operation.
  */
 export function createApp(
   authProvider: AuthProvider,
@@ -86,10 +97,16 @@ export function createApp(
   opts?: TreeOptions,
   exportPrefixes?: string[],
   multiProjectRoot?: string,
+  policy: AccessPolicy = defaultPolicy,
 ) {
   const app = new Hono<{ Variables: AppVars }>();
   const exportMode = exportPrefixes !== undefined;
   const events = new EventsByProject(directory);
+
+  // First, so that every route of the export waits here.
+  if (exportMode) {
+    app.use(concurrencyLimit(EXPORT_CONCURRENCY));
+  }
 
   // Public — no auth middleware (MCP clients call this before they have a token)
   // RFC 9728 resource metadata & OAuth authorization server metadata via @hono/mcp
@@ -130,7 +147,10 @@ export function createApp(
 
   // Global routes (no project handle needed)
   app.route('/api/auth', createAuthRouter());
-  app.route('/api/projects', createProjectsRouter(directory, multiProjectRoot));
+  app.route(
+    '/api/projects',
+    createProjectsRouter(directory, policy, multiProjectRoot),
+  );
 
   // Test-mode reset endpoint: wipes the project dir, restores it from the
   // golden snapshot, and reopens its projects in place. Used by the
@@ -173,7 +193,7 @@ export function createApp(
         retryDelay: 100,
       });
       await fs.cp(goldenPath, resolvedProject, { recursive: true });
-      const projects = await directory.list();
+      const projects = await directory.list(() => PERMIT_READ);
 
       if (projects.length === 0) {
         return c.json(
@@ -209,20 +229,20 @@ export function createApp(
     // static routes instead of dynamic :projectPrefix patterns it would skip.
     for (const prefix of exportPrefixes) {
       const scoped = createProjectScopedRoutes(
-        attachProjectDirectory(directory, events, prefix),
+        attachProjectDirectory(directory, events, policy, prefix),
       );
       app.route(`/api/projects/${prefix}`, scoped);
     }
   } else {
     // Normal mode: dynamic :projectPrefix param
     const scoped = createProjectScopedRoutes(
-      attachProjectDirectory(directory, events),
+      attachProjectDirectory(directory, events, policy),
     );
     app.route('/api/projects/:projectPrefix', scoped);
   }
 
   // MCP endpoint for AI assistant integration
-  app.route('/mcp', createMcpRouter(writableProjects(directory)));
+  app.route('/mcp', createMcpRouter(writableProjects(directory), policy));
 
   app.use('*', serveFrontend(staticFrontendDirRelative));
 
@@ -242,6 +262,10 @@ export function createApp(
     const { status, body, headers } = errorResponse(err);
     if (status >= 500 && !isSSGContext(c) && process.env.NODE_ENV !== 'test') {
       console.error(err.stack);
+    }
+    // Diagnostics can carry server paths: always logged, never sent.
+    if (err instanceof AsciidoctorPdfError) {
+      console.error(err.message, err.diagnostics.join('\n'));
     }
     return c.json(body, status, headers);
   });

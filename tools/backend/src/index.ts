@@ -12,6 +12,7 @@ import type { AuthProvider } from './auth/types.js';
 import {
   localFolder,
   type LogicBackendFactory,
+  PERMIT_READ,
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 import type { ProjectErrors } from '@cyberismo/model';
@@ -157,7 +158,7 @@ export async function createServer(
     config.multiProject ? config.projectPath : undefined,
   );
   const stopPolling = startPolicyPolling(async () =>
-    (await projects.list()).map((p) => ({ prefix: p.prefix })),
+    (await projects.list(() => PERMIT_READ)).map((p) => ({ prefix: p.prefix })),
   );
   let bound: Awaited<ReturnType<typeof startApp>>;
   try {

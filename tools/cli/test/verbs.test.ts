@@ -98,14 +98,14 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
   [
     `calc run ${programFile}`,
     'queries.runLogicProgram',
-    ['a.', 'commandLine'],
+    ['a.', { context: 'commandLine' }],
     { results: [] },
     json({ results: [] }),
   ],
   [
     `calc run ${programFile} -c exportedSite`,
     'queries.runLogicProgram',
-    ['a.', 'exportedSite'],
+    ['a.', { context: 'exportedSite' }],
     { results: [] },
     json({ results: [] }),
   ],
@@ -279,7 +279,9 @@ describe('rename', () => {
     );
 
     expect(await cli('rename p --force')).toBe(0);
-    expect(rename).toHaveBeenCalledExactlyOnceWith(ws, 'p', { force: true });
+    expect(rename).toHaveBeenCalledExactlyOnceWith(ws, 'p', {
+      force: true,
+    });
     expect(stdout).toBe(`Done\n\n${PUBLISHED_NOTE}\n`);
   });
 });

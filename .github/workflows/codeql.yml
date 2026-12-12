@@ -54,19 +54,19 @@ jobs:
         # your codebase is analyzed, see https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/codeql-code-scanning-for-compiled-languages
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         submodules: ${{ matrix.language == 'c-cpp' && 'recursive' || 'false' }}
 
     - name: Set up Node.js
       if: matrix.language == 'c-cpp'
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v7
       with:
         node-version: ${{ vars.NODE_VERSION }}
 
     - name: Install pnpm
       if: matrix.language == 'c-cpp'
-      uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
     - name: Install dependencies (skip prebuilt download)
       if: matrix.language == 'c-cpp'

@@ -8,6 +8,7 @@ import { ResourcesFrom } from '../../../../state/resources/resources-from.js';
 import { getChildLogger } from '../../../../shared/utils/log-utils.js';
 import type { Card, ChangeOperation, Operation } from '@cyberismo/model';
 import { updateCardMetadata } from '../../../cards/update.js';
+import { settleAll } from '../../../../shared/utils/settle.js';
 
 /**
  * When a mapping is supplied, the handler validates it before writing
@@ -88,7 +89,7 @@ export class CardTypeWorkflowChangeHandler implements Handler<EditInput> {
       }
     });
 
-    await Promise.all(updatePromises);
+    await settleAll(updatePromises);
 
     if (unmappedStates.length > 0) {
       logger.warn(

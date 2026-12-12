@@ -3,13 +3,14 @@
 
 import { type Command } from 'commander';
 
-import type { Workspace } from '@cyberismo/data-handler';
+import { linkHolder, type Workspace } from '@cyberismo/data-handler';
 
 import {
   CommandWithPath,
   commandTarget,
   commandType,
   hubLocation,
+  pluralResourceType,
   ResourceTypeParser as Parser,
   Resources,
 } from '../lib/args.js';
@@ -73,12 +74,13 @@ async function removeFromCard(
           );
         }
       },
-      () => ws.cards.removeAttachment(cardKey, args[0]),
+      async () =>
+        (await ws.cardsOf(cardKey)).removeAttachment(cardKey, args[0]),
     );
   } else if (type === 'card') {
-    await ws.cards.remove(cardKey);
+    await (await ws.cardsOf(cardKey)).remove(cardKey);
   } else if (type === 'label') {
-    await ws.cards.removeLabel(cardKey, args[0]);
+    await (await ws.cardsOf(cardKey)).removeLabel(cardKey, args[0]);
   } else {
     await checked(
       () => {
@@ -88,8 +90,8 @@ async function removeFromCard(
           );
         }
       },
-      () =>
-        ws.cards.removeLink(
+      async () =>
+        (await ws.cardsOf(linkHolder(cardKey, args[0]))).removeLink(
           cardKey,
           args[0],
           args[1],
@@ -163,7 +165,10 @@ export async function removeAction(
     const removed = commandType(type);
     if (Resources.includes(removed)) {
       const note = await onProject(commandOptions, async (ws) => {
-        await ws.resources.remove(commandTarget(type, parameter1!), removed);
+        await ws.resources.remove(
+          commandTarget(type, parameter1!),
+          pluralResourceType(removed),
+        );
         // Card types stop declaring a deleted field type, so the values its
         // cards stored are left in place; nothing else removed here can strand
         // a value that 'clean' would find.

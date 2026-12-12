@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { Hono } from 'hono';
+import { isSSGContext } from 'hono/ssg';
+import { toConnectors } from './mapping.js';
+
+const router = new Hono();
+
+/**
+ * @openapi
+ * /api/connectors:
+ *   get:
+ *     summary: Returns all available connectors
+ *     responses:
+ *       200:
+ *         description: List of connectors with their display names
+ */
+router.get('/', async (c) => {
+  if (isSSGContext(c)) {
+    return c.json([]);
+  }
+  const ws = c.get('ws');
+  const rows = await ws.queries.runQuery('connectors');
+  return c.json(toConnectors(rows));
+});
+
+export default router;

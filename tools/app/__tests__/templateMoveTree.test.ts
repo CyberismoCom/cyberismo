@@ -8,6 +8,7 @@ import {
   buildProjectDestinationsTree,
   buildTemplateMoveTree,
   isProjectRootKey,
+  isTemplateCard,
   isTemplateContainerKey,
 } from '@/lib/templateMoveTree';
 import type { AnyNode } from '@/lib/api/types';
@@ -24,10 +25,9 @@ function cardNode(
   } = {},
 ): AnyNode {
   const data = overrides.noMetadata
-    ? { key: id, path: '', children: [], attachments: [] }
+    ? { key: id, children: [], attachments: [] }
     : {
         key: id,
-        path: '',
         children: [],
         attachments: [],
         metadata: {
@@ -83,6 +83,35 @@ function templatesGroup(children: AnyNode[]): AnyNode {
 function localTree(templates: AnyNode[]): AnyNode[] {
   return [templatesGroup([moduleNode('project', templates, false)])];
 }
+
+describe('isTemplateCard', () => {
+  const tree = [
+    templatesGroup([
+      moduleNode('project', [
+        templatesNode('test/templates/page', [
+          cardNode('test_aaa1', { children: [cardNode('test_aaa2')] }),
+        ]),
+      ]),
+      moduleNode(
+        'mod',
+        [templatesNode('mod/templates/x', [cardNode('mod_1')])],
+        true,
+      ),
+    ]),
+  ];
+
+  test.each(['test_aaa1', 'test_aaa2', 'mod_1'])(
+    'finds template card %s, nested and in modules',
+    (key) => {
+      expect(isTemplateCard(tree, key)).toBe(true);
+    },
+  );
+
+  test('does not find a card no template holds', () => {
+    expect(isTemplateCard(tree, 'test_bbb1')).toBe(false);
+    expect(isTemplateCard(undefined, 'test_aaa1')).toBe(false);
+  });
+});
 
 describe('isTemplateContainerKey', () => {
   test('returns true for the synthetic template prefix', () => {

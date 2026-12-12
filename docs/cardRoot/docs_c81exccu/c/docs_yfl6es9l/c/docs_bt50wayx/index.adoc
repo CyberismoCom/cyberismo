@@ -76,7 +76,7 @@ The MCP server exposes the following tools, grouped by category.
 | `create_graph_model` | Create a new graph model | `name`
 | `create_graph_view` | Create a new graph view | `name`
 | `create_report` | Create a new report | `name`
-| `delete_resource` | Delete a resource by type and name | `resourceType`, `name`
+| `delete_resource` | Delete a resource by its plural type (e.g. `workflows`) and name | `resourceType`, `name`
 | `update_file_resource` | Update a file-based resource (card types, field types, workflows, link types) | —
 | `update_folder_resource` | Update a folder-based resource (calculations, graph models/views, reports, templates) | `resource`, `query`
 | `validate_resource` | Validate a resource definition and return errors | `name`
@@ -87,10 +87,10 @@ The MCP server exposes the following tools, grouped by category.
 [cols="1,3,2", options="header"]
 |===
 | Tool | Description | Required parameters
-| `run_query` | Run a predefined query (`card`, `onCreation`, `onTransition`, `tree`) | `queryName`
+| `run_query` | Run a predefined query (`card`, `tree`) | `queryName`
 | `run_report` | Execute a named report with a card as context | `reportName`, `cardKey`
 | `run_graph` | Generate a graph visualization from a model and view | `model`, `view`
-| `run_logic_program` | Execute a custom Clingo/ASP logic program | `query`
+| `run_logic_program` | Run a custom Clingo/ASP logic program over the project's facts. Returns the atoms the program shows with `#show`, grouped by predicate, with complete counts; large answers are cut short | `query`
 |===
 
 == Skills

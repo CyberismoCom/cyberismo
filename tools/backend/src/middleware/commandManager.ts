@@ -3,16 +3,24 @@
 
 import type { Context, MiddlewareHandler } from 'hono';
 import type { ActorRef } from '@cyberismo/model';
-import type { ProjectDirectory, Workspace } from '@cyberismo/data-handler';
+import type {
+  Permits,
+  ProjectDirectory,
+  Workspace,
+} from '@cyberismo/data-handler';
 import { getCurrentUser } from './auth.js';
 import { UserRole, type UserInfo } from '../types.js';
-import type { ProjectEvents } from '../domain/events/project-events.js';
-import type { EventsByProject } from '../domain/events/events-by-project.js';
+import type { ProjectEvents } from '../routes/events/project-events.js';
+import type { EventsByProject } from '../routes/events/events-by-project.js';
+import type { AccessPolicy } from '../auth/policy.js';
+import { connectorPermits, isConnectorRoute } from '../auth/connector.js';
 
 // Extend Hono Context type to include our custom properties
 declare module 'hono' {
   interface ContextVariableMap {
     ws: Workspace;
+    /** What the policy lets the user do in the project `ws` is over. */
+    permits: Permits;
     events: ProjectEvents;
     projectPath: string;
     directory: ProjectDirectory;
@@ -30,12 +38,16 @@ export function actorOf(user: UserInfo): ActorRef {
 }
 
 /**
- * Middleware that opens the authenticated user's handle over the project
- * and puts it, with the project's events and the directory, on the context.
- * An unknown project is refused with ProjectNotFoundError (404).
+ * Middleware that opens the authenticated user's handle with the permits the
+ * policy gives them in the project (a connector's, on its routes, from
+ * auth/connector.ts), and puts the handle, those permits, the
+ * project's events and the directory on the context. An unknown project is
+ * refused with ProjectNotFoundError (404); what the user may do there is
+ * checked by data-handler as they do it.
  *
  * @param directory - Directory the project is opened from.
  * @param events - Events of the directory's projects.
+ * @param policy - What users may do.
  * @param fixedPrefix - When provided, used instead of the `:projectPrefix`
  *   route param. This is needed in export/SSG mode where routes are mounted
  *   at concrete paths (e.g. `/api/projects/decision/...`) with no dynamic
@@ -44,6 +56,7 @@ export function actorOf(user: UserInfo): ActorRef {
 export const attachProjectDirectory = (
   directory: ProjectDirectory,
   events: EventsByProject,
+  policy: AccessPolicy,
   fixedPrefix?: string,
 ): MiddlewareHandler => {
   return async (c: Context, next) => {
@@ -56,11 +69,16 @@ export const attachProjectDirectory = (
       throw new Error('A project handle expects a user');
     }
     const identity = { name: user.name, email: user.email };
-    const ws = await directory.open(prefix, actorOf(user), identity);
+    const permits =
+      user.role === UserRole.Connector && isConnectorRoute(c)
+        ? connectorPermits(prefix)
+        : policy.project(user, prefix);
+    const ws = await directory.open(prefix, actorOf(user), permits, identity);
     c.set('directory', directory);
     c.set('eventsByProject', events);
     c.set('events', await events.for(prefix));
     c.set('ws', ws);
+    c.set('permits', permits);
     c.set('projectPath', ws.path);
     await next();
   };

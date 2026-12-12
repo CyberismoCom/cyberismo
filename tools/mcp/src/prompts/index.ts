@@ -15,7 +15,11 @@ import {
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
-import { actorOf, callerOf, type RequestAuth } from '../lib/resolve-project.js';
+import {
+  listedProjects,
+  openFor,
+  type RequestAuth,
+} from '../lib/resolve-project.js';
 
 // Prompt arguments are untyped on the low-level handler; validate them.
 const promptArguments = z.object({ cardKey: z.string().optional() });
@@ -37,7 +41,7 @@ async function listedWorkspace(
   server: McpServer,
 ): Promise<Workspace | undefined> {
   try {
-    return await directory.open(prefix, ...actorOf(auth, server));
+    return await openFor(directory, prefix, auth, server);
   } catch (error) {
     if (error instanceof ProjectNotFoundError) {
       return undefined;
@@ -60,9 +64,8 @@ export function registerPrompts(
   server.server.setRequestHandler(
     ListPromptsRequestSchema,
     async (_request, extra): Promise<ListPromptsResult> => {
-      callerOf(extra);
       const perProject = await Promise.all(
-        (await directory.list()).map(async ({ prefix }) => {
+        (await listedProjects(directory, extra)).map(async ({ prefix }) => {
           const ws = await listedWorkspace(directory, prefix, extra, server);
           return ws ? ws.resources.skills() : [];
         }),
@@ -99,7 +102,7 @@ export function registerPrompts(
       // imported into as a module, whose prefix differs from the project's), so
       // resolve by asking each project rather than parsing the name's prefix.
       let anyDisabled = false;
-      for (const { prefix } of await directory.list()) {
+      for (const { prefix } of await listedProjects(directory, extra)) {
         const ws = await listedWorkspace(directory, prefix, extra, server);
         if (!ws) {
           continue;

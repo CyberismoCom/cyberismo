@@ -9,7 +9,7 @@ import type { QueryResult } from '@cyberismo/model';
 import { ProjectBreadcrumbs } from '@/components/ProjectBreadcrumbs';
 import { LinkForm } from '@/components/card/linked-cards-section/EditMode';
 import type { ExpandedLinkType } from '@/lib/definitions';
-import { withoutHiddenCards } from '@/lib/utils';
+import { visibleCardKey, withoutHiddenCards } from '@/lib/utils';
 
 type Node = QueryResult<'tree'>;
 
@@ -38,6 +38,42 @@ describe('withoutHiddenCards', () => {
       nodes.flatMap((n) => [n.key, ...keys(n.children ?? [])]);
 
     expect(keys(withoutHiddenCards(tree))).toEqual(['top_1', 'top_4']);
+  });
+});
+
+describe('visibleCardKey', () => {
+  it('keeps a visible card', () => {
+    expect(visibleCardKey('top_4', tree)).toBe('top_4');
+  });
+
+  it.each(['top_2', 'top_3'])(
+    'gives the lowest visible ancestor of hidden card %s',
+    (key) => {
+      expect(visibleCardKey(key, tree)).toBe('top_1');
+    },
+  );
+
+  it('skips a visible card under a hidden card', () => {
+    const deep = [
+      node('deep_1', false, [
+        node('deep_2', false, [
+          node('deep_3', true, [
+            node('deep_4', false, [node('deep_5', false)]),
+          ]),
+        ]),
+      ]),
+    ];
+    expect(visibleCardKey('deep_5', deep)).toBe('deep_2');
+  });
+
+  it('keeps the card when no ancestor is visible', () => {
+    expect(
+      visibleCardKey('root_2', [node('root_1', true, [node('root_2', true)])]),
+    ).toBe('root_2');
+  });
+
+  it('keeps a card that is not in the tree', () => {
+    expect(visibleCardKey('missing_1', tree)).toBe('missing_1');
   });
 });
 

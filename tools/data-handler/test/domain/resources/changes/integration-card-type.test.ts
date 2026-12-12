@@ -12,6 +12,7 @@ import { ConfigurationLogger } from '../../../../src/infra/replay-log/configurat
 import { resourceName } from '../../../../src/shared/utils/resource-utils.js';
 import { Workspace } from '../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../src/infra/tx/tx-record.js';
+import { PERMIT_ALL } from '../../../../src/api/authorization.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-card-type-integration');
@@ -32,7 +33,7 @@ describe('CardType mutation engine end-to-end', () => {
   it('apply → log entry for a CardType delete with cards', async () => {
     const target = resourceName(`${checkout.projectPrefix}/cardTypes/decision`);
 
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'delete',
       target,
     });
@@ -63,7 +64,7 @@ describe('CardType mutation engine end-to-end', () => {
   it('apply → log entry for a CardType rename', async () => {
     const target = resourceName(`${checkout.projectPrefix}/cardTypes/decision`);
 
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'rename',
       target,
       newIdentifier: 'choice',
@@ -80,7 +81,7 @@ describe('CardType mutation engine end-to-end', () => {
   });
 
   it('display-only changes route to the plain handler (no log entry)', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(`${checkout.projectPrefix}/cardTypes/decision`),
       updateKey: { key: 'displayName' },
@@ -111,7 +112,7 @@ describe('CardType mutation engine end-to-end', () => {
     expect(cardOnDisk(cardPath).cardType).toBe(cardType);
     expect(field in cardOnDisk(cardPath)).toBe(false);
 
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(cardType),
       updateKey: { key: 'customFields' },
@@ -142,7 +143,7 @@ describe('CardType mutation engine end-to-end', () => {
     checkout = getTestProject(decisionRecordsPath);
     await checkout.populateCaches();
 
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply({
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
       kind: 'edit',
       target: resourceName(cardType),
       updateKey: { key: 'customFields' },

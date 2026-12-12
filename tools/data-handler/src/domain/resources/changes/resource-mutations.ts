@@ -31,7 +31,7 @@ function normalized(input: MutationInput): MutationInput {
   return input;
 }
 
-const createLabels: Record<string, string> = {
+const typeLabels: Record<string, string> = {
   calculations: 'calculation',
   cardTypes: 'card type',
   fieldTypes: 'field type',
@@ -44,9 +44,19 @@ const createLabels: Record<string, string> = {
   workflows: 'workflow',
 };
 
+// Label of `type` in commit subjects; an unknown type is its own label.
+function typeLabel(type: string): string {
+  return Object.hasOwn(typeLabels, type) ? typeLabels[type] : type;
+}
+
 /** Commit subject of creating `name`, a resource of `type`. */
 export function createSubject(type: string, name: string): string {
-  return `Create ${createLabels[type]} ${name}`;
+  return `Create ${typeLabel(type)} ${name}`;
+}
+
+/** Commit subject of removing `name`, a resource of `type`. */
+export function removeSubject(type: string, name: string): string {
+  return `Remove ${typeLabel(type)} ${name}`;
 }
 
 function defaultCommitMessage(input: MutationInput): string {

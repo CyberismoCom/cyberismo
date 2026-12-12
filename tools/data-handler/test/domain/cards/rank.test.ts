@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import type { CardWrites } from '../../../src/api/cards/writes.js';
 import type { Workspace } from '../../../src/api/workspace.js';
 import {
   CardNotFoundError,
@@ -55,6 +57,12 @@ describe('cards.rank, rankFirst, rankAt', () => {
     ['rank at 0', (c, k) => c.rankAt(k[3], 0), [3, 0, 1, 2, 4]],
     ['rank at a middle index', (c, k) => c.rankAt(k[0], 2), [1, 0, 2, 3, 4]],
     ['rank at the sibling count', (c, k) => c.rankAt(k[0], 5), [1, 2, 3, 4, 0]],
+    // The index counts the card itself: the slot right after it is where it is.
+    [
+      'rank just past its own position',
+      (c, k) => c.rankAt(k[1], 2),
+      [0, 1, 2, 3, 4],
+    ],
   ] as [
     string,
     (c: Workspace['cards'], k: string[]) => Promise<void>,
@@ -95,14 +103,21 @@ describe('cards.rank, rankFirst, rankAt', () => {
       CardNotFoundError,
     ],
     ['a missing card', (c) => c.rankFirst('test_zzzzzzzz'), CardNotFoundError],
-    // Pins today's behaviour: the index counts the card itself, so the slot after it is 'after itself'.
-    ['just past its own position', (c, k) => c.rankAt(k[1], 2), /after itself/],
+    [
+      'to a fractional index',
+      (c, k) => c.rankAt(k[0], 1.5),
+      /^Index must be a whole number$/,
+    ],
     [
       'a card of an imported module',
-      (c, _k, _t, m) => c.rankFirst(m),
+      (_c, _k, _t, m, tc) => tc.rankFirst(m),
       ReadOnlyContainerError,
     ],
-    ['to a negative index', (c, k) => c.rankAt(k[0], -1), /greater than 0/],
+    [
+      'to a negative index',
+      (c, k) => c.rankAt(k[0], -1),
+      /^Index must not be negative$/,
+    ],
     [
       'to an index past the siblings',
       (c, k) => c.rankAt(k[0], 6),
@@ -115,10 +130,11 @@ describe('cards.rank, rankFirst, rankAt', () => {
       k: string[],
       t: string[],
       m: string,
+      tc: Workspace['templateCards'],
     ) => Promise<void>,
     RegExp | (new (...args: never[]) => Error),
   ][])('refuses to rank %s', async (_name, operation, error) => {
-    const { cards, path, keys, templateKeys } = await open(spec);
+    const { cards, templateCards, path, keys, templateKeys } = await open(spec);
 
     await expectRefused(
       path,
@@ -128,13 +144,14 @@ describe('cards.rank, rankFirst, rankAt', () => {
           keys,
           templateKeys['test/templates/tpl'],
           templateKeys['mod/templates/mt'][1],
+          templateCards,
         ),
       error,
     );
   });
 });
 
-describe('cards.rebalance, rebalanceAll', () => {
+describe('rebalance, rebalanceAll', () => {
   const crowded = {
     ...spec,
     cards: [
@@ -143,9 +160,17 @@ describe('cards.rebalance, rebalanceAll', () => {
     ],
   };
   // Squeezes the last three of four siblings between the first and second.
-  async function crowd(ws: Workspace, [, first, ...rest]: string[]) {
-    for (const key of rest.reverse()) await ws.cards.rank(key, first);
+  async function crowd(
+    ws: Workspace,
+    [, first, ...rest]: string[],
+    cards: CardWrites = ws.cards,
+  ) {
+    for (const key of rest.reverse()) await cards.rank(key, first);
   }
+  const crowdedTemplate = {
+    ...crowded,
+    templates: [{ name: 'tpl', cards: [{ children: [{}, {}, {}, {}] }] }],
+  };
   const ranks = (ws: Workspace, keys: string[]) =>
     Promise.all(keys.map(async (key) => (await metadataOf(ws, key)).rank));
   const longest = async (ws: Workspace, keys: string[]) =>
@@ -167,21 +192,54 @@ describe('cards.rebalance, rebalanceAll', () => {
     expect(await ranks(ws, qKeys.slice(1))).toEqual(qRanks);
   });
 
-  it('renumbers the project and its own templates, but not imported ones', async () => {
-    const { ws, path, keys } = await open(crowded);
+  it('renumbers every project card, and leaves template cards to templateCards', async () => {
+    const { ws, keys, templateKeys } = await open(crowdedTemplate);
+    const templateCards = templateKeys['test/templates/tpl'];
     await crowd(ws, keys.slice(0, 5));
-    const modules = Object.entries(snapshot(path)).filter(([name]) =>
-      name.startsWith('.cards/modules/'),
-    );
+    await crowd(ws, templateCards, ws.templateCards);
+    const templateRanks = await ranks(ws, templateCards);
 
     await ws.cards.rebalanceAll();
 
     expect(await longest(ws, keys.slice(2, 5))).toBeLessThan(5);
+    expect(await ranks(ws, templateCards)).toEqual(templateRanks);
+  });
+
+  it('renumbers the cards of its own templates, but not imported ones', async () => {
+    const { ws, path, templateKeys } = await open(crowdedTemplate);
+    const templateCards = templateKeys['test/templates/tpl'];
+    await crowd(ws, templateCards, ws.templateCards);
+    // Snapshot names use the platform's separator.
+    const unmodified = (name: string) =>
+      !name.startsWith(join('.cards', 'modules')) &&
+      !name.startsWith(join('.cards', 'local', 'templates'));
+    const others = Object.entries(snapshot(path)).filter(([name]) =>
+      unmodified(name),
+    );
+
+    await ws.templateCards.rebalanceAll();
+
+    expect(await longest(ws, templateCards.slice(2))).toBeLessThan(5);
     expect(
-      Object.entries(snapshot(path)).filter(([name]) =>
-        name.startsWith('.cards/modules/'),
-      ),
-    ).toEqual(modules);
+      Object.entries(snapshot(path)).filter(([name]) => unmodified(name)),
+    ).toEqual(others);
+  });
+
+  it('renumbers through ws.templateCards the templates, not the project', async () => {
+    const { ws, keys, templateKeys } = await open({
+      ...crowded,
+      templates: [{ name: 'tpl', cards: [{}, {}, {}, {}] }],
+    });
+    const [first, ...rest] = templateKeys['test/templates/tpl'];
+    for (const key of rest.reverse()) await ws.templateCards.rank(key, first);
+    await crowd(ws, keys.slice(0, 5));
+    const crowdedLength = await longest(ws, rest);
+    const projectRanks = await ranks(ws, keys);
+
+    await ws.templateCards.rebalanceAll();
+
+    expect(await longest(ws, rest)).toBeLessThan(crowdedLength);
+    expect(await ranks(ws, keys)).toEqual(projectRanks);
   });
 
   it('refuses to rebalance under a missing card', async () => {

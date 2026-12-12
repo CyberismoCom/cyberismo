@@ -6,8 +6,10 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type * as Utils from '@/lib/utils';
 import type * as HooksUtils from '@/lib/hooks/utils';
 
-vi.mock('@uiw/react-codemirror', () => ({
-  default: ({ value }: { value: string }) => (
+// The editor loads lazily; a synchronous stand-in keeps these tests about
+// TextEditor.
+vi.mock('@/components/code-editor', () => ({
+  CodeEditor: ({ value }: { value: string }) => (
     <div data-testid="codemirror">{value}</div>
   ),
 }));
@@ -28,10 +30,10 @@ vi.mock('@/lib/hooks', async () => {
   };
 });
 
-let isAdmin = true;
+let canConfigure = true;
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => isAdmin,
+  useCan: (action: string) => action === 'configuration.write' && canConfigure,
+  useCanWriteCard: () => canConfigure,
 }));
 
 vi.mock('@/lib/utils', async (orig) => ({
@@ -54,6 +56,7 @@ const skillFileNode = {
   resourceName: 'project/skills/risk',
   fileName: 'skillContent',
   data: { content: '# {{cardKey}}\n' },
+  readOnly: false,
 };
 
 const queryFileNode = {
@@ -134,7 +137,7 @@ describe('SkillPreview', () => {
 describe('TextEditor preview toggle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    isAdmin = true;
+    canConfigure = true;
     previewSkill.mockResolvedValue('## Rendered\n');
   });
 
@@ -171,7 +174,7 @@ describe('TextEditor preview toggle', () => {
   });
 
   it('does not offer a preview to a non-admin, whose request would be denied', () => {
-    isAdmin = false;
+    canConfigure = false;
     render(<TextEditor node={skillFileNode} />);
 
     expect(

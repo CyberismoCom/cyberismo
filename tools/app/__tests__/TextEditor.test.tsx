@@ -9,10 +9,11 @@ import type { FileNode } from '@/lib/api/types';
 // (another tab, another user, the CLI) arrives as a refetched resource tree
 // while this editor is open on it.
 
-// CodeMirror is replaced by a plain textarea so the content it is handed, and
-// the content it hands back, are both observable.
-vi.mock('@uiw/react-codemirror', () => ({
-  default: ({
+// The editor is replaced by a plain textarea so the content it is handed, and
+// the content it hands back, are both observable. The real editor loads
+// lazily, so the stand-in replaces its entry point.
+vi.mock('@/components/code-editor', () => ({
+  CodeEditor: ({
     value,
     onChange,
   }: {
@@ -42,8 +43,8 @@ vi.mock('@/lib/hooks', () => ({
   useIsDarkMode: () => false,
 }));
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => true,
+  useCan: (action: string) => action === 'configuration.write',
+  useCanWriteCard: () => true,
 }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (s: string) => s }),

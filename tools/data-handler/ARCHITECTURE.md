@@ -10,8 +10,9 @@
 | `infra/`  | Plumbing that knows nothing of a project's state: git, locks and the change feed, replay log, clingo parsing, module sources, paths. |
 | `shared/` | Utilities, types, exceptions and interfaces with no layer of their own.                                                              |
 
-An API class binds an actor, takes the lock and commit frame, copies what
-it returns, and calls domain operations on the checkout.
+An API class binds an actor, checks the actor may take the operation's
+action, takes the lock and commit frame, copies what it returns, and calls
+domain operations on the checkout.
 
 ## Dependency rules
 
@@ -25,18 +26,142 @@ it returns, and calls domain operations on the checkout.
 
 No relative `import()` in `src/`: it hides a cycle from these rules.
 
+Inside `domain/`, `cards`, `actions` and `hooks` are layers. `cards` has
+the plain card writes and knows nothing of the other two; `actions` has the
+effects and their executor, and takes what applied effects set off as a
+parameter; `hooks` derives a write's hook effects and applies them on the
+executor, importing `actions` through its door. The API class composes a
+write and its hooks: `ws.cards.transition`, `create`, `importCsv` and
+`runAction` each call the write, then `runHooks`, with one set of run hook
+transitions per call.
+
 ## Where new code goes
 
 - A new operation or rule on a concept: `domain/<concept>/`, as a function
   over the checkout. Expose it to consumers through the API class in `api/`
   and the concept's `index.ts` door.
 - A new method on `ws.<area>`: the API class in `api/<area>.ts`; keep it
-  thin (actor, lock, copy) and put the logic in `domain/`.
+  thin (action, actor, lock, copy) and put the logic in `domain/`. Every
+  public method and getter declares its action with `@requires`;
+  `test/api/authorization.test.ts` fails on one that does not.
+- A write to cards goes on the facade of their container, in `api/cards/`:
+  `ws.cards` for project cards, `ws.templateCards` for template cards. It takes its lock
+  with that facade's `writes`, not `write`; the coverage test fails on a
+  bare `@write` on either card facade.
 - Something that reads or writes the checkout's files or caches: `state/`.
 - Something that works without a project (git, locks, parsers, paths):
   `infra/`.
 - A helper several layers need and that touches no project: `shared/`.
 - Tests mirror the source path under `test/`.
+
+## Authorization
+
+data-handler decides what every operation needs; the host decides who may
+have it. A host authenticates the caller and opens the workspace with the
+caller's `Permits` (`directory.open`, `openProjectAt`, `Workspace.over`
+all require them): a function from an `ActionRequest` to yes or no, built
+from the host's policy. The CLI passes `PERMIT_ALL`; `openAsSystem` gives
+`PERMIT_READ`. Only `true` allows: a `Permits` that answers anything else,
+a Promise included, refuses. `allows` checks one action outside an
+operation, and `allowedActions` gives which of a list of actions the
+permits allow, for a host that tells its client what the user may do.
+
+Permits gate the operations a caller may start, not everything those
+operations cause or reveal. The project is closely connected, and the
+checks do not follow an operation into the domain:
+
+- An operation's effects follow the domain's rules. Renaming or removing
+  a resource rewrites or removes what refers to it, in cards and in other
+  resources; removing a template card removes the links to it. Running an
+  action may set off hooks that any calculation defines.
+- Writing without reading gates what a caller may change; it does not keep
+  the project from it. What a write returns (the cards created) and its
+  errors (whether a card exists, whether a key is a template card's) tell
+  the caller about the project. The two operations that take a logic
+  program with the call and return what it gives (`cards.runAction`,
+  `resources.skillPreview`) need `project.read` too, but a caller that may
+  change calculations writes programs the project runs: hooks on the cards
+  it creates, and deny rules whose messages come back in refusals. A host
+  that must keep data from a caller must not let it write either.
+- Operations that take a location reach whatever the server can:
+  installing a module from a path or a `file:` URL copies that project's
+  configuration and template cards, `clone` takes any URL or local path,
+  and `publish` pushes to any remote, as does the origin a settings change
+  points to. A host that serves callers it does not trust with the
+  server's files and network must restrict those locations.
+- Holding a lock needs no action: `atomic` and `consistent` check each call
+  made in them, not the lock they take for it.
+- Host functions that work on a path, not a handle, check nothing:
+  `migrateProject`, and `Validate.validateWorkspace` (which reads through
+  the handle's checkout). Only the CLI calls them.
+
+The actions (`Action` in `@cyberismo/model`) are coarse:
+
+| Action                | What it covers                                                                                                                                                                                                                                                                                           |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `project.read`        | Reading the project: cards, resources, queries, reports, graphs, logic programs (any program, link candidates too), render, export, settings, installed modules.                                                                                                                                         |
+| `cards.write`         | Changing project cards (`ws.cards`): create from a template, edit, transition, move and rank, links, labels, attachments, remove, CSV import, running an action (also needs `project.read`; its effects and the hooks they set off change project cards only).                                           |
+| `configuration.write` | Changing the project's definition: resources, template cards (`ws.templateCards`, see below), modules, hubs, settings and prefix, versions, clean; and the lookups made to prepare that (hubs, importable modules, versions offered, update plans, skill previews (also need `project.read`), dry runs). |
+| `projects.create`     | Creating or cloning a project; checked by the directory, not a handle.                                                                                                                                                                                                                                   |
+
+- `@requires(action)` on an API method or getter declares the one action
+  it needs, whatever its arguments, and refuses a call the permits do not
+  allow with `ActionDeniedError` (code `permission-denied`), before the
+  lock. The refusal is thrown at the call, by async operations too; an
+  awaiting caller sees it as it would a rejection.
+- Every facade call is checked, also one an operation makes through
+  another facade (`resources.create` applies its change through
+  `changes.apply`), so an operation needs what the facade operations it
+  calls need. Domain code an operation runs is not checked.
+- A handle keeps its permits to itself. A host that reads the project
+  outside any operation (an event stream) checks with its own policy's
+  permits, `demand(permits, request)`.
+- Action names are dotted, and a grant of one covers those under it
+  (`actionCovers`): finer actions such as `cards.write.transition` can be
+  added later without changing what a grant of `cards.write` allows.
+- A template's cards define every card created from it, so every write to
+  a template card (content, fields including the card type, labels, links
+  stored on it, attachments, rank, move, remove, adding cards to a
+  template) needs `configuration.write`, not `cards.write`. Cards are
+  written through the facade of their container, and each write's action
+  is static: `ws.cards` writes project cards with `cards.write`,
+  `ws.templateCards` template cards with `configuration.write`. Inside the
+  write lock, where the cards cannot change, a facade's `writes` refuses
+  with `CardNotFoundError` a card that is not in its container: the card
+  written, the parent created or added under, or the card a link is stored
+  on (its source; the card end when the other end is an external item).
+  This is the domain refusing, not authorization. A move or rank stays in
+  the card's own container, so only the moved card is checked. Creating
+  project cards from a template stays `cards.write`; a template card is
+  not a parent for them. `rebalanceAll` exists on each facade for its own
+  cards. Links do not cross between the project and a template (the
+  domain refuses one with `ContainerMismatchError`); one made before that
+  is removed through the facade of the card it is stored on, whichever end
+  a host shows it on.
+- Hosts that write a card by its key alone pick the facade with
+  `ws.cardsOf(key)` (`project.read`, under a read lock; for a link, the
+  card it is stored on): `templateCards` for a template card, `cards`
+  otherwise, so a card no tree holds gets not-found from `cards` (a caller
+  without `cards.write` is refused that first). Such a host write needs
+  `project.read` as well as the write's own action. `cardsOf` only picks
+  a facade; it is no authorization decision. The facade checks its own
+  action, and a wrong pick, or a card that moves between the lookup and
+  the write, fails as `CardNotFoundError` inside the lock.
+- `ws.cards` reads every card, and writes only project cards: its reads
+  (details, list, attachments, labels, `has`, `containerOf`) need
+  `project.read` and take any card key, so hosts do not pick a facade to
+  read; `has` and `containerOf` take no lock. The templates' card
+  trees are read with `ws.templateCards.trees()`.
+- The directory's own operations, and the functions hosts call on a
+  handle without a directory, check with `demand`: `list` gives only the projects the
+  caller's per-project permits let it read; `open` needs some permit on the
+  project (reading it, writing cards, or changing configuration), and refuses a project the
+  caller may do nothing in with the `ProjectNotFoundError` an unknown prefix
+  gets, so `open` tells it nothing of such projects (`create` and
+  `rename` still refuse a prefix in use, whoever holds it); `openAsSystem` (read-only) and `replace` need
+  no action; `create`, `clone` and `createProject` need `projects.create`;
+  `rename` and `renameProject` need `configuration.write` on the project,
+  `renameProject` from the permits of the handle it is given.
 
 ## Logic backend
 

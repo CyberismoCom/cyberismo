@@ -78,3 +78,7 @@ export function sleep(
     if (options?.unref) timer.unref?.();
   });
 }
+
+/** Orders two texts by their code units. */
+export const compareText = (a: string, b: string) =>
+  a < b ? -1 : a > b ? 1 : 0;

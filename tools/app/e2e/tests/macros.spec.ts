@@ -849,7 +849,7 @@ test.describe('Field macro', () => {
       cardApiPath = `/api/projects/${prefix}/cards/${card.key}`;
       const selfXref = `{{#xref}}"cardKey": "${card.key}"{{/xref}}`;
       seedContent = `${fieldMacros}\n\n${selfXref}`;
-      const patched = await context.request.patch(cardApiPath, {
+      const patched = await context.request.put(`${cardApiPath}/content`, {
         data: { content: seedContent },
       });
       expect(patched.ok()).toBeTruthy();
@@ -922,8 +922,8 @@ test.describe('Field macro', () => {
           response.request().method() === 'GET' &&
           response.url().endsWith(`${cardApiPath}/content`),
       );
-      const patched = await bob.request.patch(cardApiPath, {
-        data: { metadata: { 'test/fieldTypes/integer': 8 } },
+      const patched = await bob.request.patch(`${cardApiPath}/fields`, {
+        data: { field: 'test/fieldTypes/integer', value: 8 },
       });
       expect(patched.ok()).toBeTruthy();
       await refetched;
@@ -988,7 +988,7 @@ test.describe('Field macro', () => {
   }) => {
     // Authoring is covered above; the sentence is seeded so typing braces
     // into CodeMirror (which auto-closes them) stays out of this test.
-    await page.request.patch(cardApiPath, {
+    await page.request.put(`${cardApiPath}/content`, {
       data: {
         content:
           'The short text reads {{#field}}"field": "test/fieldTypes/shortText", "display": "inline"{{/field}} today.',
@@ -1013,7 +1013,9 @@ test.describe('Field macro', () => {
       );
     } finally {
       // The other tests expect the seeded body.
-      await page.request.patch(cardApiPath, { data: { content: seedContent } });
+      await page.request.put(`${cardApiPath}/content`, {
+        data: { content: seedContent },
+      });
     }
   });
 });
@@ -1039,8 +1041,8 @@ test.describe('Create links macro', () => {
         expect(created.ok()).toBeTruthy();
         const [card] = (await created.json()) as { key: string }[];
         const patched = await context.request.patch(
-          `/api/projects/${prefix}/cards/${card.key}`,
-          { data: { metadata: { title } } },
+          `/api/projects/${prefix}/cards/${card.key}/fields`,
+          { data: { field: 'title', value: title } },
         );
         expect(patched.ok()).toBeTruthy();
         keys[title] = card.key;
@@ -1122,5 +1124,90 @@ test.describe('Create links macro', () => {
     await page.getByRole('button', { name: 'Link pages' }).click();
     await expect(candidate('Gamma target')).toBeVisible();
     await expect(candidate('Alpha target')).toHaveCount(0);
+  });
+});
+
+test.describe('Action macro', () => {
+  let hostPath = '';
+
+  test.beforeAll(async ({ resetProject, browser, backend }) => {
+    await resetProject();
+    const context = await browser.newContext({ baseURL: backend.baseURL });
+    try {
+      const listed = await context.request.get('/api/projects');
+      const { prefix } = (
+        (await listed.json()) as { projects: { prefix: string }[] }
+      ).projects[0];
+      const created = await context.request.post(
+        `/api/projects/${prefix}/cards/root`,
+        { data: { template: 'test/templates/page' } },
+      );
+      expect(created.ok()).toBeTruthy();
+      const [card] = (await created.json()) as { key: string }[];
+      const cardApiPath = `/api/projects/${prefix}/cards/${card.key}`;
+      const patched = await context.request.patch(`${cardApiPath}/fields`, {
+        data: { field: 'title', value: 'Action host' },
+      });
+      expect(patched.ok()).toBeTruthy();
+      const put = await context.request.put(`${cardApiPath}/content`, {
+        data: {
+          content: '{{#report}}"name": "test/reports/actionTest"{{/report}}',
+        },
+      });
+      expect(put.ok()).toBeTruthy();
+      hostPath = `/projects/${prefix}/cards/${card.key}`;
+    } finally {
+      await context.close();
+    }
+  });
+
+  const openHost = async (page: Page) => {
+    await page.goto(hostPath);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Action host' }),
+    ).toBeVisible();
+  };
+
+  test('clicking the button transitions the card and refreshes it', async ({
+    page,
+  }) => {
+    await openHost(page);
+    const state = page.getByTestId('stateSelectorButton');
+    await expect(state).toHaveText('Draft');
+
+    await page.locator('.doc').getByRole('button', { name: 'Approve' }).click();
+
+    await expect(page.getByText(t.action.ran)).toBeVisible();
+    await expect(state).toHaveText('Approved');
+  });
+
+  test('lists a created card as a link that opens it', async ({ page }) => {
+    await openHost(page);
+
+    await page
+      .locator('.doc')
+      .getByRole('button', { name: 'Add page' })
+      .click();
+
+    const toast = page.getByTestId('notification').filter({
+      hasText: t.action.created_one.replace('{{count}}', '1'),
+    });
+    // A full page load would drop this marker
+    await page.evaluate(() => {
+      (window as unknown as { noReload: boolean }).noReload = true;
+    });
+    await toast.getByRole('link', { name: 'Untitled page' }).click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Untitled page' }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { noReload?: boolean }).noReload,
+      ),
+    ).toBe(true);
+    // The toast stays until it is closed
+    await expect(toast).toBeVisible();
+    await toast.getByTestId('notificationClose').click();
+    await expect(toast).toHaveCount(0);
   });
 });

@@ -4,7 +4,7 @@
 import { useState } from 'react';
 
 import { AddAttachmentModal } from '@/components/modals';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCanWriteCard } from '@/lib/auth';
 
 /**
  * The add-attachment dialog, held by the page rather than the attachment
@@ -15,7 +15,7 @@ import { UserRole, useHasMinRole } from '@/lib/auth';
  */
 export function useAddAttachmentDialog(cardKey: string) {
   const [openFor, setOpenFor] = useState<string | null>(null);
-  const canEdit = useHasMinRole(UserRole.Editor);
+  const canEdit = useCanWriteCard();
   return {
     open: () => setOpenFor(cardKey),
     dialog: canEdit && (

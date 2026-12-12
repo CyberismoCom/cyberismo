@@ -11,7 +11,6 @@ import type {
   QueryName,
   QueryResult,
   ReportParameters,
-  ResourceName,
 } from '@cyberismo/model';
 import type { Checkout } from '../state/checkout/checkout.js';
 import {
@@ -25,17 +24,26 @@ import {
 } from '../domain/macros/index.js';
 import { hasCard } from '../domain/cards/index.js';
 import {
+  groupShownAtoms,
   registerClingoHelpers,
   renderGraph,
+  type ShownAtoms,
   toLinkCandidates,
   validateGraphOptions,
 } from '../domain/queries/index.js';
 import { read } from '../infra/tx/rw-lock.js';
+import { requires, type Permits } from './authorization.js';
 import { svgBase64 } from '../shared/utils/sanitize-svg.js';
+import { resourceName } from '../shared/utils/resource-utils.js';
 import {
   parseQueryOptions,
   type QueryOptions,
 } from '../state/engine/query-options.js';
+
+/** In which type of context an operation runs; 'localApp' by default. */
+export interface ContextOption {
+  context?: Context;
+}
 
 /** A graph to render from graph model and graph view resources. */
 export interface GraphRequest {
@@ -61,12 +69,16 @@ const workflowGraphView = workflowGraphHandlebars.compile<{
  */
 export class Queries {
   /** @internal */
-  constructor(private checkout: Checkout) {}
+  constructor(
+    private checkout: Checkout,
+    private readonly permits: Permits,
+  ) {}
 
   /**
    * The project's whole logic program, with a named query first if given.
    * @throws if the query is not a known one.
    */
+  @requires('project.read')
   @read
   public async program(query?: string): Promise<string> {
     if (query && !(queries as readonly string[]).includes(query)) {
@@ -85,15 +97,17 @@ export class Queries {
    * @param request Model and view resource names, the card the graph is
    *   drawn for (filled into the view's `{{cardKey}}`), and the view's
    *   parameters, checked against the view's schema.
-   * @param context In which type of context the graph is rendered.
+   * @param options.context In which type of context the graph is rendered;
+   *   'localApp' by default.
    * @returns sanitized SVG.
    * @throws if a resource or the card does not exist, the parameters do not
    *   validate or the logic program fails.
    */
+  @requires('project.read')
   @read
   public async runGraph(
     request: GraphRequest,
-    context: Context = 'localApp',
+    { context = 'localApp' }: ContextOption = {},
   ): Promise<string> {
     const { model, view, cardKey, parameters } = request;
     if (cardKey !== undefined) {
@@ -110,13 +124,15 @@ export class Queries {
   /**
    * Renders the built-in workflow state-machine graph for a single workflow.
    * @param workflowName Fully qualified workflow resource name (e.g. "base/workflows/foo").
-   * @param options Optional `currentState` to highlight, and Clingo `context`.
+   * @param options Optional `currentState` to highlight, and the `context`;
+   *   'localApp' by default.
    * @returns base64-encoded sanitized SVG string.
    */
+  @requires('project.read')
   @read
   public async runWorkflowGraph(
     workflowName: string,
-    options: { currentState?: string; context?: Context } = {},
+    options: { currentState?: string } & ContextOption = {},
   ) {
     const view = workflowGraphView({
       workflow: workflowName,
@@ -133,10 +149,15 @@ export class Queries {
   /**
    * Runs a logic program using clingo.
    * @param query Logic program to be run; a mistake in it is invalid.
+   * @param options.context 'localApp' by default.
    * @returns parsed program output
    */
+  @requires('project.read')
   @read
-  public async runLogicProgram(query: string, context: Context = 'localApp') {
+  public async runLogicProgram(
+    query: string,
+    { context = 'localApp' }: ContextOption = {},
+  ) {
     return this.checkout.calculationEngine.runLogicProgram(
       query,
       context,
@@ -145,10 +166,31 @@ export class Queries {
   }
 
   /**
-   * Runs a logic program and lists the card and connector rows it returns.
+   * Solves a logic program and gives every atom it shows, grouped by
+   * predicate. Unlike `runLogicProgram`, it reads no query language: what
+   * the program shows with `#show` is the answer. Large answers are cut
+   * short, and the counts stay complete.
+   * @param program Logic program to be solved; a mistake in it is invalid.
+   * @param options.context 'localApp' by default.
+   */
+  @requires('project.read')
+  @read
+  public async solve(
+    program: string,
+    { context = 'localApp' }: ContextOption = {},
+  ): Promise<ShownAtoms> {
+    return groupShownAtoms(
+      await this.checkout.calculationEngine.solveProgram(program, context),
+    );
+  }
+
+  /**
+   * Runs a logic program and lists the card and connector rows it returns:
+   * the candidates to link a card to. A read, as any logic program is.
    * @param query Logic program to be run
    * @throws DHValidationError if the query language rejects the program.
    */
+  @requires('project.read')
   @read
   public async linkCandidates(query: string): Promise<LinkCandidate[]> {
     const { results, error } = await this.runLogicProgram(query);
@@ -162,18 +204,19 @@ export class Queries {
    * Runs a pre-defined query.
    * @param queryName Name of the query file without extension
    * @param options The query's inputs; see queryOptions for what each
-   *   query takes.
+   *   query takes. `context` is 'localApp' by default.
    * @returns parsed program output
    * @throws DHValidationError if the options do not fit the query.
    * @throws CardNotFoundError if a card in the options does not exist.
    */
+  @requires('project.read')
   @read
   public async runQuery<T extends QueryName>(
     queryName: T,
-    context: Context = 'localApp',
-    options?: QueryOptions<T>,
+    options?: QueryOptions<T> & ContextOption,
   ): Promise<QueryResult<T>[]> {
-    const parsed = parseQueryOptions(queryName, options);
+    const { context = 'localApp', ...inputs } = options ?? {};
+    const parsed = parseQueryOptions(queryName, inputs);
     const { cardKey, cardKeys = [] } = parsed as {
       cardKey?: string;
       cardKeys?: string[];
@@ -184,22 +227,30 @@ export class Queries {
     return this.checkout.calculationEngine.runQuery(queryName, context, parsed);
   }
 
-  /** The logic program of a resource. */
+  /**
+   * The logic program of a resource.
+   * @param name Full resource name.
+   */
+  @requires('project.read')
   @read
-  public async logicProgram(resource: ResourceName): Promise<string> {
-    return this.checkout.calculationEngine.resourceLogicProgram(resource);
+  public async logicProgram(name: string): Promise<string> {
+    return this.checkout.calculationEngine.resourceLogicProgram(
+      resourceName(name, true),
+    );
   }
 
   /**
    * Runs a report for the card named in its parameters.
+   * @param options.context 'localApp' by default.
    * @throws if the report does not exist, or the name, the parameters or
    *   their card key is missing.
    */
+  @requires('project.read')
   @read
   public async runReport(
     reportName: string,
     parameters: ReportParameters,
-    context: Context,
+    { context = 'localApp' }: ContextOption = {},
   ): Promise<string> {
     // Validate the parameters file.
     if (!reportName) {

@@ -39,7 +39,7 @@ export function registerReport(program: Command) {
           const result = await ws.queries.runReport(
             parametersFile.name,
             parametersFile.parameters,
-            (options.context || 'commandLine') as Context,
+            { context: (options.context || 'commandLine') as Context },
           );
           if (output) {
             try {

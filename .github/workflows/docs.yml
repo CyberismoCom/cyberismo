@@ -40,9 +40,10 @@ permissions:
   contents: read
 
 env:
-  # 1.4.0 opens projects at schema version 7, the version of the module
-  # releases in the site. The build migrates older projects to it.
-  CLI_VERSION: 1.4.0
+  # 1.5.0 opens projects at schema version 8, the version of the module
+  # releases in the site. The build migrates older projects to it. Raise it
+  # when a module release moves to a newer schema version.
+  CLI_VERSION: 1.5.0
   # The module repositories in the site, space separated, as
   # <repository>[@<tag or branch>]. Without a tag or a branch, the build uses
   # the latest version tag (v*) of the module, which is the version that users
@@ -58,9 +59,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ vars.NODE_VERSION }}
 
@@ -133,7 +134,7 @@ jobs:
           # the home card.
           cp build/site/index.html build/site/404.html
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rendered-site
           path: build/site
@@ -154,16 +155,16 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: rendered-site
           path: build/site
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: build/site
 
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

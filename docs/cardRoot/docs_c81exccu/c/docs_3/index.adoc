@@ -22,7 +22,7 @@ Commands:
   add [options]                                                            Add items to the project
   calc [options]                                                           Used for running logic programs
   create [options]                                                         Create cards, resources and other project items
-  edit [options] <cardKey>                                                 Edit a card
+  edit [options] <cardKey> [file]                                          Set a card's content
   export [options] <format> <output> [cardKey]                             Export a project or a card
   fetch [options]                                                          Retrieve external data to local file system.
   import [options]                                                         Import modules and data into the project

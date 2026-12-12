@@ -13,9 +13,10 @@ import { AttachmentPanel } from '@/components/card/AttachmentPanel';
 import { useAddAttachmentDialog } from '@/components/card/useAddAttachmentDialog';
 import { CardLayout } from '@/components/card/CardLayout';
 import type { AnyNode, CardView } from '@/lib/api/types';
+import type { RenderedCardContent } from '@cyberismo/model';
 import type { MetadataValue } from '@/lib/definitions';
 import { findCardParentInResourceTree, metadataValuesEqual } from '@/lib/utils';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { CardWriteActionContext, useCan } from '@/lib/auth';
 import { useAppDispatch, useAppRouter } from '@/lib/hooks';
 import { useSavedDraft, useSavedRecordDraft } from '@/lib/hooks/savedDraft';
 import { addNotification } from '@/lib/slices/notifications';
@@ -33,15 +34,27 @@ import { PreviewToggle } from './PreviewToggle';
  * held here is the single source of truth for both editing and Preview, so
  * per-field Cancel and tab toggles never desync. Title, labels, each field and
  * the content save independently. Template cards have no links.
+ *
+ * A template's cards define every card created from it, so writing one
+ * changes the configuration: the card's toolbar, menus and panels ask
+ * `configuration.write`.
  */
-export function TemplateCardEditor({
+export function TemplateCardEditor(props: { node: AnyNode; card: CardView }) {
+  return (
+    <CardWriteActionContext.Provider value="configuration.write">
+      <TemplateCardEditorBody {...props} />
+    </CardWriteActionContext.Provider>
+  );
+}
+
+function TemplateCardEditorBody({
   node,
   card,
 }: {
   node: AnyNode;
   card: CardView;
 }) {
-  const { updateCard } = useCardMutations(node.id);
+  const { updateContent, updateField } = useCardMutations(node.id);
   const { resourceTree } = useResourceTree();
   const router = useAppRouter();
   const dispatch = useAppDispatch();
@@ -51,9 +64,8 @@ export function TemplateCardEditor({
     noSsr: true,
   });
 
-  // Editing template (configuration) cards requires the Admin role.
-  const isAdmin = useHasMinRole(UserRole.Admin);
-  const editable = !node?.readOnly && isAdmin;
+  const canConfigure = useCan('configuration.write');
+  const editable = !node?.readOnly && canConfigure;
   const [isPreview, setIsPreview] = useState(false);
   const addAttachment = useAddAttachmentDialog(card.key);
 
@@ -69,7 +81,9 @@ export function TemplateCardEditor({
     metadataValuesEqual,
   );
   const [content, setContent] = useSavedDraft(savedContent);
-  const [previewAdoc, setPreviewAdoc] = useState<string | null>(null);
+  const [previewAdoc, setPreviewAdoc] = useState<RenderedCardContent | null>(
+    null,
+  );
   const [previewError, setPreviewError] = useState<string | null>(null);
   const contentRef = useRef<ContentEditorHandle>(null);
   const titleDenied = (card.deniedOperations.editField ?? [])
@@ -100,8 +114,8 @@ export function TemplateCardEditor({
     if (!isPreview) return;
     let mounted = true;
     parseContent(node.id, content).then(
-      (adoc) => {
-        if (mounted) setPreviewAdoc(adoc);
+      (parsed) => {
+        if (mounted) setPreviewAdoc(parsed);
       },
       (error: unknown) => {
         if (mounted)
@@ -126,7 +140,7 @@ export function TemplateCardEditor({
 
   const saveMetadata = async (metadataKey: string, value: MetadataValue) => {
     try {
-      await updateCard({ metadata: { [metadataKey]: value } });
+      await updateField(metadataKey, value);
     } catch (error) {
       notifyError(error);
     }
@@ -134,7 +148,7 @@ export function TemplateCardEditor({
 
   const saveContent = async () => {
     try {
-      await updateCard({ content });
+      await updateContent(content);
       dispatch(
         addNotification({ message: t('saveCard.success'), type: 'success' }),
       );
@@ -149,7 +163,8 @@ export function TemplateCardEditor({
       title: (draft[TITLE_KEY] as string) ?? card.title,
       labels: (draft[LABELS_KEY] as string[]) ?? card.labels,
       rawContent: content,
-      adocContent: previewAdoc ?? '',
+      adocContent: previewAdoc?.adocContent ?? '',
+      parts: previewAdoc?.parts ?? {},
       fields: (card.fields ?? []).map((f) => ({
         ...f,
         value: draft[f.key] as typeof f.value,

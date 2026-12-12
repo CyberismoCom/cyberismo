@@ -10,13 +10,13 @@ import { join } from 'node:path';
 
 import { type Workspace } from '../src/api/workspace.js';
 import { copyDir } from '../src/shared/utils/file-utils.js';
-import { resourceName } from '../src/shared/utils/resource-utils.js';
 import { getTestBaseDir, getTestProject } from './helpers/test-utils.js';
-import { Cards } from '../src/api/cards.js';
+import { Cards } from '../src/api/cards/cards.js';
 import { SYSTEM_ACTOR } from '../src/infra/tx/tx-record.js';
 import { checkoutOf } from '../src/state/checkout/internal.js';
 import { CardNotFoundError } from '../src/shared/exceptions/index.js';
 import { openTestWorkspace } from './helpers/open-test-workspace.js';
+import { PERMIT_ALL } from '../src/api/authorization.js';
 
 // validation tests do not modify the content - so they can use the original files
 const baseDir = getTestBaseDir(import.meta.dirname, import.meta.url);
@@ -42,6 +42,7 @@ describe('shows command', () => {
         checkout,
         SYSTEM_ACTOR,
         undefined,
+        PERMIT_ALL,
       ).attachment('decision_1', 'the-needle.heic');
       expect(result).not.toBe(null);
       expect(result.fileBuffer).not.toBe(null);
@@ -51,7 +52,7 @@ describe('shows command', () => {
       const checkout = getTestProject(decisionRecordsPath);
       await checkout.populateCaches();
       await expect(
-        new Cards(checkout, SYSTEM_ACTOR, undefined).attachment(
+        new Cards(checkout, SYSTEM_ACTOR, undefined, PERMIT_ALL).attachment(
           'invalid_key',
           'does-not-exist.png',
         ),
@@ -61,7 +62,7 @@ describe('shows command', () => {
       const checkout = getTestProject(decisionRecordsPath);
       await checkout.populateCaches();
       await expect(
-        new Cards(checkout, SYSTEM_ACTOR, undefined).attachment(
+        new Cards(checkout, SYSTEM_ACTOR, undefined, PERMIT_ALL).attachment(
           'decision_1',
           'does-not-exist.png',
         ),
@@ -308,7 +309,6 @@ describe('show', () => {
     const results = await ws.queries.runReport(
       parameters.name,
       parameters.parameters,
-      'localApp',
     );
     expect(results).not.toBeUndefined();
     expect(results).to.include('xref');
@@ -322,7 +322,7 @@ describe('show', () => {
     };
     await checkoutOf(ws).calculationEngine.generate();
     await expect(
-      ws.queries.runReport(parameters.name, { cardKey: 'wrong' }, 'localApp'),
+      ws.queries.runReport(parameters.name, { cardKey: 'wrong' }),
     ).rejects.toThrow(`Report 'decision/reports/wrongReport' does not exist`);
   });
 
@@ -356,7 +356,7 @@ describe('show', () => {
 
   it('showLogicProgram (success)', async () => {
     const resourceNameStr = 'decision/cardTypes/decision';
-    const result = await ws.queries.logicProgram(resourceName(resourceNameStr));
+    const result = await ws.queries.logicProgram(resourceNameStr);
     expect(result).not.toBeUndefined();
     expect(result).to.be.a('string');
   });
@@ -364,15 +364,13 @@ describe('show', () => {
   it('showLogicProgram - resource does not exist', async () => {
     const resourceNameStr = 'decision/cardTypes/nonexistent';
 
-    await expect(
-      ws.queries.logicProgram(resourceName(resourceNameStr)),
-    ).rejects.toThrow(
+    await expect(ws.queries.logicProgram(resourceNameStr)).rejects.toThrow(
       `Resource 'decision/cardTypes/nonexistent' does not exist in the project`,
     );
   });
 
   it('showAllTemplateCards shall provide a hierarchical array', async () => {
-    const results = await ws.cards.templateCards();
+    const results = await ws.templateCards.trees();
     expect(results).not.toBeUndefined();
     expect(results.length).toBeGreaterThan(0);
 

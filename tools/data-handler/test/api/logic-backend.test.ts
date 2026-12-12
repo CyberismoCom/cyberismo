@@ -18,6 +18,7 @@ import type { Card } from '@cyberismo/model';
 import { checkoutOf } from '../../src/state/checkout/internal.js';
 import type { ProjectDirectory } from '../../src/api/directory/project-directory.js';
 import { buildProject } from '../helpers/project-builder.js';
+import { PERMIT_ALL } from '../../src/api/authorization.js';
 
 // Clingo, recording each backend made: whether it was closed, whether the
 // backends made before it were, and how many rebuilds it committed. It
@@ -48,6 +49,10 @@ function recording() {
         const tx = await inner.begin();
         return {
           ...tx,
+          query: (text) =>
+            record.failQueries
+              ? Promise.reject(record.failQueries)
+              : tx.query(text),
           commit: async (options) => {
             const refusal = record.refuseCommit;
             record.refuseCommit = undefined;
@@ -135,14 +140,14 @@ async function open(logic?: LogicBackendFactory) {
     logic: logic ?? factory,
   });
   cleanups.push(() => disposeAll(directory));
-  const [{ prefix }] = await directory.list();
-  const ws = await directory.open(prefix, SYSTEM_ACTOR);
+  const [{ prefix }] = await directory.list(() => PERMIT_ALL);
+  const ws = await directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL);
   return { directory, prefix, ws, made, state, key: project.keys[0] };
 }
 
 async function disposeAll(directory: ProjectDirectory) {
-  for (const { prefix } of await directory.list()) {
-    const ws = await directory.open(prefix, SYSTEM_ACTOR);
+  for (const { prefix } of await directory.list(() => PERMIT_ALL)) {
+    const ws = await directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL);
     await checkoutOf(ws).dispose();
   }
 }
@@ -161,7 +166,7 @@ describe('logic backend', () => {
     const replaced = directory.replace(prefix);
     await vi.waitFor(() => expect(checkoutOf(ws).disposed).toBe(true));
     // Opened during the reopen, it waits for the reopened checkout.
-    const reopened = directory.open(prefix, SYSTEM_ACTOR);
+    const reopened = directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL);
     expect(made).toHaveLength(1);
     release();
 
@@ -184,13 +189,13 @@ describe('logic backend', () => {
     await expect(directory.replace(prefix)).rejects.toThrow(
       'Cannot open the backend',
     );
-    await expect(directory.open(prefix, SYSTEM_ACTOR)).rejects.toThrow(
-      /failed to reopen: Cannot open the backend/,
-    );
+    await expect(
+      directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL),
+    ).rejects.toThrow(/failed to reopen: Cannot open the backend/);
 
     state.failOpen = false;
     await directory.replace(prefix);
-    const ws = await directory.open(prefix, SYSTEM_ACTOR);
+    const ws = await directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL);
     expect(await ws.queries.program()).toContain('First');
   });
 
@@ -242,6 +247,35 @@ describe('logic backend', () => {
         { cardKey: key, context: 'localApp', mode: 'static' },
       ),
     ).rejects.toBe(unavailable);
+  });
+
+  // A busy backend before anything was applied can be retried; one when the
+  // write completes cannot, as the effects were already applied.
+  it('marks an action the backend could not answer as having applied nothing', async () => {
+    const { ws, made, key } = await open();
+    made[0].failQueries = new LogicUnavailableError('Backend down');
+
+    const error = await ws.cards
+      .runAction(key, ['addLabel(C, "x") :- actionCard(C).'])
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(LogicUnavailableError);
+    expect((error as LogicUnavailableError).details?.applied).toBe(false);
+    made[0].failQueries = undefined;
+    expect((await ws.cards.details(key)).metadata?.labels ?? []).toEqual([]);
+  });
+
+  it('does not mark an action whose write the backend could not complete', async () => {
+    const { ws, made, key } = await open();
+    made[0].refuseCommit = new LogicUnavailableError('Backend down');
+
+    const error = await ws.cards
+      .runAction(key, ['addLabel(C, "x") :- actionCard(C).'])
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(LogicUnavailableError);
+    expect((error as LogicUnavailableError).details?.applied).toBeUndefined();
+    expect((await ws.cards.details(key)).metadata?.labels).toEqual(['x']);
   });
 
   it("answers a query in a write from the write's transaction", async () => {

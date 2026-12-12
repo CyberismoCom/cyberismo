@@ -4,11 +4,9 @@
 import { dirname, join, resolve } from 'node:path';
 
 import {
-  createGit,
   openProjectAt,
-  SYSTEM_ACTOR,
+  PERMIT_ALL,
   Validate,
-  type CommitIdentity,
   type Workspace,
   type WorkspaceOptions,
 } from '@cyberismo/data-handler';
@@ -16,8 +14,8 @@ import {
   pathExists,
   resolveTilde,
 } from '@cyberismo/data-handler/utils/file-utils';
-import type { ActorRef } from '@cyberismo/model';
 import type { AllCommandOptions } from '../options.js';
+import { gitAuthor } from './git-author.js';
 
 // Nearest folder at or above 'path' that holds '.cards'; '' if none.
 function findProjectRoot(path: string): string {
@@ -57,36 +55,6 @@ export function isProjectFolder(path: string): boolean {
   );
 }
 
-// The caller's git author, resolved as git does: GIT_AUTHOR_*, then author.*,
-// then user.*. Read with a client of its own: the checkout's forces the Bot.
-// The system acts when the name or email is unset.
-export async function gitAuthor(
-  path: string,
-): Promise<{ actor: ActorRef; identity?: CommitIdentity }> {
-  try {
-    const git = createGit({ baseDir: path });
-    const config = async (key: string) =>
-      (await git.getConfig(key)).value ?? undefined;
-    const name =
-      process.env.GIT_AUTHOR_NAME ||
-      (await config('author.name')) ||
-      (await config('user.name'));
-    const email =
-      process.env.GIT_AUTHOR_EMAIL ||
-      (await config('author.email')) ||
-      (await config('user.email'));
-    if (name && email) {
-      return {
-        actor: { kind: 'user', id: email, name },
-        identity: { name, email },
-      };
-    }
-  } catch {
-    // No usable git: the system acts.
-  }
-  return { actor: SYSTEM_ACTOR };
-}
-
 // 'path', or its nearest ancestor that exists.
 export function existingAncestor(path: string): string {
   const parent = dirname(path);
@@ -108,7 +76,14 @@ export async function openProject(
   if (open?.path !== projectPath) {
     open = undefined;
     const { actor, identity } = await gitAuthor(projectPath);
-    open = await openProjectAt(projectPath, actor, identity, checkoutOptions);
+    // The CLI is the local user's own: they may do anything in the project.
+    open = await openProjectAt(
+      projectPath,
+      actor,
+      PERMIT_ALL,
+      identity,
+      checkoutOptions,
+    );
   }
   return open;
 }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ErrorObject } from 'ajv';
-import type { ErrorCode } from '@cyberismo/model';
+import type { ActionRequest, ErrorCode } from '@cyberismo/model';
 
 /**
  * An error the edges (HTTP, CLI) map by its 'code'. 'details' is wire-safe
@@ -74,7 +74,8 @@ export function unreachable(
 
 /**
  * Thrown when a card is not in the project, or not in the named container.
- * @param container 'project' or a template's name; the project when omitted.
+ * @param container 'project', 'templates' (any template) or a template's
+ *   name; the project when omitted.
  */
 export class CardNotFoundError extends DomainError {
   readonly code = 'not-found';
@@ -82,7 +83,9 @@ export class CardNotFoundError extends DomainError {
     super(
       !container || container === 'project'
         ? `Card '${cardKey}' does not exist in the project`
-        : `Card '${cardKey}' is not part of template '${container}'`,
+        : container === 'templates'
+          ? `Card '${cardKey}' is not a template card`
+          : `Card '${cardKey}' is not part of template '${container}'`,
     );
     this.name = 'CardNotFoundError';
     this.details = { cardKey, ...(container && { container }) };
@@ -165,7 +168,8 @@ export class CycleError extends DomainError {
 }
 
 /**
- * Thrown when a card would move between the project and a template.
+ * Thrown when a card would move between the project and a template, or be
+ * linked to a card on the other side.
  */
 export class ContainerMismatchError extends DomainError {
   readonly code = 'container-mismatch';
@@ -184,6 +188,50 @@ export class PermissionDeniedError extends DomainError {
     super(reasons.join('; '));
     this.name = 'PermissionDeniedError';
     this.details = { reasons };
+  }
+}
+
+/**
+ * Thrown when an action fails after it may have written, or in a program
+ * after the first. Takes the code of a DomainError cause; 'validation'
+ * otherwise. The cause's details, if any, are in details.cause.
+ */
+export class ActionFailedError extends DomainError {
+  readonly code: ErrorCode;
+  /**
+   * @param message What failed, for the user.
+   * @param program The failing program, from 1.
+   * @param effect The failing effect's atom, if an effect failed.
+   * @param cause What failed.
+   */
+  constructor(
+    message: string,
+    program: number,
+    effect: string | undefined,
+    cause: unknown,
+  ) {
+    super(message, { cause });
+    this.name = 'ActionFailedError';
+    this.code = cause instanceof DomainError ? cause.code : 'validation';
+    this.details = {
+      program,
+      ...(effect && { effect }),
+      ...(cause instanceof DomainError &&
+        cause.details && { cause: cause.details }),
+    };
+  }
+}
+
+/**
+ * Thrown when the host's policy does not let a handle's actor take the action
+ * an operation needs.
+ */
+export class ActionDeniedError extends DomainError {
+  readonly code = 'permission-denied';
+  constructor(public readonly request: ActionRequest) {
+    super(`Not permitted: ${request.action}`);
+    this.name = 'ActionDeniedError';
+    this.details = { ...request };
   }
 }
 

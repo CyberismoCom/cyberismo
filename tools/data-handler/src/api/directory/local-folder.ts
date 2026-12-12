@@ -27,10 +27,19 @@ import { Workspace, type WorkspaceOptions } from '../workspace.js';
 import { createAndOpen } from './create-project.js';
 import type { ProjectDirectory } from './project-directory.js';
 import { renameProject } from './rename-project.js';
+import {
+  allows,
+  demand,
+  PERMIT_READ,
+  permitsAnything,
+  type Permits,
+} from '../authorization.js';
 
 /**
  * The actor's handle over the project at `path`, on a checkout of its own
  * that the caller disposes.
+ * @param permits The host's policy for the actor on the project; PERMIT_ALL
+ *   for a local, single-user host.
  * @param identity Git author of the actor's commits; unset lets git resolve
  *   it.
  * @throws if `path` is not a project, or its schema version is not supported.
@@ -38,6 +47,7 @@ import { renameProject } from './rename-project.js';
 export async function openProjectAt(
   path: string,
   actor: ActorRef,
+  permits: Permits,
   identity?: CommitIdentity,
   options?: WorkspaceOptions,
 ): Promise<Workspace> {
@@ -46,7 +56,12 @@ export async function openProjectAt(
       `'${path}' is not a project: it has no '.cards' and 'cardRoot'`,
     );
   }
-  return Workspace.over(await Checkout.open(path, options), actor, identity);
+  return Workspace.over(
+    await Checkout.open(path, options),
+    actor,
+    permits,
+    identity,
+  );
 }
 
 /**
@@ -128,7 +143,7 @@ const logger = getChildLogger({ module: 'localFolder' });
 
 // The directory reads settings as the system; it owns the checkout, not the handle.
 function systemSettings(checkout: Checkout) {
-  return Workspace.over(checkout, SYSTEM_ACTOR).settings;
+  return Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_READ).settings;
 }
 
 // prefix -> Checkout of the projects under one folder.
@@ -220,8 +235,13 @@ class LocalFolder implements ProjectDirectory {
     return this.checkout(prefix);
   }
 
-  async list(): Promise<ProjectSummary[]> {
-    return Array.from(this.checkouts.entries()).map(([prefix, checkout]) => {
+  async list(
+    permitsFor: (prefix: string) => Permits,
+  ): Promise<ProjectSummary[]> {
+    const listed = Array.from(this.checkouts.entries()).filter(([prefix]) =>
+      allows(permitsFor(prefix), { action: 'project.read' }),
+    );
+    return listed.map(([prefix, checkout]) => {
       const { name, category, description } = systemSettings(checkout);
       return {
         prefix,
@@ -235,16 +255,29 @@ class LocalFolder implements ProjectDirectory {
   async open(
     prefix: string,
     actor: ActorRef,
+    permits: Permits,
     identity?: CommitIdentity,
   ): Promise<Workspace> {
-    return Workspace.over(await this.lookup(prefix), actor, identity);
+    // Refused like an unknown project, so a caller who may do nothing in a
+    // project does not learn that it exists. Writing needs no read: a
+    // caller that may only change the configuration opens the project.
+    if (!permitsAnything(permits)) {
+      throw new ProjectNotFoundError(prefix);
+    }
+    return Workspace.over(await this.lookup(prefix), actor, permits, identity);
+  }
+
+  async openAsSystem(prefix: string): Promise<Workspace> {
+    return this.open(prefix, SYSTEM_ACTOR, PERMIT_READ);
   }
 
   async create(
     params: CreateProjectParams,
     actor: ActorRef,
+    permits: Permits,
     identity?: CommitIdentity,
   ): Promise<CreateProjectResult> {
+    demand(permits, { action: 'projects.create' });
     const path = join(this.root, params.prefix);
     return this.serially(async () => {
       // A renamed project keeps its folder, which a create would write into.
@@ -263,7 +296,8 @@ class LocalFolder implements ProjectDirectory {
     });
   }
 
-  async clone(url: string): Promise<CloneProjectResult> {
+  async clone(url: string, permits: Permits): Promise<CloneProjectResult> {
+    demand(permits, { action: 'projects.create' });
     const folders = await cloneProject(url, this.root);
 
     return this.serially(async () => {
@@ -302,11 +336,14 @@ class LocalFolder implements ProjectDirectory {
     prefix: string,
     newPrefix: string,
     actor: ActorRef,
+    permits: Permits,
     identity?: CommitIdentity,
     { force = false }: { force?: boolean } = {},
   ): Promise<void> {
+    // Refused before either prefix is looked up.
+    demand(permits, { action: 'configuration.write' });
     await this.serially(async () => {
-      const ws = await this.open(prefix, actor, identity);
+      const ws = await this.open(prefix, actor, permits, identity);
       if (newPrefix !== prefix && this.holds(newPrefix)) {
         throw new ProjectExistsError(newPrefix);
       }

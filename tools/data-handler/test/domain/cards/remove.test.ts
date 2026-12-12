@@ -2,8 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { simpleGit } from 'simple-git';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { Card } from '@cyberismo/model';
+import { GitManager } from '../../../src/infra/git/git-manager.js';
+import { CardTree } from '../../../src/state/cards/card-tree.js';
 
 import {
   CardNotFoundError,
@@ -81,7 +87,7 @@ describe('cards.remove', () => {
     const { ws, templateKeys } = await open(spec);
     const [parent, child] = templateKeys['test/templates/tpl'];
 
-    await ws.cards.remove(parent);
+    await ws.templateCards.remove(parent);
 
     expect([parent, child].map((key) => ws.cards.has(key))).toEqual([
       false,
@@ -100,19 +106,93 @@ describe('cards.remove', () => {
   });
 
   it.each([
-    ['a missing card', () => 'test_zzzzzzzz', CardNotFoundError],
+    [
+      'a missing card',
+      'cards' as const,
+      () => 'test_zzzzzzzz',
+      CardNotFoundError,
+    ],
     [
       'a card of an imported template',
+      'templateCards' as const,
       (_k: string[], t: Record<string, string[]>) => t['mod/templates/mt'][0],
       ReadOnlyContainerError,
     ],
-  ])('refuses to remove %s', async (_name, pick, error) => {
+  ])('refuses to remove %s', async (_name, facade, pick, error) => {
     const { ws, path, keys, templateKeys } = await open(spec);
 
     await expectRefused(
       path,
-      () => ws.cards.remove(pick(keys, templateKeys)),
+      () => ws[facade].remove(pick(keys, templateKeys)),
       error,
     );
+  });
+  // Removing a card rewrites the links of every card that points at it, in
+  // parallel. When one of those writes fails, the removal must not report the
+  // failure, and so start the rollback, while another write is still running:
+  // that write would land after the rollback had restored the files.
+  describe('when a link update fails under autocommit', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('rolls back every link update, including one still running', async () => {
+      // Target, then two cards that link to it.
+      const { ws, path, keys } = await open(
+        {
+          git: true,
+          linkTypes: [{ name: 'rel' }],
+          cards: [
+            {},
+            { links: [{ linkType: 'rel', to: 0 }] },
+            { links: [{ linkType: 'rel', to: 0 }] },
+          ],
+        },
+        { autocommit: true },
+      );
+      const [target, failing, slow] = keys;
+      const slowMetadataPath = join(path, 'cardRoot', slow, 'index.json');
+      const committed = await readFile(slowMetadataPath, 'utf-8');
+
+      // Resolves when the rollback has restored the files.
+      let rolledBack!: () => void;
+      const rollbackDone = new Promise<void>((resolve) => {
+        rolledBack = resolve;
+      });
+      const rollback = GitManager.prototype.rollback;
+      vi.spyOn(GitManager.prototype, 'rollback').mockImplementation(
+        async function (this: GitManager) {
+          await rollback.call(this);
+          rolledBack();
+        },
+      );
+
+      // One card's link update fails; the other's is held back until the
+      // rollback has run, or for long enough that a rollback waiting for it
+      // would have started by then if it was going to.
+      let slowWrite: Promise<void> | undefined;
+      const writeMetadata = CardTree.prototype.writeMetadata;
+      vi.spyOn(CardTree.prototype, 'writeMetadata').mockImplementation(
+        function (this: CardTree, card: Card) {
+          if (card.key === failing) {
+            return Promise.reject(new Error('disk full'));
+          }
+          if (card.key === slow) {
+            slowWrite = Promise.race([
+              rollbackDone,
+              new Promise<void>((resolve) => setTimeout(resolve, 500)),
+            ]).then(() => writeMetadata.call(this, card));
+            return slowWrite;
+          }
+          return writeMetadata.call(this, card);
+        },
+      );
+
+      await expect(ws.cards.remove(target)).rejects.toThrow('disk full');
+      await slowWrite;
+
+      expect(await readFile(slowMetadataPath, 'utf-8')).toBe(committed);
+      expect((await simpleGit(path).status()).isClean()).toBe(true);
+    });
   });
 });

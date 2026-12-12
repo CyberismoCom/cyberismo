@@ -4,8 +4,11 @@
 import { describe, expect, it } from 'vitest';
 
 import type { QueryResult } from '@cyberismo/model';
+import {
+  CardNotFoundError,
+  DHValidationError,
+} from '../../../src/shared/exceptions/index.js';
 
-import { exportedTree } from '../../../src/shared/utils/card-utils.js';
 import { expectRefused, projects, snapshot } from '../cards/fixture.js';
 import {
   hiddenCaseSpec,
@@ -222,45 +225,63 @@ describe('export.adoc', () => {
   });
 });
 
-// The site export runs the tree query and exportedTree, as the backend does.
-describe('exportedTree on the site tree query', () => {
-  it.each(hiddenCases)(
-    '$name',
-    async ({
-      hidden,
-      start,
-      recursive = true,
-      includeHidden,
-      exported,
-      markedHidden = [],
-    }) => {
-      const { ws, keys } = await open(hiddenCaseSpec(hidden));
-      const cardKey = start ? keyOf(keys, start) : undefined;
+// The site export takes its cards from cards.tree, as the backend does; the
+// app's tree and MCP list the same cards.
+describe.each(['exportedSite', 'localApp'] as const)(
+  'cards.tree in %s',
+  (context) => {
+    it.each(hiddenCases)(
+      '$name',
+      async ({
+        hidden,
+        start,
+        recursive = true,
+        includeHidden,
+        exported,
+        markedHidden = [],
+      }) => {
+        const { ws, keys } = await open(hiddenCaseSpec(hidden));
+        const cardKey = start ? keyOf(keys, start) : undefined;
 
-      const tree = exportedTree(
-        await ws.queries.runQuery(
-          'tree',
-          'exportedSite',
-          cardKey ? { cardKey, recursive } : {},
-        ),
-        { cardKey, includeHidden },
-      );
+        const tree = await ws.cards.tree({
+          context,
+          cardKey,
+          recursive,
+          includeHidden,
+        });
 
-      const flat = (nodes: QueryResult<'tree'>[]): QueryResult<'tree'>[] =>
-        nodes.flatMap((node) => [node, ...flat(node.children ?? [])]);
-      const nodes = flat(tree);
-      expect(
-        titlesOf(
-          keys,
-          nodes.map((node) => node.key),
-        ),
-      ).toEqual([...exported].sort());
-      expect(
-        titlesOf(
-          keys,
-          nodes.filter((node) => node.isHidden).map((node) => node.key),
-        ),
-      ).toEqual([...markedHidden].sort());
-    },
-  );
-});
+        const flat = (nodes: QueryResult<'tree'>[]): QueryResult<'tree'>[] =>
+          nodes.flatMap((node) => [node, ...flat(node.children ?? [])]);
+        const nodes = flat(tree);
+        expect(
+          titlesOf(
+            keys,
+            nodes.map((node) => node.key),
+          ),
+        ).toEqual([...exported].sort());
+        expect(
+          titlesOf(
+            keys,
+            nodes.filter((node) => node.isHidden).map((node) => node.key),
+          ),
+        ).toEqual([...markedHidden].sort());
+      },
+    );
+
+    it('refuses a start card the project does not hold', async () => {
+      const { ws } = await open(hiddenCaseSpec([]));
+
+      await expect(
+        ws.cards.tree({ context, cardKey: 'test_missing' }),
+      ).rejects.toBeInstanceOf(CardNotFoundError);
+    });
+
+    it('refuses an empty start card key rather than giving the whole project', async () => {
+      const { ws } = await open(hiddenCaseSpec([]));
+
+      await expect(
+        ws.cards.tree({ context, cardKey: '' }),
+      ).rejects.toBeInstanceOf(DHValidationError);
+    });
+  },
+);

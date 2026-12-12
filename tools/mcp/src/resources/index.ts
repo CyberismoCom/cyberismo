@@ -5,9 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ResourceTypeConfig } from '../lib/mcp-helpers.js';
 import type { ProjectDirectory } from '@cyberismo/data-handler';
-import { callerOf, resolveWorkspace } from '../lib/resolve-project.js';
-
-import { getCardTree } from '../lib/render.js';
+import { listedProjects, resolveWorkspace } from '../lib/resolve-project.js';
 
 // Resource types that all follow the same showResources + showResource pattern
 const resourceTypeConfigs: ResourceTypeConfig[] = [
@@ -101,8 +99,7 @@ export function registerResources(
       mimeType: 'application/json',
     },
     async (_uri, extra) => {
-      callerOf(extra);
-      const projects = await directory.list();
+      const projects = await listedProjects(directory, extra);
       return {
         contents: [
           {
@@ -162,7 +159,7 @@ export function registerResources(
         extra,
         server,
       );
-      const tree = await getCardTree(ws);
+      const tree = await ws.cards.tree();
       return {
         contents: [
           {

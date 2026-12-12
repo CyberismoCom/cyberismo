@@ -7,6 +7,8 @@ export {
   notExportedWarning,
   rewriteAsciidocCardXrefs,
 } from './asciidoc-xref.js';
+export { evaluateContentMacros, macroErrorText } from './content.js';
 export { evaluateMacros } from './registry.js';
+export { RenderParts } from './parts.js';
 export { default as ReportMacro } from './report/index.js';
 export { default as TaskQueue } from './task-queue.js';

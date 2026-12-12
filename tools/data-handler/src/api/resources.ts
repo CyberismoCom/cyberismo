@@ -4,10 +4,10 @@
 import type {
   ActorRef,
   AnyResourceContent,
-  Context,
   CreateParamsByType,
   ResourceContent,
   ResourceName,
+  ResourceTreeNode,
   ResourceType,
   SkillLookupResult,
   SkillSummary,
@@ -16,9 +16,15 @@ import { findCard } from '../domain/cards/index.js';
 import { Validate } from '../domain/validation/index.js';
 import type { Checkout } from '../state/checkout/checkout.js';
 import type { ResourceMap } from '../state/resources/resource-cache.js';
-import { pluralResourceType } from '../state/resources/resource-handler.js';
 import type { ResourcesFrom } from '../state/resources/resources-from.js';
-import { createSubject } from '../domain/resources/index.js';
+import {
+  createSubject,
+  removeSubject,
+  resourceTree,
+  setFieldVisibility,
+  type FieldVisibility,
+} from '../domain/resources/index.js';
+import { DHValidationError } from '../shared/exceptions/index.js';
 import {
   getSkill,
   listSkills,
@@ -29,6 +35,8 @@ import { resourceName } from '../shared/utils/resource-utils.js';
 import { read, write } from '../infra/tx/rw-lock.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
 import type { Changes } from './changes.js';
+import type { ContextOption } from './queries.js';
+import { requires, type Permits } from './authorization.js';
 
 /**
  * Resources of one handle. Writes go through the handle's changes. Holds no
@@ -57,6 +65,7 @@ export class Resources {
     private readonly changes: Changes,
     public readonly actor: ActorRef,
     public readonly identity: CommitIdentity | undefined,
+    private readonly permits: Permits,
   ) {}
 
   /**
@@ -64,46 +73,76 @@ export class Resources {
    * resource name. Sugar for a 'create' change.
    * @throws if `name` names a resource of another type.
    */
+  @requires('configuration.write')
   public async create<T extends keyof CreateParamsByType>(
     name: string,
     type: T,
     params: CreateParamsByType[T],
   ): Promise<void> {
-    const target = resourceName(
-      name && name.split('/').length === 1
-        ? `${this.checkout.projectPrefix}/${type}/${name}`
-        : name,
-    );
-    if (target.type !== type) {
-      throw new Error(`Resource '${name}' is not of type '${type}'`);
-    }
+    const target = this.qualify(name, type);
     await runWithDefaultCommitMessage(createSubject(type, name), () =>
       this.changes.apply({ kind: 'create', target, params }),
     );
   }
 
   /**
-   * Deletes a resource, with its cascade. `name` is its full resource name,
-   * or its identifier in this project when `type` (singular, e.g.
-   * 'workflow') says which.
+   * Deletes a resource of `type`, with its cascade; `name` is its identifier
+   * in this project or its full resource name.
+   * @throws if `name` names a resource of another type.
    */
-  @write((name, type) => `Remove ${type} ${name}`)
-  public async remove(name: string, type: string): Promise<void> {
-    const parsed = resourceName(name);
-    await this.changes.apply({
-      kind: 'delete',
-      target: {
-        prefix: parsed.prefix || this.checkout.configuration.cardKeyPrefix,
-        type: parsed.type || pluralResourceType(type),
-        identifier: parsed.identifier,
-      },
-    });
+  @requires('configuration.write')
+  @write((name, type) => removeSubject(type, name))
+  public async remove(name: string, type: ResourceType): Promise<void> {
+    const target = this.qualify(name, type);
+    await this.changes.apply({ kind: 'delete', target });
   }
 
-  /** The resource's validation errors; '' when it is valid. */
+  /**
+   * Puts a custom field of a card type in a visibility group, optionally at
+   * a position among the group's fields. A field already in the group is
+   * only moved to the position.
+   * @param cardTypeName The card type: its identifier in this project, or
+   *   its full name.
+   * @param fieldName Name of the custom field.
+   * @param group 'always' or 'optional' visible, or 'hidden' (in neither).
+   * @param index Position in the group; 0 is first. Last when the field
+   *   comes from another group without one. Ignored for 'hidden'.
+   * @throws ResourceNotFoundError if the card type, or the field in it, does
+   *   not exist.
+   */
+  @requires('configuration.write')
+  @write((cardTypeName) => `Update field visibility for ${cardTypeName}`)
+  public async setFieldVisibility(
+    cardTypeName: string,
+    fieldName: string,
+    group: FieldVisibility,
+    index?: number,
+  ): Promise<void> {
+    await setFieldVisibility(
+      this.checkout,
+      cardTypeName,
+      fieldName,
+      group,
+      index,
+    );
+  }
+
+  /**
+   * The resource's validation issues, one message each; none when it is
+   * valid.
+   * @param name Full resource name.
+   */
+  @requires('project.read')
   @read
-  public async validate(name: ResourceName): Promise<string> {
-    return Validate.getInstance().validateResource(name, this.checkout);
+  public async validate(name: string): Promise<string[]> {
+    const errors = await Validate.getInstance().validateResource(
+      resourceName(name, true),
+      this.checkout,
+    );
+    return errors
+      .split('\n\n')
+      .map((error) => error.trim())
+      .filter((error) => error !== '');
   }
 
   /**
@@ -115,6 +154,7 @@ export class Resources {
     name: string,
     resourceType: T,
   ): Promise<ResourceContent<T>>;
+  @requires('project.read')
   @read
   public async show(
     name: string,
@@ -129,15 +169,36 @@ export class Resources {
     return structuredClone(this.checkout.resources.byType(name, type).show());
   }
 
-  /** The sorted names of the resources of `type`; none if it is no type. */
+  /**
+   * The names of the resources of `type`: the project's own first, then the
+   * modules', each in name order.
+   * @throws DHValidationError if `type` is no resource type.
+   */
+  @requires('project.read')
   @read
   public async list(type: string): Promise<string[]> {
-    const func = this.resourceFunctions[type];
-    if (!func) return [];
-    return func().sort();
+    if (!Object.hasOwn(this.resourceFunctions, type)) {
+      throw new DHValidationError(
+        `Unknown resource type '${type}'. Must be one of: ${Object.keys(this.resourceFunctions).join(', ')}`,
+      );
+    }
+    return this.resourceFunctions[type]();
+  }
+
+  /**
+   * The project's resources as a tree: the project with its modules, then
+   * per resource type the project's resources and each module's, folder
+   * resources with their files and templates with their cards in rank order.
+   * A module's resources and cards are read-only.
+   */
+  @requires('project.read')
+  @read
+  public async tree(): Promise<ResourceTreeNode[]> {
+    return resourceTree(this.checkout);
   }
 
   /** Where the resource is used: card keys first, then resource names. */
+  @requires('project.read')
   @read
   public async usage(name: string): Promise<string[]> {
     const type = this.checkout.resources.extractType(name);
@@ -145,7 +206,11 @@ export class Resources {
     return [...usage];
   }
 
-  /** Copies of the contents of every readable resource of `type`. */
+  /**
+   * Copies of the contents of every readable resource of `type`: the
+   * project's own first, then the modules', each in name order.
+   */
+  @requires('project.read')
   @read
   public async contents<T extends ResourceType>(
     type: T,
@@ -159,29 +224,35 @@ export class Resources {
   }
 
   /** The skills the project's logic programs enable, as copies. */
+  @requires('project.read')
   @read
   public async skills(
-    options: { cardKey?: string; category?: string } = {},
-    context: Context = 'localApp',
+    options: { cardKey?: string; category?: string } & ContextOption = {},
   ): Promise<SkillSummary[]> {
-    return structuredClone(await listSkills(this.checkout, options, context));
+    const { context = 'localApp', ...filter } = options;
+    return structuredClone(await listSkills(this.checkout, filter, context));
   }
 
   /** An enabled skill with its rendered instructions, as a copy. */
+  @requires('project.read')
   @read
   public async skill(
     name: string,
-    options: { cardKey?: string } = {},
-    context: Context = 'localApp',
+    options: { cardKey?: string } & ContextOption = {},
   ): Promise<SkillLookupResult> {
+    const { context = 'localApp', ...lookup } = options;
     return structuredClone(
-      await getSkill(this.checkout, name, options, context),
+      await getSkill(this.checkout, name, lookup, context),
     );
   }
 
   /**
    * A skill's rendered instructions, enabled or not; skillContent/skillQuery render unsaved content.
+   * It previews a change to a skill, so it needs what changing skills does;
+   * the caller's query sees the whole project, so it reads the project too.
    */
+  @requires('configuration.write')
+  @requires('project.read')
   @read
   public async skillPreview(
     name: string,
@@ -189,16 +260,32 @@ export class Resources {
       cardKey?: string;
       skillContent?: string;
       skillQuery?: string;
-    } = {},
-    context: Context = 'localApp',
+    } & ContextOption = {},
   ): Promise<string> {
+    const { context = 'localApp', ...preview } = options;
     const skill = this.checkout.resources.byType(name, 'skills').show();
 
-    if (options.cardKey) {
-      findCard(this.checkout, options.cardKey);
+    if (preview.cardKey) {
+      findCard(this.checkout, preview.cardKey);
     }
 
-    return renderSkillTemplates(this.checkout, skill.content, options, context);
+    return renderSkillTemplates(this.checkout, skill.content, preview, context);
+  }
+
+  // The full name of the resource of `type` that `name` (an identifier in
+  // this project, or a full name) names.
+  private qualify(name: string, type: ResourceType): ResourceName {
+    const target = resourceName(name);
+    if (target.type === '') {
+      target.prefix = this.checkout.projectPrefix;
+      target.type = type;
+    }
+    if (target.type !== type) {
+      throw new DHValidationError(
+        `Resource '${name}' is not of type '${type}'`,
+      );
+    }
+    return target;
   }
 
   // Fetch resource names as a list

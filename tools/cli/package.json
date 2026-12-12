@@ -1,6 +1,6 @@
 {
   "name": "@cyberismo/cli",
-  "version": "1.4.0",
+  "version": "1.6.0",
   "description": "CLI tool to handle tasks.",
   "main": "dist/index.js",
   "bin": {
@@ -35,12 +35,11 @@
     "@cyberismo/data-handler": "workspace:*",
     "@cyberismo/mcp": "workspace:*",
     "@cyberismo/model": "workspace:*",
-    "@inquirer/confirm": "^6.3.5",
-    "@inquirer/prompts": "^8.7.5",
+    "@inquirer/confirm": "^6.4.1",
+    "@inquirer/prompts": "^8.8.1",
     "cli-progress": "^3.12.0",
-    "commander": "^15.0.0",
-    "dotenv": "^18.0.9",
-    "simple-git": "^4.0.2"
+    "commander": "^15.1.0",
+    "dotenv": "^18.0.10"
   },
   "types": "dist/index.d.ts",
   "type": "module",

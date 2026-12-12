@@ -3,14 +3,11 @@
 
 import { expect, describe, it } from 'vitest';
 
-import { sep } from 'node:path';
-
 import {
   buildCardHierarchy,
   isExternalItemKey,
   moduleNameFromCardKey,
   exportedTree,
-  omitHiddenCards,
   sortCards,
 } from '../../../src/shared/utils/card-utils.js';
 import type { Card, QueryResult } from '@cyberismo/model';
@@ -18,35 +15,30 @@ import type { Card, QueryResult } from '@cyberismo/model';
 describe('card utils', () => {
   const moduleCard: Card = {
     key: 'mod_1',
-    path: `.cards${sep}modules${sep}mod${sep}templates${sep}templateName${sep}c${sep}mod_1`,
     children: [],
     attachments: [],
     parent: 'root',
   };
   const templateCard: Card = {
     key: 'test_1',
-    path: `.cards${sep}local${sep}templates${sep}templateName${sep}c${sep}test_1`,
     children: [],
     attachments: [],
     parent: 'root',
   };
   const projectCard: Card = {
     key: 'test_1',
-    path: `cardRoot${sep}test_1`,
     children: ['test2'],
     attachments: [],
     parent: 'root',
   };
   const projectChildCard: Card = {
     key: 'test_2',
-    path: `cardRoot${sep}test_1${sep}c${sep}test_2`,
     children: ['test_3'],
     attachments: [],
     parent: 'test_1',
   };
   const projectGrandChildCard: Card = {
     key: 'test_3',
-    path: `cardRoot${sep}test_1${sep}c${sep}test_2${sep}c${sep}test_3`,
     children: [],
     attachments: [],
     parent: 'test_2',
@@ -161,7 +153,7 @@ const node = (
   children?: QueryResult<'tree'>[],
 ) => ({ key, isHidden, children }) as unknown as QueryResult<'tree'>;
 
-describe('omitHiddenCards', () => {
+describe('exportedTree without a start card', () => {
   const keys = (nodes: QueryResult<'tree'>[]): string[] =>
     nodes.flatMap((n) => [n.key, ...keys(n.children ?? [])]);
 
@@ -174,7 +166,7 @@ describe('omitHiddenCards', () => {
       ]),
     ];
 
-    expect(keys(omitHiddenCards(tree))).toEqual(['root', 'a']);
+    expect(keys(exportedTree(tree))).toEqual(['root', 'a']);
   });
 });
 

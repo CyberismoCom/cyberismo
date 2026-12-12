@@ -6,12 +6,13 @@ import { dirname, join } from 'node:path';
 
 import {
   notExportedWarning,
-  SYSTEM_ACTOR,
+  PERMIT_READ,
   type ProjectDirectory,
   type Workspace,
 } from '@cyberismo/data-handler';
 import { createApp } from './app.js';
 import { MockAuthProvider } from './auth/mock.js';
+import type { AccessPolicy } from './auth/policy.js';
 import { cp } from 'node:fs/promises';
 import { staticFrontendDirRelative } from './utils.js';
 import {
@@ -21,12 +22,6 @@ import {
 } from '@cyberismo/model';
 import { toSSG } from 'hono/ssg';
 import type { TreeOptions } from './types.js';
-import {
-  findAllCards,
-  findRelevantAttachments,
-  getAttachment,
-} from './domain/cards/service.js';
-import { allCards, CARD_ROUTES_PER_KEY } from './domain/cards/lib.js';
 
 export interface ExportSiteOptions extends TreeOptions {
   defaultProject?: string;
@@ -49,6 +44,18 @@ export function formatExportWarnings(
     'warnings',
   );
 }
+
+/**
+ * What the static site is built with: it publishes what a reader sees, so
+ * every project may only be read, and its project list says so.
+ */
+const EXPORT_POLICY: AccessPolicy = {
+  project: () => PERMIT_READ,
+  directory: () => () => false,
+};
+
+/** Routes exported per card: data, content and source. */
+const CARD_ROUTES_PER_KEY = 3;
 
 const _cardQueryCache = new Map<string, Promise<QueryResult<'card'>[]>>();
 const _exportedKeysCache = new Map<string, Promise<Set<string>>>();
@@ -79,14 +86,36 @@ export async function exportedKeys(
 ): Promise<Set<string>> {
   const prefix = ws.settings.prefix;
   if (!_exportedKeysCache.has(prefix)) {
-    _exportedKeysCache.set(
-      prefix,
-      allCards(ws, options).then(
-        (cards) => new Set(cards.map((card) => card.key)),
-      ),
-    );
+    _exportedKeysCache.set(prefix, treeKeys(ws, options));
   }
   return _exportedKeysCache.get(prefix)!;
+}
+
+async function treeKeys(
+  ws: Workspace,
+  options?: TreeOptions,
+): Promise<Set<string>> {
+  const keys = new Set<string>();
+  const { cardKey, recursive, includeHidden } = options ?? {};
+  // An export applies one card key to every project; most do not hold it.
+  if (cardKey && !ws.cards.has(cardKey)) {
+    return keys;
+  }
+  const collect = (cards: QueryResult<'tree'>[]) => {
+    for (const card of cards) {
+      keys.add(card.key);
+      collect(card.children ?? []);
+    }
+  };
+  collect(
+    await ws.cards.tree({
+      context: 'exportedSite',
+      cardKey,
+      recursive,
+      includeHidden,
+    }),
+  );
+  return keys;
 }
 
 /** Keeps a warning of the running site export; each one is kept once. */
@@ -132,7 +161,7 @@ export async function getCardQueryResult(
   if (!_cardQueryCache.has(prefix)) {
     _cardQueryCache.set(
       prefix,
-      ws.queries.runQuery('card', 'exportedSite', {}),
+      ws.queries.runQuery('card', { context: 'exportedSite' }),
     );
   }
   return _cardQueryCache.get(prefix)!.then((results) => {
@@ -174,7 +203,9 @@ export async function exportSite(
     ...treeOpts,
   };
 
-  const prefixes = (await directory.list()).map((p) => p.prefix);
+  const prefixes = (await directory.list(() => PERMIT_READ)).map(
+    (p) => p.prefix,
+  );
   if (defaultProject && !prefixes.includes(defaultProject)) {
     throw new Error(
       `Default project '${defaultProject}' is not in the registry. Available: ${prefixes.join(', ')}`,
@@ -185,7 +216,14 @@ export async function exportSite(
     process.env.CYBERISMO_DEFAULT_PROJECT = defaultProject;
   }
 
-  const app = createApp(new MockAuthProvider(), directory, opts, prefixes);
+  const app = createApp(
+    new MockAuthProvider(),
+    directory,
+    opts,
+    prefixes,
+    undefined,
+    EXPORT_POLICY,
+  );
 
   // copy whole frontend to the same directory
   await cp(staticFrontendDirRelative, exportDir, { recursive: true });
@@ -196,17 +234,16 @@ export async function exportSite(
   let total = OVERHEAD_CALLS;
   const attachmentsByPrefix = new Map<
     string,
-    {
-      ws: Workspace;
-      attachments: Awaited<ReturnType<typeof findRelevantAttachments>>;
-    }
+    { ws: Workspace; attachments: { key: string; fileName: string }[] }
   >();
   for (const prefix of prefixes) {
-    const ws = await directory.open(prefix, SYSTEM_ACTOR);
-    const cards = await findAllCards(ws, opts);
-    const attachments = await findRelevantAttachments(ws, opts);
+    const ws = await directory.openAsSystem(prefix);
+    const exported = await exportedKeys(ws, opts);
+    const attachments = (await ws.cards.attachments())
+      .filter(({ card }) => exported.has(card))
+      .map(({ card, fileName }) => ({ key: card, fileName }));
     attachmentsByPrefix.set(prefix, { ws, attachments });
-    total += cards.length * CARD_ROUTES_PER_KEY + attachments.length;
+    total += exported.size * CARD_ROUTES_PER_KEY + attachments.length;
   }
 
   // One pass per project so an error is attributed to the project whose route
@@ -225,7 +262,8 @@ export async function exportSite(
     const scopeErrors: string[] = [];
     await toSSG(app, fs, {
       dir: exportDir,
-      concurrency: 5,
+      // The app limits the requests that run at once (createApp).
+      concurrency: Infinity,
       plugins: [
         {
           beforeRequestHook: (req) => {
@@ -270,7 +308,10 @@ export async function exportSite(
     if (scope !== undefined && project) {
       for (const { key, fileName } of project.attachments) {
         try {
-          const { fileBuffer } = await getAttachment(project.ws, key, fileName);
+          const { fileBuffer } = await project.ws.cards.attachment(
+            key,
+            fileName,
+          );
           const target = join(
             exportDir,
             'api',
@@ -298,10 +339,7 @@ export async function exportSite(
     }
   }
   for (const prefix of prefixes) {
-    await warnLinksOutsideExport(
-      await directory.open(prefix, SYSTEM_ACTOR),
-      opts,
-    );
+    await warnLinksOutsideExport(await directory.openAsSystem(prefix), opts);
   }
   const warnings = prefixes
     .filter((prefix) => _warnings.has(prefix))

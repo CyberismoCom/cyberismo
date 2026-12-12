@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type {
+  LinkDirection,
   Card,
   CardMetadata,
   CustomField,
   ExternalLink,
+  Link,
   MetadataContent,
 } from '@cyberismo/model';
 import { Validate } from '../validation/validate.js';
@@ -18,7 +20,10 @@ import {
 } from '../../shared/utils/constants.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { findCard } from './read.js';
-import { DHValidationError } from '../../shared/exceptions/index.js';
+import {
+  ContainerMismatchError,
+  DHValidationError,
+} from '../../shared/exceptions/index.js';
 
 const logger = getChildLogger({ module: 'edit' });
 
@@ -128,9 +133,10 @@ export async function updateCardMetadataKey(
     throw new DHValidationError(invalidCard);
   }
 
-  // A metadata write cannot relocate a card, so there is nothing structural
-  // to follow up here; moving a card is moveCard's job.
+  // A metadata write cannot relocate a card, so the card's own facts are all
+  // there is to follow up here; moving a card is moveCard's job.
   await saveCardMetadata(checkout, card);
+  await checkout.handleCardChanged(card);
 }
 
 /**
@@ -186,6 +192,37 @@ export async function editCardMetadata(
 
   const card = findCard(checkout, cardKey);
   assertFieldIsEditable(checkout, card, changedKey, newValue);
+  if (changedKey === 'links' && Array.isArray(newValue)) {
+    // Only the links the edit adds: each one stored before can still be
+    // kept, once.
+    const id = (link: Link) =>
+      JSON.stringify([
+        link.linkType,
+        link.cardKey,
+        descriptionOf(link.linkDescription),
+      ]);
+    const stored = new Map<string, number>();
+    for (const link of card.metadata?.links ?? []) {
+      stored.set(id(link), (stored.get(id(link)) ?? 0) + 1);
+    }
+    for (const link of newValue as unknown[]) {
+      if (
+        typeof link !== 'object' ||
+        link === null ||
+        typeof (link as Link).cardKey !== 'string'
+      ) {
+        throw new DHValidationError(
+          `Each link of card '${cardKey}' needs a 'cardKey'`,
+        );
+      }
+      const kept = stored.get(id(link as Link)) ?? 0;
+      if (kept > 0) {
+        stored.set(id(link as Link), kept - 1);
+      } else {
+        assertSameContainer(checkout, cardKey, (link as Link).cardKey);
+      }
+    }
+  }
 
   // A template card has no workflow state, so there is nothing to guard.
   if (checkout.treeOf(cardKey).kind !== 'project') {
@@ -351,6 +388,32 @@ export async function addLink(
 }
 
 /**
+ * Refuses a link between a project card and a template card: a template's
+ * cards are copied without their links, and a project card is no part of a
+ * template, so such a link means nothing. A key no tree holds is left to
+ * the caller's own checks.
+ */
+function assertSameContainer(
+  checkout: Checkout,
+  source: string,
+  destination: string,
+) {
+  const sourceTree = checkout.keyRegistry.ownerOf(source);
+  const destinationTree = checkout.keyRegistry.ownerOf(destination);
+  if (!sourceTree || !destinationTree) {
+    return;
+  }
+  if (
+    (sourceTree.kind === 'project') !==
+    (destinationTree.kind === 'project')
+  ) {
+    throw new ContainerMismatchError(
+      `Cannot link project card and template card ('${source}' to '${destination}')`,
+    );
+  }
+}
+
+/**
  * Creates a link between two cards.
  */
 async function createLocalLink(
@@ -362,6 +425,8 @@ async function createLocalLink(
 ) {
   const sourceCard = findCard(checkout, source);
   const destinationCard = findCard(checkout, destination);
+
+  assertSameContainer(checkout, source, destination);
 
   const linkTypeObject = getLinkTypeWithValidation(
     checkout,
@@ -388,7 +453,7 @@ async function createLocalLink(
     (l) =>
       l.linkType === linkType &&
       l.cardKey === destination &&
-      l.linkDescription === linkDescription,
+      descriptionOf(l.linkDescription) === descriptionOf(linkDescription),
   );
   if (existingLink) {
     throw new DHValidationError(
@@ -513,7 +578,7 @@ async function createExternalLink(
       l.connector === connector &&
       l.externalItemKey === externalItemKey &&
       l.direction === direction &&
-      l.linkDescription === linkDescription,
+      descriptionOf(l.linkDescription) === descriptionOf(linkDescription),
   );
   if (existingLink) {
     throw new DHValidationError(
@@ -538,6 +603,130 @@ async function createExternalLink(
   );
 }
 
+/** A link as seen from one of its cards. */
+export interface LinkEnd {
+  /** The card or external item ("connector:itemKey") at the other end. */
+  target: string;
+  linkType: string;
+  /** 'outbound' (card to target) or 'inbound'; outbound by default. */
+  direction?: LinkDirection;
+  linkDescription?: string;
+}
+
+/**
+ * The card a link between `source` and `destination` is stored on: the end
+ * that is a card, the source when both are; none when neither is.
+ */
+export function linkHolder(
+  source: string,
+  destination: string,
+): string | undefined {
+  if (!isExternalItemKey(source)) {
+    return source;
+  }
+  return isExternalItemKey(destination) ? undefined : destination;
+}
+
+/** Source and destination of a link of `cardKey`. */
+export function linkEnds(cardKey: string, link: LinkEnd): [string, string] {
+  return link.direction === 'inbound'
+    ? [link.target, cardKey]
+    : [cardKey, link.target];
+}
+
+// A link description as stored: an empty one is no description.
+function descriptionOf(linkDescription?: string): string | undefined {
+  return linkDescription || undefined;
+}
+
+// Whether two ends name the same link of a card.
+function sameLink(a: LinkEnd, b: LinkEnd): boolean {
+  return (
+    a.target === b.target &&
+    a.linkType === b.linkType &&
+    (a.direction ?? 'outbound') === (b.direction ?? 'outbound') &&
+    descriptionOf(a.linkDescription) === descriptionOf(b.linkDescription)
+  );
+}
+
+// Whether `cardKey` has exactly this link, description included.
+function hasLink(checkout: Checkout, cardKey: string, link: LinkEnd): boolean {
+  const description = descriptionOf(link.linkDescription);
+  if (isExternalItemKey(link.target)) {
+    const [connector, ...rest] = link.target.split(':');
+    const externalItemKey = rest.join(':');
+    return (findCard(checkout, cardKey).metadata?.externalLinks ?? []).some(
+      (l) =>
+        l.connector === connector &&
+        l.externalItemKey === externalItemKey &&
+        l.direction === (link.direction ?? 'outbound') &&
+        l.linkType === link.linkType &&
+        descriptionOf(l.linkDescription) === description,
+    );
+  }
+  const [source, destination] = linkEnds(cardKey, link);
+  return (findCard(checkout, source).metadata?.links ?? []).some(
+    (l) =>
+      l.cardKey === destination &&
+      l.linkType === link.linkType &&
+      descriptionOf(l.linkDescription) === description,
+  );
+}
+
+/**
+ * Changes a link of a card. The old link must exist, and is checked before
+ * anything is written; a change that changes nothing does nothing. The
+ * changed link is added before the old one is removed, so that a duplicate
+ * is refused with the old link still in place. An empty description is no
+ * description.
+ * @param cardKey Card whose link is changed.
+ * @param link The link as it is.
+ * @param changed The link as it is to be.
+ * @throws DHValidationError if the card has no such link, or the changed
+ *   link is not allowed or already exists.
+ */
+export async function editLink(
+  checkout: Checkout,
+  cardKey: string,
+  link: LinkEnd,
+  changed: LinkEnd,
+) {
+  const old = { ...link, linkDescription: descriptionOf(link.linkDescription) };
+  const next = {
+    ...changed,
+    linkDescription: descriptionOf(changed.linkDescription),
+  };
+  if (!hasLink(checkout, cardKey, old)) {
+    throw new DHValidationError(
+      `Link of '${cardKey}' to '${old.target}' with link type '${old.linkType}'` +
+        (old.linkDescription
+          ? ` and description '${old.linkDescription}'`
+          : ' and no description') +
+        ' not found',
+    );
+  }
+  if (sameLink(old, next)) {
+    return;
+  }
+  await addLink(
+    checkout,
+    ...linkEnds(cardKey, next),
+    next.linkType,
+    next.linkDescription,
+    next.direction,
+  );
+  // Exactly the old link: without a description it is no wildcard, which
+  // would also remove the changed link and its described siblings.
+  await removeLink(
+    checkout,
+    ...linkEnds(cardKey, old),
+    old.linkType,
+    old.linkDescription,
+    old.direction,
+    { exact: true },
+  );
+}
+
 // Removes link from project.
 // Detects if source or destination is external and routes accordingly.
 export async function removeLink(
@@ -547,6 +736,7 @@ export async function removeLink(
   linkType?: string,
   linkDescription?: string,
   direction?: 'outbound' | 'inbound',
+  { exact = false }: { exact?: boolean } = {},
 ) {
   const isExternalSource = isExternalItemKey(source);
   const isExternalDestination = isExternalItemKey(destination);
@@ -570,6 +760,7 @@ export async function removeLink(
       effectiveDirection,
       linkType,
       linkDescription,
+      exact,
     );
   }
 
@@ -628,7 +819,9 @@ async function removeLocalLink(
   await updateCardMetadataKey(checkout, source, 'links', newLinks);
 }
 
-// Removes external link from project.
+// Removes external link from project. An omitted link type or description
+// matches any, unless `exact`: then they match only the link that has
+// exactly them, an omitted description matching only a link without one.
 async function removeExternalLink(
   checkout: Checkout,
   cardKey: string,
@@ -636,6 +829,7 @@ async function removeExternalLink(
   direction: 'outbound' | 'inbound',
   linkType?: string,
   linkDescription?: string,
+  exact = false,
 ) {
   // Parse connector:itemKey
   const [connector, ...rest] = externalItem.split(':');
@@ -653,8 +847,11 @@ async function removeExternalLink(
     l.connector === connector &&
     l.externalItemKey === externalItemKey &&
     l.direction === direction &&
-    (!linkType || l.linkType === linkType) &&
-    (!linkDescription || l.linkDescription === linkDescription);
+    (exact
+      ? l.linkType === linkType &&
+        descriptionOf(l.linkDescription) === descriptionOf(linkDescription)
+      : (!linkType || l.linkType === linkType) &&
+        (!linkDescription || l.linkDescription === linkDescription));
 
   const extLink = card.metadata?.externalLinks?.find(matches);
 

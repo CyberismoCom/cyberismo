@@ -14,14 +14,9 @@ import {
 } from '@mui/joy';
 import type { ReactNode } from 'react';
 import type { MacroContext } from '.';
-import {
-  revalidateMountedCards,
-  useCard,
-  useCardMutations,
-  useProject,
-} from '@/lib/api';
+import { useCard, useCardMutations, useProject } from '@/lib/api';
 import type { CardView } from '@/lib/api/types';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCanWriteCard } from '@/lib/auth';
 import type { MetadataValue, WorkflowTransition } from '@/lib/definitions';
 import { fieldEditability } from '@/lib/fieldEditability';
 import { useErrorNotification } from '@/lib/hooks';
@@ -60,7 +55,6 @@ interface FieldViewProps {
   showLabel: boolean;
   display: FieldProps['display'];
   preview: boolean;
-  onSaved?: () => void;
   /** Set when the card is not the page's own. */
   target?: FieldTarget;
 }
@@ -89,8 +83,6 @@ export default function Field({
 
   const isTarget = cardKey !== macroKey;
   const target = isTarget ? { key: card.key, title: card.title } : undefined;
-  // The page's card can depend on the target, by calculation, xref or report.
-  const onSaved = isTarget ? () => revalidateMountedCards() : undefined;
   const view =
     field === 'workflowState' ? (
       <WorkflowStateField
@@ -98,7 +90,6 @@ export default function Field({
         showLabel={showLabel}
         display={display}
         preview={preview}
-        onSaved={onSaved}
         target={target}
       />
     ) : (
@@ -108,7 +99,6 @@ export default function Field({
         showLabel={showLabel}
         display={display}
         preview={preview}
-        onSaved={onSaved}
         target={target}
       />
     );
@@ -129,13 +119,12 @@ function ValueField({
   showLabel,
   display,
   preview,
-  onSaved,
   target,
 }: FieldViewProps & { field: string }) {
   const { t } = useTranslation();
   const notify = useErrorNotification();
-  const canEditRole = useHasMinRole(UserRole.Editor);
-  const { updateCard } = useCardMutations(card.key);
+  const canWrite = useCanWriteCard();
+  const { updateField } = useCardMutations(card.key);
   // Per macro, so opening one never closes or resets another.
   const [isEditing, setIsEditing] = useState(false);
 
@@ -159,15 +148,15 @@ function ValueField({
   const editability = fieldEditability({
     card,
     fieldKey: field,
-    canEditRole,
+    canWrite,
     readOnly: preview,
   });
 
   // Resolves true when saved; a failure is reported and leaves the editor open.
   const save = async (value: MetadataValue) =>
     (await notify(async () => {
-      await updateCard({ metadata: { [field]: value } });
-      onSaved?.();
+      // The save refetches every mounted card, so values derived from it update.
+      await updateField(field, value);
       return true;
     })) ?? false;
 
@@ -212,12 +201,11 @@ function WorkflowStateField({
   showLabel,
   display,
   preview,
-  onSaved,
   target,
 }: FieldViewProps) {
   const { t } = useTranslation();
   const notify = useErrorNotification();
-  const canEditRole = useHasMinRole(UserRole.Editor);
+  const canWrite = useCanWriteCard();
   const { project } = useProject();
   const { updateWorkFlowState, isUpdating } = useCardMutations(card.key);
 
@@ -230,17 +218,14 @@ function WorkflowStateField({
 
   // Sent as `state`, so the server's transition guards apply.
   const onTransition = async (transition: WorkflowTransition) => {
-    await notify(async () => {
-      await updateWorkFlowState(transition.name);
-      onSaved?.();
-    });
+    await notify(() => updateWorkFlowState(transition.name));
   };
 
   const selector = (
     <Tooltip
       title={tooltipLines(
         display === 'inline' && target ? targetLabel(target) : undefined,
-        !canEditRole && !preview ? t('permissions.editorRequired') : undefined,
+        !canWrite && !preview ? t('permissions.notPermitted') : undefined,
       )}
       // On top, so an inline tooltip never covers the state menu.
       placement={display === 'inline' ? 'top' : undefined}
@@ -256,9 +241,7 @@ function WorkflowStateField({
           deniedTransitions={card.deniedOperations.transition}
           isLoading={isUpdating('updateState')}
           disabled={
-            preview ||
-            !canEditRole ||
-            (isUpdating() && !isUpdating('updateState'))
+            preview || !canWrite || (isUpdating() && !isUpdating('updateState'))
           }
         />
       </span>

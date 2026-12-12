@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { Cache, SWRConfiguration } from 'swr';
+import { mutate, type Cache, type SWRConfiguration } from 'swr';
 import i18n from 'i18next';
+import type { ErrorCode } from '@cyberismo/model';
 import { getConfig } from './utils';
 import { store } from './store';
 import { setSessionExpired } from './slices/session';
@@ -41,6 +42,8 @@ export function projectApiPaths(projectPrefix?: string) {
       `${base}/cards/${encodeURIComponent(key)}/content`,
     cardSource: (key: string) =>
       `${base}/cards/${encodeURIComponent(key)}/source`,
+    cardAction: (key: string) =>
+      `${base}/cards/${encodeURIComponent(key)}/action`,
     calculations: () => `${base}/calculations`,
     calculation: (name: string) => `${base}/calculations/${name}`,
     cardTypes: () => `${base}/cardTypes`,
@@ -64,6 +67,9 @@ export function projectApiPaths(projectPrefix?: string) {
       `${base}/cards/${cardKey}/attachments`,
     cardAttachment: (cardKey: string, filename: string) =>
       `${base}/cards/${cardKey}/attachments/${encodeURIComponent(filename)}`,
+    cardFields: (cardKey: string) => `${base}/cards/${cardKey}/fields`,
+    cardTransition: (cardKey: string) => `${base}/cards/${cardKey}/transition`,
+    cardMove: (cardKey: string) => `${base}/cards/${cardKey}/move`,
     cardLinks: (cardKey: string) => `${base}/cards/${cardKey}/links`,
     cardParse: (cardKey: string) => `${base}/cards/${cardKey}/parse`,
     linkTypes: () => `${base}/linkTypes`,
@@ -82,6 +88,7 @@ export function projectApiPaths(projectPrefix?: string) {
     validateResource: (resourceName: string) =>
       `${base}/resources/${resourceName}/validate`,
     project: () => `${base}/project`,
+    projectPrefix: () => `${base}/project/prefix`,
     projectClean: () => `${base}/project/clean`,
     projectModulesUpdate: () => `${base}/project/modules/update`,
     projectModulesUpdatePlan: () => `${base}/project/modules/update-plan`,
@@ -115,9 +122,17 @@ export function projectApiPaths(projectPrefix?: string) {
 
 export class ApiCallError extends Error {
   public reason: string;
+  /**
+   * @param response The error response.
+   * @param reason The error message of the body, or its text.
+   * @param details The details of a JSON error body, if it has them.
+   * @param code The code of a JSON error body, if it has one.
+   */
   constructor(
     public response: Response,
     reason?: string,
+    public details?: Record<string, unknown>,
+    public code?: ErrorCode,
   ) {
     super(
       reason ?? `Api call failed: ${response.status} ${response.statusText}`,
@@ -146,7 +161,7 @@ export async function createApiCallError(
   const text = await response.text();
   try {
     const json = JSON.parse(text);
-    return new ApiCallError(response, json.error);
+    return new ApiCallError(response, json.error, json.details, json.code);
   } catch {
     return new ApiCallError(response, text);
   }
@@ -165,7 +180,18 @@ async function handleResponse<T>(
       // instead of showing error screens
       return new Promise<T>(() => {});
     }
-    throw await createApiCallError(response);
+    const error = await createApiCallError(response);
+    // The policy refused an action, which its details name: what the user
+    // may do changed since the project list was loaded, e.g. a freeze.
+    // Reload it, so the app stops offering what is refused. The project's
+    // own rules refuse with the same code, giving reasons instead.
+    if (
+      error.code === 'permission-denied' &&
+      typeof error.details?.action === 'string'
+    ) {
+      void mutate(globalApiPaths.projects());
+    }
+    throw error;
   }
   if (response.status === 204) return null as unknown as T; // no content, return null
   if (responseType === 'blob') return response.blob() as unknown as Promise<T>;

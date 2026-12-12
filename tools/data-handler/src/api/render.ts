@@ -3,48 +3,69 @@
 
 import type { RenderedContent, RenderOptions } from '@cyberismo/model';
 import type { Checkout } from '../state/checkout/checkout.js';
-import { rewriteAsciidocCardXrefs } from '../domain/macros/index.js';
+import {
+  evaluateContentMacros,
+  rewriteAsciidocCardXrefs,
+} from '../domain/macros/index.js';
 import { read } from '../infra/tx/rw-lock.js';
-import { evaluateMacros } from '../domain/macros/index.js';
-import { LogicUnavailableError } from '../infra/logic/logic-backend.js';
+import {
+  renderCardContent,
+  type CardContentOptions,
+} from '../domain/cards/index.js';
+import type { ContextOption } from './queries.js';
+import { requires, type Permits } from './authorization.js';
 
-/** The text that stands for content whose macros failed. */
-export function macroErrorText(error: unknown, fallback: string): string {
-  return `Macro error: ${error instanceof Error ? error.message : 'Unknown error'}\n\n${fallback}`;
-}
+/** How a card's content is rendered for a view; see Render.card. */
+export type CardRenderOptions = Omit<CardContentOptions, 'context' | 'mode'> &
+  ContextOption & {
+    /** 'inject' for the app (the default), 'staticSite' for a site export. */
+    mode?: CardContentOptions['mode'];
+  };
 
 /**
  * Card content rendering of one handle. Holds no state of its own.
  */
 export class Render {
   /** @internal */
-  constructor(private readonly checkout: Checkout) {}
+  constructor(
+    private readonly checkout: Checkout,
+    private readonly permits: Permits,
+  ) {}
+
+  /**
+   * A card's content as AsciiDoc for a view: its macros evaluated, its
+   * mermaid blocks made HTML passthrough if asked, and its xrefs to other
+   * cards rewritten into links. A failing macro gives its error text
+   * followed by the fallback instead, and the error message.
+   * @param options.context 'localApp' by default.
+   * @throws CardNotFoundError if the project does not hold the card.
+   */
+  @requires('project.read')
+  @read
+  public async card(
+    cardKey: string,
+    options: CardRenderOptions = {},
+  ): Promise<RenderedContent> {
+    const { context = 'localApp', mode = 'inject', ...rest } = options;
+    return renderCardContent(this.checkout, cardKey, {
+      ...rest,
+      context,
+      mode,
+    });
+  }
 
   /**
    * Evaluates the macros of `content`. A failing macro gives its error text
    * followed by the fallback instead, and the error message. A logic backend
    * that cannot answer now fails the call instead.
    */
+  @requires('project.read')
   @read
   public async macros(
     content: string,
     options: RenderOptions,
   ): Promise<RenderedContent> {
-    const { fallback = content, ...context } = options;
-    try {
-      return {
-        content: await evaluateMacros(content, {
-          ...context,
-          checkout: this.checkout,
-        }),
-      };
-    } catch (error) {
-      if (error instanceof LogicUnavailableError) throw error;
-      return {
-        content: macroErrorText(error, fallback),
-        error: error instanceof Error ? error.message : 'Unknown error',
-      };
-    }
+    return evaluateContentMacros(this.checkout, content, options);
   }
 
   /**
@@ -53,6 +74,7 @@ export class Render {
    * plain text; an undefined set means the whole project.
    * @param options.onWarning Receives the warnings; console.warn by default.
    */
+  @requires('project.read')
   @read
   public async xrefs(
     content: string,

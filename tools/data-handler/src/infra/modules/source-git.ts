@@ -9,7 +9,9 @@ import {
   ModuleRequestError,
   redactUserinfo,
 } from '../../shared/exceptions/index.js';
+import { childPath } from '../../shared/utils/file-utils.js';
 import { createGit, gitTimeout } from '../git/git-config.js';
+import { parseCardsConfig } from '../paths/cards-config.js';
 import { GitManager } from '../git/git-manager.js';
 import { parseSealFileName, type SealFile } from '../replay-log/seal-files.js';
 import { versionToTag, type Version } from '../../shared/utils/version.js';
@@ -18,7 +20,9 @@ import type { Source } from '@cyberismo/model';
 import type { ProjectSettings } from '@cyberismo/model';
 
 function cloneOptions(ref?: string): string[] {
-  const options = ['--depth', '1'];
+  // A clone's own -c is saved into the clone's config, so later pulls keep
+  // checking symlinks out as plain files.
+  const options = ['-c', 'core.symlinks=false', '--depth', '1'];
   if (ref) {
     options.push('--branch', ref);
   }
@@ -36,7 +40,7 @@ export class GitSourceLayer implements SourceLayer {
     destRoot: string,
     nameHint: string,
   ): Promise<string> {
-    const destinationPath = join(destRoot, nameHint);
+    const destinationPath = childPath(destRoot, nameHint);
 
     await mkdir(destRoot, { recursive: true });
     await rm(destinationPath, { recursive: true, force: true });
@@ -113,9 +117,16 @@ export class GitSourceLayer implements SourceLayer {
     });
     let config: ProjectSettings;
     try {
-      config = JSON.parse(
-        await g.raw(['cat-file', '-p', `${ref}:.cards/local/cardsConfig.json`]),
-      ) as ProjectSettings;
+      config = parseCardsConfig(
+        JSON.parse(
+          await g.raw([
+            'cat-file',
+            '-p',
+            `${ref}:.cards/local/cardsConfig.json`,
+          ]),
+        ),
+        `${redactUserinfo(source.location)} at ${ref}`,
+      );
     } catch (error) {
       // The remote answered; its tag or config is what is wrong.
       throw new ModuleRequestError(

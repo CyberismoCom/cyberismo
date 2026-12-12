@@ -21,7 +21,7 @@ import {
   Stack,
 } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
-import { useCard, useCardSource, useResourceTree } from '../../lib/api';
+import { useCard, useResourceTree } from '../../lib/api';
 import { useAppSelector } from '../../lib/hooks';
 import {
   deepCopy,
@@ -39,6 +39,7 @@ import {
   buildProjectDestinationsTree,
   buildTemplateMoveTree,
   isProjectRootKey,
+  isTemplateCard,
   isTemplateContainerKey,
 } from '@/lib/templateMoveTree';
 import type { QueryResult } from '@cyberismo/model';
@@ -60,20 +61,25 @@ export function MoveCardModal({ open, onClose, cardKey }: MoveCardModalProps) {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const { tree, isLoading: isLoadingTree } = useVisibleTree();
-  const { resourceTree, isLoading: isLoadingResourceTree } = useResourceTree();
+  const {
+    resourceTree,
+    isLoading: isLoadingResourceTree,
+    loadError: resourceTreeError,
+  } = useResourceTree();
 
   const { moveCard, isUpdating } = useCard(cardKey);
-  const { cardSource, isLoading: isLoadingCard } = useCardSource(cardKey);
   const recents = useAppSelector((state) => state.recentlyViewed.pages);
 
   const dispatch = useDispatch();
 
   const [currentTab, setCurrentTab] = useState(TabEnum.RECENTS);
 
+  // Template cards, module ones too, are the cards of the resource tree;
+  // without it, where the card lives is unknown.
   const sourceIsTemplate =
-    cardSource?.path != null
-      ? /[\\/](?:templates|modules)[\\/]/.test(cardSource.path)
-      : null;
+    isLoadingResourceTree || resourceTreeError
+      ? null
+      : isTemplateCard(resourceTree ?? [], cardKey);
 
   const destinationsTree = useMemo(() => {
     if (sourceIsTemplate === null) return null;
@@ -115,10 +121,31 @@ export function MoveCardModal({ open, onClose, cardKey }: MoveCardModalProps) {
   }, [selected, moveCard, t, onClose, dispatch]);
 
   const isLoading =
-    isLoadingCard ||
     sourceIsTemplate === null ||
     (sourceIsTemplate ? isLoadingResourceTree : isLoadingTree);
   const activeTree = destinationsTree;
+
+  // The card menu keeps the dialog mounted; it shows nothing until opened.
+  if (!open) {
+    return null;
+  }
+
+  if (resourceTreeError) {
+    // No destinations: a template card offered project ones would move out
+    // of its template.
+    return (
+      <Modal open={open} onClose={onClose}>
+        <ModalDialog>
+          <DialogTitle>{t('moveCardModal.title')}</DialogTitle>
+          <DialogContent>
+            <Typography color="danger">
+              {resourceTreeError.message || t('failedToLoad')}
+            </Typography>
+          </DialogContent>
+        </ModalDialog>
+      </Modal>
+    );
+  }
 
   if (isLoading || !activeTree) {
     return (

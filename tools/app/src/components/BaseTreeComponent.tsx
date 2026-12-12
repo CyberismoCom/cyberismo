@@ -8,7 +8,6 @@ import type { NodeRendererProps, NodeApi, TreeApi } from 'react-arborist';
 import { Tree } from 'react-arborist';
 import { Link } from 'react-router';
 import { useResizeObserver } from '../lib/hooks';
-import { UserRole, useHasMinRole } from '@/lib/auth';
 
 export interface BaseTreeProps<T> {
   title?: string;
@@ -28,8 +27,6 @@ export interface BaseTreeProps<T> {
   onMove?: (dragIds: string[], parentId: string | null, index: number) => void;
   onNodeClick?: (node: NodeApi<T>) => void;
   openByDefault?: boolean;
-  /** Disable drag & drop regardless of the user's edit role. */
-  readOnly?: boolean;
 }
 
 export function BaseTreeComponent<T>({
@@ -46,13 +43,11 @@ export function BaseTreeComponent<T>({
   onMove,
   onNodeClick,
   openByDefault = false,
-  readOnly = false,
 }: BaseTreeProps<T>) {
   const treeRef = useRef(null);
   const opened = useRef<{ id: string; openByDefault: boolean } | null>(null);
   const { width, height, ref } = useResizeObserver();
   const { height: titleHeight, ref: titleRef } = useResizeObserver();
-  const canEdit = useHasMinRole(UserRole.Editor) && !readOnly;
 
   // Undefined until the container has been measured. react-arborist falls back
   // to a 500px viewport when height is missing, so the tree is only rendered
@@ -103,12 +98,24 @@ export function BaseTreeComponent<T>({
     [onMove],
   );
 
-  // react-arborist remounts rows when this ref changes, aborting in-progress drags.
+  // react-arborist renders `renderNode` as a component, so a new function
+  // remounts the contents of every row. A remount between a mousedown and its
+  // mouseup loses the click, and one during a drag aborts it. Parents pass new
+  // click handlers on every render (for example while a card loads), so call
+  // the latest handler through a ref rather than depending on it.
+  const onNodeClickRef = useRef(onNodeClick);
+  useEffect(() => {
+    onNodeClickRef.current = onNodeClick;
+  });
+  const handleNodeClick = useCallback(
+    (node: NodeApi<T>) => onNodeClickRef.current?.(node),
+    [],
+  );
   const renderNode = useCallback(
     (props: NodeRendererProps<T>) => (
-      <NodeRenderer {...props} onNodeClick={onNodeClick} />
+      <NodeRenderer {...props} onNodeClick={handleNodeClick} />
     ),
-    [NodeRenderer, onNodeClick],
+    [NodeRenderer, handleNodeClick],
   );
 
   return (
@@ -160,12 +167,12 @@ export function BaseTreeComponent<T>({
           selection={selectedId ?? undefined}
           openByDefault={openByDefault}
           disableDrag={
-            !canEdit || !onMove
+            !onMove
               ? true
               : (node: T) => (node as { readOnly?: boolean })?.readOnly === true
           }
           disableDrop={
-            !canEdit || !onMove
+            !onMove
               ? true
               : ({ parentNode }) =>
                   (parentNode?.data as { readOnly?: boolean })?.readOnly ===

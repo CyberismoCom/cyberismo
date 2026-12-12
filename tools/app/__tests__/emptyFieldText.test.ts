@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
 import { emptyFieldText } from '@/lib/emptyFieldText';
 
-const t = (key: string, options?: Record<string, unknown>) =>
-  options?.label ? `${key} ${options.label}` : key;
+const t = ((key: string, options?: Record<string, unknown>) =>
+  options?.label ? `${key} ${options.label}` : key) as unknown as TFunction;
 
 describe('emptyFieldText', () => {
   it.each([

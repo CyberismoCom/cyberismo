@@ -6,6 +6,21 @@ import { filename } from '@cyberismo/model';
 
 import type { Checkout } from '../../../../state/checkout/checkout.js';
 import { updateCardContent } from '../../../cards/update.js';
+import { settleAll } from '../../../../shared/utils/settle.js';
+
+// A resource name in text: `from` where it is not part of a longer name, so
+// renaming 'p/calculations/test' leaves 'p/calculations/testing' alone. A
+// name is letters, digits, '_', '-' and '.' (dots may repeat); a single '.'
+// followed by none of those ends a sentence, not a name.
+function nameIn(from: string): RegExp {
+  const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\w.-])${escaped}(?![\\w-]|\\.[\\w.-])`, 'g');
+}
+
+/** `text` with every reference to the resource `from` renamed to `to`. */
+export function renameRefs(text: string, from: string, to: string): string {
+  return text.replace(nameIn(from), () => to);
+}
 
 /**
  * Update the content files of every local folder resource (calculations,
@@ -37,12 +52,14 @@ export async function rewriteContentFileRefs(
     ...checkout.resources.reports(ResourcesFrom.localOnly),
   ];
 
-  await Promise.all(
+  await settleAll(
     resources.map(async (resource) => {
       const content = resource.contentData() as Record<string, unknown>;
       for (const [key, value] of Object.entries(content)) {
-        if (typeof value === 'string' && value.includes(from)) {
-          await resource.updateFile(filename(key)!, value.replaceAll(from, to));
+        if (typeof value !== 'string') continue;
+        const renamed = renameRefs(value, from, to);
+        if (renamed !== value) {
+          await resource.updateFile(filename(key)!, renamed);
         }
       }
     }),
@@ -73,20 +90,15 @@ export async function rewriteCardContentRefs(
     .templates(ResourcesFrom.localOnly)
     .flatMap((template) => template.cardTree.cards());
   const allCards = [...checkout.cardTree.cards(), ...localTemplateCards];
-  const cardsToUpdate = allCards.filter(
-    (card) => card.content && card.content.includes(from),
-  );
+  const updates = allCards.flatMap((card) => {
+    const content = card.content ?? '';
+    const renamed = renameRefs(content, from, to);
+    return renamed === content ? [] : [{ key: card.key, renamed }];
+  });
 
-  if (cardsToUpdate.length === 0) {
-    return;
-  }
-
-  await Promise.all(
-    cardsToUpdate.map(async (card) => {
-      if (card.content) {
-        const updatedContent = card.content.replaceAll(from, to);
-        await updateCardContent(checkout, card.key, updatedContent);
-      }
-    }),
+  await settleAll(
+    updates.map(({ key, renamed }) =>
+      updateCardContent(checkout, key, renamed),
+    ),
   );
 }

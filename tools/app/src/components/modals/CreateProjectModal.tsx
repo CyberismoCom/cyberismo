@@ -18,7 +18,7 @@ import { useNavigate } from 'react-router';
 import { addNotification } from '@/lib/slices/notifications';
 import { useAppDispatch } from '@/lib/hooks';
 import { projectEntryPath } from '@/lib/slices/project';
-import { useProjectMutations } from '@/lib/api/projects';
+import { useAvailableProjects, useProjectMutations } from '@/lib/api/projects';
 import { useProjectModulesImportable } from '@/lib/api/projectSettings';
 import { addModule } from '@/lib/api/projectSettings';
 import { MethodStep } from './CreateProject/MethodStep';
@@ -29,6 +29,7 @@ import {
   type ProjectFormData,
 } from './CreateProject/projectFormUtils.js';
 import { ModulesStep } from './CreateProject/ModulesStep';
+import { listAllows } from '@/lib/auth';
 
 type WizardStep = 'method' | 'clone' | 'projectInfo' | 'modules';
 
@@ -56,8 +57,13 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
     new Set(),
   );
   const { createProject, cloneProject, isUpdating } = useProjectMutations();
+  const { mutate: refreshProjects } = useAvailableProjects();
 
-  const { data: hubModules } = useProjectModulesImportable(createdPrefix || '');
+  // The modules step opens only for a user who may change the new project's
+  // configuration, so its prefix is set only then.
+  const { data: hubModules } = useProjectModulesImportable(
+    createdPrefix ?? undefined,
+  );
 
   const resetState = () => {
     setStep('method');
@@ -121,14 +127,20 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
         category: form.category.trim() || undefined,
         description: form.description.trim() || undefined,
       });
-      setCreatedPrefix(result.prefix);
-      setStep('modules');
       dispatch(
         addNotification({
           message: t('projectDialog.createSuccess'),
           type: 'success',
         }),
       );
+      // Installing modules changes the new project's configuration.
+      const projects = await refreshProjects();
+      if (listAllows(projects, result.prefix, 'configuration.write')) {
+        setCreatedPrefix(result.prefix);
+        setStep('modules');
+      } else {
+        handleNavigateToProject(result.prefix);
+      }
     } catch (error) {
       dispatch(
         addNotification({
@@ -254,12 +266,13 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
           )}
           {step === 'projectInfo' && (
             <>
+              {/* isLoading, not the mutation's state: it also covers the
+                  list refresh after the create, during which a second click
+                  would create the project again. */}
               <Button
                 onClick={handleCreateProject}
-                disabled={
-                  !canSubmitProjectForm(form) || isUpdating('create-project')
-                }
-                loading={isUpdating('create-project')}
+                disabled={!canSubmitProjectForm(form) || isLoading}
+                loading={isLoading}
               >
                 {t('projectDialog.next')}
               </Button>

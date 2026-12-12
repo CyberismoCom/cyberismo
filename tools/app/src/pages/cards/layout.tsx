@@ -13,12 +13,12 @@ import {
   useOptionalKeyParam,
   useDocumentTitle,
 } from '../../lib/hooks';
-import { findParentCard } from '../../lib/utils';
-import { useVisibleTree } from '../../lib/api/tree';
+import { useTree, useVisibleTree } from '../../lib/api/tree';
+import { visibleCardKey } from '../../lib/utils';
 import { useCard } from '../../lib/api/card';
 import { CardTreeMenu } from '@/components/CardTreeMenu';
 import type { AppLayoutOutletContext } from '../layout';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 
 /**
  * Delay in milliseconds before hiding the loading overlay after a move operation.
@@ -27,10 +27,12 @@ import { UserRole, useHasMinRole } from '@/lib/auth';
 export default function AppLayout() {
   // Last URL parameter after /cards base is the card key
   const key = useOptionalKeyParam();
-  const { project, loadError: error, isLoading, updateCard } = useProject();
+  const { project, loadError: error, isLoading, moveCard } = useProject();
   const { tree, isLoading: isLoadingTree, error: treeError } = useVisibleTree();
+  // Hidden cards are in the full tree, so it gives the visible ancestors.
+  const { tree: fullTree } = useTree();
   const { card } = useCard(key);
-  const canEdit = useHasMinRole(UserRole.Editor);
+  const canEdit = useCan('cards.write');
   const router = useAppRouter();
   const { drawerOpen, setDrawerOpen } =
     useOutletContext<AppLayoutOutletContext>();
@@ -82,16 +84,11 @@ export default function AppLayout() {
         <SearchableTreeMenu
           titleRightSlot={<CardTreeMenu />}
           tree={tree}
-          selectedCardKey={key ?? null}
+          selectedCardKey={
+            key && fullTree ? visibleCardKey(key, fullTree) : (key ?? null)
+          }
           onClose={() => setDrawerOpen(false)}
-          onMove={async (cardKey: string, newParent: string, index: number) => {
-            if (!canEdit) return;
-            const parent = findParentCard(tree, cardKey);
-            await updateCard(cardKey, {
-              parent: newParent === parent?.key ? undefined : newParent,
-              index,
-            });
-          }}
+          onMove={canEdit ? moveCard : undefined}
           onCardSelect={(node) => {
             if (node.data.key) {
               router.push(`/cards/${node.data.key}`);

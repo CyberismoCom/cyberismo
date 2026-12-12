@@ -19,8 +19,8 @@ vi.mock('@/lib/hooks', async (importOriginal) => {
 });
 import type * as HooksModule from '@/lib/hooks';
 vi.mock('@/lib/auth', () => ({
-  UserRole: { Reader: 0, Editor: 1, Admin: 2 },
-  useHasMinRole: () => true,
+  useCan: (action: string) => action === 'cards.write',
+  useCanWriteCard: () => true,
 }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (s: string) => s }),
@@ -48,9 +48,7 @@ describe('CardTitle', () => {
     fireEvent.blur(input);
 
     await waitFor(() =>
-      expect(onSave).toHaveBeenCalledWith({
-        metadata: { title: 'Edited title' },
-      }),
+      expect(onSave).toHaveBeenCalledWith('title', 'Edited title'),
     );
   });
 

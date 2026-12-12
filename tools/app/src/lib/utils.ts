@@ -426,6 +426,25 @@ export function withoutHiddenCards(
 }
 
 /**
+ * Finds the card that navigation shows for a card: the card itself when it is
+ * visible, or else its lowest visible ancestor
+ * @param cardKey: card to search for
+ * @param tree: array of Cards with possible children Card arrays, hidden cards included
+ * @returns key of the card shown in navigation; cardKey when the card is not
+ * in the tree or has no visible ancestor
+ */
+export function visibleCardKey(
+  cardKey: string,
+  tree: QueryResult<'tree'>[],
+): string {
+  const path = findPathTo(cardKey, tree) ?? [];
+  // A hidden card hides its descendants, so stop at the first hidden card.
+  const firstHidden = path.findIndex((node) => node.isHidden);
+  const visiblePath = firstHidden === -1 ? path : path.slice(0, firstHidden);
+  return visiblePath.at(-1)?.key ?? cardKey;
+}
+
+/**
  * Flattens the Card tree into a single array of Cards
  * @param tree: array of Cards with possible children Card arrays
  * @returns array of all cards
@@ -566,6 +585,26 @@ export function isAlreadyLinked(
 }
 
 /**
+ * Whether a click is a plain left click, which an in-app link handles
+ * itself; a modified or other-button click is left to the browser.
+ */
+export function isPlainLeftClick(event: {
+  button: number;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}): boolean {
+  return (
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  );
+}
+
+/**
  * Returns the origin-relative path to navigate to if `href` should be handled
  * by React Router (SPA navigation), or null if the browser's default link
  * behavior should apply.
@@ -666,56 +705,6 @@ export function metadataValueToString(
     // Not a truthiness check: 0 is a value to show, not a missing one.
     return metadata != null ? metadata.toLocaleString() : '';
   }
-}
-
-/**
- * Parses data attributes with dot notation back into a nested object structure
- * @param attribs - The HTML element attributes object
- * @returns An object with nested structure based on dot notation in data attributes
- */
-export function parseDataAttributes(
-  attribs: Record<string, string>,
-): Record<string, unknown> {
-  const attributes = parseNestedDataAttributes(attribs);
-  let options = {};
-  if (attributes.options && typeof attributes.options === 'string') {
-    const binary = atob(attributes.options);
-    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-    options = JSON.parse(new TextDecoder().decode(bytes));
-  }
-  return {
-    ...attributes,
-    ...options,
-  };
-}
-
-/**
- * Parses data attributes with dot notation back into a nested object structure
- * @param attribs - The HTML element attributes object
- * @returns An object with nested structure based on dot notation in data attributes
- */
-export function parseNestedDataAttributes(
-  attribs: Record<string, string>,
-): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-
-  Object.entries(attribs).forEach(([key, value]) => {
-    const parts = key.split('.');
-    let current = result;
-
-    // Navigate through all parts except the last one
-    for (let i = 0; i < parts.length - 1; i++) {
-      const part = parts[i];
-      current[part] = current[part] || {};
-      current = current[part] as Record<string, unknown>;
-    }
-
-    // Set the value at the last part
-    const lastPart = parts[parts.length - 1];
-    current[lastPart] = value;
-  });
-
-  return result;
 }
 
 /**

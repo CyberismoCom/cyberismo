@@ -105,25 +105,6 @@ export class CalculationEngine {
     return this.backend.check(programs);
   }
 
-  /**
-   * Runs the onCreation query for the given cards.
-   *
-   * Answering the query is this class's job; executing the side effects it
-   * asks for is a write the command layer owns.
-   * @param cardKeys Keys of the cards that were created.
-   * @param context In which type of context the query is run.
-   * @returns the query's side effects, or undefined if there are none.
-   */
-  public async creationQuery(
-    cardKeys: string[],
-    context: Context,
-  ): Promise<QueryResult<'onCreation'>[] | undefined> {
-    if (!cardKeys) return undefined;
-    return this.runQuery('onCreation', context, {
-      cardKeys,
-    });
-  }
-
   private transaction(): Promise<LogicTransaction> {
     this.tx ??= this.backend.begin();
     return this.tx;
@@ -488,6 +469,19 @@ export class CalculationEngine {
   }
 
   /**
+   * Solves a logic program the request supplied, over the project.
+   * @param program Logic program to be solved; a mistake in it is invalid.
+   * @param context In which type of context the program is solved.
+   * @returns the lines of the answer, each holding shown atoms.
+   */
+  public async solveProgram(
+    program: string,
+    context: Context = 'localApp',
+  ): Promise<string[]> {
+    return this.run(program, context, true);
+  }
+
+  /**
    * Runs a logic program using clingo.
    * @param query Logic program to be run
    * @param context In which type of context the query is run.
@@ -514,6 +508,9 @@ export class CalculationEngine {
    * @param options The query's inputs (see queryOptions)
    * @returns parsed program output
    * @throws DHValidationError if the options do not fit the query.
+   * @throws LogicInternalError if the query language reports an error, as a
+   *   stored program can make it do: the query is built in, so the project
+   *   is at fault, not the caller.
    */
   public async runQuery<T extends QueryName>(
     queryName: T,
@@ -531,7 +528,7 @@ export class CalculationEngine {
     const result = await this.parseClingoResult(clingoOutput);
 
     if (result.error) {
-      throw new Error(result.error);
+      throw new LogicInternalError(result.error);
     }
     return result.results as QueryResult<T>[];
   }

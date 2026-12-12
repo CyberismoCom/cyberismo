@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // node
-import { join, parse, sep } from 'node:path';
+import { join, sep } from 'node:path';
 
 import type { Checkout } from '../../state/checkout/checkout.js';
 import type { WorkflowTransition, ResourceName } from '@cyberismo/model';
 import { stripExtension } from './file-utils.js';
+import { DHValidationError } from '../exceptions/index.js';
 
 /** The new-card transition: fromState is [''] or empty. */
 export function isInitialTransition(transition: WorkflowTransition): boolean {
@@ -31,6 +32,22 @@ const RESOURCE_FOLDER_TYPES = [
 export function isResourceFolderType(type: string): boolean {
   return RESOURCE_FOLDER_TYPES.includes(type);
 }
+
+/** Whether a resource of the type exists; a malformed name does not. */
+export function resourceExists(
+  checkout: Checkout,
+  name: string,
+  type: string,
+): boolean {
+  const parts = name.split('/');
+  return (
+    parts.length === RESOURCE_NAME_PARTS &&
+    parts.every(Boolean) &&
+    parts[TYPE_INDEX] === type &&
+    checkout.resources.exists(name)
+  );
+}
+
 // Checks if name is valid (3 parts, separated by '/').
 export function isResourceName(name: string): boolean {
   const partsCount = name.split('/').length;
@@ -39,9 +56,10 @@ export function isResourceName(name: string): boolean {
 
 /**
  * Returns resource name parts (project prefix, type in plural, name of the resource).
+ * The identifier is kept whole: 'a/b/c.d' has identifier 'c.d'.
  * @param resourceName Name of the resource (e.g. <prefix>/<type>/<name>)
  * @param strict If true, does not allow names without 'prefix' and 'type'.
- * @throws if 'resourceName' is not valid resource name.
+ * @throws DHValidationError if 'resourceName' is not valid resource name.
  * @returns resource name parts: project or module prefix, resource type (plural) and actual name of the resource.
  * @todo: In the future, switch the default value of 'strict' to true. Only in certain cases should we accept names with just 'identifier'.
  */
@@ -49,31 +67,33 @@ export function resourceName(
   resourceName: string,
   strict: boolean = false,
 ): ResourceName {
+  if (resourceName === '') {
+    throw new DHValidationError(
+      'Must define resource name to query its details',
+    );
+  }
   const parts = resourceName.split('/');
   // just resource identifier - type and prefix are unknown
-  if (parts.length === 1 && parts.at(0) !== '') {
-    if (strict) {
-      throw new Error(`Name '${resourceName}' is not valid resource name`);
-    }
+  if (parts.length === 1 && !strict) {
     return {
       prefix: '',
       type: '',
       identifier: resourceName,
     };
   }
-  // resource name
-  if (parts.length === RESOURCE_NAME_PARTS) {
-    return {
-      prefix: parts[PREFIX_INDEX],
-      type: parts[TYPE_INDEX],
-      identifier: parse(parts[IDENTIFIER_INDEX]).name,
-    };
+  if (
+    parts.length !== RESOURCE_NAME_PARTS ||
+    parts.some((part) => part === '')
+  ) {
+    throw new DHValidationError(
+      `Name '${resourceName}' is not valid resource name`,
+    );
   }
-  // other formats are not accepted
-  if (resourceName === '') {
-    throw new Error('Must define resource name to query its details');
-  }
-  throw new Error(`Name '${resourceName}' is not valid resource name`);
+  return {
+    prefix: parts[PREFIX_INDEX],
+    type: parts[TYPE_INDEX],
+    identifier: parts[IDENTIFIER_INDEX],
+  };
 }
 
 /**

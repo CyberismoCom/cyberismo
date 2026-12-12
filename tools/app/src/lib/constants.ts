@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ReactCodeMirrorProps } from '@uiw/react-codemirror';
-import { vscodeDark } from '@uiw/codemirror-theme-vscode';
-import { githubLight } from '@uiw/codemirror-theme-github';
 import type { TextareaProps } from '@mui/joy';
 
 export const MAX_RECENTS_STORED = 20;
+
+/** The attribute of the element a part reference becomes that holds the part id. */
+export const PART_ID_ATTRIBUTE = 'data-part-id';
 
 // These are resources that can be created from the toolbar
 export const RESOURCES = [
@@ -40,32 +40,6 @@ export const DATA_TYPES = [
 
 // Used to split labels when adding multiple labels at once
 export const LABEL_SPLITTER = ';';
-
-export const CODE_MIRROR_BASE_PROPS: ReactCodeMirrorProps = {
-  basicSetup: {
-    lineNumbers: false,
-  },
-  style: {
-    border: '1px solid',
-    borderColor: 'rgba(0,0,0,0.23)',
-    borderRadius: 'var(--joy-radius-sm)',
-  },
-};
-
-export const CODE_MIRROR_CONFIG_PROPS: ReactCodeMirrorProps = Object.assign(
-  {},
-  CODE_MIRROR_BASE_PROPS,
-  {
-    basicSetup: {
-      lineNumbers: true,
-    },
-  },
-);
-
-export const CODE_MIRROR_THEMES = {
-  light: githubLight,
-  dark: vscodeDark,
-};
 
 // Default styling configuration for title input fields
 export const TITLE_FIELD_PROPS: Pick<TextareaProps, 'sx'> = {

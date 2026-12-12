@@ -17,6 +17,7 @@ import {
   SYSTEM_FRAME,
 } from '../../../../../src/infra/tx/tx-record.js';
 import { updateCardMetadata } from '../../../../../src/domain/cards/update.js';
+import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-field-type-enum-rename');
@@ -116,7 +117,9 @@ describe('FieldTypeEnumRenameHandler', () => {
   });
 
   it('renames the value in the field definition', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply(renameOp);
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply(
+      renameOp,
+    );
     const updated = checkout.resources.byType(fieldName(), 'fieldTypes').show();
     const values = (updated.enumValues ?? []).map((e) => e.enumValue);
     expect(values).toContain('minor');
@@ -124,7 +127,9 @@ describe('FieldTypeEnumRenameHandler', () => {
   });
 
   it('migrates card values to the new value', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR).changes.apply(renameOp);
+    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply(
+      renameOp,
+    );
     const cards = checkout.cardTree.cards();
     const anyStillLow = cards.some((c) => c.metadata?.[fieldName()] === 'low');
     const migrated = cards.filter((c) => c.metadata?.[fieldName()] === 'minor');

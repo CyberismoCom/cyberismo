@@ -1,4 +1,17 @@
 {
+  "action": {
+    "preview": "Running actions with this macro is not supported in the preview mode",
+    "ran": "The action ran",
+    "created_one": "The action created {{count}} card:",
+    "created_other": "The action created {{count}} cards:",
+    "more": "and {{count}} more",
+    "busy": "The server is busy. Try again in a moment.",
+    "busyIn_one": "The server is busy. Try again in {{count}} second.",
+    "busyIn_other": "The server is busy. Try again in {{count}} seconds.",
+    "maybeApplied": "{{reason}} The changes of the action may have been applied. Check the cards before clicking again.",
+    "lostRefreshed": "The request did not reach the server, or its answer was lost, so the action may or may not have run. The page was refreshed to show the current state. Check it before clicking again.",
+    "lostNotRefreshed": "The request did not reach the server, or its answer was lost, so the action may or may not have run. The page could not be refreshed either. Reload the page and check the cards before clicking again."
+  },
   "add": "Add",
   "addAttachment": "Add attachment",
   "addAttachmentModal": {
@@ -89,6 +102,14 @@
         "buttonLabel": "Button text",
         "buttonPlaceholder": "Enter button text"
       },
+      "buttonVariant": {
+        "label": "Button style",
+        "solid": "Solid",
+        "outlined": "Outlined",
+        "soft": "Soft",
+        "plain": "Plain",
+        "help": "Use a solid button for the main action of the page, and outlined buttons for the other actions. A soft button has a light fill, and a plain button has no fill or border. Use them for minor actions."
+      },
       "createLinks": {
         "title": "Create links",
         "linkTypeLabel": "Link type",
@@ -152,14 +173,36 @@
   "cleanPromptMessage_other": "This project has {{count}} dormant field values on {{cards}} — stored, but not shown and not visible to logic programs. Remove them now?",
   "cleanPromptTitle": "Dormant field values in this project",
   "cleanSuccess": "Dormant field values removed",
-  "clearOverride": "Clear",
+  "clear": "Clear",
+  "clearNamed": "Clear {{field}}",
   "close": "Close",
   "configMove": {
     "invalidTarget": "Cannot drop the card here.",
     "moduleReadOnly": "Cards in imported modules cannot be moved."
   },
+  "configOverview": {
+    "intro": "Card types, workflows, and templates define how work is recorded in this project. Choose a resource type to see or change its resources.",
+    "resourceTypes": "Resource types",
+    "inProject": "{{count}} in this project",
+    "fromModule": "{{count}} from {{module}}",
+    "fromModules": "{{count}} from {{modules}} modules",
+    "none": "None yet",
+    "noModules": "None",
+    "descriptions": {
+      "calculations": "Logic programs that derive field values, links, and policy checks.",
+      "cardTypes": "The kinds of cards, with their fields and workflow.",
+      "fieldTypes": "The fields that cards can have, with their data types.",
+      "graphModels": "Logic programs that draw cards and links as diagrams.",
+      "graphViews": "Filters that choose what a graph model shows.",
+      "linkTypes": "The kinds of links between cards, and the card types they connect.",
+      "reports": "Lists and summaries of cards that card content can show.",
+      "skills": "Instructions for AI assistants that work in this project.",
+      "templates": "Starting points for new cards, with their content and child cards.",
+      "workflows": "The states of a card and the transitions between them."
+    }
+  },
   "configTree": {
-    "backToCards": "Back to cards",
+    "backToProject": "Back to project",
     "files": {
       "calculation": "Calculation",
       "model": "Model",
@@ -405,6 +448,7 @@
   },
   "linkTooltip": "Link to another card",
   "linkedCards": "Linked items",
+  "loadFailed": "This part of the page could not be loaded. Reload the page to try again.",
   "loading": "Loading...",
   "logOut": "Log out",
   "logicProgram": "Logic program",
@@ -497,11 +541,12 @@
     "createNew": "Create New {{resourceType}}",
     "filter": "Filter",
     "localProject": "Local project",
+    "none": "None yet",
     "viewMore": "View more"
   },
   "passedPolicyChecks": "Passed policy checks",
   "permissions": {
-    "editorRequired": "You need editor permissions to do this"
+    "notPermitted": "You don't have permission to do this"
   },
   "placeholder": {
     "integer": "Enter number (integer)",

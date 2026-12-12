@@ -11,8 +11,9 @@ import {
   type Workspace,
 } from '@cyberismo/data-handler';
 import { attachProjectDirectory } from '../../src/middleware/commandManager.js';
+import { defaultPolicy } from '../../src/auth/policy.js';
 import { errorResponse } from '../../src/common/errors.js';
-import { EventsByProject } from '../../src/domain/events/events-by-project.js';
+import { EventsByProject } from '../../src/routes/events/events-by-project.js';
 import { UserRole } from '../../src/types.js';
 import type { UserInfo } from '../../src/types.js';
 
@@ -26,17 +27,20 @@ const testUser: UserInfo = {
 // A directory whose handles carry what open was given.
 function fakeDirectory(prefixes: string[]): ProjectDirectory {
   const changes = { subscribe: () => () => {} };
+  const open = async (
+    prefix: string,
+    actor?: ActorRef,
+    _permits?: unknown,
+    identity?: CommitIdentity,
+  ) => {
+    if (!prefixes.includes(prefix)) {
+      throw new ProjectNotFoundError(prefix);
+    }
+    return { path: `/tmp/${prefix}`, actor, identity, changes };
+  };
   return {
-    open: async (
-      prefix: string,
-      actor: ActorRef,
-      identity?: CommitIdentity,
-    ) => {
-      if (!prefixes.includes(prefix)) {
-        throw new ProjectNotFoundError(prefix);
-      }
-      return { path: `/tmp/${prefix}`, actor, identity, changes };
-    },
+    open,
+    openAsSystem: (prefix: string) => open(prefix),
   } as unknown as ProjectDirectory;
 }
 
@@ -69,13 +73,16 @@ function createApp(
   });
   app.use(
     '/projects/:projectPrefix/*',
-    attachProjectDirectory(directory, events),
+    attachProjectDirectory(directory, events, defaultPolicy),
   );
   app.get('/projects/:projectPrefix/test', (c) =>
     c.json(body(c.get('ws'), !!c.get('events'))),
   );
   // Fixed prefix route (no :projectPrefix param)
-  app.use('/static/*', attachProjectDirectory(directory, events, fixedPrefix));
+  app.use(
+    '/static/*',
+    attachProjectDirectory(directory, events, defaultPolicy, fixedPrefix),
+  );
   app.get('/static/test', (c) => c.json({ ok: true }));
   app.onError((error, c) => {
     const { status, body } = errorResponse(error);

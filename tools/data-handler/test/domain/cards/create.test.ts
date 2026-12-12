@@ -83,8 +83,8 @@ describe('cards.create', () => {
   it("copies template attachments under the new card's key and repoints the content", async () => {
     const { ws, templateKeys } = await open(spec);
     const [t1] = templateKeys[tpl];
-    await ws.cards.addAttachment(t1, 'pic.png', Buffer.from('png'));
-    await ws.cards.edit(
+    await ws.templateCards.addAttachment(t1, 'pic.png', Buffer.from('png'));
+    await ws.templateCards.edit(
       t1,
       'image::pic.png[] {{#image}} "fileName": "pic.png" {{/image}}',
     );
@@ -139,22 +139,18 @@ describe('cards.create', () => {
   });
 });
 
-describe('cards.addToTemplate', () => {
+describe('templateCards.add', () => {
   it('adds the cards to the template, at the root or under a card', async () => {
     const { ws, templateKeys } = await open(spec);
     const [t1] = templateKeys[tpl];
 
-    const roots = await ws.cards.addToTemplate(
+    const roots = await ws.templateCards.add(
       'test/cardTypes/page',
       tpl,
       undefined,
       2,
     );
-    const children = await ws.cards.addToTemplate(
-      'test/cardTypes/page',
-      tpl,
-      t1,
-    );
+    const children = await ws.templateCards.add('test/cardTypes/page', tpl, t1);
 
     expect(roots).toHaveLength(2);
     expect((await ws.cards.details(roots[0])).parent).toBe('root');
@@ -168,48 +164,52 @@ describe('cards.addToTemplate', () => {
   it.each([
     [
       'an empty template name',
-      (c: Workspace['cards']) => c.addToTemplate('test/cardTypes/page', ''),
+      (c: Workspace['templateCards']) => c.add('test/cardTypes/page', ''),
       /template name is invalid/,
     ],
     [
       'a template that does not exist',
-      (c: Workspace['cards']) =>
-        c.addToTemplate('test/cardTypes/page', 'test/templates/nope'),
+      (c: Workspace['templateCards']) =>
+        c.add('test/cardTypes/page', 'test/templates/nope'),
       /nope/,
     ],
     [
       'an unknown card type',
-      (c: Workspace['cards']) => c.addToTemplate('test/cardTypes/nope', tpl),
+      (c: Workspace['templateCards']) => c.add('test/cardTypes/nope', tpl),
       /nope/,
     ],
     [
       'a count of zero',
-      (c: Workspace['cards']) =>
-        c.addToTemplate('test/cardTypes/page', tpl, undefined, 0),
+      (c: Workspace['templateCards']) =>
+        c.add('test/cardTypes/page', tpl, undefined, 0),
       /Invalid value for 'repeat:'/,
     ],
     [
       'a missing parent card',
-      (c: Workspace['cards']) =>
-        c.addToTemplate('test/cardTypes/page', tpl, 'test_zzzzzzzz'),
+      (c: Workspace['templateCards']) =>
+        c.add('test/cardTypes/page', tpl, 'test_zzzzzzzz'),
       CardNotFoundError,
     ],
     [
       'an imported template',
-      (c: Workspace['cards']) =>
-        c.addToTemplate('mod/cardTypes/page', 'mod/templates/mt'),
+      (c: Workspace['templateCards']) =>
+        c.add('mod/cardTypes/page', 'mod/templates/mt'),
       /imported|read-only/i,
     ],
     [
       'a parent card from an imported template',
-      (c: Workspace['cards'], t: Record<string, string[]>) =>
-        c.addToTemplate('test/cardTypes/page', tpl, t['mod/templates/mt'][0]),
+      (c: Workspace['templateCards'], t: Record<string, string[]>) =>
+        c.add('test/cardTypes/page', tpl, t['mod/templates/mt'][0]),
       /is not part of template 'test\/templates\/tpl'/,
     ],
   ])('refuses %s', async (_name, operation, error) => {
-    const { cards, path, templateKeys } = await open(spec);
+    const { templateCards, path, templateKeys } = await open(spec);
 
-    await expectRefused(path, () => operation(cards, templateKeys), error);
+    await expectRefused(
+      path,
+      () => operation(templateCards, templateKeys),
+      error,
+    );
   });
 });
 

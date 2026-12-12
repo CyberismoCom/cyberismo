@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -63,7 +70,9 @@ describe('export module', () => {
       const result = await getCardQueryResult(ws);
 
       expect(result).toEqual(mockCards);
-      expect(runQuery).toHaveBeenCalledWith('card', 'exportedSite', {});
+      expect(runQuery).toHaveBeenCalledWith('card', {
+        context: 'exportedSite',
+      });
     });
 
     test('should return specific card when cardKey is provided', async () => {
@@ -270,6 +279,41 @@ describe('export module', () => {
       expect(await readFile(join(exported, 'notes.docx'))).toEqual(docx);
     });
 
+    test('publishes a project list that lets the reader only read', async () => {
+      const { directory: registry } = await localFolder(folder);
+
+      const { errors } = await exportSite(registry, tempDir);
+
+      expect(errors).toEqual([]);
+      const list = JSON.parse(
+        await readFile(join(tempDir, 'api', 'projects.json'), 'utf8'),
+      );
+      expect(list.actions).toEqual([]);
+      expect(list.multiProject).toBe(false);
+      expect(list.projects.length).toBeGreaterThan(0);
+      for (const project of list.projects) {
+        expect(project.actions).toEqual(['project.read']);
+      }
+    });
+
+    test("writes the graph of each of a project's workflows", async () => {
+      const { directory: registry } = await localFolder(folder);
+
+      const { errors } = await exportSite(registry, tempDir);
+
+      expect(errors).toEqual([]);
+      const workflows = join(
+        tempDir,
+        'api/projects/decision/resources/decision/workflows',
+      );
+      for (const identifier of ['decision', 'simple']) {
+        const graph = JSON.parse(
+          await readFile(join(workflows, identifier, 'graph.json'), 'utf8'),
+        );
+        expect(graph.svg).toBeTruthy();
+      }
+    });
+
     test('writes the data, content and source files, without hidden fields or stored metadata', async () => {
       const { directory: registry } = await localFolder(folder);
 
@@ -292,8 +336,9 @@ describe('export module', () => {
         'attachments',
         'content',
         'key',
-        'path',
       ]);
+      // decision_5 is outside the export, so its attachments stay out too.
+      await expect(access(join(cards, 'decision_5', 'a'))).rejects.toThrow();
     });
 
     test('exports a hidden card with its whole subtree', async () => {
@@ -550,6 +595,47 @@ describe('export module', () => {
       // Punctuation is a numeric entity, so the value is shown as typed.
       expect(content.adocContent).toContain('pass:[1&#46;5]');
       expect(content.adocContent).not.toContain('<card-field');
+      expect(content.parts).toEqual({});
+    });
+
+    test('exports a vega macro as a reference to a part of the content', async () => {
+      const card = join(
+        folder,
+        'decision-records',
+        'cardRoot',
+        'decision_5',
+        'c',
+        'decision_6',
+      );
+      const spec = { width: 10, height: 10, marks: [] };
+      await writeFile(
+        join(card, 'index.adoc'),
+        `{{#vega}}"spec": ${JSON.stringify(spec)}{{/vega}}\n`,
+      );
+      const { directory: registry } = await localFolder(folder);
+
+      await exportSite(registry, tempDir, { cardKey: 'decision_6' });
+
+      const content = JSON.parse(
+        await readFile(
+          join(
+            tempDir,
+            'api',
+            'projects',
+            'decision',
+            'cards',
+            'decision_6',
+            'content.json',
+          ),
+          'utf8',
+        ),
+      );
+      const id = /cyberismo-part::([0-9a-f]{64})\[\]/.exec(
+        content.adocContent,
+      )?.[1];
+      expect(content.parts).toEqual({
+        [id!]: { kind: 'macro', macro: 'vega', options: { spec } },
+      });
     });
   });
 });

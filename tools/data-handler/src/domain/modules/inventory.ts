@@ -8,6 +8,7 @@ import semver from 'semver';
 
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { readJsonFile } from '../../shared/utils/json.js';
+import { parseCardsConfig } from '../../infra/paths/cards-config.js';
 import { isGitLocation } from '../../shared/utils/location.js';
 import {
   type ModuleDeclaration,
@@ -26,6 +27,7 @@ import type {
   ModuleInfo,
   ModuleSetting,
   ProjectModuleInfo,
+  ProjectSettings,
 } from '@cyberismo/model';
 
 const logger = getChildLogger({ module: 'inventory' });
@@ -155,23 +157,13 @@ async function declaredDependencySources(
   checkout: Checkout,
   installation: ModuleInstallation,
 ): Promise<Array<{ name: string; source: Source }>> {
-  let config: InstallationConfig | undefined;
-  try {
-    config = await readJsonFile(
-      checkout.paths.moduleConfigurationFile(installation.name),
-    );
-  } catch {
-    return [];
-  }
+  const config = await readInstallationConfig(
+    checkout.paths.moduleConfigurationFile(installation.name),
+  );
 
   const deps: Array<{ name: string; source: Source }> = [];
   for (const dep of config?.modules ?? []) {
-    if (
-      typeof dep.name === 'string' &&
-      dep.name.length > 0 &&
-      typeof dep.location === 'string' &&
-      dep.location.length > 0
-    ) {
+    if (dep.location.length > 0) {
       deps.push({
         name: dep.name,
         source: { location: dep.location, private: dep.private === true },
@@ -219,22 +211,8 @@ async function toInstallation(
   const path = join(checkout.paths.modulesFolder, name);
   const configPath = checkout.paths.moduleConfigurationFile(name);
 
-  let config: InstallationConfig | undefined;
-  try {
-    config = await readJsonFile(configPath);
-  } catch (error) {
-    logger.debug(
-      { module: name, path: configPath, err: serializeError(error) },
-      'skipping module folder without readable cardsConfig.json',
-    );
-    return undefined;
-  }
-
+  const config = await readInstallationConfig(configPath, name);
   if (!config) {
-    logger.debug(
-      { module: name, path: configPath },
-      'skipping module folder with empty cardsConfig.json',
-    );
     return undefined;
   }
 
@@ -254,7 +232,7 @@ async function toInstallation(
   }
 
   const version = parseInstalledVersion(config.version);
-  const declaredDependencies = extractDependencyNames(config.modules);
+  const declaredDependencies = config.modules.map((dep) => dep.name);
 
   return {
     project: checkout.basePath,
@@ -267,12 +245,33 @@ async function toInstallation(
 }
 
 /**
- * Minimal shape of an installation's own `cardsConfig.json` — only the
- * fields inventory reads. Other fields are allowed and ignored.
+ * An installation's own `cardsConfig.json`, validated by the shared parser.
+ * @returns undefined when the file is missing, unreadable or empty: such a
+ *   folder is a leftover, not an installation
+ * @throws if the file is read but its content is invalid
  */
-interface InstallationConfig {
-  version?: string;
-  modules?: Array<{ name?: string; location?: string; private?: boolean }>;
+async function readInstallationConfig(
+  configPath: string,
+  name?: string,
+): Promise<ProjectSettings | undefined> {
+  let content: unknown;
+  try {
+    content = await readJsonFile(configPath);
+  } catch (error) {
+    logger.debug(
+      { module: name, path: configPath, err: serializeError(error) },
+      'skipping module folder without readable cardsConfig.json',
+    );
+    return undefined;
+  }
+  if (!content) {
+    logger.debug(
+      { module: name, path: configPath },
+      'skipping module folder with empty cardsConfig.json',
+    );
+    return undefined;
+  }
+  return parseCardsConfig(content, configPath);
 }
 
 function parseInstalledVersion(raw: unknown): Version | undefined {
@@ -285,21 +284,6 @@ function parseInstalledVersion(raw: unknown): Version | undefined {
     // Treat invalid semver as missing rather than failing the whole read.
     return undefined;
   }
-}
-
-function extractDependencyNames(
-  modules: InstallationConfig['modules'],
-): string[] {
-  if (!modules) {
-    return [];
-  }
-  const names: string[] = [];
-  for (const dep of modules) {
-    if (typeof dep.name === 'string' && dep.name.length > 0) {
-      names.push(dep.name);
-    }
-  }
-  return names;
 }
 
 function isEnoent(error: unknown): boolean {

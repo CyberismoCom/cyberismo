@@ -53,6 +53,30 @@ describe('card attachments', () => {
     expect(content.fileBuffer.toString()).toBe('png-bytes');
   });
 
+  it('adds several attachments at once, refusing all if one is refused', async () => {
+    // A failed write is rolled back under autocommit only.
+    const { ws, path, keys } = await open(
+      { ...spec, git: true },
+      { autocommit: true },
+    );
+
+    await ws.cards.addAttachments(keys[0], [
+      { name: 'a.txt', buffer: text('ay') },
+      { name: 'b.txt', buffer: text('bee') },
+    ]);
+
+    expect(await names(ws)).toEqual([`${keys[0]}/a.txt`, `${keys[0]}/b.txt`]);
+    await expectRefused(
+      path,
+      () =>
+        ws.cards.addAttachments(keys[0], [
+          { name: 'c.txt', buffer: text('see') },
+          { name: 'a.txt', buffer: text('again') },
+        ]),
+      /^EEXIST: file already exists/,
+    );
+  });
+
   it('adds a file from a path under its own name', async () => {
     const { ws, path, keys } = await open(spec);
     const source = join(path, 'note.txt'); // inside the project's tmp dir, cleaned with it
@@ -70,7 +94,7 @@ describe('card attachments', () => {
     const { ws, keys, templateKeys } = await open(spec);
     const [template] = templateKeys['test/templates/tpl'];
     await ws.cards.addAttachment(keys[1], 'z.txt', text('z'));
-    await ws.cards.addAttachment(template, 'm.txt', text('m'));
+    await ws.templateCards.addAttachment(template, 'm.txt', text('m'));
     await ws.cards.addAttachment(keys[0], 'b.txt', text('b'));
     await ws.cards.addAttachment(keys[0], 'a.txt', text('a'));
 
@@ -119,8 +143,8 @@ describe('card attachments', () => {
     ],
     [
       'adding to an imported template card',
-      (c, _k, t) =>
-        c.addAttachment(t['mod/templates/mt'][0], 'x.txt', text('x')),
+      (_c, _k, t, tc) =>
+        tc.addAttachment(t['mod/templates/mt'][0], 'x.txt', text('x')),
       /Cannot modify imported module/,
     ],
     [
@@ -130,7 +154,7 @@ describe('card attachments', () => {
     ],
     [
       'removing from an imported template card',
-      (c, _k, t) => c.removeAttachment(t['mod/templates/mt'][0], 'x.txt'),
+      (_c, _k, t, tc) => tc.removeAttachment(t['mod/templates/mt'][0], 'x.txt'),
       ReadOnlyContainerError,
     ],
     [
@@ -164,14 +188,16 @@ describe('card attachments', () => {
       c: Workspace['cards'],
       card: string,
       t: Record<string, string[]>,
+      tc: Workspace['templateCards'],
     ) => Promise<unknown>,
     RegExp | (new (...args: never[]) => Error),
   ][])('refuses %s', async (_name, operation, error) => {
-    const { cards, path, card, templateKeys } = await withAttachments();
+    const { cards, templateCards, path, card, templateKeys } =
+      await withAttachments();
 
     await expectRefused(
       path,
-      () => operation(cards, card, templateKeys),
+      () => operation(cards, card, templateKeys, templateCards),
       error,
     );
   });

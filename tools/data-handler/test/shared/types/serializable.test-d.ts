@@ -7,8 +7,9 @@
 // `unknown` is trusted as an untyped JSON payload (an edit's value); `any` is not.
 
 import type { ChangeEvent } from '@cyberismo/model';
-import type { Cards } from '../../../src/api/cards.js';
+import type { Cards } from '../../../src/api/cards/cards.js';
 import type { Clean } from '../../../src/api/clean.js';
+import type { TemplateCards } from '../../../src/api/cards/template-cards.js';
 import type { createProject } from '../../../src/api/directory/create-project.js';
 import type { ProjectDirectory } from '../../../src/api/directory/project-directory.js';
 import type { Export } from '../../../src/api/export.js';
@@ -82,6 +83,7 @@ export const cards: ApiSerializable<Cards> = {
   edit: true,
   editField: true,
   transition: true,
+  runAction: true,
   remove: true,
   addLabel: true,
   removeLabel: true,
@@ -92,16 +94,43 @@ export const cards: ApiSerializable<Cards> = {
   renameAttachment: true,
   create: true,
   importCsv: true,
-  addToTemplate: true,
   list: true,
   details: true,
+  tree: true,
+  view: true,
+  views: true,
   has: true,
   roots: true,
-  templateCards: true,
   attachments: true,
   attachment: true,
   labels: true,
   logicProgram: true,
+};
+
+export const templateCards: ApiSerializable<TemplateCards> &
+  PropertiesSerializable<TemplateCards> = {
+  actor: true,
+  identity: true,
+  add: true,
+  move: true,
+  rank: true,
+  rankFirst: true,
+  rankAt: true,
+  rebalance: true,
+  rebalanceAll: true,
+  edit: true,
+  editField: true,
+  remove: true,
+  addLabel: true,
+  removeLabel: true,
+  addLink: true,
+  removeLink: true,
+  editLink: true,
+  addAttachment: true,
+  addAttachments: true,
+  removeAttachment: true,
+  renameAttachment: true,
+  trees: true,
 };
 
 // hubs is an API of its own, checked below.
@@ -115,10 +144,7 @@ export const settings: ApiSerializable<Settings> &
   description: true,
   info: true,
   gitRemoteUrl: true,
-  setName: true,
-  setDescription: true,
-  setCategory: true,
-  setGitRemoteUrl: true,
+  update: true,
 };
 
 export const hubs: ApiSerializable<Hubs> & PropertiesSerializable<Hubs> = {
@@ -148,6 +174,7 @@ export const resources: ApiSerializable<Resources> &
   validate: true,
   show: true,
   list: true,
+  tree: true,
   usage: true,
   contents: true,
   skills: true,
@@ -181,6 +208,7 @@ export const versions: ApiSerializable<Versions> &
 };
 
 export const render: ApiSerializable<Render> = {
+  card: false,
   macros: true,
   xrefs: true,
 };

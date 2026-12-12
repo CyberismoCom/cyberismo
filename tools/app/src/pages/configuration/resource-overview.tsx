@@ -6,8 +6,9 @@ import { useParams, useSearchParams } from 'react-router';
 import { Box, Stack, Typography } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
 import { useResourceTree } from '@/lib/api';
-import { RESOURCES, type ResourceName } from '@/lib/constants';
+import type { ResourceName } from '@/lib/constants';
 import type { AnyNode } from '@/lib/api/types';
+import { isProjectModule, isResourceName } from '@/lib/resourceCounts';
 import { useAppModals } from '@/lib/contexts/AppModalsContext';
 import { useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
@@ -17,19 +18,11 @@ import {
   ResourceModuleSection,
   ResourceOverviewCard,
 } from '@/components/resource-overview';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 
 function identifier(name: string) {
   const parts = name.split('/');
   return parts[parts.length - 1] || name;
-}
-
-function isProjectModuleName(moduleName: string) {
-  return moduleName.toLowerCase() === 'project';
-}
-
-function isResourceName(name: string): name is ResourceName {
-  return (RESOURCES as readonly string[]).includes(name);
 }
 
 function parseModulesParam(param: string | null): string[] {
@@ -73,7 +66,7 @@ function ResourceOverviewContent({
 }) {
   const { t } = useTranslation();
   const { openCreateResourceModal } = useAppModals();
-  const isAdmin = useHasMinRole(UserRole.Admin);
+  const canConfigure = useCan('configuration.write');
   const [expandedModules, setExpandedModules] = useState<
     Record<string, boolean>
   >({});
@@ -105,7 +98,7 @@ function ResourceOverviewContent({
 
       <Stack spacing={3} sx={{ mt: 2 }}>
         {modulesToShow.map((mod) => {
-          const isProject = isProjectModuleName(mod.name);
+          const isProject = isProjectModule(mod);
           const resources = getModuleResources(
             mod.children || [],
             typedResourceType,
@@ -145,7 +138,7 @@ function ResourceOverviewContent({
                   gap: 2,
                 }}
               >
-                {isProject && isAdmin && (
+                {isProject && canConfigure && (
                   <CreateResourceCard
                     title={t('overview.createNew', {
                       resourceType: t(
@@ -163,6 +156,11 @@ function ResourceOverviewContent({
                     to={r.to}
                   />
                 ))}
+                {resources.length === 0 && !(isProject && canConfigure) && (
+                  <Typography level="body-sm" textColor="text.tertiary">
+                    {t('overview.none')}
+                  </Typography>
+                )}
               </Box>
             </ResourceModuleSection>
           );
@@ -185,26 +183,39 @@ export default function ResourceOverviewPage() {
     if (!typedResourceType) return null;
     return (
       resourceTree?.find(
-        (n) => n.type === 'resourceGroup' && n.name === typedResourceType,
+        (n): n is Extract<AnyNode, { type: 'resourceGroup' }> =>
+          n.type === 'resourceGroup' && n.name === typedResourceType,
       ) || null
     );
   }, [resourceTree, typedResourceType]);
 
-  const modules = useMemo(() => {
-    if (!groupNode?.children) return [];
-    const moduleNodes = groupNode.children.filter(
-      (n): n is Extract<AnyNode, { type: 'module' }> => n.type === 'module',
+  const modules = useMemo<Extract<AnyNode, { type: 'module' }>[]>(() => {
+    if (!typedResourceType) return [];
+    const moduleNodes = (groupNode?.children ?? []).flatMap((n) =>
+      n.type === 'module' ? [n] : [],
     );
-    const project = moduleNodes.find((m) => isProjectModuleName(m.name));
-    const rest = moduleNodes.filter((m) => !isProjectModuleName(m.name));
-    return [...(project ? [project] : []), ...rest];
-  }, [groupNode]);
+    // The tree leaves out the project's node, or the whole group, when the
+    // project has none of these resources. The page still shows the project,
+    // where a user who may change the configuration creates the first one.
+    const project: Extract<AnyNode, { type: 'module' }> = moduleNodes.find(
+      isProjectModule,
+    ) ?? {
+      id: `${typedResourceType}-project`,
+      type: 'module',
+      name: 'project',
+      prefix: '',
+      readOnly: false,
+      children: [],
+    };
+    const rest = moduleNodes.filter((m) => !isProjectModule(m));
+    return [project, ...rest];
+  }, [groupNode, typedResourceType]);
 
   const filterOptions = useMemo(
     () =>
       modules.map((m) => ({
         id: m.name,
-        label: isProjectModuleName(m.name) ? t('project') : m.name,
+        label: isProjectModule(m) ? t('project') : m.name,
       })),
     [modules, t],
   );
@@ -225,10 +236,6 @@ export default function ResourceOverviewPage() {
 
   if (isLoading) {
     return <div>{t('loading')}</div>;
-  }
-
-  if (!groupNode) {
-    return <div>{t('invalidResource')}</div>;
   }
 
   const selectedModulesKey = selectedModules.join(',');

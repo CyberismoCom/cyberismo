@@ -44,6 +44,11 @@ class ReportMacro extends BaseMacro {
           ...options,
         },
         context: context.context,
+        // Only an injected render shows action buttons.
+        action:
+          context.mode === 'inject' && context.parts
+            ? { cardKey: context.cardKey, parts: context.parts }
+            : undefined,
       });
     } catch (error) {
       // A backend that cannot answer now fails the whole render.

@@ -18,6 +18,7 @@ import type {
   WorkspaceOptions,
 } from '../../../src/api/workspace.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
+import { PERMIT_ALL } from '../../../src/api/authorization.js';
 
 // A module operation fetches outside the workspace lock; these run something
 // else in that window, at the hub refresh that opens it.
@@ -60,9 +61,9 @@ const versionMini = (path: string, version: string) => {
 // A handle on the project as a directory holds it, and its replacement there.
 async function held(path: string, options?: WorkspaceOptions) {
   const { directory } = await localFolder(path, options);
-  const [{ prefix }] = await directory.list();
+  const [{ prefix }] = await directory.list(() => PERMIT_ALL);
   return {
-    ws: await directory.open(prefix, SYSTEM_ACTOR),
+    ws: await directory.open(prefix, SYSTEM_ACTOR, PERMIT_ALL),
     replace: () => directory.replace(prefix),
   };
 }

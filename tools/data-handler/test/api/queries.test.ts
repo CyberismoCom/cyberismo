@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DHValidationError } from '../../src/shared/exceptions/index.js';
-import { resourceName } from '../../src/shared/utils/resource-utils.js';
+import { LogicInvalidError } from '../../src/infra/logic/logic-backend.js';
 import { projects } from '../domain/cards/fixture.js';
 
 const open = projects();
@@ -105,7 +105,7 @@ describe('queries.runQuery options', () => {
   it('gives only the card asked for', async () => {
     const { ws, keys } = await open(spec);
 
-    const cards = await ws.queries.runQuery('card', 'localApp', {
+    const cards = await ws.queries.runQuery('card', {
       cardKey: keys[1],
     });
 
@@ -116,41 +116,15 @@ describe('queries.runQuery options', () => {
     const { ws, keys } = await open(spec);
 
     await expect(
-      ws.queries.runQuery('card', 'localApp', {
+      ws.queries.runQuery('card', {
         cardKeys: [keys[0], 'test_missing'],
       }),
     ).rejects.toThrow(/test_missing/);
   });
 
-  it('gives the side effects a transition would set off', async () => {
-    const { ws, keys } = await open({
-      ...spec,
-      calculations: {
-        effects:
-          'onTransitionSetField(X, "To Closed", X, "title", "Done") :- field(X, "title", "Top").',
-      },
-    });
-
-    const [effects] = await ws.queries.runQuery('onTransition', 'localApp', {
-      cardKey: keys[0],
-      transition: 'To Closed',
-    });
-
-    expect(effects.updateFields).toEqual([
-      expect.objectContaining({ card: keys[0], field: 'title' }),
-    ]);
-  });
-
   it.each([
-    ['onTransition', {}, /Invalid options for query 'onTransition'/],
-    [
-      'onTransition',
-      { cardKey: 'test_1' },
-      /Invalid options for query 'onTransition'.*\n.*transition/,
-    ],
-    ['onCreation', {}, /Invalid options for query 'onCreation'/],
-    ['onCreation', { cardKeys: [] }, /Invalid options for query 'onCreation'/],
     ['card', { title: 'x' }, /Unrecognized key/],
+    ['tree', { recursive: 'yes' }, /Invalid options for query 'tree'/],
   ] as const)(
     'refuses %s with options %j',
     async (queryName, options, message) => {
@@ -158,7 +132,7 @@ describe('queries.runQuery options', () => {
 
       await expect(
         // Deliberately wrong options, as an untyped caller could send.
-        ws.queries.runQuery(queryName, 'localApp', options as never),
+        ws.queries.runQuery(queryName, options as never),
       ).rejects.toThrow(message);
     },
   );
@@ -168,14 +142,13 @@ describe('queries.runQuery options', () => {
     ['tree', { cardKey: 'Test_1' }],
     ['card', { cardKeys: ['test_1', 'x.'] }],
     ['card', { cardKeys: 'test_1' }],
-    ['onTransition', { cardKey: 'x(', transition: 'To Closed' }],
   ] as const)(
     'refuses %s with the malformed card key in %j',
     async (queryName, options) => {
       const { ws } = await open(spec);
 
       await expect(
-        ws.queries.runQuery(queryName, 'localApp', options as never),
+        ws.queries.runQuery(queryName, options as never),
       ).rejects.toThrow(DHValidationError);
     },
   );
@@ -309,7 +282,7 @@ describe('queries.runQuery card fields', () => {
     async (name, visibility, indexType, value, dataType) => {
       const { ws, keys } = await open(fieldSpec);
 
-      const [card] = await ws.queries.runQuery('card', 'localApp', {
+      const [card] = await ws.queries.runQuery('card', {
         cardKey: keys[0],
       });
 
@@ -326,10 +299,86 @@ describe('queries.runQuery card fields', () => {
     },
   );
 
+  describe('enum and list display values', () => {
+    const levels = [
+      { enumValue: 'low', enumDisplayValue: 'Low' },
+      { enumValue: 'high', enumDisplayValue: 'High' },
+      'mid',
+    ];
+    const displaySpec = {
+      fieldTypes: [
+        { name: 'level', dataType: 'enum', enumValues: levels },
+        { name: 'tags', dataType: 'list', enumValues: levels },
+        { name: 'calc', dataType: 'enum', enumValues: levels },
+      ],
+      cardTypes: [
+        {
+          name: 'page',
+          customFields: [
+            { name: 'level' },
+            { name: 'tags' },
+            { name: 'calc', isCalculated: true, enableOverride: true },
+          ],
+        },
+      ],
+      calculations: {
+        calc: 'fieldCalculated(Card, "test/fieldTypes/calc", "high") :- projectCard(Card).\n',
+      },
+      cards: [
+        {
+          title: 'Card',
+          fields: {
+            'test/fieldTypes/level': 'high',
+            'test/fieldTypes/tags': ['low', 'mid'],
+            'test/fieldTypes/calc': 'low',
+          },
+        },
+      ],
+    };
+
+    async function fields() {
+      const { ws, keys } = await open(displaySpec);
+      const [card] = await ws.queries.runQuery('card', { cardKey: keys[0] });
+      return (name: string) =>
+        card.fields.find((f) => f.key === `test/fieldTypes/${name}`)!;
+    }
+
+    it('gives an enum value its display value', async () => {
+      const field = await fields();
+
+      expect(field('level').value).toMatchObject({
+        value: 'high',
+        displayValue: 'High',
+      });
+    });
+
+    it('gives each list value its display value, if it has one', async () => {
+      const field = await fields();
+
+      const tags = field('tags').value as object[];
+      expect(tags).toMatchObject([
+        { value: 'low', displayValue: 'Low' },
+        { value: 'mid' },
+      ]);
+      expect(tags).toHaveLength(2);
+      expect(tags[1]).not.toHaveProperty('displayValue');
+    });
+
+    it('gives the calculated and override values their display values', async () => {
+      const field = await fields();
+
+      expect(field('calc')).toMatchObject({
+        value: { value: 'low', displayValue: 'Low' },
+        calculatedValue: { value: 'high', displayValue: 'High' },
+        overrideValue: { value: 'low', displayValue: 'Low' },
+      });
+    });
+  });
+
   it('puts the hidden fields after the visible ones', async () => {
     const { ws, keys } = await open(fieldSpec);
 
-    const [card] = await ws.queries.runQuery('card', 'localApp', {
+    const [card] = await ws.queries.runQuery('card', {
       cardKey: keys[0],
     });
 
@@ -366,7 +415,7 @@ describe('queries.program', () => {
     const program = ws.queries.program('bogus');
 
     await expect(program).rejects.toThrow(
-      "Unknown query 'bogus'. Must be one of: card, connectors, enabledSkills, onCreation, onTransition, tree",
+      "Unknown query 'bogus'. Must be one of: card, connectors, enabledSkills, tree",
     );
     await expect(program).rejects.toBeInstanceOf(DHValidationError);
   });
@@ -393,6 +442,47 @@ describe('queries.runLogicProgram', () => {
     await expect(ws.queries.runLogicProgram('result(X :- ')).rejects.toThrow(
       /Parsing failed/,
     );
+  });
+});
+
+describe('queries.solve', () => {
+  it('gives the atoms the program shows, whatever their predicate', async () => {
+    const { ws, keys } = await open(spec);
+
+    const answer = await ws.queries.solve(
+      `child(C) :- parent(C, ${keys[0]}).\n#show child/1.`,
+    );
+
+    expect(answer.shownCount).toBe(2);
+    expect(answer.truncated).toBe(false);
+    expect(answer.shown).toEqual([
+      {
+        predicate: 'child/1',
+        count: 2,
+        atoms: [`child(${keys[1]})`, `child(${keys[2]})`].sort(),
+      },
+    ]);
+  });
+
+  it('gives a #count aggregate', async () => {
+    const { ws } = await open(spec);
+
+    const answer = await ws.queries.solve(
+      'cards(N) :- N = #count { C : card(C) }.\n#show cards/1.',
+    );
+
+    expect(answer.shown).toEqual([
+      { predicate: 'cards/1', count: 1, atoms: ['cards(4)'] },
+    ]);
+  });
+
+  it('refuses a program that does not parse', async () => {
+    const { ws } = await open(spec);
+
+    const solve = ws.queries.solve('p(X :- ');
+
+    await expect(solve).rejects.toThrow(/Parsing failed/);
+    await expect(solve).rejects.toBeInstanceOf(LogicInvalidError);
   });
 });
 
@@ -460,9 +550,21 @@ describe('queries.logicProgram', () => {
   it('gives the facts of a resource', async () => {
     const { ws } = await open(spec);
 
+    expect(await ws.queries.logicProgram('test/workflows/default')).toContain(
+      'workflow("test/workflows/default")',
+    );
+  });
+
+  it('gives the facts of the resource with a dotted identifier', async () => {
+    const { ws } = await open({
+      ...spec,
+      workflows: [{ name: 'release' }, { name: 'release.v1' }],
+      cardTypes: [{ name: 'page', workflow: 'release' }],
+    });
+
     expect(
-      await ws.queries.logicProgram(resourceName('test/workflows/default')),
-    ).toContain('workflow("test/workflows/default")');
+      await ws.queries.logicProgram('test/workflows/release.v1'),
+    ).toContain('workflow("test/workflows/release.v1")');
   });
 });
 
@@ -470,11 +572,9 @@ describe('queries.runReport', () => {
   it('renders the report for a card from its query', async () => {
     const { ws, keys } = await open(spec);
 
-    const result = await ws.queries.runReport(
-      'test/reports/children',
-      { cardKey: keys[0] },
-      'localApp',
-    );
+    const result = await ws.queries.runReport('test/reports/children', {
+      cardKey: keys[0],
+    });
 
     expect(result).toContain('* Child A');
     expect(result).toContain('* Child B');
@@ -484,22 +584,16 @@ describe('queries.runReport', () => {
     const { ws, keys } = await open(spec);
 
     expect(
-      await ws.queries.runReport(
-        'test/reports/children',
-        { cardKey: keys[3] },
-        'localApp',
-      ),
+      await ws.queries.runReport('test/reports/children', { cardKey: keys[3] }),
     ).toBe('');
   });
 
   it('hands a quoted body to Clingo as one intact string', async () => {
     const { ws, keys } = await open(spec);
 
-    const result = await ws.queries.runReport(
-      'test/reports/quoted',
-      { cardKey: keys[0] },
-      'localApp',
-    );
+    const result = await ws.queries.runReport('test/reports/quoted', {
+      cardKey: keys[0],
+    });
 
     expect(result).toBe('a "q" b\\c\nd'.repeat(2));
   });
@@ -508,11 +602,10 @@ describe('queries.runReport', () => {
     const { ws, keys } = await open(spec);
 
     expect(
-      await ws.queries.runReport(
-        'test/reports/echo',
-        { cardKey: keys[0], value: 7 },
-        'localApp',
-      ),
+      await ws.queries.runReport('test/reports/echo', {
+        cardKey: keys[0],
+        value: 7,
+      }),
     ).toBe('Value is 7.');
   });
 
@@ -525,11 +618,10 @@ describe('queries.runReport', () => {
       const { ws, keys } = await open(spec);
 
       expect(
-        await ws.queries.runReport(
-          'test/reports/helpers',
-          { cardKey: keys[0], value },
-          'localApp',
-        ),
+        await ws.queries.runReport('test/reports/helpers', {
+          cardKey: keys[0],
+          value,
+        }),
       ).toBe(expected);
     },
   );
@@ -538,11 +630,7 @@ describe('queries.runReport', () => {
     const { ws, keys } = await open(spec);
 
     await expect(
-      ws.queries.runReport(
-        'test/reports/gone',
-        { cardKey: keys[0] },
-        'localApp',
-      ),
+      ws.queries.runReport('test/reports/gone', { cardKey: keys[0] }),
     ).rejects.toThrow("Report 'test/reports/gone' does not exist");
   });
 
@@ -553,7 +641,7 @@ describe('queries.runReport', () => {
   ])('refuses a call without %s', async (_, name, parameters, message) => {
     const { ws } = await open(spec);
 
-    const run = ws.queries.runReport(name, parameters as never, 'localApp');
+    const run = ws.queries.runReport(name, parameters as never);
 
     await expect(run).rejects.toThrow(message);
     await expect(run).rejects.toBeInstanceOf(DHValidationError);

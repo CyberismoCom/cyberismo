@@ -9,9 +9,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { localFolder } from '@cyberismo/data-handler';
+import { localFolder, PERMIT_ALL } from '@cyberismo/data-handler';
 import { createApp } from '../src/app.js';
-import { MockAuthProvider } from '../src/auth/mock.js';
+import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
 import {
   isolatedGitEnv,
   OFFLINE_EGRESS_PROXY,
@@ -62,8 +62,68 @@ describe('POST /api/projects', { timeout: 30_000 }, () => {
     expect({
       status: response.status,
       body: await response.json(),
-      listed: await directory.list(),
+      listed: await directory.list(() => PERMIT_ALL),
       ...(await projectSnapshot(join(root, 'gold'))),
     }).toMatchSnapshot();
+  });
+
+  test('a reader may not create or clone a project', async () => {
+    const { directory } = await localFolder(root);
+    const app = createApp(
+      new MockAuthProvider(),
+      directory,
+      undefined,
+      undefined,
+      root,
+    );
+    const as = (role: string, url: string, body?: object) =>
+      app.request(url, {
+        method: body ? 'POST' : 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: `${MOCK_ROLE_COOKIE}=${role}`,
+        },
+        ...(body && { body: JSON.stringify(body) }),
+      });
+
+    const create = { name: 'Reader Project', prefix: 'read' };
+    expect((await as('reader', '/api/projects', create)).status).toBe(403);
+    expect(
+      (
+        await as('reader', '/api/projects/clone', {
+          url: 'https://example.com/repo.git',
+        })
+      ).status,
+    ).toBe(403);
+    expect(await directory.list(() => PERMIT_ALL)).toEqual([]);
+
+    const list = async (role: string) =>
+      (await (await as(role, '/api/projects')).json()).actions;
+    expect(await list('reader')).toEqual([]);
+    expect(await list('editor')).toEqual(['projects.create']);
+    expect(await list('admin')).toEqual(['projects.create']);
+  });
+
+  test('an editor creates a project', async () => {
+    const { directory } = await localFolder(root);
+    const app = createApp(
+      new MockAuthProvider(),
+      directory,
+      undefined,
+      undefined,
+      root,
+    );
+    const response = await app.request('/api/projects', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        cookie: `${MOCK_ROLE_COOKIE}=editor`,
+      },
+      body: JSON.stringify({ name: 'Editor Project', prefix: 'edit' }),
+    });
+    expect(response.status).toBe(201);
+    expect(
+      (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix),
+    ).toEqual(['edit']);
   });
 });

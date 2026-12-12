@@ -7,11 +7,15 @@ import type {
   TemplateConfiguration,
 } from './resource-interfaces.js';
 import type { VersionSource } from './version-source.js';
+import type {
+  HubSetting,
+  ModuleSetting,
+  ProjectSettings,
+} from './project-settings.js';
 
 // Single card; either in project or in template.
 export interface Card {
   key: string;
-  path: string;
   content?: string;
   metadata?: CardMetadata;
   parent: string;
@@ -30,7 +34,6 @@ export interface CardWithChildrenCards extends Card {
 // Attachment details
 export interface CardAttachment {
   card: string;
-  path: string;
   fileName: string;
   mimeType: string | null;
 }
@@ -151,7 +154,6 @@ export type MetadataContent =
 
 // Module content
 export interface ModuleContent extends ProjectSettings {
-  path: string;
   calculations: string[];
   cardTypes: string[];
   fieldTypes: string[];
@@ -201,25 +203,6 @@ export interface ProjectMetadata {
   numberOfCards: number;
 }
 
-// Project's settings (=cardsConfig.json).
-export interface ProjectSettings {
-  schemaVersion?: number;
-  cardKeyPrefix: string;
-  name: string;
-  category?: string;
-  description: string;
-  version?: string;
-  modules: ModuleSetting[];
-  hubs: HubSetting[];
-}
-
-// Hub configuration
-export interface HubSetting {
-  location: string;
-  description?: string;
-  displayName?: string;
-}
-
 // Module configuration for a hub.
 export interface ModuleSettingFromHub extends ModuleSetting {
   documentationLocation: string;
@@ -235,12 +218,6 @@ export interface HubDetails extends HubSetting {
 export interface HubFetchFailure {
   location: string;
   message: string;
-}
-
-// Module configuration.
-export interface ModuleSetting extends ModuleSettingOptions {
-  name: string;
-  location: string;
 }
 
 // Additional options for module configuration.

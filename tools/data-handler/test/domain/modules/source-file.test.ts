@@ -2,14 +2,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 import { FileSourceLayer } from '../../../src/infra/modules/source-file.js';
 import type { SourceLayer } from '../../../src/infra/modules/source.js';
 import { ProjectPaths } from '../../../src/infra/paths/project-paths.js';
+import { canSymlink } from '../../helpers/symlink-repo.js';
 
 /**
  * Create a project layout at `root` whose resources folder contains
@@ -166,6 +175,90 @@ describe('modules/source-file', () => {
     expect(existsSync(join(stagedResources, 'stale.txt'))).toBe(false);
   });
 
+  it.skipIf(!canSymlink).each([
+    ['file', 'secret.txt', 'leak.txt'],
+    ['directory', 'secret-dir', 'leak-dir'],
+  ])(
+    'fetch rejects a source whose resources hold a symlink to a %s, copying nothing',
+    async (kind, targetName, linkName) => {
+      const layer: SourceLayer = new FileSourceLayer();
+      const destRoot = join(tmpRoot, 'symlink-dest');
+      await mkdir(destRoot, { recursive: true });
+      const target = join(tmpRoot, targetName);
+      if (kind === 'directory') {
+        await mkdir(target);
+        await writeFile(join(target, 'inner.txt'), 'outside');
+      } else {
+        await writeFile(target, 'outside');
+      }
+
+      const sourcePath = join(tmpRoot, 'symlink-source');
+      await makeProjectAt(sourcePath, { 'calculations/a.lp': 'kept' });
+      const sourceResources = new ProjectPaths(sourcePath).resourcesFolder;
+      await symlink(target, join(sourceResources, 'calculations', linkName));
+
+      await expect(
+        layer.fetch(
+          { location: `file:${sourcePath}`, remoteUrl: `file:${sourcePath}` },
+          destRoot,
+          'my-mod',
+        ),
+      ).rejects.toThrow(/symbolic link/);
+
+      const stagedResources = new ProjectPaths(join(destRoot, 'my-mod'))
+        .resourcesFolder;
+      expect(await readdir(stagedResources, { recursive: true })).toEqual([]);
+    },
+  );
+
+  describe
+    .skipIf(!canSymlink)
+    .each([
+      ['.cards'],
+      ['.cards/local'],
+      ['.cards/local/cardsConfig.json'],
+      ['.cards/local/migrations'],
+    ])('a source whose %s is a symlink', (linked) => {
+    let sourcePath: string;
+    let link: string;
+
+    beforeEach(async () => {
+      const elsewhere = join(tmpRoot, 'elsewhere');
+      await makeProjectAt(elsewhere, {
+        'cardsConfig.json': '{"cardKeyPrefix":"leak","name":"leak"}',
+        'marker.txt': 'outside',
+        'migrations/marker.txt': 'outside',
+      });
+      sourcePath = join(tmpRoot, 'linked-source');
+      link = join(sourcePath, ...linked.split('/'));
+      await mkdir(dirname(link), { recursive: true });
+      await symlink(join(elsewhere, ...linked.split('/')), link);
+    });
+
+    it('is rejected by fetch, copying nothing', async () => {
+      const destRoot = join(tmpRoot, 'linked-dest');
+      await mkdir(destRoot, { recursive: true });
+
+      await expect(
+        new FileSourceLayer().fetch(
+          { location: `file:${sourcePath}`, remoteUrl: `file:${sourcePath}` },
+          destRoot,
+          'my-mod',
+        ),
+      ).rejects.toThrow(`Cannot read '${link}': it is a symbolic link`);
+      expect(existsSync(join(destRoot, 'my-mod'))).toBe(false);
+    });
+
+    it('is rejected by readMetadata', async () => {
+      await expect(
+        new FileSourceLayer().readMetadata({
+          location: `file:${sourcePath}`,
+          private: false,
+        }),
+      ).rejects.toThrow(`Cannot read '${link}': it is a symbolic link`);
+    });
+  });
+
   it('fetch on a missing file: source throws a descriptive error', async () => {
     const layer: SourceLayer = new FileSourceLayer();
     const destRoot = join(tmpRoot, 'missing-dest');
@@ -208,5 +301,23 @@ describe('modules/source-file', () => {
         'my-mod',
       ),
     ).rejects.toThrow(/cannot find project/);
+  });
+
+  it('fetch refuses a name outside the destination folder before removing anything', async () => {
+    const layer: SourceLayer = new FileSourceLayer();
+    const sourcePath = join(tmpRoot, 'source-tree');
+    await makeProjectAt(sourcePath, { 'marker.txt': 'hello' });
+    const keep = join(tmpRoot, 'evil', 'keep.txt');
+    await mkdir(join(tmpRoot, 'evil'), { recursive: true });
+    await writeFile(keep, 'keep');
+
+    await expect(
+      layer.fetch(
+        { location: sourcePath, remoteUrl: sourcePath },
+        join(tmpRoot, 'dest'),
+        '../evil',
+      ),
+    ).rejects.toThrow('is not a valid folder name inside');
+    expect(existsSync(keep)).toBe(true);
   });
 });

@@ -13,7 +13,7 @@ import { findResourceNodeByName } from '@/lib/utils';
 import { useAppRouter } from '@/lib/hooks';
 import { resolveConfigTreeMove } from '@/lib/configTreeMove';
 import { addNotification } from '@/lib/slices/notifications';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCan } from '@/lib/auth';
 import type { NodeApi } from 'react-arborist';
 import type { AnyNode } from '@/lib/api/types';
 import { RESOURCES } from '@/lib/constants';
@@ -31,7 +31,7 @@ function findAncestorResourceGroup(
 
 export default function ConfigMenu() {
   const { resourceTree } = useResourceTree();
-  const { project, updateCard } = useProject();
+  const { project, moveCard } = useProject();
   const { t } = useTranslation();
   const dispatch = useDispatch();
 
@@ -52,7 +52,7 @@ export default function ConfigMenu() {
       ? findResourceNodeByName(resourceTree, selectedName)?.id
       : undefined;
   const { push } = useAppRouter();
-  const isAdmin = useHasMinRole(UserRole.Admin);
+  const canConfigure = useCan('configuration.write');
 
   const handleMove = useCallback(
     async (dragIds: string[], parentId: string | null, index: number) => {
@@ -74,7 +74,11 @@ export default function ConfigMenu() {
         return;
       }
       try {
-        await updateCard(result.cardKey, result.update);
+        await moveCard(
+          result.cardKey,
+          result.update.parent,
+          result.update.index,
+        );
       } catch (error) {
         dispatch(
           addNotification({
@@ -84,7 +88,7 @@ export default function ConfigMenu() {
         );
       }
     },
-    [resourceTree, updateCard, dispatch, t],
+    [resourceTree, moveCard, dispatch, t],
   );
 
   return (
@@ -92,14 +96,13 @@ export default function ConfigMenu() {
       title={`Configuration - ${project?.name}`}
       linkTo="/configuration"
       onBackClick={() => push(`/projects/${projectPrefix}/cards`)}
-      backLabel={t('configTree.backToCards')}
+      backLabel={t('configTree.backToProject')}
       data={resourceTree}
       nodeRenderer={ConfigTreeNode}
       selectedId={selectedId}
       idAccessor="id"
       childrenAccessor="children"
-      onMove={handleMove}
-      readOnly={!isAdmin}
+      onMove={canConfigure ? handleMove : undefined}
       onNodeClick={(node) => {
         if (node.data.type === 'general') {
           push('/configuration/general');

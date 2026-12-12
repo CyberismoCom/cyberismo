@@ -10,15 +10,58 @@ import {
   CardLocation,
   type CardListContainer,
   type CardNode,
+  type Context,
+  type QueryResult,
   type TemplateCardTree,
 } from '@cyberismo/model';
 import type { Checkout } from '../../state/checkout/checkout.js';
-import { AttachmentNotFoundError } from '../../shared/exceptions/index.js';
+import {
+  AttachmentNotFoundError,
+  CardNotFoundError,
+} from '../../shared/exceptions/index.js';
 import {
   buildCardHierarchy,
   compareAttachments,
+  exportedTree,
   sortCards,
 } from '../../shared/utils/card-utils.js';
+import { parseQueryOptions } from '../../state/engine/query-options.js';
+
+/** Where a card tree starts and what it holds. */
+export interface CardTreeOptions {
+  /** Only the tree under this card; the whole project by default. */
+  cardKey?: string;
+  /** With cardKey: the card's descendants too. */
+  recursive?: boolean;
+  /** Keep the hidden cards, marked as hidden. */
+  includeHidden?: boolean;
+}
+
+/**
+ * The card tree as a view or an export shows it, from the tree query run in
+ * `context`: hidden cards, with their descendants, are left out unless
+ * included (see exportedTree). Throws if the checkout does not hold the
+ * start card.
+ */
+export async function visibleCardTree(
+  checkout: Checkout,
+  context: Context,
+  options: CardTreeOptions = {},
+): Promise<QueryResult<'tree'>[]> {
+  const { cardKey, recursive, includeHidden } = options;
+  // The key is pasted into the logic program; only a held one may reach it.
+  if (cardKey && !hasCard(checkout, cardKey)) {
+    throw new CardNotFoundError(cardKey);
+  }
+  const tree = await checkout.calculationEngine.runQuery(
+    'tree',
+    context,
+    // Given as is, so an invalid key is refused rather than widening the
+    // query to the whole project.
+    parseQueryOptions('tree', { cardKey, recursive }),
+  );
+  return exportedTree(tree, { cardKey, includeHidden });
+}
 
 // One card, fully hydrated; throws if the checkout does not hold it.
 export function findCard(checkout: Checkout, cardToFind: string): Card {
@@ -52,14 +95,13 @@ export const flattenCardArray = (array: Card[], checkout: Checkout) => {
   const result: Card[] = [];
 
   array.forEach((item) => {
-    const { key, path, parent, children, attachments, metadata } = item;
+    const { key, parent, children, attachments, metadata } = item;
     const childCardIds = cardsByKeys(checkout, children).map(
       (item) => item.key,
     );
 
     result.push({
       key,
-      path,
       parent,
       children: [...childCardIds],
       attachments,
@@ -198,8 +240,10 @@ export async function attachment(
   if (!cardKey) {
     throw new Error(`Mandatory parameter 'cardKey' missing`);
   }
-  // Refuses names outside the attachment folder; the read uses the listing's path.
-  checkout.treeOf(cardKey).attachmentPathOf(cardKey, filename);
+  // Refuses names outside the attachment folder.
+  const attachmentPath = checkout
+    .treeOf(cardKey)
+    .attachmentPathOf(cardKey, filename);
 
   const found = cardAttachments(checkout, cardKey).find(
     (a) => a.fileName === filename,
@@ -209,7 +253,6 @@ export async function attachment(
     throw new AttachmentNotFoundError(cardKey, filename);
   }
 
-  const attachmentPath = `${found.path}/${found.fileName}`;
   const fileBuffer = readFileSync(attachmentPath);
   const mimeType = found.mimeType || 'application/octet-stream';
   const payload: AttachmentContent = { fileBuffer, mimeType };

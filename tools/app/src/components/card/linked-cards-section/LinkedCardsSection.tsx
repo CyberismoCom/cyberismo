@@ -12,7 +12,7 @@ import type { ExpandedLinkType } from '@/lib/definitions';
 import type { CardView, Connector } from '@/lib/api/types';
 import type { CalculationLink, QueryResult } from '@cyberismo/model';
 import { findCard, getConfig, useModals } from '@/lib/utils';
-import { UserRole, useHasMinRole } from '@/lib/auth';
+import { useCanWriteCard } from '@/lib/auth';
 import { useCard } from '@/lib/api';
 import { useAppDispatch, useAppSelector } from '@/lib/hooks/redux';
 import { setLinkedCardsExpanded } from '@/lib/slices/pageState';
@@ -20,6 +20,7 @@ import { GenericConfirmModal } from '@/components/modals';
 import { EditMode } from './EditMode';
 import { LinkRow } from './LinkRow';
 import type { LinkFormSubmitData, LinkFormState } from './EditMode';
+import { scrollBehavior } from '@/lib/scroll';
 
 export type { LinkFormState, LinkFormSubmitData };
 export { LinkForm } from './EditMode';
@@ -50,7 +51,7 @@ export default function LinkedCardsSection({
   const { t } = useTranslation();
   const { isUpdating } = useCard(card.key);
   const dispatch = useAppDispatch();
-  const canEdit = useHasMinRole(UserRole.Editor);
+  const canEdit = useCanWriteCard();
   const expanded = useAppSelector((state) => state.page.linkedCardsExpanded);
   const [editing, setEditing] = useState(false);
   const [deleteLinkData, setDeleteLinkData] = useState<CalculationLink | null>(
@@ -74,7 +75,7 @@ export default function LinkedCardsSection({
     }
     if (linkFormState === 'add-from-toolbar') {
       sectionRef.current?.scrollIntoView({
-        behavior: 'smooth',
+        behavior: scrollBehavior(),
         block: 'start',
       });
     }
