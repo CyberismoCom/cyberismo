@@ -26,6 +26,7 @@ import {
 import { Checkout } from '../src/state/checkout/checkout.js';
 
 import type { HubSetting } from '@cyberismo/model';
+import { logToStream } from '@cyberismo/node-common/log';
 import type * as Undici from 'undici';
 import { SYSTEM_ACTOR } from '../src/infra/tx/tx-record.js';
 import { PERMIT_ALL } from '../src/api/authorization.js';
@@ -234,6 +235,42 @@ describe('fetch command', () => {
       expect(fetchStub).toHaveBeenCalledTimes(2);
 
       checkout.configuration.hubs = originalHubs;
+    });
+
+    it('keeps the userinfo of a hub location out of the logs, and the cause in', async () => {
+      const originalHubs = checkout.configuration.hubs;
+      const location = 'https://user:secret-token@hub.test.com/';
+      checkout.configuration.hubs = [{ location }];
+      await mkdir(join(decisionRecordsPath, '.temp'), { recursive: true });
+      await writeFile(
+        join(decisionRecordsPath, MODULE_LIST_FULL_PATH),
+        JSON.stringify({ hubs: [{ location, version: 1, modules: [] }] }),
+      );
+      // What undici's fetch throws for such a URL.
+      fetchStub.mockImplementation(async (url: string) => {
+        throw new TypeError(
+          `Request cannot be constructed from a URL that includes credentials: ${url}`,
+          { cause: new Error(`getaddrinfo ENOTFOUND for ${url}`) },
+        );
+      });
+      const lines: string[] = [];
+      logToStream({
+        stream: { write: (line) => lines.push(line) },
+        level: 'trace',
+      });
+
+      try {
+        // The version check, then the fetch itself.
+        await fetchCmd.fetchHubs();
+        await fetchCmd.fetchHubs(true);
+      } finally {
+        logToStream({ stream: { write: () => {} } });
+        checkout.configuration.hubs = originalHubs;
+      }
+
+      expect(lines.join('')).toContain('https://hub.test.com/');
+      expect(lines.join('')).toContain('getaddrinfo ENOTFOUND');
+      expect(lines.join('')).not.toContain('secret-token');
     });
   });
 });
