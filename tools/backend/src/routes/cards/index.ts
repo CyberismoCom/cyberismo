@@ -3,10 +3,12 @@
 
 import { Hono } from 'hono';
 import {
+  AttachmentNotFoundError,
   demand,
   linkEnds,
   linkHolder,
   requirementOf,
+  type Workspace,
 } from '@cyberismo/data-handler';
 import {
   getCardContent,
@@ -873,6 +875,36 @@ router.put('/:key/links', zValidator('json', updateLinkSchema), async (c) => {
   return c.json({ message: 'Link updated successfully' });
 });
 
+// The editor used to encode the links it inserted to non-image attachments
+// twice, so a saved link to `my report.pdf` asks for
+// `my%20report.pdf`. A name is looked up as asked first, so one that really
+// holds `%` is served, and decoded once more only if nothing matches.
+async function findAttachment(ws: Workspace, key: string, name: string) {
+  try {
+    return {
+      filename: name,
+      attachmentResponse: await ws.cards.attachment(key, name),
+    };
+  } catch (error) {
+    const decoded = decodeOnce(name);
+    if (!(error instanceof AttachmentNotFoundError) || decoded === name) {
+      throw error;
+    }
+    return {
+      filename: decoded,
+      attachmentResponse: await ws.cards.attachment(key, decoded),
+    };
+  }
+}
+
+function decodeOnce(name: string): string {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
 // A header value must be Latin-1, and a file name need not be: a macOS
 // screenshot's has a narrow no-break space. The quoted name keeps printable
 // ASCII only; filename* (RFC 6266, RFC 8187) carries the name exactly.
@@ -915,9 +947,13 @@ router.get(
   async (c) => {
     const ws = c.get('ws');
     // Hono has already decoded the parameter.
-    const { key, attachment: filename } = c.req.valid('param');
+    const { key, attachment } = c.req.valid('param');
 
-    const attachmentResponse = await ws.cards.attachment(key, filename);
+    const { filename, attachmentResponse } = await findAttachment(
+      ws,
+      key,
+      attachment,
+    );
     return new Response(attachmentResponse.fileBuffer, {
       headers: {
         'Content-Type': attachmentResponse.mimeType,
