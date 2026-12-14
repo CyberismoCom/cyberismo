@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { beforeEach, afterEach, describe, expect, test, vi } from 'vitest';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
 import type { CleanResult } from '@cyberismo/model';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
@@ -39,7 +39,7 @@ const TEMPLATE_CARD_FILE = path.join(
   'index.json',
 );
 
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 let tempTestDataPath: string;
 
 // Whichever hub the fixture project declares is the one served locally, so
@@ -96,7 +96,7 @@ afterEach(() => {
 beforeEach(async () => {
   tempTestDataPath = await createTempTestData('module-test');
   const ws = await openTestWorkspace(tempTestDataPath);
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
 });
 
 afterEach(async () => {

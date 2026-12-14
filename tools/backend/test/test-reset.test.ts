@@ -5,7 +5,7 @@ import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { cp, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import {
   localFolder,
   type ProjectDirectory,
@@ -21,7 +21,7 @@ import {
 describe('POST /api/test/reset', () => {
   let projectPath: string;
   let goldenPath: string;
-  let app: ReturnType<typeof createApp>;
+  let app: ReturnType<typeof roleApp>;
   let registry: ProjectDirectory;
   let ws: Workspace;
 
@@ -37,7 +37,7 @@ describe('POST /api/test/reset', () => {
 
     ws = await openTestWorkspace(projectPath);
     registry = directoryOf(ws);
-    app = createApp(new MockAuthProvider(), registry);
+    app = roleApp(new MockAuthProvider(), registry);
   }, 60_000);
 
   afterAll(async () => {
@@ -75,7 +75,7 @@ describe('POST /api/test/reset', () => {
     );
     try {
       const { directory } = await localFolder(empty);
-      const res = await createApp(new MockAuthProvider(), directory).request(
+      const res = await roleApp(new MockAuthProvider(), directory).request(
         '/api/test/reset',
         { method: 'POST' },
       );
@@ -97,7 +97,7 @@ describe('POST /api/test/reset', () => {
   it('returns 404 when NODE_ENV is not test', async () => {
     const prev = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
-    const prodApp = createApp(new MockAuthProvider(), registry);
+    const prodApp = roleApp(new MockAuthProvider(), registry);
     const res = await prodApp.request('/api/test/reset', { method: 'POST' });
     expect(res.status).toBe(404);
     process.env.NODE_ENV = prev;

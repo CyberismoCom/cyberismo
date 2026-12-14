@@ -3,7 +3,7 @@
 
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import type { Workspace } from '@cyberismo/data-handler';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
 import {
@@ -12,14 +12,14 @@ import {
 } from './helpers/open-test-workspace.js';
 
 const P = '/api/projects/decision';
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 let path: string;
 let ws: Workspace;
 
 beforeEach(async () => {
   path = await createTempTestData('decision-records');
   ws = await openTestWorkspace(path);
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
 });
 
 afterEach(async () => {

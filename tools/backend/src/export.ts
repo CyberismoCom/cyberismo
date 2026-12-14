@@ -219,10 +219,9 @@ export async function exportSite(
   const app = createApp(
     new MockAuthProvider(),
     directory,
+    EXPORT_POLICY,
     opts,
     prefixes,
-    undefined,
-    EXPORT_POLICY,
   );
 
   // copy whole frontend to the same directory

@@ -5,8 +5,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { type Workspace } from '@cyberismo/data-handler';
-import { createApp } from '../src/app.js';
-import { UserRole, type UserInfo } from '../src/types.js';
+import { roleApp } from './helpers/policy.js';
+import { MockRole, type MockUserInfo } from '../src/auth/mock.js';
 import {
   buildProject,
   type BuiltProject,
@@ -16,11 +16,11 @@ import {
   directoryOf,
 } from './helpers/open-test-workspace.js';
 
-const user: UserInfo = {
+const user: MockUserInfo = {
   id: 'dana-1',
   email: 'dana@example.com',
   name: 'Dana Editor',
-  role: UserRole.Editor,
+  role: MockRole.Editor,
 };
 
 let project: BuiltProject;
@@ -36,7 +36,7 @@ afterEach(async () => {
 });
 
 test('a REST write is committed as the user', async () => {
-  const app = createApp({ authenticate: async () => user }, directoryOf(ws));
+  const app = roleApp({ authenticate: async () => user }, directoryOf(ws));
   const response = await app.request(
     `/api/projects/test/cards/${project.keys[0]}/fields`,
     {

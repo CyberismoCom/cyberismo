@@ -446,9 +446,6 @@ importers:
       hono:
         specifier: ^4.13.23
         version: 4.13.23
-      jose:
-        specifier: ^6.2.19
-        version: 6.3.0
       mime-types:
         specifier: ^3.0.2
         version: 3.0.2

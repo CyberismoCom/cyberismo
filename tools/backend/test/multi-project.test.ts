@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, test, describe, beforeAll, afterAll } from 'vitest';
-import { createApp } from '../src/app.js';
+import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import { createTempTestFolder } from './test-utils.js';
 import { rm } from 'node:fs/promises';
 import { localFolder } from '@cyberismo/data-handler';
 
 describe('multi-project routing', () => {
-  let app: ReturnType<typeof createApp>;
+  let app: ReturnType<typeof roleApp>;
   let folder: string;
 
   beforeAll(async () => {
@@ -18,7 +18,7 @@ describe('multi-project routing', () => {
     const { directory } = await localFolder(folder);
 
     // The folder as multiProjectRoot enables project creation
-    app = createApp(
+    app = roleApp(
       new MockAuthProvider(),
       directory,
       undefined,
@@ -95,7 +95,7 @@ describe('multi-project routing', () => {
 });
 
 describe('multi-project export mode routing', () => {
-  let exportApp: ReturnType<typeof createApp>;
+  let exportApp: ReturnType<typeof roleApp>;
   let folder: string;
 
   beforeAll(async () => {
@@ -103,7 +103,7 @@ describe('multi-project export mode routing', () => {
     folder = await createTempTestFolder('decision-records', 'minimal');
     const { directory } = await localFolder(folder);
 
-    exportApp = createApp(new MockAuthProvider(), directory, undefined, [
+    exportApp = roleApp(new MockAuthProvider(), directory, undefined, [
       'decision',
       'mini',
     ]);

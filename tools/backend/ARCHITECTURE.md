@@ -7,13 +7,13 @@ It holds no project rules; the data-handler owns them.
 
 ## Structure
 
-| Folder        | What it is                                                                                                                                                 |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `routes/<x>/` | One route module per URL area: `index.ts` Hono router whose handlers call the Workspace, `schema.ts` zod contract, optional `mapping.ts`.                  |
-| `middleware/` | Authentication, project/workspace attach with the user's permits (`commandManager.ts`), tree, validation.                                                  |
-| `auth/`       | Providers behind the `AuthProvider` interface (`keycloak.ts`, `mock.ts`), and the authorization `AccessPolicy` (`policy.ts`).                              |
-| `common/`     | Shared request schemas and HTTP error mapping.                                                                                                             |
-| root files    | `app.ts` wires routers; `main.ts`/`index.ts` start and export; `export.ts` static site and its card list and caches; `overlay.ts`; `types.ts`; `utils.ts`. |
+| Folder        | What it is                                                                                                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `routes/<x>/` | One route module per URL area: `index.ts` Hono router whose handlers call the Workspace, `schema.ts` zod contract, optional `mapping.ts`.    |
+| `middleware/` | Authentication, project/workspace attach with the user's permits (`commandManager.ts`), tree, validation.                                    |
+| `auth/`       | Providers behind the `AuthProvider` interface (`mock.ts`), and the authorization `AccessPolicy` (`policy.ts`).                               |
+| `common/`     | Shared request schemas and HTTP error mapping.                                                                                               |
+| root files    | `app.ts` wires routers; `main.ts`/`index.ts` start and export; `export.ts` static site and its card list and caches; `types.ts`; `utils.ts`. |
 
 ## Dependencies
 
@@ -37,20 +37,32 @@ The backend authenticates; data-handler authorizes (its `ARCHITECTURE.md`,
 Authorization).
 
 - `createAuthMiddleware` answers 401 without a user, and puts the user on
-  the context as authenticated.
+  the context as authenticated. With `OIDC_ISSUER` set, the server
+  publishes the OAuth metadata MCP clients sign in by (RFC 9728), and a 401
+  on `/mcp` points to it. That is for a host whose auth provider checks the
+  issuer's tokens: the mock checks none.
 - `auth/policy.ts` is the host's `AccessPolicy`: the `Permits` a user has in a
   project (`project(user, prefix)`) and outside any one project
   (`directory(user)`). `attachProjectDirectory` opens the user's workspace
   with `policy.project(...)`; the projects router hands
-  `policy.directory(...)` to `create` and `clone`. `createApp` takes the
-  policy, `defaultPolicy` unless given.
-- `defaultPolicy`: a reader may take `project.read`, an editor also
-  `cards.write` and `projects.create`, and an admin every action. A
-  connector gets nothing from the policy: only on the two routes that
-  create and change calculations (`auth/connector.ts`) may it take
-  `configuration.write`. A project the
-  overlay freezes (`overlay.ts`), or every project when the instance is
-  frozen, lets anyone but an admin only read; it is read at each check.
+  `policy.directory(...)` to `create` and `clone`. On the two routes that
+  create and change calculations (`auth/connector.ts`), a policy's
+  `connectorRoutes(...)`, when it has one, answers for a connector
+  (`kind: 'connector'`) in place of `project`; anyone else has `project`
+  there too.
+- The server has no rules or roles of its own: `createApp` and
+  `createServer` require the host's policy (`allowAll` lets everyone do
+  anything). Roles, read-only and who is exempt are the host's to decide,
+  from inside the permits so that a changed answer applies at once; a
+  host's auth provider may add fields of its own to the user for its policy
+  to read. `UserInfo` says only who the user is, and `kind: 'connector'`
+  for a service account, whose changes are recorded as a connector's.
+  The mock users have roles of their own (`MockRole`), and `mockRolePolicy`
+  (`auth/mock.ts`) gives each the actions of `MOCK_ROLE_GRANTS`, and a
+  connector `configuration.write` on its routes; the development server and
+  `cyberismo app` use it so that the app can be tried as each role.
+  `AUTH_MODE=idp` is refused: signed-in users need a host's auth provider
+  and policy.
 - A route that writes a card by its key picks the facade of the card's
   container with `ws.cardsOf` (for a link, the card it is stored on), which
   needs `project.read`: `ws.cards` for a project card, needing
@@ -74,10 +86,9 @@ Authorization).
   template card. A card the project does not hold now (removed, or the
   cards reloading) keeps the kind the stream last saw it have, and needs
   both actions if it never saw one. An open stream keeps those permits and asks them again at each message, so a
-  freeze takes identities, presence and editing away at once, and losing `project.read` ends the stream; `/mcp` takes a user whose `policy.directory(...)` covers
-  `cards.write` (editors and admins by `defaultPolicy`, only admins while
-  the instance is frozen), hides frozen projects (`writableProjects` in
-  `overlay.ts`) and offers every tool, and data-handler refuses each call
+  policy taking writes away takes identities, presence and editing away at once, and losing `project.read` ends the stream; `/mcp` takes a user whose `policy.directory(...)` covers
+  `cards.write`, offers every tool and every project the user may read,
+  and data-handler refuses each call
   the user may not make in the project (see `@cyberismo/mcp`).
 - The projects list tells the app what the user may do: each project
   carries the `actions` of `PROJECT_ACTIONS` that `policy.project(...)`

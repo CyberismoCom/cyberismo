@@ -34,8 +34,7 @@ import type { AppVars, TreeOptions } from './types.js';
 import treeMiddleware from './middleware/tree.js';
 import projectRouter from './routes/project/index.js';
 import { createMcpRouter } from './routes/mcp/index.js';
-import { defaultPolicy, type AccessPolicy } from './auth/policy.js';
-import { writableProjects } from './overlay.js';
+import type { AccessPolicy } from './auth/policy.js';
 import { createAuthRouter } from './routes/auth/index.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import type { AuthProvider } from './auth/types.js';
@@ -86,18 +85,18 @@ const EXPORT_CONCURRENCY = 5;
  * Create the Hono app for the backend
  * @param authProvider - Authentication provider
  * @param directory - Directory the projects are opened from
+ * @param policy - What users may do; data-handler checks it on every
+ *   operation. `allowAll` lets everyone do anything.
  * @param exportPrefixes - The projects a static export serves; set only in
  *   export mode
- * @param policy - What users may do; data-handler checks it on every
- *   operation.
  */
 export function createApp(
   authProvider: AuthProvider,
   directory: ProjectDirectory,
+  policy: AccessPolicy,
   opts?: TreeOptions,
   exportPrefixes?: string[],
   multiProjectRoot?: string,
-  policy: AccessPolicy = defaultPolicy,
 ) {
   const app = new Hono<{ Variables: AppVars }>();
   const exportMode = exportPrefixes !== undefined;
@@ -242,7 +241,7 @@ export function createApp(
   }
 
   // MCP endpoint for AI assistant integration
-  app.route('/mcp', createMcpRouter(writableProjects(directory), policy));
+  app.route('/mcp', createMcpRouter(directory, policy));
 
   app.use('*', serveFrontend(staticFrontendDirRelative));
 

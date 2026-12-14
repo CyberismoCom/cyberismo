@@ -6,10 +6,10 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { createApp } from '../src/app.js';
-import { setPolicy } from '../src/overlay.js';
+import { roleApp, setPolicy } from './helpers/policy.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
-import { UserRole, type UserInfo } from '../src/types.js';
+import type { UserInfo } from '../src/types.js';
+import { MockRole, type MockUserInfo } from '../src/auth/mock.js';
 import { cleanupTempTestData, createTempTestData } from './test-utils.js';
 import { buildProject } from '../../data-handler/test/helpers/project-builder.js';
 import {
@@ -20,7 +20,7 @@ import {
 const fileUrl = fileURLToPath(import.meta.url);
 const dirname = path.dirname(fileUrl);
 
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof roleApp>;
 
 beforeAll(async () => {
   // Fixes weird issue with asciidoctor
@@ -31,7 +31,7 @@ beforeAll(async () => {
       '../../data-handler/test/test-data/valid/decision-records',
     ),
   );
-  app = createApp(new MockAuthProvider(), directoryOf(ws));
+  app = roleApp(new MockAuthProvider(), directoryOf(ws));
 });
 
 describe('MCP HTTP Endpoint', () => {
@@ -73,13 +73,13 @@ describe('MCP HTTP Endpoint', () => {
     try {
       // The same user, renamed after initializing the session: commits must
       // follow each request's user, not the one the session started with.
-      let user: UserInfo = {
+      let user: MockUserInfo = {
         id: 'dana-1',
         email: 'dana@example.com',
         name: 'Dana Editor',
-        role: UserRole.Editor,
+        role: MockRole.Editor,
       };
-      const sessionApp = createApp(
+      const sessionApp = roleApp(
         { authenticate: async () => user },
         directoryOf(ws),
       );
@@ -152,14 +152,14 @@ describe('MCP HTTP Endpoint', () => {
   });
 
   describe('a session belongs to the user who opened it', () => {
-    const owner: UserInfo = {
+    const owner: MockUserInfo = {
       id: 'owner-1',
       email: 'owner@example.com',
       name: 'Owner',
-      role: UserRole.Editor,
+      role: MockRole.Editor,
     };
     let user: UserInfo;
-    let sessionApp: ReturnType<typeof createApp>;
+    let sessionApp: ReturnType<typeof roleApp>;
 
     beforeAll(async () => {
       const ws = await openTestWorkspace(
@@ -168,10 +168,7 @@ describe('MCP HTTP Endpoint', () => {
           '../../data-handler/test/test-data/valid/decision-records',
         ),
       );
-      sessionApp = createApp(
-        { authenticate: async () => user },
-        directoryOf(ws),
-      );
+      sessionApp = roleApp({ authenticate: async () => user }, directoryOf(ws));
     });
 
     const send = (method: string, sessionId: string, body?: object) =>
@@ -288,14 +285,14 @@ describe('MCP HTTP Endpoint', () => {
   });
 
   describe('what a user may do follows their permits', () => {
-    let role: UserRole;
-    let roleApp: ReturnType<typeof createApp>;
+    let role: MockRole;
+    let byRole: ReturnType<typeof roleApp>;
     let projectPath: string;
 
     beforeAll(async () => {
       projectPath = await createTempTestData('decision-records');
       const ws = await openTestWorkspace(projectPath);
-      roleApp = createApp(
+      byRole = roleApp(
         {
           authenticate: async () => ({
             id: `${role}-user`,
@@ -313,7 +310,7 @@ describe('MCP HTTP Endpoint', () => {
     });
 
     const post = (body: object, sessionId?: string) =>
-      roleApp.request('/mcp', {
+      byRole.request('/mcp', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -329,7 +326,7 @@ describe('MCP HTTP Endpoint', () => {
           .find((line) => line.startsWith('data: '))!
           .slice('data: '.length),
       );
-    const initialize = (asRole: UserRole) => {
+    const initialize = (asRole: MockRole) => {
       role = asRole;
       return post({
         jsonrpc: '2.0',
@@ -342,7 +339,7 @@ describe('MCP HTTP Endpoint', () => {
         },
       });
     };
-    const sessionAs = async (asRole: UserRole) => {
+    const sessionAs = async (asRole: MockRole) => {
       const init = await initialize(asRole);
       expect(init.status).toBe(200);
       const sessionId = init.headers.get('mcp-session-id')!;
@@ -380,7 +377,7 @@ describe('MCP HTTP Endpoint', () => {
         )
       ).result;
 
-    test.each([UserRole.Reader, UserRole.Connector])(
+    test.each([MockRole.Reader, MockRole.Connector])(
       'refuses a %s, who may not change cards',
       async (asRole) => {
         const response = await initialize(asRole);
@@ -392,15 +389,15 @@ describe('MCP HTTP Endpoint', () => {
     test('only an admin connects while the instance is frozen', async () => {
       setPolicy({ readOnly: true, projects: {} });
       try {
-        expect((await initialize(UserRole.Editor)).status).toBe(403);
-        expect((await initialize(UserRole.Admin)).status).toBe(200);
+        expect((await initialize(MockRole.Editor)).status).toBe(403);
+        expect((await initialize(MockRole.Admin)).status).toBe(200);
       } finally {
         setPolicy({ readOnly: false, projects: {} });
       }
     });
 
     test('an editor changes cards, and is refused a configuration change', async () => {
-      const sessionId = await sessionAs(UserRole.Editor);
+      const sessionId = await sessionAs(MockRole.Editor);
       // Every user is offered the same tools.
       expect(await tools(sessionId)).toEqual(
         expect.arrayContaining(['get_card', 'create_card', 'create_card_type']),
@@ -422,19 +419,27 @@ describe('MCP HTTP Endpoint', () => {
       );
     });
 
-    test('a frozen project is hidden, from an admin too', async () => {
+    test("a project the policy leaves only reading is read, and refuses an editor's changes", async () => {
       setPolicy({
         readOnly: false,
         projects: { decision: { readOnly: true } },
       });
       try {
-        const sessionId = await sessionAs(UserRole.Admin);
+        const sessionId = await sessionAs(MockRole.Editor);
         const read = await call(sessionId, 'get_card', {
           projectPrefix: 'decision',
           cardKey: 'decision_5',
         });
-        expect(read.isError).toBe(true);
-        expect(JSON.stringify(read.content)).toContain('No projects available');
+        expect(read.isError).toBeFalsy();
+        const label = await call(sessionId, 'create_label', {
+          projectPrefix: 'decision',
+          cardKey: 'decision_5',
+          label: 'while-frozen',
+        });
+        expect(label.isError).toBe(true);
+        expect(JSON.stringify(label.content)).toContain(
+          'Not permitted: cards.write',
+        );
       } finally {
         setPolicy({ readOnly: false, projects: {} });
       }

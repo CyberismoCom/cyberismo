@@ -9,7 +9,7 @@ export function createAuthRouter() {
 
   /**
    * GET /api/auth/me
-   * Returns the current user's information (id, email, name, role)
+   * Returns the current user's information (id, email, name, and what the auth provider adds)
    */
   router.get('/me', async (c) => {
     const user = getCurrentUser(c);

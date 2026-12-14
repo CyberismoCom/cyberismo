@@ -6,8 +6,7 @@ import { Hono } from 'hono';
 import { createAuthRouter } from '../../src/routes/auth/index.js';
 import { createAuthMiddleware } from '../../src/middleware/auth.js';
 import { MockAuthProvider } from '../../src/auth/mock.js';
-import { UserRole } from '../../src/types.js';
-import type { UserInfo } from '../../src/types.js';
+import { MockRole, type MockUserInfo } from '../../src/auth/mock.js';
 import type { AuthProvider } from '../../src/auth/types.js';
 
 function createTestApp(provider: AuthProvider) {
@@ -19,11 +18,11 @@ function createTestApp(provider: AuthProvider) {
 
 describe('/api/auth/me', () => {
   it('returns user JSON when authenticated', async () => {
-    const user: UserInfo = {
+    const user: MockUserInfo = {
       id: 'test-user',
       email: 'test@example.com',
       name: 'Test User',
-      role: UserRole.Editor,
+      role: MockRole.Editor,
     };
     const provider: AuthProvider = {
       authenticate: vi.fn().mockResolvedValue(user),
@@ -58,7 +57,7 @@ describe('/api/auth/me', () => {
       id: 'mock-user',
       email: 'admin@cyberismo.local',
       name: 'Local Admin',
-      role: UserRole.Admin,
+      role: MockRole.Admin,
     });
   });
 });
