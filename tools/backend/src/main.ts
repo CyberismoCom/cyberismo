@@ -33,7 +33,7 @@ function createAuthProvider(): AuthProvider {
     // each may do, and the open-source server has neither: a multi-user host
     // composes the server with its own (createServer's `auth` and `policy`).
     console.error(
-      'Fatal: AUTH_MODE=idp is no longer served: the open-source server allows everyone everything. Host it with your own policy through createServer.',
+      'Fatal: AUTH_MODE=idp is no longer served: the open-source server has no policy for identity-provider users. Host it with your own policy through createServer.',
     );
     process.exit(1);
   }

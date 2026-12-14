@@ -5,7 +5,7 @@
  * Who may take which action. data-handler declares and checks what every
  * operation needs; the host says what an authenticated user may do, as the
  * Permits it opens the user's workspace with. The open-source server has no
- * rules of its own: unless a host gives a policy, everyone may do anything.
+ * rules of its own: every host must give a policy.
  */
 
 import { PERMIT_ALL, type Permits } from '@cyberismo/data-handler';
@@ -35,7 +35,7 @@ export interface AccessPolicy {
   connectorRoutes?(user: UserInfo, prefix: string): Permits;
 }
 
-/** The policy when a host gives none: everyone may do anything. */
+/** A policy that lets everyone do anything. */
 export const allowAll: AccessPolicy = {
   project: () => PERMIT_ALL,
   directory: () => PERMIT_ALL,

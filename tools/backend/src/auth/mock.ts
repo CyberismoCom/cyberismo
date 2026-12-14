@@ -228,8 +228,7 @@ function permitsOf(user: UserInfo): Permits {
  * A policy for trying the app as the mock users' roles (`?role=`), as the
  * development server and the end-to-end tests do: each role may take the
  * actions of MOCK_ROLE_GRANTS, and a connector, on its routes, may change
- * the configuration. It is not a default: a server given no policy allows
- * everything.
+ * the configuration. It is not a default: every host gives its own policy.
  */
 export const mockRolePolicy: AccessPolicy = {
   project: (user) => permitsOf(user),
