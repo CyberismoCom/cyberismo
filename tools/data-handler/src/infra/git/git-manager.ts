@@ -10,6 +10,9 @@ import type { CommitIdentity } from '../tx/tx-record.js';
 // Whitespace and control characters, so a value can't add lines or trailers.
 const LINE_BREAKING = /[\s\p{Cc}]+/gu;
 
+// `scheme://user:password@`: credentials in a URL, kept out of the log.
+const URL_USERINFO = /^([a-z][a-z\d+.-]*:\/\/)[^/]*@/i;
+
 export class GitManager {
   private git: ReturnType<typeof createGit>;
   private logger = getLogger({ module: 'GitManager' });
@@ -190,7 +193,10 @@ export class GitManager {
     } else {
       await this.git.addRemote(remoteName, url);
     }
-    this.logger.info({ remoteName, url }, 'Remote URL updated');
+    this.logger.info(
+      { remoteName, url: url.replace(URL_USERINFO, '$1') },
+      'Remote URL updated',
+    );
   }
 
   /** Remove a named remote. Does nothing if there is no such remote. */
