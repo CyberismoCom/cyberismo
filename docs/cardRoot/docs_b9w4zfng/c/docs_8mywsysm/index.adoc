@@ -22,11 +22,11 @@ image::diagram-example.png[]
 
 Install Cyberismo; see {{#xref}}"cardKey":"docs_13"{{/xref}}.
 
-Set up a project with the Secure development essentials module; see {{#xref}}"cardKey":"docs_krxdf4ke"{{/xref}}.
+Set up a workspace with the Secure development essentials module; see {{#xref}}"cardKey":"docs_krxdf4ke"{{/xref}}.
 
 == Start the Cyberismo app
 
-Change to the directory of your Cyberismo project and start the Cyberismo app:
+Change to the directory of your Cyberismo workspace and start the Cyberismo app:
 
 [source,console]
 ----
@@ -37,7 +37,7 @@ Then open a browser and navigate to http://localhost:3000/.
 
 == Clear the target adoption step
 
-To configure your project so that you can focus on threat modelling:
+To configure your workspace so that you can focus on threat modelling:
 
 . Navigate to the development project that you created in the previous tutorial.
 . In the metadata of the card, click the *Target adoption step* field, and then click *Clear*.

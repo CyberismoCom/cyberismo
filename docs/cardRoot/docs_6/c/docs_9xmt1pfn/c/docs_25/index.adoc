@@ -104,7 +104,7 @@ To create a new field type, for example a text field `myField`, use the followin
 
 In this case, the data type of the new field is `shortText`.
 
-Cyberismo will create a new file called `myField.json` in `.cards/local/fieldTypes/myField.json`. If the card prefix of your Cyberismo project is `example`, then the full name of the new field type will be `example/fieldTypes/myField`.
+Cyberismo will create a new file called `myField.json` in `.cards/local/fieldTypes/myField.json`. If the card prefix of your Cyberismo workspace is `example`, then the full name of the new field type will be `example/fieldTypes/myField`.
 
 == Data types of custom fields
 

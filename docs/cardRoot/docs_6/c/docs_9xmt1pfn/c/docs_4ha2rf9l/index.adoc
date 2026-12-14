@@ -71,7 +71,7 @@ Cyberismo will create the following files:
 * Directory `.cards/local/graphViews/myGraphView/`
 * View file `.cards/local/graphViews/myGraphView/view.lp.hbs`
 
-If the card prefix of your Cyberismo project is `example`, then the full name of the new graph view will be `example/graphViews/myGraphView`.
+If the card prefix of your Cyberismo workspace is `example`, then the full name of the new graph view will be `example/graphViews/myGraphView`.
 
 == Graph view JSON file format
 

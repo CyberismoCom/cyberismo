@@ -31,7 +31,7 @@ async function invalidProjects(
   const invalid = failed.map(({ prefix, errors }) => ({
     prefix,
     errors: errors.map((error) =>
-      error.replace(/^Failed to load project \(.*?\): /, ''),
+      error.replace(/^Failed to load workspace \(.*?\): /, ''),
     ),
   }));
   for (const { prefix } of await directory.list(() => PERMIT_READ)) {
@@ -39,7 +39,7 @@ async function invalidProjects(
     const message = Validate.validateFolder(ws.path)
       ? await validation(ws)
       : `Input validation error: folder name '${ws.path}' is invalid`;
-    if (message !== 'Project structure validated') {
+    if (message !== 'Workspace structure validated') {
       invalid.push({ prefix, errors: message.split('\n') });
     }
   }
@@ -58,7 +58,7 @@ export function registerApp(program: Command) {
     )
     .option(
       '-w, --watch-resource-changes',
-      'Project watches changes in .cards folder resources',
+      'Workspace watches changes in .cards folder resources',
     )
     .option('--autocommit', 'Enable git-backed transactional writes')
     .option('--autopush', 'Push autocommitted changes to the remote');
@@ -77,7 +77,7 @@ export function registerApp(program: Command) {
       program.error(
         error instanceof Error
           ? error.message
-          : `Failed to scan for projects in '${basePath}'`,
+          : `Failed to scan for workspaces in '${basePath}'`,
       );
       return;
     }
@@ -89,7 +89,7 @@ export function registerApp(program: Command) {
     const projectCount =
       (await directory.list(() => PERMIT_READ)).length + failed.length;
     if (projectCount === 0) {
-      console.log('No projects found. Starting with empty project collection.');
+      console.log('No workspaces found. Starting with no workspaces.');
     }
 
     const invalid = await invalidProjects(directory, failed);
@@ -97,7 +97,7 @@ export function registerApp(program: Command) {
       console.error(formatProjectErrors(invalid));
       const userConfirmation = await confirm(
         {
-          message: `${invalid.length} of ${projectCount} projects have validation errors. Start anyway?`,
+          message: `${invalid.length} of ${projectCount} workspaces have validation errors. Start anyway?`,
         },
         { signal: AbortSignal.timeout(10000), clearPromptOnDone: true },
       ).catch((error) => {

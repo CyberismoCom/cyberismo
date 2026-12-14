@@ -14,9 +14,9 @@ export function registerRename(program: Command) {
   // Rename command
   const renameCmd = new CommandWithPath('rename')
     .description(
-      'Change project prefix and rename all the content with the new prefix. Only possible before the project has published a version, unless --force is given',
+      'Change workspace prefix and rename all the content with the new prefix. Only possible before the workspace has published a version, unless --force is given',
     )
-    .argument('<to>', 'New project prefix')
+    .argument('<to>', 'New workspace prefix')
     .option(
       '--force',
       'Rename even though a version has been published; the next version is then a new module',

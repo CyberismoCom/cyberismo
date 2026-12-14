@@ -319,7 +319,7 @@ describe('module commands', () => {
     expect(await cli(argv)).toBe(0);
     expect(ws.clean.dormantSummary).toHaveBeenCalledExactlyOnceWith(undefined);
     expect(stdout).toBe(
-      "Done\n\nThis project has 3 dormant field value(s) on 2 card(s) — run 'cyberismo clean --dry-run' to list them, 'cyberismo clean' to remove them\n",
+      "Done\n\nThis workspace has 3 dormant field value(s) on 2 card(s) — run 'cyberismo clean --dry-run' to list them, 'cyberismo clean' to remove them\n",
     );
   });
 
@@ -370,7 +370,7 @@ describe('module results', () => {
     'this version does not recognise (b) — upgrade cyberismo to apply it; ' +
     'skipped 1 entry targeting resources outside the module (x/cardTypes/c)\n';
   const INVALID =
-    'There are new validations errors after importing the module. Check the project\n';
+    'There are new validations errors after importing the module. Check the workspace\n';
 
   it.each([
     ['module install src', 'install', true],

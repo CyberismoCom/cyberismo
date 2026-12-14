@@ -157,7 +157,7 @@ test('preview returns 404 for an unknown skill', async () => {
   expect(await response.json()).toMatchObject({
     code: 'not-found',
     message:
-      "Skill 'decision/skills/does-not-exist' does not exist in the project",
+      "Skill 'decision/skills/does-not-exist' does not exist in the workspace",
   });
 });
 

@@ -89,7 +89,7 @@ describe('multi-project routing', () => {
     const miniCardRes = await app.request(
       '/api/projects/mini/cards/decision_5',
     );
-    // Card not found in this project — returned as 400 (bad request)
+    // Card not found in this workspace — returned as 400 (bad request)
     expect([400, 404]).toContain(miniCardRes.status);
   });
 });

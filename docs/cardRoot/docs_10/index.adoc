@@ -27,7 +27,7 @@ Cyberismo includes an integrated logic-based artificial intelligence engine, _Cl
 
 === Work with AI assistants
 
-Cyberismo ships an MCP server, so an AI assistant can work directly on the content of a project. It can draft documents, fill in the fields of a risk, build a data flow model from a description of an architecture, and search for gaps.
+Cyberismo ships an MCP server, so an AI assistant can work directly on the content of a workspace. It can draft documents, fill in the fields of a risk, build a data flow model from a description of an architecture, and search for gaps.
 
 The logic engine then evaluates the result the same way it evaluates anything else, regardless of who or what produced it. A control that requires linked evidence is not satisfied by a document claiming the evidence exists, and a person still approves every workflow transition. For what each part is responsible for, and what the engine can and cannot check, see {{#xref}}"cardKey":"docs_xb8m30r2"{{/xref}}.
 

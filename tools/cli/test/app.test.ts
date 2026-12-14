@@ -70,7 +70,7 @@ describe('app', () => {
     await app(root);
 
     expect(stderr).toMatch(
-      /^1 project has errors:\n\nnew \(1\):\n {2}Schema version mismatch: project is at schema version 999, this tool supports up to \d+\. Upgrade cyberismo\.$/,
+      /^1 workspace has errors:\n\nnew \(1\):\n {2}Schema version mismatch: workspace is at schema version 999, this tool supports up to \d+\. Upgrade cyberismo\.$/,
     );
   });
 
@@ -84,7 +84,7 @@ describe('app', () => {
     await app(root);
 
     expect(stderr).toBe(
-      `1 project has errors:\n\ncon (1):\n  Input validation error: folder name '${join(root, 'con')}' is invalid`,
+      `1 workspace has errors:\n\ncon (1):\n  Input validation error: folder name '${join(root, 'con')}' is invalid`,
     );
   });
 });

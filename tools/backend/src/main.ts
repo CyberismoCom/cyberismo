@@ -63,7 +63,7 @@ function failToStart(error: unknown): never {
   console.error(
     error instanceof Error
       ? error.message
-      : `Failed to scan for projects in '${projectPath}'`,
+      : `Failed to scan for workspaces in '${projectPath}'`,
   );
   process.exit(1);
 }
@@ -78,7 +78,7 @@ if (args.export) {
   const { directory, failed } = opened;
   const projects = await directory.list(() => PERMIT_READ);
   if (projects.length === 0 && failed.length === 0) {
-    console.error('No projects found to export.');
+    console.error('No workspaces found to export.');
     process.exit(1);
   }
   const defaultProject =

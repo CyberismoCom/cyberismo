@@ -153,7 +153,7 @@ export class Validate {
 
       if (!projectPrefixes.includes(prefix)) {
         errors.push(
-          `Wrong prefix in resource '${namedContent.name}'. Project prefixes are '[${projectPrefixes.join(', ')}]'`,
+          `Wrong prefix in resource '${namedContent.name}'. Workspace prefixes are '[${projectPrefixes.join(', ')}]'`,
         );
       }
       if (identifier !== filenameWithoutExtension) {
@@ -191,7 +191,7 @@ export class Validate {
         instancePath = instancePath.replace(/\/directories/g, '');
         instancePath = instancePath.replace(/\/files/g, '');
         if (instancePath === '') {
-          instancePath = 'project root';
+          instancePath = 'workspace root';
         }
         if (instancePath[0] === '/') {
           instancePath = instancePath.slice(1);
@@ -698,11 +698,11 @@ export class Validate {
     const resource = resourceName(name);
     resource.type = resource.type ? resource.type : resourceType;
     if (resource.prefix === '') {
-      throw new Error(`Project prefix cannot be empty string`);
+      throw new Error(`Workspace prefix cannot be empty string`);
     }
     if (!prefixes.includes(resource.prefix)) {
       throw new Error(
-        `Resource name can only refer to project that it is part of. Prefix '${resource.prefix}' is not included in '[${prefixes.join(',')}]'`,
+        `Resource name can only refer to the workspace that it is part of. Prefix '${resource.prefix}' is not included in '[${prefixes.join(',')}]'`,
       );
     }
     if (resourceType !== resource.type) {
@@ -794,7 +794,7 @@ export class Validate {
       }
       if (!fieldType) {
         validationErrors.push(
-          `In card '${card.key}' field '${field.name}' is missing from project\n`,
+          `In card '${card.key}' field '${field.name}' is missing from the workspace\n`,
         );
         continue;
       }
@@ -950,7 +950,7 @@ export class Validate {
 
     if (!workflow) {
       validationErrors.push(
-        `Workflow of '${cardType.workflow}' card type '${card.metadata?.cardType}' does not exist in the project`,
+        `Workflow of '${cardType.workflow}' card type '${card.metadata?.cardType}' does not exist in the workspace`,
       );
       return validationErrors.join('\n');
     }

@@ -1,8 +1,8 @@
 == Introduction
 
-Cyberismo provides a demo environment for you to explore. The demo environment includes a welcome page that helps you navigate the project contents, as well as an example secure development project for an imaginary IoT device.
+Cyberismo provides a demo environment for you to explore. The demo environment includes a welcome page that helps you navigate the workspace contents, as well as an example secure development project for an imaginary IoT device.
 
-This demo project showcases the capabilities of Cyberismo, including:
+This demo workspace showcases the capabilities of Cyberismo, including:
 
 - automatic process metrics
 - interconnected tasks
@@ -16,7 +16,7 @@ There are three methods to run the demo:
 
 * https://demo.cyberismo.com[Online demo], where you can start a personal demo environment for a quick try. Each online demo instance is automatically deleted after an hour, so if you want to explore the demo further, use one of the following options to run the demo locally on your own computer.
 * Demo container image which you can run with either Docker or Podman, available in https://hub.docker.com/repository/docker/cyberismo/cyberismo-demo[Docker Hub]
-* Demo Git Project available in https://github.com/CyberismoCom/cyberismo-demo[GitHub]
+* Demo workspace in a Git repository, available in https://github.com/CyberismoCom/cyberismo-demo[GitHub]
 
 Further instructions are provided below.
 
@@ -62,11 +62,11 @@ http://localhost:3000
 
   $ podman pull cyberismo/cyberismo-demo:latest
 
-=== Demo project in a local Cyberismo application
+=== Demo workspace in a local Cyberismo application
 
 * If you have not already installed Cyberismo, follow the installation instructions in link:/cards/docs_17[Installing Cyberismo] under **Building and running Cyberismo from source**.
 
-* Download the demo project using the following command:
+* Download the demo workspace using the following command:
 
   $ git clone https://github.com/CyberismoCom/cyberismo-demo.git
 

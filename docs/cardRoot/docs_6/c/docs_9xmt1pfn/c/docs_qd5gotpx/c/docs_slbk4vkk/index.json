@@ -4,7 +4,7 @@
     "workflowState": "Ready",
     "rank": "0|g",
     "lastUpdated": "2026-09-29T13:10:45.288Z",
-    "base/fieldTypes/briefDescription": "A skill is enabled for the whole project",
+    "base/fieldTypes/briefDescription": "A skill is enabled for the whole workspace",
     "base/fieldTypes/category": "Skills",
     "links": [],
     "templateCardKey": "base_weu9g7lz",
