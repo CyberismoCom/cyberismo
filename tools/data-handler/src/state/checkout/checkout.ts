@@ -23,7 +23,11 @@ import { ProjectPaths } from '../../infra/paths/project-paths.js';
 import { readCardsConfig } from '../../infra/paths/cards-config.js';
 import { ResourceHandler } from '../resources/resource-handler.js';
 import { ContentWatcher } from './project-content-watcher.js';
-import { getLogger, withLogContext } from '@cyberismo/node-common/log';
+import {
+  getLogger,
+  withLogContext,
+  withoutLogContext,
+} from '@cyberismo/node-common/log';
 import { RWLock } from '../../infra/tx/rw-lock.js';
 import { GitSync } from '../../infra/git/git-sync.js';
 import { GitManager } from '../../infra/git/git-manager.js';
@@ -133,24 +137,26 @@ export class Checkout {
     const ignoreRenameFileChanges = true;
 
     // Watch changes in .cards if there are multiple instances of Project being
-    // run concurrently.
+    // run concurrently. The watcher outlives the opening, and may be opened
+    // during a request: its records carry the project, not the request.
     if (this.options.watchResourceChanges) {
-      // No request or command starts its work: it logs with the project.
-      this.resourceWatcher = withLogContext(
-        { project: this.projectPrefix },
-        () =>
-          new ContentWatcher(
-            ignoreRenameFileChanges,
-            this.paths.resourcesFolder,
-            (fileName: string) => {
-              void (async () => {
-                this.resources.handleFileSystemChange(
-                  join(this.paths.resourcesFolder, fileName),
-                );
-                this.resources.changed();
-              })();
-            },
-          ),
+      this.resourceWatcher = withoutLogContext(() =>
+        withLogContext(
+          { project: this.projectPrefix },
+          () =>
+            new ContentWatcher(
+              ignoreRenameFileChanges,
+              this.paths.resourcesFolder,
+              (fileName: string) => {
+                void (async () => {
+                  this.resources.handleFileSystemChange(
+                    join(this.paths.resourcesFolder, fileName),
+                  );
+                  this.resources.changed();
+                })();
+              },
+            ),
+        ),
       );
     }
 

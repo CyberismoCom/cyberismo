@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, describe, it } from 'vitest';
+import { afterEach, expect, describe, it } from 'vitest';
+import {
+  getLogger,
+  logToStream,
+  withLogContext,
+} from '@cyberismo/node-common/log';
 
 import { RWLock, read, write } from '../../../src/infra/tx/rw-lock.js';
 import { runWithCommitContext } from '../../../src/infra/tx/commit-context.js';
@@ -870,5 +875,48 @@ describe('RWLock', () => {
       expect(lock.currentTx()).toBeUndefined();
       expect(await leaked.promise).toBeUndefined();
     });
+  });
+
+  describe('log context of a waiter', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let records: any[] = [];
+
+    afterEach(() => {
+      logToStream({ stream: { write: () => {} } });
+      records = [];
+    });
+
+    it.each([
+      ['write', 'write lock acquired after wait'],
+      ['read', 'read lock acquired after wait'],
+    ] as const)(
+      "logs a queued %s's wake-up and run with its own context, not the releaser's",
+      async (mode, wakeUp) => {
+        logToStream({
+          stream: { write: (line: string) => records.push(JSON.parse(line)) },
+          level: 'debug',
+        });
+        const lock = new RWLock();
+        const gate = deferred();
+        const first = withLogContext({ requestId: 'AAAA-AAAA' }, () =>
+          lock.write(SYSTEM_FRAME, () => gate.promise),
+        );
+        const run = async () => {
+          getLogger({ module: 'test' }).info('waiter ran');
+        };
+        const second = withLogContext({ requestId: 'BBBB-BBBB' }, () =>
+          mode === 'write' ? lock.write(SYSTEM_FRAME, run) : lock.read(run),
+        );
+        gate.resolve();
+        await Promise.all([first, second]);
+
+        expect(records.find((r) => r.msg === wakeUp)).toMatchObject({
+          requestId: 'BBBB-BBBB',
+        });
+        expect(records.find((r) => r.msg === 'waiter ran')).toMatchObject({
+          requestId: 'BBBB-BBBB',
+        });
+      },
+    );
   });
 });

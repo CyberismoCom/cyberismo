@@ -32,6 +32,16 @@ export function withLogContext<T>(bindings: Bindings, fn: () => T): T {
   return context.run(outer ? { ...outer, ...bindings } : bindings, fn);
 }
 
+/**
+ * Runs `fn` outside any log context, for what outlives the caller, such as
+ * a watcher a request starts: its records then carry no bindings of the
+ * caller, such as the request's ID.
+ * @returns what `fn` returns.
+ */
+export function withoutLogContext<T>(fn: () => T): T {
+  return context.exit(fn);
+}
+
 // The keys a logger binds; a logger's bindings do not change.
 const boundKeys = new WeakMap<Logger, Set<string>>();
 

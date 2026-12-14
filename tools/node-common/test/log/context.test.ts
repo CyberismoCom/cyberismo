@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, expect, test } from 'vitest';
-import { setLogContext, withLogContext } from '../../src/log/context.js';
+import {
+  setLogContext,
+  withLogContext,
+  withoutLogContext,
+} from '../../src/log/context.js';
 import { configureLogging, getLogger } from '../../src/log/logging.js';
 
 // Created at import, as library modules create theirs.
@@ -90,4 +94,21 @@ test('the process bindings are on every record, and a context wins over them', a
     { msg: 'cleared' },
   ]);
   expect(lines[2]).not.toHaveProperty('project');
+});
+
+test('what runs outside the context, and what it starts, carries none of its bindings', async () => {
+  const lines = sink();
+  await withLogContext({ requestId: 'r1' }, () =>
+    withoutLogContext(
+      () =>
+        new Promise<void>((resolve) =>
+          setTimeout(() => {
+            logger.info('later');
+            resolve();
+          }, 1),
+        ),
+    ),
+  );
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).not.toHaveProperty('requestId');
 });

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
 import {
   getCommitContext,
   outsideCommitContext,
@@ -220,18 +220,20 @@ export class RWLock {
       'read lock queued (writer active or pending)',
     );
     return new Promise<void>((resolve) => {
-      this.readerQueue.push(() => {
-        this.readers++;
-        this.logger.debug(
-          {
-            readers: this.readers,
-            writerQueueDepth: this.writerQueue.length,
-            readerQueueDepth: this.readerQueue.length,
-          },
-          'read lock acquired after wait',
-        );
-        resolve();
-      });
+      this.readerQueue.push(
+        AsyncResource.bind(() => {
+          this.readers++;
+          this.logger.debug(
+            {
+              readers: this.readers,
+              writerQueueDepth: this.writerQueue.length,
+              readerQueueDepth: this.readerQueue.length,
+            },
+            'read lock acquired after wait',
+          );
+          resolve();
+        }),
+      );
     });
   }
 
@@ -274,18 +276,20 @@ export class RWLock {
       `write lock queued (readers: ${this.readers}, writer active: ${this.writer})`,
     );
     return new Promise<void>((resolve) => {
-      this.writerQueue.push(() => {
-        this.writer = true;
-        this.logger.debug(
-          {
-            readers: this.readers,
-            writerQueueDepth: this.writerQueue.length,
-            readerQueueDepth: this.readerQueue.length,
-          },
-          'write lock acquired after wait',
-        );
-        resolve();
-      });
+      this.writerQueue.push(
+        AsyncResource.bind(() => {
+          this.writer = true;
+          this.logger.debug(
+            {
+              readers: this.readers,
+              writerQueueDepth: this.writerQueue.length,
+              readerQueueDepth: this.readerQueue.length,
+            },
+            'write lock acquired after wait',
+          );
+          resolve();
+        }),
+      );
     });
   }
 

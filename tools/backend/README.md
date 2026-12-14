@@ -38,3 +38,9 @@ logs to stdout as JSON lines, one record each, from `LOG_LEVEL` up: `trace`,
 records too. Its messages for people, such as the URL it serves, go to stderr.
 With `--export` it logs to stderr instead, next to its messages.
 `cyberismo app` logs to the daily files that `cyberismo logs` finds instead.
+
+Every response carries `X-Request-Id`, a new ID such as `7F3K-92QD`, and
+every record logged for the request carries it as `requestId`:
+`cyberismo logs --request 7F3K-92QD` prints that request's records, and on
+stdout the ID finds them in whatever collects the logs. An `X-Request-Id`
+the request came with, from a proxy, is logged as `ingressId`.

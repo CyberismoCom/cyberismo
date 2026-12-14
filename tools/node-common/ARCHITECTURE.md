@@ -44,6 +44,9 @@ wins, so no key is written twice. Outside any context it adds nothing.
 host that works on one project for its whole run (a CLI command); a
 context's bindings win over them. Set either where a host's work starts,
 not in library code.
+`withoutLogContext(fn)` runs `fn` outside any context: what outlives the
+caller, such as a project's file watcher opened during a request, is
+started in it, so that its later records do not carry the request's id.
 
 The destinations mechanism (`configureLogging`) is internal; add a new host
 kind as another function next to these two.

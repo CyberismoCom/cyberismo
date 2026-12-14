@@ -137,6 +137,62 @@ describe('request logging', () => {
     ]);
   });
 
+  it('logs a server fault with the ID it answers in X-Request-Id', async () => {
+    const response = await app.request('/api/projects/decision/project');
+    const id = response.headers.get('X-Request-Id');
+
+    expect(id).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+    expect(errors()).toEqual([
+      expect.objectContaining({ msg: 'Request failed', requestId: id }),
+    ]);
+  });
+
+  it.each<[string, string, RequestInit | undefined, number]>([
+    ['a success', '/api/config', undefined, 200],
+    [
+      'a request the zod contract refuses',
+      '/api/projects/decision/calculations',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"identifier": 1}',
+      },
+      400,
+    ],
+    ['an unknown API path', '/api/nope', undefined, 404],
+  ])('answers %s with a new ID each time', async (_, url, init, status) => {
+    const first = await app.request(url, init);
+    const second = await app.request(url, init);
+
+    expect(first.status).toBe(status);
+    const id = first.headers.get('X-Request-Id');
+    expect(id).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+    expect(second.headers.get('X-Request-Id')).not.toBe(id);
+  });
+
+  it('logs an ingress request ID as ingressId, and does not reuse it', async () => {
+    const response = await app.request('/api/projects/decision/project', {
+      headers: { 'X-Request-Id': 'ingress-1234' },
+    });
+    const id = response.headers.get('X-Request-Id');
+
+    expect(id).not.toBe('ingress-1234');
+    expect(errors()).toEqual([
+      expect.objectContaining({ requestId: id, ingressId: 'ingress-1234' }),
+    ]);
+  });
+
+  it('keeps the first 200 characters of an ingress request ID', async () => {
+    const ingressId = 'a'.repeat(300);
+    await app.request('/api/projects/decision/project', {
+      headers: { 'X-Request-Id': ingressId },
+    });
+
+    expect(errors()).toEqual([
+      expect.objectContaining({ ingressId: ingressId.slice(0, 200) }),
+    ]);
+  });
+
   it.each([
     ['an unknown project', '/api/projects/nope/project', 404],
     [

@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { logToStream } from '@cyberismo/node-common/log';
 import { roleApp, setPolicy } from './helpers/policy.js';
 import { MockAuthProvider } from '../src/auth/mock.js';
 import type { UserInfo } from '../src/types.js';
@@ -119,26 +120,38 @@ describe('MCP HTTP Endpoint', () => {
       );
 
       user = { ...user, name: 'Dana Renamed', email: 'dana@new.example.com' };
-      const call = await message(
-        await post(
-          {
-            jsonrpc: '2.0',
-            id: 2,
-            method: 'tools/call',
-            params: {
-              name: 'edit_card_metadata',
-              arguments: {
-                projectPrefix: 'test',
-                cardKey: project.keys[0],
-                field: 'title',
-                value: 'Renamed',
-              },
+      const records: Record<string, unknown>[] = [];
+      logToStream({
+        stream: { write: (line) => records.push(JSON.parse(line)) },
+        level: 'trace',
+      });
+      const response = await post(
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: {
+            name: 'edit_card_metadata',
+            arguments: {
+              projectPrefix: 'test',
+              cardKey: project.keys[0],
+              field: 'title',
+              value: 'Renamed',
             },
           },
-          sessionId,
-        ),
+        },
+        sessionId,
       );
+      const call = await message(response);
       expect(call.result.isError).toBeFalsy();
+      // What the tool call logged carries the ID of the request it came in.
+      const commits = records.filter(
+        (record) => record.module === 'GitManager',
+      );
+      expect(commits).not.toEqual([]);
+      for (const record of commits) {
+        expect(record.requestId).toBe(response.headers.get('X-Request-Id'));
+      }
 
       const { stdout } = await promisify(execFile)(
         'git',

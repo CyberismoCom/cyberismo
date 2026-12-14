@@ -29,6 +29,7 @@ import path, { join } from 'node:path';
 import resourcesRouter from './routes/resources/index.js';
 import logicProgramsRouter from './routes/logicPrograms/index.js';
 import { concurrencyLimit } from './middleware/concurrency.js';
+import { requestId } from './middleware/request-id.js';
 import { isSSGContext } from 'hono/ssg';
 import type { AppVars, TreeOptions } from './types.js';
 import treeMiddleware from './middleware/tree.js';
@@ -125,7 +126,10 @@ export function createApp(
   // Where notices come from; none on a static site.
   const notices = exportMode ? undefined : host.notices;
 
-  // First, so that every route of the export waits here.
+  // First, so that everything the request logs carries its ID.
+  app.use(requestId());
+
+  // Before the routes, so that every route of the export waits here.
   if (exportMode) {
     app.use(concurrencyLimit(EXPORT_CONCURRENCY));
   }

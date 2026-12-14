@@ -29,6 +29,7 @@ export * from './macros/common.js';
 export * from './macros/field/defaults.js';
 export * from './macros/types.js';
 export * from './project-errors.js';
+export * from './request-id.js';
 export * from './types/queries.js';
 
 // resource-interfaces and queries both declare EnumDefinition. The root
