@@ -163,6 +163,20 @@ The actions (`Action` in `@cyberismo/model`) are coarse:
   `rename` and `renameProject` need `configuration.write` on the project,
   `renameProject` from the permits of the handle it is given.
 
+## Notices
+
+A host may give notices to show users as banners: for the whole instance,
+or for one project's readers (`Notice` in `@cyberismo/model`, each with an
+optional `from` label). They come from the host's `NoticeProvider`
+(`api/directory/notices.ts`); data-handler keeps none of its own.
+
+- `noticesFor` gives the notices of one scope: the whole instance's, or
+  those and one project's. It `demand`s `project.read`, the right to read
+  anything: of the caller's permits outside any one project for the
+  instance's notices, and in the project for a project's. The provider is
+  asked for the same scope, and a notice of another project it gives is
+  dropped.
+
 ## Logic backend
 
 The project's logic programs live in a `LogicBackend` (`infra/logic/`),
