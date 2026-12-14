@@ -203,6 +203,64 @@ test('/api/projects/decision/cards/decision_1/a/the-needle.heic returns an attac
   expect(response.body).not.toBe(null);
 });
 
+async function uploadAttachment(fileName: string) {
+  const form = new FormData();
+  form.append('files', new File(['png'], fileName, { type: 'image/png' }));
+  const upload = await app.request(
+    '/api/projects/decision/cards/decision_5/attachments',
+    { method: 'POST', body: form },
+  );
+  expect(upload.status).toBe(200);
+}
+
+const attachmentUrl = (path: string) =>
+  `/api/projects/decision/cards/decision_5/a/${path}`;
+
+test('an attachment whose name is not Latin-1 is served', async () => {
+  // macOS names screenshots with a narrow no-break space (U+202F) before AM/PM.
+  const fileName = 'Screenshot 2026-12-11 at 10.15.32\u202FAM ä (1).png';
+  await uploadAttachment(fileName);
+
+  const response = await app.request(
+    attachmentUrl(encodeURIComponent(fileName)),
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toBe('image/png');
+  expect(response.headers.get('content-disposition')).toBe(
+    'attachment; filename="Screenshot 2026-12-11 at 10.15.32_AM _ (1).png"; ' +
+      "filename*=UTF-8''Screenshot%202026-12-11%20at%2010.15.32%E2%80%AFAM%20%C3%A4%20%281%29.png",
+  );
+});
+
+test('an attachment whose name holds % is served', async () => {
+  // Decoding a name again would throw on `100% done.png`, and would turn
+  // `100%25 done.png` into its neighbour `100% done.png`.
+  await uploadAttachment('100% done.png');
+  await uploadAttachment('100%25 done.png');
+
+  const lone = await app.request(attachmentUrl('100%25%20done.png'));
+  expect(lone.status).toBe(200);
+  expect(lone.headers.get('content-disposition')).toContain(
+    'filename="100% done.png"',
+  );
+
+  const literal = await app.request(attachmentUrl('100%2525%20done.png'));
+  expect(literal.status).toBe(200);
+  expect(literal.headers.get('content-disposition')).toContain(
+    'filename="100%25 done.png"',
+  );
+});
+
+test('a link the editor encoded twice still finds its attachment', async () => {
+  await uploadAttachment('my report.png');
+
+  const response = await app.request(attachmentUrl('my%2520report.png'));
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-disposition')).toContain(
+    'filename="my report.png"',
+  );
+});
+
 test('/api/cards/export-pdf returns a PDF buffer', async () => {
   const response = await app.request(
     '/api/projects/decision/cards/export-pdf',
