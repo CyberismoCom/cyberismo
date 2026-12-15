@@ -10,6 +10,7 @@ import migration6 from './6/index.js';
 import migration7 from './7/index.js';
 import migration8 from './8/index.js';
 import migration9 from './9/index.js';
+import migration10 from './10/index.js';
 
 /**
  * Map of migration version to migration implementation.
@@ -23,6 +24,7 @@ export const migrations: Record<number, Migration> = {
   7: migration7,
   8: migration8,
   9: migration9,
+  10: migration10,
 };
 
 /**
