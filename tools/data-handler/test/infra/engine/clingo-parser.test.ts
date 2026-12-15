@@ -395,4 +395,32 @@ describe('ClingoParser', () => {
       expect(Object.getPrototypeOf(result.results[0])).toBe(Object.prototype);
     });
   });
+
+  describe('exitCode', () => {
+    it('reads the exit codes of the program', async () => {
+      const result = await new ClingoParser().parseInput(
+        'exitCode(0) result(r) exitCode(12)',
+      );
+      expect(result.exitCodes).toEqual([0, 12]);
+    });
+
+    it('does not read a longer name that ends with exitCode', async () => {
+      const result = await new ClingoParser().parseInput(
+        'otherexitCode(0) my_exitCode(10)',
+      );
+      expect(result.exitCodes).toBeUndefined();
+    });
+
+    it('reads a quoted value as no integer', async () => {
+      const result = await new ClingoParser().parseInput('exitCode("0")');
+      expect(result.exitCodes).toEqual([NaN]);
+    });
+
+    it('still reads the other keywords at the start of an atom only', async () => {
+      const result = await new ClingoParser().parseInput(
+        'myresult(a) result(b)',
+      );
+      expect(result.results.map((r) => r.key)).toEqual(['b']);
+    });
+  });
 });

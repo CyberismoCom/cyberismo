@@ -83,9 +83,12 @@ class ClingoParser {
    */
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
   private commandHandlers: Record<string, Function> = {
+    // Gets the raw argument, quotes included: a string such as "0" is not an
+    // integer, and stays NaN, which is out of range.
     exitCode: (code: string) => {
-      // A value that is not an integer stays NaN, which is out of range.
-      this.exitCodes.push(/^-?[0-9]+$/.test(code) ? parseInt(code, 10) : NaN);
+      this.exitCodes.push(
+        /^-?[0-9]+$/.test(code.trim()) ? parseInt(code, 10) : NaN,
+      );
     },
     queryError: (message: string, ...params: string[]) => {
       this.result.error = `${message}${params.length > 1 ? ` ${params.join(', ')}` : ''}`;
@@ -296,8 +299,13 @@ class ClingoParser {
 
       const parsed = this.parseArguments(input, position);
       if (parsed) {
-        // Apply the command handler with sanitized arguments
-        await this.commandHandlers[keyword](...parsed.args);
+        // Apply the command handler with sanitized arguments. The exit code
+        // handler checks the raw argument, as sanitizing drops the quotes.
+        const args =
+          keyword === 'exitCode'
+            ? [input.slice(position, parsed.endPosition - 1)]
+            : parsed.args;
+        await this.commandHandlers[keyword](...args);
         position = parsed.endPosition; // move position after the argument closing parenthesis
       }
     }
@@ -324,7 +332,12 @@ class ClingoParser {
     start: number,
   ): { keyword: string; startIndex: number; endIndex: number } | null {
     // Create a regex dynamically from the keywords list
-    const regex = new RegExp(`(${this.keywords.join('|')})\\(`, 'g');
+    // A keyword starts an atom: it does not match the end of a longer name,
+    // such as exitCode in otherexitCode.
+    const regex = new RegExp(
+      `(?<![A-Za-z0-9_'])(${this.keywords.join('|')})\\(`,
+      'g',
+    );
 
     // Apply the regex starting from the current position
     regex.lastIndex = start;

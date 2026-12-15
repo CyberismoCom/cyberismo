@@ -3,7 +3,10 @@
 
 import { describe, expect, it } from 'vitest';
 
+import type { Report } from '@cyberismo/model';
+
 import { DHValidationError } from '../../src/shared/exceptions/index.js';
+import { resourceName } from '../../src/shared/utils/resource-utils.js';
 import { LogicInvalidError } from '../../src/infra/logic/logic-backend.js';
 import { projects } from '../domain/cards/fixture.js';
 
@@ -71,6 +74,24 @@ const spec = {
     },
     imageNoCard: {
       content: '{{#image}}"fileName": "a.png"{{/image}}',
+    },
+    shadowed: {
+      exitCode: 'required',
+      query: '#show otherexitCode/1.\notherexitCode(0).\n',
+      content: 'ran',
+    },
+    quotedCode: {
+      exitCode: 'required',
+      query: 'exitCode("0").\n',
+      content: 'ran',
+    },
+    cardPattern: {
+      parameters: { cardKey: { type: 'string', pattern: '^nomatch$' } },
+      content: 'ran',
+    },
+    plain: {
+      parameters: false,
+      content: 'ran',
     },
   },
 };
@@ -848,6 +869,33 @@ describe('queries.runReport', () => {
     expect(content).toBe('x"). evil(1|');
   });
 
+  it('does not take a longer name for exitCode', async () => {
+    const { ws } = await open(spec);
+
+    await expect(
+      ws.queries.runReport('test/reports/shadowed', {}),
+    ).rejects.toThrow('emitted no exitCode fact');
+  });
+
+  it('refuses a quoted exit code', async () => {
+    const { ws } = await open(spec);
+
+    await expect(
+      ws.queries.runReport('test/reports/quotedCode', {}),
+    ).rejects.toThrow('outside the allowed values');
+  });
+
+  it('checks the card key against the report schema', async () => {
+    const { ws, keys } = await open(spec);
+
+    await expect(
+      ws.queries.runReport('test/reports/cardPattern', { cardKey: keys[0] }),
+    ).rejects.toThrow();
+    expect(
+      (await ws.queries.runReport('test/reports/cardPattern', {})).content,
+    ).toBe('ran');
+  });
+
   it('escapes a value for XML with xmlEscape', async () => {
     const { ws } = await open(spec);
 
@@ -858,5 +906,50 @@ describe('queries.runReport', () => {
     expect(content).toBe(
       '&lt;a href=&quot;x&quot;&gt;&apos;&amp;&apos;&lt;/a&gt;',
     );
+  });
+});
+
+describe('report exitCode metadata', () => {
+  const edit = (
+    ws: Awaited<ReturnType<typeof open>>['ws'],
+    name: string,
+    target: string,
+    to: string,
+  ) =>
+    ws.changes.apply({
+      kind: 'edit',
+      target: resourceName(`test/reports/${name}`),
+      updateKey: { key: 'exitCode' },
+      operation: { name: 'change', target, to },
+    });
+  const exitCodeOf = async (
+    ws: Awaited<ReturnType<typeof open>>['ws'],
+    name: string,
+  ) => ((await ws.resources.show(`test/reports/${name}`)) as Report).exitCode;
+
+  it('sets and removes exitCode with an edit', async () => {
+    const { ws } = await open(spec);
+
+    await edit(ws, 'echoQuery', '', 'required');
+    expect(await exitCodeOf(ws, 'echoQuery')).toBe('required');
+
+    await edit(ws, 'echoQuery', 'required', '');
+    expect(await exitCodeOf(ws, 'echoQuery')).toBeUndefined();
+  });
+
+  it('refuses exitCode on a report without a parameter schema', async () => {
+    const { ws } = await open(spec);
+
+    await expect(edit(ws, 'plain', '', 'required')).rejects.toThrow(
+      'no parameter schema',
+    );
+    expect(await exitCodeOf(ws, 'plain')).toBeUndefined();
+  });
+
+  it('removes exitCode from a check report without a parameter schema', async () => {
+    const { ws } = await open(spec);
+
+    await edit(ws, 'noSchema', 'required', '');
+    expect(await exitCodeOf(ws, 'noSchema')).toBeUndefined();
   });
 });

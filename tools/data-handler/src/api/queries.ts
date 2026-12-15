@@ -388,8 +388,10 @@ export class Queries {
     const reportMacro = new ReportMacro(new TaskQueue());
     let generated;
     try {
+      // The schema checks the card key too, as the report macro does.
       generated = await reportMacro.run(macroContext, {
         ...convertParameters(options, reportContent.schema),
+        ...(cardKey && { cardKey }),
         name: reportName,
       });
     } catch (error) {
