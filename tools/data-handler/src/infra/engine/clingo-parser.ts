@@ -32,6 +32,7 @@ class ClingoParser {
     'field',
     'childResultCollection',
     'order',
+    'exitCode',
   ];
 
   private result: ParseResult<BaseResult> = {
@@ -60,6 +61,7 @@ class ClingoParser {
     direction: 'ASC' | 'DESC';
   }[] = [];
   private collections: Set<string> = new Set();
+  private exitCodes: number[] = [];
   private reset() {
     this.result = {
       results: [],
@@ -71,6 +73,7 @@ class ClingoParser {
     this.tempResults = new Map();
     this.orderQueue = [];
     this.collections = new Set();
+    this.exitCodes = [];
   }
 
   /**
@@ -80,6 +83,10 @@ class ClingoParser {
    */
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
   private commandHandlers: Record<string, Function> = {
+    exitCode: (code: string) => {
+      // A value that is not an integer stays NaN, which is out of range.
+      this.exitCodes.push(/^-?[0-9]+$/.test(code) ? parseInt(code, 10) : NaN);
+    },
     queryError: (message: string, ...params: string[]) => {
       this.result.error = `${message}${params.length > 1 ? ` ${params.join(', ')}` : ''}`;
     },
@@ -296,7 +303,9 @@ class ClingoParser {
     }
 
     this.applyResultProcessing();
-    const result = this.result;
+    const result: ParseResult<BaseResult> = this.exitCodes.length
+      ? { ...this.result, exitCodes: this.exitCodes }
+      : this.result;
 
     // Reset the parser state
     this.reset();

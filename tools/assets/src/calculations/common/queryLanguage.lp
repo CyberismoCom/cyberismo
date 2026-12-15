@@ -26,6 +26,11 @@ resultLevel(Child, N+1, Collection) :- childObject(Key, Child, Collection), resu
 % result(key): key is a result of the query
 #show result(Key) : result(Key), not queryError.
 
+% exitCode(code): the exit code of a check report; the CLI exits with the
+% highest code. Only reports with "exitCode": "required" may emit it.
+#defined exitCode/1.
+#show exitCode(Code) : exitCode(Code), not queryError.
+
 % childResult(key, child key): child key is a child result of key
 #show childResult(Key, Child, Collection) : childResult(Key, Child, Collection), not queryError.
 % childObject(key, child, collection): childObject is similar to childResult, expect it is an object

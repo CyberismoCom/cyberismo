@@ -584,6 +584,11 @@ export class Validate {
           }
         }
 
+        // A check report must have a parameter schema.
+        for (const report of checkout.resources.reports()) {
+          errorMsg.push(...report.exitCodeErrors());
+        }
+
         // Finally, validate that each card is correct. Sorted so the reported
         // errors come out in the same order on every run.
         const cards = [

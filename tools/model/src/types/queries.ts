@@ -70,6 +70,8 @@ export type LinkCandidate =
 export interface ParseResult<T extends BaseResult> {
   results: T[];
   error: string | null;
+  /** The values of the `exitCode(Code)` facts that the program shows. */
+  exitCodes?: number[];
 }
 
 /**

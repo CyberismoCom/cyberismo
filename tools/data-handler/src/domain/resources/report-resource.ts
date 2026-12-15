@@ -81,12 +81,30 @@ export class ReportResource extends FolderResource<
   }
 
   /**
+   * A check report, with `"exitCode": "required"`, must have a parameter
+   * schema, so that its parameters cannot add logic.
+   * @returns the errors, if any.
+   */
+  public exitCodeErrors(): string[] {
+    if (this.data?.exitCode === 'required' && !this.contentData().schema) {
+      return [
+        `Report '${this.data.name}' has "exitCode": "required" but no parameter schema`,
+      ];
+    }
+    return [];
+  }
+
+  /**
    * Validates report.
    * @param content Content to be validated.
    * @note If content is not provided, base class validation will use resource's current content.
    * @throws when there are validation errors.
    */
   public async validate(content?: object) {
+    const [exitCodeError] = this.exitCodeErrors();
+    if (exitCodeError) {
+      throw new Error(exitCodeError);
+    }
     const resourceContent = this.contentData();
     if (resourceContent.schema) {
       const errors = Validate.getInstance().validateJson(

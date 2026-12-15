@@ -24,6 +24,80 @@ import {
 } from './handlebars-helpers.js';
 import { DHValidationError } from '../../shared/exceptions/index.js';
 import { LogicInvalidError } from '../../infra/logic/logic-backend.js';
+import { encodeClingoValue } from '../../infra/engine/clingo-fact-builder.js';
+
+/** The rendered report and the exit codes that its query emitted. */
+export interface GeneratedReport {
+  content: string;
+  /** The values of the `exitCode(Code)` facts; empty when there are none. */
+  exitCodes: number[];
+}
+
+// The helper that escapes a value for Clingo in a query template.
+const CLINGO_ESCAPE = '__clingoEscape';
+
+// Helpers whose output is already safe in Clingo, so that it is not escaped
+// twice.
+const CLINGO_SAFE_HELPERS = new Set(['logicEscape']);
+
+/**
+ * Parses a query template so that each `{{x}}` escapes for Clingo, not for
+ * HTML: a parameter value cannot end a string and add logic. `{{{x}}}` stays
+ * raw, as before.
+ * @param handlebars the instance that renders the query; gets the escaping
+ *   helper.
+ * @param template the query template.
+ */
+function clingoEscapedQuery(
+  handlebars: typeof Handlebars,
+  template: string,
+): hbs.AST.Program {
+  handlebars.registerHelper(CLINGO_ESCAPE, (value: unknown) => {
+    if (value === undefined || value === null) return '';
+    if (value instanceof handlebars.SafeString) return value.toHTML();
+    return encodeClingoValue(String(value));
+  });
+  const ast = handlebars.parse(template);
+  const visitor = new Handlebars.Visitor();
+  visitor.MustacheStatement = function (node: hbs.AST.MustacheStatement) {
+    const path = node.path as hbs.AST.PathExpression;
+    if (
+      !node.escaped ||
+      (path.type === 'PathExpression' && CLINGO_SAFE_HELPERS.has(path.original))
+    ) {
+      return;
+    }
+    const plain = node.params.length === 0 && !node.hash;
+    // A parameter is looked up leniently; keep the strict lookup of `{{x}}`.
+    if (plain && node.path.type === 'PathExpression') {
+      (node.path as hbs.AST.PathExpression & { strict?: boolean }).strict =
+        true;
+    }
+    // `{{x}}` passes its value; `{{helper x}}` passes the helper call.
+    const argument: hbs.AST.Expression = plain
+      ? node.path
+      : ({
+          type: 'SubExpression',
+          path: node.path,
+          params: node.params,
+          hash: node.hash,
+          loc: node.loc,
+        } as hbs.AST.SubExpression);
+    node.path = {
+      type: 'PathExpression',
+      data: false,
+      depth: 0,
+      parts: [CLINGO_ESCAPE],
+      original: CLINGO_ESCAPE,
+      loc: node.loc,
+    } as hbs.AST.PathExpression;
+    node.params = [argument];
+    node.hash = undefined as unknown as hbs.AST.Hash;
+    node.escaped = false;
+  };
+  visitor.accept(ast);
+  return ast;
+}
 
 /**
  * Parameters for the core generation function
@@ -66,6 +140,17 @@ interface GenerateReportContentParams {
 export async function generateReportContent(
   params: GenerateReportContentParams,
 ): Promise<string> {
+  return (await generateReport(params)).content;
+}
+
+/**
+ * Generates report content, as generateReportContent does, and returns the
+ * exit codes that the query emitted too.
+ * @param params - The parameters for report generation.
+ */
+export async function generateReport(
+  params: GenerateReportContentParams,
+): Promise<GeneratedReport> {
   const {
     calculate,
     contentTemplate,
@@ -84,13 +169,14 @@ export async function generateReportContent(
   registerClingoHelpers(handlebars);
 
   const render = (
-    template: string,
+    template: string | (() => hbs.AST.Program),
     data: object,
     fromRequest: boolean | undefined,
     strict = false,
   ) => {
     try {
-      return handlebars.compile(template, { strict })(data);
+      const input = typeof template === 'string' ? template : template();
+      return handlebars.compile(input, { strict })(data);
     } catch (error) {
       if (fromRequest && error instanceof Error) {
         throw new DHValidationError(error.message);
@@ -105,7 +191,12 @@ export async function generateReportContent(
     (queryTemplate ?? '').trim() === ''
       ? { results: [], error: null }
       : await calculate.runLogicProgram(
-          render(queryTemplate, options, requested, true),
+          render(
+            () => clingoEscapedQuery(handlebars, queryTemplate),
+            options,
+            requested,
+            true,
+          ),
           context,
           requested,
         );
@@ -173,5 +264,9 @@ export async function generateReportContent(
     },
   );
 
-  return render(contentTemplate, { ...options, ...result }, contentRequested);
+  const { exitCodes = [], ...data } = result;
+  return {
+    content: render(contentTemplate, { ...options, ...data }, contentRequested),
+    exitCodes,
+  };
 }

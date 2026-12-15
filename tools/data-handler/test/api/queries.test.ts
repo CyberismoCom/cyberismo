@@ -33,6 +33,45 @@ const spec = {
       content:
         '{{#if (eq value 1)}}EQ{{/if}}{{#if (ne value 1)}}NE{{/if}} {{subtract 100 value}} {{multiply value 2}}',
     },
+    check: {
+      exitCode: 'required',
+      parameters: {
+        a: { type: 'integer' },
+        b: { type: 'integer' },
+        strict: { type: 'boolean' },
+      },
+      query:
+        'exitCode(({{a}};{{b}})).\nresult("r").\nresultField("r", "count", "{{a}}").\nresultField("r", "strict", "{{strict}}").\n',
+      content:
+        '{{#each results}}count {{this.count}} strict {{this.strict}}{{/each}}',
+    },
+    unchecked: {
+      query: 'exitCode(10).\nresult("r").\n',
+      content: 'ran',
+    },
+    noSchema: {
+      exitCode: 'required',
+      parameters: false,
+      query: 'exitCode(0).\n',
+      content: 'ran',
+    },
+    echoQuery: {
+      parameters: { value: { type: 'string' } },
+      query: 'result("r").\nresultField("r", "value", "{{value}}").\n',
+      content: '{{#each results}}{{{this.value}}}{{/each}}',
+    },
+    injection: {
+      parameters: { value: { type: 'string' } },
+      query:
+        'result("r").\nresultField("r", "value", "{{value}}").\nresultField("r", "evil", "yes") :- evil(1).\n',
+      content: '{{#each results}}{{{this.value}}}|{{{this.evil}}}{{/each}}',
+    },
+    escaped: {
+      content: '{{{xmlEscape value}}}',
+    },
+    imageNoCard: {
+      content: '{{#image}}"fileName": "a.png"{{/image}}',
+    },
   },
 };
 
@@ -576,15 +615,19 @@ describe('queries.runReport', () => {
       cardKey: keys[0],
     });
 
-    expect(result).toContain('* Child A');
-    expect(result).toContain('* Child B');
+    expect(result.content).toContain('* Child A');
+    expect(result.content).toContain('* Child B');
   });
 
   it('renders to nothing when the query finds nothing', async () => {
     const { ws, keys } = await open(spec);
 
     expect(
-      await ws.queries.runReport('test/reports/children', { cardKey: keys[3] }),
+      (
+        await ws.queries.runReport('test/reports/children', {
+          cardKey: keys[3],
+        })
+      ).content,
     ).toBe('');
   });
 
@@ -595,17 +638,19 @@ describe('queries.runReport', () => {
       cardKey: keys[0],
     });
 
-    expect(result).toBe('a "q" b\\c\nd'.repeat(2));
+    expect(result.content).toBe('a "q" b\\c\nd'.repeat(2));
   });
 
   it('renders a report without a query from its parameters', async () => {
     const { ws, keys } = await open(spec);
 
     expect(
-      await ws.queries.runReport('test/reports/echo', {
-        cardKey: keys[0],
-        value: 7,
-      }),
+      (
+        await ws.queries.runReport('test/reports/echo', {
+          cardKey: keys[0],
+          value: 7,
+        })
+      ).content,
     ).toBe('Value is 7.');
   });
 
@@ -618,10 +663,12 @@ describe('queries.runReport', () => {
       const { ws, keys } = await open(spec);
 
       expect(
-        await ws.queries.runReport('test/reports/helpers', {
-          cardKey: keys[0],
-          value,
-        }),
+        (
+          await ws.queries.runReport('test/reports/helpers', {
+            cardKey: keys[0],
+            value,
+          })
+        ).content,
       ).toBe(expected);
     },
   );
@@ -634,16 +681,182 @@ describe('queries.runReport', () => {
     ).rejects.toThrow("Report 'test/reports/gone' does not exist");
   });
 
-  it.each([
-    ['a name', '', { cardKey: 'x' }, '"name" field'],
-    ['parameters', 'test/reports/echo', undefined, '"parameters" field'],
-    ['a card key', 'test/reports/echo', {}, '"cardKey" field'],
-  ])('refuses a call without %s', async (_, name, parameters, message) => {
+  it.each([['a name', '', { cardKey: 'x' }, 'A report name is required.']])(
+    'refuses a call without %s',
+    async (_, name, parameters, message) => {
+      const { ws } = await open(spec);
+
+      const run = ws.queries.runReport(name, parameters as never);
+
+      await expect(run).rejects.toThrow(message);
+      await expect(run).rejects.toBeInstanceOf(DHValidationError);
+    },
+  );
+
+  it('runs a report without parameters or a card', async () => {
     const { ws } = await open(spec);
 
-    const run = ws.queries.runReport(name, parameters as never);
+    expect(await ws.queries.runReport('test/reports/echo')).toEqual({
+      content: 'Value is .',
+    });
+  });
 
-    await expect(run).rejects.toThrow(message);
+  it('refuses a card that the project does not have', async () => {
+    const { ws } = await open(spec);
+
+    await expect(
+      ws.queries.runReport('test/reports/echo', { cardKey: 'test_nope' }),
+    ).rejects.toThrow("Card 'test_nope' does not exist");
+  });
+
+  it('fails clearly when a query needs a card and there is none', async () => {
+    const { ws } = await open(spec);
+
+    const run = ws.queries.runReport('test/reports/children', {});
+
+    await expect(run).rejects.toThrow(
+      "Report 'test/reports/children' needs a card, but it runs without one",
+    );
     await expect(run).rejects.toBeInstanceOf(DHValidationError);
+  });
+
+  it('fails clearly when a nested macro needs a card and there is none', async () => {
+    const { ws } = await open(spec);
+
+    await expect(
+      ws.queries.runReport('test/reports/imageNoCard', {}),
+    ).rejects.toThrow('The image macro needs a card');
+  });
+
+  it('converts string parameters to the types of the schema', async () => {
+    const { ws } = await open(spec);
+
+    const { content } = await ws.queries.runReport('test/reports/check', {
+      a: '0',
+      b: '0',
+      strict: 'true',
+    });
+
+    expect(content).toBe('count 0 strict true');
+  });
+
+  it('refuses a parameter that does not fit the schema', async () => {
+    const { ws } = await open(spec);
+
+    await expect(
+      ws.queries.runReport('test/reports/check', {
+        a: 'many',
+        b: '0',
+        strict: 'true',
+      }),
+    ).rejects.toThrow();
+  });
+
+  it.each([
+    ['0', '0', 0],
+    ['0', '10', 10],
+    ['12', '11', 12],
+    ['99', '0', 99],
+  ])('exits with the highest of %s and %s', async (a, b, exitCode) => {
+    const { ws } = await open(spec);
+
+    const result = await ws.queries.runReport('test/reports/check', {
+      a,
+      b,
+      strict: 'false',
+    });
+
+    expect(result.exitCode).toBe(exitCode);
+  });
+
+  it.each(['1', '9', '100', '-1'])(
+    'refuses the exit code %s, outside the allowed values',
+    async (a) => {
+      const { ws } = await open(spec);
+
+      await expect(
+        ws.queries.runReport('test/reports/check', {
+          a,
+          b: '0',
+          strict: 'false',
+        }),
+      ).rejects.toThrow('outside the allowed values');
+    },
+  );
+
+  it('refuses an exit code from a report that is not a check', async () => {
+    const { ws } = await open(spec);
+
+    await expect(
+      ws.queries.runReport('test/reports/unchecked', {}),
+    ).rejects.toThrow('does not have "exitCode": "required"');
+  });
+
+  it('refuses a check report without an exit code', async () => {
+    const { ws } = await open({
+      ...spec,
+      reports: {
+        silent: {
+          exitCode: 'required',
+          query: 'result("r").\n',
+          content: 'ran',
+        },
+      },
+    });
+
+    await expect(
+      ws.queries.runReport('test/reports/silent', {}),
+    ).rejects.toThrow('emitted no exitCode fact');
+  });
+
+  it('refuses a check report without a parameter schema', async () => {
+    const { ws } = await open(spec);
+
+    await expect(
+      ws.queries.runReport('test/reports/noSchema', {}),
+    ).rejects.toThrow('has "exitCode": "required" but no parameter schema');
+  });
+
+  it('gives no exit code for a report that is not a check', async () => {
+    const { ws, keys } = await open(spec);
+
+    const result = await ws.queries.runReport('test/reports/children', {
+      cardKey: keys[0],
+    });
+
+    expect(result).not.toHaveProperty('exitCode');
+  });
+
+  it('escapes {{x}} for Clingo in the query', async () => {
+    const { ws } = await open(spec);
+    const value = 'a "b" \\ <c> & d';
+
+    const { content } = await ws.queries.runReport('test/reports/echoQuery', {
+      value,
+    });
+
+    expect(content).toBe(value);
+  });
+
+  it('does not let a parameter add a fact', async () => {
+    const { ws } = await open(spec);
+
+    const { content } = await ws.queries.runReport('test/reports/injection', {
+      value: 'x"). evil(1',
+    });
+
+    expect(content).toBe('x"). evil(1|');
+  });
+
+  it('escapes a value for XML with xmlEscape', async () => {
+    const { ws } = await open(spec);
+
+    const { content } = await ws.queries.runReport('test/reports/escaped', {
+      value: `<a href="x">'&'</a>\u0001`,
+    });
+
+    expect(content).toBe(
+      '&lt;a href=&quot;x&quot;&gt;&apos;&amp;&apos;&lt;/a&gt;',
+    );
   });
 });

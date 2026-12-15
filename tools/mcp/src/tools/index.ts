@@ -1347,11 +1347,17 @@ export function registerTools(
   server.registerTool(
     'run_report',
     {
-      description: 'Execute a report and return results',
+      description:
+        'Execute a report and return results. A check report also returns its exit code.',
       inputSchema: {
         projectPrefix: projectPrefixParam,
         reportName: z.string().describe('Report name to execute'),
-        cardKey: z.string().describe('Card key as report context'),
+        cardKey: z
+          .string()
+          .optional()
+          .describe(
+            'Card key as report context; without it, the report runs without a card',
+          ),
         parameters: z
           .record(z.string(), z.unknown())
           .default({})
@@ -1367,11 +1373,16 @@ export function registerTools(
           extra,
           server,
         );
-        const result = await ws.queries.runReport(reportName, {
+        const { content, exitCode } = await ws.queries.runReport(reportName, {
           ...parameters,
-          cardKey,
+          ...(cardKey && { cardKey }),
         });
-        return toolResult({ reportName, cardKey, report: result });
+        return toolResult({
+          reportName,
+          ...(cardKey && { cardKey }),
+          report: content,
+          ...(exitCode !== undefined && { exitCode }),
+        });
       } catch (error) {
         return toolError('running report', error);
       }

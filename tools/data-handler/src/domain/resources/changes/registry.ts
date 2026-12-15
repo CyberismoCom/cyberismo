@@ -150,7 +150,7 @@ const wildcardEditKeys: Record<string, string[]> = {
     'calculation',
     'content',
   ],
-  reports: ['displayName', 'description', 'category', 'content'],
+  reports: ['displayName', 'description', 'category', 'exitCode', 'content'],
   graphModels: ['displayName', 'description', 'category', 'content'],
   graphViews: ['displayName', 'description', 'category', 'content'],
   skills: ['displayName', 'description', 'category', 'relatedTools', 'content'],

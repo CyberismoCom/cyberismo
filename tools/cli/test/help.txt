@@ -25,7 +25,7 @@ Commands:
   rank                                                                         Manage card ranking and ordering
   remove [options] <type> [parameter1] [parameter2] [parameter3] [parameter4]  Remove cards, resources and other project items
   rename [options] <to>                                                        Change project prefix and rename all the content with the new prefix. Only possible before the project has published a version, unless --force is given
-  report [options] <parameters> [output]                                       Runs a report
+  report [options] <report> [output]                                           Runs a report
   show [options] <type> [typeDetail]                                           Shows details from a project
   transition [options] <cardKey> <transition>                                  Transition a card to the specified state
   update [options] <resourceName> <operation> <key> <value> [newValue]         Update resource details

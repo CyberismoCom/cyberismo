@@ -40,6 +40,103 @@ import {
   type QueryOptions,
 } from '../state/engine/query-options.js';
 
+/** The result of a report run. */
+export interface ReportRun {
+  /** The rendered report. */
+  content: string;
+  /**
+   * The exit code of a check report: 0, or a value from
+   * REPORT_EXIT_CODE_MIN to REPORT_EXIT_CODE_MAX. Only check reports have one.
+   */
+  exitCode?: number;
+}
+
+/** The lowest exit code that a check report can emit, other than 0. */
+export const REPORT_EXIT_CODE_MIN = 10;
+/** The highest exit code that a check report can emit. */
+export const REPORT_EXIT_CODE_MAX = 99;
+
+// The exit code of a check report: the highest of its codes.
+function checkExitCode(reportName: string, codes: number[]): number {
+  if (codes.length === 0) {
+    throw new DHValidationError(
+      `Report '${reportName}' has "exitCode": "required" but its query emitted no exitCode fact`,
+    );
+  }
+  const invalid = codes.filter(
+    (code) =>
+      code !== 0 &&
+      !(
+        Number.isInteger(code) &&
+        code >= REPORT_EXIT_CODE_MIN &&
+        code <= REPORT_EXIT_CODE_MAX
+      ),
+  );
+  if (invalid.length > 0) {
+    throw new DHValidationError(
+      `Report '${reportName}' emitted an exit code outside the allowed values (0, or ${REPORT_EXIT_CODE_MIN} to ${REPORT_EXIT_CODE_MAX}): ${invalid.join(', ')}`,
+    );
+  }
+  return Math.max(...codes);
+}
+
+// A report that is not a check must not emit exit codes.
+function failNotCheck(reportName: string): never {
+  throw new DHValidationError(
+    `Report '${reportName}' emitted an exitCode fact, but its metadata does not have "exitCode": "required"`,
+  );
+}
+
+// The JSON schema type of a parameter, from the top-level properties of the
+// schema or of its allOf parts.
+function parameterType(schema: unknown, name: string): unknown {
+  if (!schema || typeof schema !== 'object') return undefined;
+  const { properties, allOf } = schema as {
+    properties?: Record<string, { type?: unknown }>;
+    allOf?: unknown[];
+  };
+  if (properties && Object.hasOwn(properties, name)) {
+    return properties[name]?.type;
+  }
+  for (const part of allOf ?? []) {
+    const type = parameterType(part, name);
+    if (type !== undefined) return type;
+  }
+  return undefined;
+}
+
+/**
+ * Converts string parameters to the number, integer, or boolean type that
+ * the report schema gives them, as parameters from the command line are
+ * strings. A value that does not convert stays as it is, so that the schema
+ * reports it.
+ * @param parameters The report parameters.
+ * @param schema The parameter schema of the report, if it has one.
+ */
+export function convertParameters(
+  parameters: Record<string, unknown>,
+  schema: unknown,
+): Record<string, unknown> {
+  const converted: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(parameters)) {
+    const type = parameterType(schema, name);
+    let result = value;
+    if (typeof value === 'string') {
+      if ((type === 'number' || type === 'integer') && value.trim() !== '') {
+        const number = Number(value);
+        if (!Number.isNaN(number)) result = number;
+      } else if (
+        type === 'boolean' &&
+        (value === 'true' || value === 'false')
+      ) {
+        result = value === 'true';
+      }
+    }
+    converted[name] = result;
+  }
+  return converted;
+}
+
 /** In which type of context an operation runs; 'localApp' by default. */
 export interface ContextOption {
   context?: Context;
@@ -240,63 +337,83 @@ export class Queries {
   }
 
   /**
-   * Runs a report for the card named in its parameters.
+   * Runs a report, for a card or without one.
+   * @param reportName Name of the report.
+   * @param parameters The parameters of the report macro. `cardKey`, when
+   *   given, is the card the report runs for; without it, the report has no
+   *   card. A string parameter that the report schema types as a number, an
+   *   integer, or a boolean is converted first.
    * @param options.context 'localApp' by default.
-   * @throws if the report does not exist, or the name, the parameters or
-   *   their card key is missing.
+   * @returns The rendered report, and the exit code when the report is a
+   *   check (its metadata has `"exitCode": "required"`): the highest value
+   *   of the `exitCode` facts of its query.
+   * @throws DHValidationError if the report does not exist, the parameters
+   *   do not fit its schema, or a check report breaks the exit code rules.
+   * @throws CardNotFoundError if the card does not exist.
    */
   @requires('project.read')
   @read
   public async runReport(
     reportName: string,
-    parameters: ReportParameters,
+    parameters: ReportParameters = {},
     { context = 'localApp' }: ContextOption = {},
-  ): Promise<string> {
-    // Validate the parameters file.
+  ): Promise<ReportRun> {
     if (!reportName) {
+      throw new DHValidationError('A report name is required.');
+    }
+    const { cardKey, ...options } = parameters;
+    if (cardKey) {
+      this.assertCardExists(cardKey);
+    }
+    const report = this.checkout.resources
+      .reports()
+      .find((resource) => resource.data?.name === reportName);
+    if (!report) {
+      throw new DHValidationError(`Report '${reportName}' does not exist`);
+    }
+    const { exitCode: required, content: reportContent } = report.show();
+    const check = required === 'required';
+    if (check && !reportContent.schema) {
       throw new DHValidationError(
-        'The parameters file must include a "name" field (report name).',
+        `Report '${reportName}' has "exitCode": "required" but no parameter schema`,
       );
     }
-    if (!parameters) {
-      throw new DHValidationError(
-        'The parameters file must include a "parameters" field (report parameters).',
-      );
-    }
-    if (!parameters.cardKey) {
-      throw new DHValidationError(
-        'The parameters file must include a "cardKey" field included in the "parameters".',
-      );
-    }
-    const cardKey = parameters.cardKey;
 
-    if (
-      !this.checkout.resources
-        .reports()
-        .some((report) => report.data?.name === reportName)
-    ) {
-      throw new Error(`Report '${reportName}' does not exist`);
-    }
-
-    const reportMacro = new ReportMacro(new TaskQueue());
-    let result = await reportMacro.handleStatic(
-      {
-        checkout: this.checkout,
-        cardKey: cardKey,
-        mode: 'static',
-        context,
-      },
-      { name: reportName, ...parameters },
-    );
-
-    result = await evaluateMacros(result, {
+    const macroContext = {
       checkout: this.checkout,
-      cardKey: cardKey,
-      mode: 'static',
+      cardKey: cardKey ?? '',
+      mode: 'static' as const,
       context,
-    });
-
-    return result ?? '';
+    };
+    const reportMacro = new ReportMacro(new TaskQueue());
+    let generated;
+    try {
+      generated = await reportMacro.run(macroContext, {
+        ...convertParameters(options, reportContent.schema),
+        name: reportName,
+      });
+    } catch (error) {
+      // The query is rendered in strict mode, so it fails on a missing card.
+      if (
+        !cardKey &&
+        error instanceof Error &&
+        /"cardKey" not defined/.test(error.message)
+      ) {
+        throw new DHValidationError(
+          `Report '${reportName}' needs a card, but it runs without one`,
+        );
+      }
+      throw error;
+    }
+    if (!check && generated.exitCodes.length > 0) {
+      failNotCheck(reportName);
+    }
+    const exitCode = check
+      ? checkExitCode(reportName, generated.exitCodes)
+      : undefined;
+    const content =
+      (await evaluateMacros(generated.content, macroContext)) ?? '';
+    return exitCode === undefined ? { content } : { content, exitCode };
   }
 
   // The card key is pasted into the logic program unquoted, so only a key

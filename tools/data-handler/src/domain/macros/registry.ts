@@ -22,6 +22,7 @@ import { validateJson } from '../../shared/utils/validate.js';
 import {
   DHValidationError,
   MacroError,
+  MacroNeedsCardError,
 } from '../../shared/exceptions/index.js';
 import type { AdmonitionType } from '../../shared/interfaces/adoc.js';
 import type {
@@ -366,7 +367,10 @@ export function handleMacroError(
   context: MacroGenerationContext,
 ): string {
   // Not the macro's failure: the render fails as a whole.
-  if (error instanceof LogicUnavailableError) {
+  if (
+    error instanceof LogicUnavailableError ||
+    error instanceof MacroNeedsCardError
+  ) {
     throw error;
   }
   let message = `Error: ${error instanceof Error ? error.message : 'Unknown error'}`;

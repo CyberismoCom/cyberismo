@@ -68,7 +68,7 @@ export default class ImageMacro extends BaseMacro {
     input: unknown,
   ): Promise<string> => {
     const options = this.validate(input);
-    const cardKey = options.cardKey || context.cardKey;
+    const cardKey = this.cardOrContext(options.cardKey, context);
 
     // Get the attachment
     const cardAttachment = this.attachment(context, cardKey, options.fileName);
@@ -89,7 +89,7 @@ export default class ImageMacro extends BaseMacro {
 
   handleInject = async (context: MacroGenerationContext, input: unknown) => {
     const options = this.validate(input);
-    const cardKey = options.cardKey || context.cardKey;
+    const cardKey = this.cardOrContext(options.cardKey, context);
 
     // Just verify that the attachment exists.
     this.attachment(context, cardKey, options.fileName);

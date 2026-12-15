@@ -198,4 +198,27 @@ export function registerReportHelpers(instance: typeof Handlebars) {
   instance.registerHelper('formatValue', formatValue);
   instance.registerHelper('jsonEscape', escapeJsonString);
   instance.registerHelper('csvEscape', escapeCsvField);
+  instance.registerHelper('xmlEscape', escapeXml);
+}
+
+const XML_ENTITIES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+};
+
+/**
+ * Escapes a value for XML text and attribute values, such as in a JUnit
+ * report. Use it with the triple-stash form: `{{{xmlEscape value}}}`.
+ * Characters that XML 1.0 does not allow are removed.
+ * @param value - The value to escape
+ * @returns The escaped value; an empty string for null and undefined
+ */
+export function escapeXml(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  return String(value)
+    .replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
+    .replace(/[&<>"']/g, (char) => XML_ENTITIES[char]);
 }

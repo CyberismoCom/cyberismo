@@ -82,7 +82,17 @@ export interface ResourceSpec {
   /** Calculation name → logic program appended as its own calculation file. */
   calculations?: Record<string, string>;
   /** Report name → its logic program query and content template (Handlebars). */
-  reports?: Record<string, { query?: string; content: string }>;
+  reports?: Record<
+    string,
+    {
+      query?: string;
+      content: string;
+      /** Makes the report a check. */
+      exitCode?: 'required';
+      /** Extra parameter properties; `false` leaves out the schema. */
+      parameters?: Record<string, object> | false;
+    }
+  >;
   /** Graph model name → its logic program. */
   graphModels?: Record<string, string>;
   /** Graph view name → its view template and optional parameter schema. */
@@ -307,6 +317,7 @@ class Builder {
       await writeJson(join(folder, 'reports', `${name}.json`), {
         name: fullName(prefix, 'reports', name),
         displayName: name,
+        ...(report.exitCode && { exitCode: report.exitCode }),
       });
       const reportFolder = join(folder, 'reports', name);
       await mkdir(reportFolder, { recursive: true });
@@ -315,13 +326,15 @@ class Builder {
       ]);
       await writeFile(join(reportFolder, 'query.lp.hbs'), report.query ?? '');
       await writeFile(join(reportFolder, 'index.adoc.hbs'), report.content);
-      await writeJson(join(reportFolder, 'parameterSchema.json'), {
-        title: 'Report',
-        $id: `${name}Schema`,
-        type: 'object',
-        properties: { name: { type: 'string' } },
-        required: ['name'],
-      });
+      if (report.parameters !== false) {
+        await writeJson(join(reportFolder, 'parameterSchema.json'), {
+          title: 'Report',
+          $id: `${name}Schema`,
+          type: 'object',
+          properties: { name: { type: 'string' }, ...report.parameters },
+          required: ['name'],
+        });
+      }
     }
 
     if (spec.graphModels)
