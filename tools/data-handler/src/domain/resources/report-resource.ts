@@ -129,10 +129,8 @@ export class ReportResource extends FolderResource<
    * @note If content is not provided, base class validation will use resource's current content.
    * @throws when there are validation errors.
    */
-  public async validate(content?: object) {
-    const [exitCodeError] = this.exitCodeErrors(
-      (content as ReportMetadata | undefined) ?? this.data,
-    );
+  public async validate(content?: ReportMetadata) {
+    const [exitCodeError] = this.exitCodeErrors(content ?? this.data);
     if (exitCodeError) {
       throw new Error(exitCodeError);
     }

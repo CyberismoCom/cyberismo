@@ -33,6 +33,55 @@ export interface GeneratedReport {
   exitCodes: number[];
 }
 
+/** The lowest exit code that a check report can emit, other than 0. */
+export const REPORT_EXIT_CODE_MIN = 10;
+/** The highest exit code that a check report can emit. */
+export const REPORT_EXIT_CODE_MAX = 99;
+
+/**
+ * The exit code of a report run: the highest of its codes for a check report,
+ * and none for another report.
+ * @param reportName The name of the report, for the errors.
+ * @param check Whether the report is a check (`"exitCode": "required"`).
+ * @param codes The exit codes that the query emitted.
+ * @throws DHValidationError if a check emits no code or a code outside 0 and
+ *   10 to 99, or if another report emits a code.
+ */
+export function reportExitCode(
+  reportName: string,
+  check: boolean,
+  codes: number[],
+): number | undefined {
+  if (!check) {
+    if (codes.length > 0) {
+      throw new DHValidationError(
+        `Report '${reportName}' emitted an exitCode fact, but its metadata does not have "exitCode": "required"`,
+      );
+    }
+    return undefined;
+  }
+  if (codes.length === 0) {
+    throw new DHValidationError(
+      `Report '${reportName}' has "exitCode": "required" but its query emitted no exitCode fact`,
+    );
+  }
+  const invalid = codes.filter(
+    (code) =>
+      code !== 0 &&
+      !(
+        Number.isInteger(code) &&
+        code >= REPORT_EXIT_CODE_MIN &&
+        code <= REPORT_EXIT_CODE_MAX
+      ),
+  );
+  if (invalid.length > 0) {
+    throw new DHValidationError(
+      `Report '${reportName}' emitted an exit code outside the allowed values (0, or ${REPORT_EXIT_CODE_MIN} to ${REPORT_EXIT_CODE_MAX}): ${invalid.join(', ')}`,
+    );
+  }
+  return Math.max(...codes);
+}
+
 // The helper that escapes a value for Clingo in a query template.
 const CLINGO_ESCAPE = '__clingoEscape';
 
@@ -61,10 +110,15 @@ function clingoEscapedQuery(
   const visitor = new Handlebars.Visitor();
   visitor.MustacheStatement = function (node: hbs.AST.MustacheStatement) {
     const path = node.path as hbs.AST.PathExpression;
+    if (!node.escaped) {
+      return;
+    }
+    // The output of a safe helper is already escaped for Clingo.
     if (
-      !node.escaped ||
-      (path.type === 'PathExpression' && CLINGO_SAFE_HELPERS.has(path.original))
+      path.type === 'PathExpression' &&
+      CLINGO_SAFE_HELPERS.has(path.original)
     ) {
+      node.escaped = false;
       return;
     }
     const plain = node.params.length === 0 && !node.hash;

@@ -80,8 +80,9 @@ export function registerComparisonHelpers(instance: typeof Handlebars) {
  * Registers helpers for templating Clingo source.
  *
  * `logicEscape` escapes a string so it is safe to interpolate inside a
- * Clingo string literal (`"..."`), preserving newlines and quotes.
- * Use it with the triple-stash form: `"{{{logicEscape value}}}"`.
+ * Clingo string literal (`"..."`), preserving newlines and quotes. In a query
+ * template, `"{{x}}"` escapes the same way, and `"{{logicEscape x}}"` and
+ * `"{{{logicEscape x}}}"` give the same result.
  * @param instance handlebars instance
  */
 export function registerClingoHelpers(instance: typeof Handlebars) {
@@ -95,7 +96,9 @@ export function registerClingoHelpers(instance: typeof Handlebars) {
  * string valid both as a Clingo string and as a JSON string (so it can hold a
  * query inside a macro body). Only `\n`, `\\` and `\"` are emitted; tabs become
  * two spaces and CRLF becomes LF. Other control characters are unsupported.
- * Interpolations inside the body need `{{{x}}}`, `{{x}}` HTML-escapes.
+ * Interpolations inside the body need `{{{x}}}`: the helper escapes the whole
+ * body, so `{{x}}` would be escaped twice (for Clingo in a query template,
+ * for HTML in a content template).
  * @param instance handlebars instance
  */
 export function registerQuotedHelper(instance: typeof Handlebars) {
@@ -198,27 +201,26 @@ export function registerReportHelpers(instance: typeof Handlebars) {
   instance.registerHelper('formatValue', formatValue);
   instance.registerHelper('jsonEscape', escapeJsonString);
   instance.registerHelper('csvEscape', escapeCsvField);
-  instance.registerHelper('xmlEscape', escapeXml);
+  instance.registerHelper(
+    'xmlEscape',
+    (value: unknown) =>
+      // The default escaping of `{{x}}` gives entities that XML accepts too.
+      new instance.SafeString(instance.escapeExpression(xmlText(value))),
+  );
 }
 
-const XML_ENTITIES: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&apos;',
-};
-
 /**
- * Escapes a value for XML text and attribute values, such as in a JUnit
- * report. Use it with the triple-stash form: `{{{xmlEscape value}}}`.
- * Characters that XML 1.0 does not allow are removed.
- * @param value - The value to escape
- * @returns The escaped value; an empty string for null and undefined
+ * Removes the characters that XML 1.0 does not allow, such as most control
+ * characters. The `xmlEscape` helper removes them and then escapes the value
+ * as `{{x}}` does, for XML text and attribute values, such as in a JUnit
+ * report. Both `{{xmlEscape value}}` and `{{{xmlEscape value}}}` work.
+ * @param value - The value
+ * @returns The value as text; an empty string for null and undefined
  */
-export function escapeXml(value: unknown): string {
+export function xmlText(value: unknown): string {
   if (value === undefined || value === null) return '';
-  return String(value)
-    .replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
-    .replace(/[&<>"']/g, (char) => XML_ENTITIES[char]);
+  return String(value).replace(
+    /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu,
+    '',
+  );
 }

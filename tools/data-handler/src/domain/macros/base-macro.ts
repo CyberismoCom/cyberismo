@@ -13,10 +13,8 @@ import {
   MacroNeedsCardError,
 } from '../../shared/exceptions/index.js';
 import type TaskQueue from './task-queue.js';
-import {
-  LogicError,
-  LogicUnavailableError,
-} from '../../infra/logic/logic-backend.js';
+import { failsWholeRender } from './render-errors.js';
+import { LogicError } from '../../infra/logic/logic-backend.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 
 abstract class BaseMacro {
@@ -162,10 +160,7 @@ abstract class BaseMacro {
         for (const dependency of dependencies) {
           if (dependency.error) {
             const task = this.findTask(this.globalId, localId);
-            if (
-              dependency.error instanceof LogicUnavailableError ||
-              dependency.error instanceof MacroNeedsCardError
-            ) {
+            if (failsWholeRender(dependency.error)) {
               if (task) task.error = dependency.error;
             } else if (task) {
               // There could be a better way, but multi-nested macros are rare
@@ -239,9 +234,7 @@ abstract class BaseMacro {
         const message =
           err instanceof LogicError ? err.errors.join('\n') : err.message;
         const error =
-          err instanceof MacroError ||
-          err instanceof LogicUnavailableError ||
-          err instanceof MacroNeedsCardError
+          err instanceof MacroError || failsWholeRender(err)
             ? err
             : new MacroError(
                 message,

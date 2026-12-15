@@ -22,7 +22,6 @@ import { validateJson } from '../../shared/utils/validate.js';
 import {
   DHValidationError,
   MacroError,
-  MacroNeedsCardError,
 } from '../../shared/exceptions/index.js';
 import type { AdmonitionType } from '../../shared/interfaces/adoc.js';
 import type {
@@ -33,11 +32,9 @@ import type { MacroMetadata, MacroName } from '@cyberismo/model';
 import type BaseMacro from './base-macro.js';
 import { RenderParts } from './parts.js';
 import TaskQueue from './task-queue.js';
+import { failsWholeRender } from './render-errors.js';
 import { registerQuotedHelper } from '../queries/handlebars-helpers.js';
-import {
-  LogicError,
-  LogicUnavailableError,
-} from '../../infra/logic/logic-backend.js';
+import { LogicError } from '../../infra/logic/logic-backend.js';
 import type { SchemaObject } from 'ajv';
 const CURLY_LEFT = '&#123;';
 const CURLY_RIGHT = '&#125;';
@@ -367,10 +364,7 @@ export function handleMacroError(
   context: MacroGenerationContext,
 ): string {
   // Not the macro's failure: the render fails as a whole.
-  if (
-    error instanceof LogicUnavailableError ||
-    error instanceof MacroNeedsCardError
-  ) {
+  if (failsWholeRender(error)) {
     throw error;
   }
   let message = `Error: ${error instanceof Error ? error.message : 'Unknown error'}`;

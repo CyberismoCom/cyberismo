@@ -9,6 +9,8 @@ import { DHValidationError } from '../../src/shared/exceptions/index.js';
 import { resourceName } from '../../src/shared/utils/resource-utils.js';
 import { LogicInvalidError } from '../../src/infra/logic/logic-backend.js';
 import { projects } from '../domain/cards/fixture.js';
+import { Validate } from '../../src/domain/validation/validate.js';
+import { Checkout } from '../../src/state/checkout/checkout.js';
 
 const open = projects();
 
@@ -62,6 +64,23 @@ const spec = {
       parameters: { value: { type: 'string' } },
       query: 'result("r").\nresultField("r", "value", "{{value}}").\n',
       content: '{{#each results}}{{{this.value}}}{{/each}}',
+    },
+    nullable: {
+      parameters: { limit: { type: ['integer', 'null'] } },
+      query: 'result("r").\nresultField("r", "n", "{{add limit 1}}").\n',
+      content: '{{#each results}}{{{this.n}}}{{/each}}',
+    },
+    logicQuery: {
+      parameters: { value: { type: 'string' } },
+      query:
+        'result("r").\nresultField("r", "value", "{{logicEscape value}}").\n',
+      content: '{{#each results}}{{{this.value}}}{{/each}}',
+    },
+    helperQuery: {
+      parameters: { value: { type: 'string' }, a: { type: 'integer' } },
+      query:
+        'result("r").\nresultField("r", "sum", "{{add a 1}}").\nresultField("r", "eq", "{{eq value "x\\"y"}}").\n',
+      content: '{{#each results}}{{{this.sum}}}|{{{this.eq}}}{{/each}}',
     },
     injection: {
       parameters: { value: { type: 'string' } },
@@ -764,13 +783,24 @@ describe('queries.runReport', () => {
   it('refuses a parameter that does not fit the schema', async () => {
     const { ws } = await open(spec);
 
+    // Without the schema check, the query would run: strict is only quoted.
     await expect(
       ws.queries.runReport('test/reports/check', {
-        a: 'many',
+        a: '0',
         b: '0',
-        strict: 'true',
+        strict: 'maybe',
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(DHValidationError);
+  });
+
+  it('converts a parameter whose schema type is a list of types', async () => {
+    const { ws } = await open(spec);
+
+    const { content } = await ws.queries.runReport('test/reports/nullable', {
+      limit: '5',
+    });
+
+    expect(content).toBe('6');
   });
 
   it.each([
@@ -859,6 +889,28 @@ describe('queries.runReport', () => {
     expect(content).toBe(value);
   });
 
+  it('escapes the output of logicEscape once in the query', async () => {
+    const { ws } = await open(spec);
+    const value = 'a "b" \\ <c> & d';
+
+    const { content } = await ws.queries.runReport('test/reports/logicQuery', {
+      value,
+    });
+
+    expect(content).toBe(value);
+  });
+
+  it('escapes the output of a helper call for Clingo in the query', async () => {
+    const { ws } = await open(spec);
+
+    const { content } = await ws.queries.runReport('test/reports/helperQuery', {
+      a: '2',
+      value: 'x"y',
+    });
+
+    expect(content).toBe('3|true');
+  });
+
   it('does not let a parameter add a fact', async () => {
     const { ws } = await open(spec);
 
@@ -904,7 +956,7 @@ describe('queries.runReport', () => {
     });
 
     expect(content).toBe(
-      '&lt;a href=&quot;x&quot;&gt;&apos;&amp;&apos;&lt;/a&gt;',
+      '&lt;a href&#x3D;&quot;x&quot;&gt;&#x27;&amp;&#x27;&lt;/a&gt;',
     );
   });
 });
@@ -944,6 +996,17 @@ describe('report exitCode metadata', () => {
       'no parameter schema',
     );
     expect(await exitCodeOf(ws, 'plain')).toBeUndefined();
+  });
+
+  it('reports a check report without a parameter schema in validation', async () => {
+    const { path } = await open(spec);
+    const checkout = await Checkout.open(path);
+
+    const errors = await Validate.getInstance().validate(path, () => checkout);
+
+    expect(errors).toContain(
+      `Report 'test/reports/noSchema' has "exitCode": "required" but no parameter schema`,
+    );
   });
 
   it('removes exitCode from a check report without a parameter schema', async () => {

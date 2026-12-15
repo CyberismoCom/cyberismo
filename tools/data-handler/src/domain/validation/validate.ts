@@ -584,9 +584,14 @@ export class Validate {
           }
         }
 
-        // A check report must have a parameter schema.
+        // Validate reports, for the same reason: for example, a check report
+        // must have a parameter schema.
         for (const report of checkout.resources.reports()) {
-          errorMsg.push(...report.exitCodeErrors());
+          try {
+            await report.validate();
+          } catch (error) {
+            errorMsg.push(errorFunction(error));
+          }
         }
 
         // Finally, validate that each card is correct. Sorted so the reported

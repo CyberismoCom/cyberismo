@@ -14,6 +14,7 @@ import {
   LogicUnavailableError,
 } from '../../../infra/logic/logic-backend.js';
 import type { ReportOptions } from '@cyberismo/model';
+import { DHValidationError } from '../../../shared/exceptions/index.js';
 
 class ReportMacro extends BaseMacro {
   constructor(tasks: TaskQueue) {
@@ -62,6 +63,16 @@ class ReportMacro extends BaseMacro {
             : undefined,
       });
     } catch (error) {
+      // The query is rendered in strict mode, so it fails on a missing card.
+      if (
+        !context.cardKey &&
+        error instanceof Error &&
+        /"cardKey" not defined/.test(error.message)
+      ) {
+        throw new DHValidationError(
+          `Report '${options.name}' needs a card, but it runs without one`,
+        );
+      }
       // A backend that cannot answer now fails the whole render.
       if (
         error instanceof LogicError &&

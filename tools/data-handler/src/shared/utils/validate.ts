@@ -39,6 +39,47 @@ export function schemaValidator(): Ajv {
   return validator;
 }
 
+let coercer: Ajv | null = null;
+const compiledCoercing = new Map<string, ValidateFunction>();
+
+/**
+ * Converts the values of an object to the types that a schema gives them,
+ * as Ajv does with `coerceTypes`: for example the string "5" to the number 5
+ * for an integer property, or "true" to true for a boolean. Values that do
+ * not convert stay as they are, so that a later validation reports them.
+ * @param object The object; it is not changed.
+ * @param schema The schema, if there is one.
+ * @returns A copy of the object with the converted values.
+ */
+export function coerceToSchema(
+  object: Record<string, unknown>,
+  schema: SchemaObject | undefined,
+): Record<string, unknown> {
+  const copy = structuredClone(object);
+  if (!schema) return copy;
+  if (!coercer) {
+    coercer = new Ajv({
+      allErrors: true,
+      strict: false,
+      coerceTypes: true,
+      code: { optimize: false },
+    });
+    addFormats(coercer);
+    coercer.addFormat('color-hex', () => true);
+  }
+  const withoutId = { ...schema };
+  delete withoutId.$id;
+  const key = JSON.stringify(withoutId);
+  let coerce = compiledCoercing.get(key);
+  if (!coerce) {
+    coerce = coercer.compile(withoutId);
+    compiledCoercing.set(key, coerce);
+  }
+  // Only the conversion is wanted here; the report macro validates.
+  coerce(copy);
+  return copy;
+}
+
 /** Schema ids are stored without the leading slash that callers may pass. */
 export function normalizeSchemaId(schemaId: string): string {
   return schemaId.startsWith('/') ? schemaId.slice(1) : schemaId;
