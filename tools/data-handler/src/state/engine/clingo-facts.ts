@@ -288,6 +288,11 @@ export const createCardFacts = async (
                 // Dormant: the calculation stays authoritative.
                 continue;
               }
+              // An override of only whitespace overrides nothing: a waiver
+              // must not pass with a blank explanation.
+              if (typeof value === 'string' && value.trim() === '') {
+                continue;
+              }
               factName = Facts.Card.FIELD_OVERRIDE;
             }
           }

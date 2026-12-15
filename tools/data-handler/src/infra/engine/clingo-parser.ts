@@ -391,7 +391,11 @@ class ClingoParser {
       const char = input[i];
 
       if (char === '"') {
-        if (i !== 0 && input[i - 1] === '\\') {
+        // A quote is escaped after an odd number of backslashes: in "a\\",
+        // the backslash is escaped and the quote ends the string.
+        let backslashes = 0;
+        while (input[i - 1 - backslashes] === '\\') backslashes++;
+        if (backslashes % 2 === 1) {
           currentArg += '"';
           continue;
         }

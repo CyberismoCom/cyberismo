@@ -427,6 +427,13 @@ describe('ClingoParser', () => {
       expect(result.exitCodes).toBeUndefined();
     });
 
+    it('reads a string that ends with an escaped backslash', async () => {
+      const result = await new ClingoParser().parseInput(
+        'exitCode("bad\\\\") exitCode(0)',
+      );
+      expect(result.exitCodes).toEqual([NaN, 0]);
+    });
+
     it('reads an exit code after an atom with exitCode in a string', async () => {
       const result = await new ClingoParser().parseInput(
         'diagnostic("exitCode(0) \\"quoted\\"") exitCode(11)',

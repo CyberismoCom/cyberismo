@@ -30,10 +30,11 @@ export class DHValidationError extends DomainError {
  */
 export class MacroNeedsCardError extends DomainError {
   readonly code = 'validation';
-  constructor(public readonly macroName: string) {
-    super(
-      `The ${macroName} macro needs a card, but it runs without one. Give the card in the macro, or run the report for a card.`,
-    );
+  constructor(
+    public readonly macroName: string,
+    message = `The ${macroName} macro needs a card, but it runs without one. Give the card in the macro, or run the report for a card.`,
+  ) {
+    super(message);
     this.name = 'MacroNeedsCardError';
   }
 }

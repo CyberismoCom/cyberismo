@@ -14,7 +14,7 @@ import {
   LogicUnavailableError,
 } from '../../../infra/logic/logic-backend.js';
 import type { ReportOptions } from '@cyberismo/model';
-import { DHValidationError } from '../../../shared/exceptions/index.js';
+import { MacroNeedsCardError } from '../../../shared/exceptions/index.js';
 
 class ReportMacro extends BaseMacro {
   constructor(tasks: TaskQueue) {
@@ -69,7 +69,10 @@ class ReportMacro extends BaseMacro {
         error instanceof Error &&
         /"cardKey" not defined/.test(error.message)
       ) {
-        throw new DHValidationError(
+        // As for the field and image macros, this fails the whole render,
+        // also when the report is nested in the content of another report.
+        throw new MacroNeedsCardError(
+          'report',
           `Report '${options.name}' needs a card, but it runs without one`,
         );
       }

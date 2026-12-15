@@ -93,6 +93,17 @@ describe('fieldOverride fact generation', () => {
     expect(facts).not.toContain(`field(${CARD_KEY}, "${FIELD}"`);
   });
 
+  it('an override of only whitespace becomes no fact', async () => {
+    const card = findCard(checkoutOf(ws), CARD_KEY) as Card;
+    const blank = {
+      ...card,
+      metadata: { ...card.metadata, [FIELD]: ' \n\t ' },
+    };
+    const facts = await createCardFacts(blank as Card, checkoutOf(ws));
+    expect(facts).not.toContain(`fieldOverride(${CARD_KEY}, "${FIELD}"`);
+    expect(facts).not.toContain(`field(${CARD_KEY}, "${FIELD}"`);
+  });
+
   it('stored values on regular fields still become field facts', async () => {
     const card = findCard(checkoutOf(ws), CARD_KEY) as Card;
     const facts = await createCardFacts(card, checkoutOf(ws));

@@ -5,7 +5,10 @@ import { describe, expect, it } from 'vitest';
 
 import type { Report } from '@cyberismo/model';
 
-import { DHValidationError } from '../../src/shared/exceptions/index.js';
+import {
+  DHValidationError,
+  MacroNeedsCardError,
+} from '../../src/shared/exceptions/index.js';
 import { resourceName } from '../../src/shared/utils/resource-utils.js';
 import { LogicInvalidError } from '../../src/infra/logic/logic-backend.js';
 import { projects } from '../domain/cards/fixture.js';
@@ -90,6 +93,21 @@ const spec = {
     },
     escaped: {
       content: '{{{xmlEscape value}}}',
+    },
+    refSchema: {
+      parameters: {
+        prefix: { $ref: 'cardsConfigSchema#/$defs/projectPrefix' },
+        count: { type: 'integer' },
+      },
+      query:
+        'result("r").\nresultField("r", "n", "{{add count 1}}").\nresultField("r", "p", "{{prefix}}").\n',
+      content: '{{#each results}}{{{this.p}}} {{{this.n}}}{{/each}}',
+    },
+    nestedNoCard: {
+      exitCode: 'required',
+      parameters: { value: { type: 'string' } },
+      query: 'exitCode(0).\n',
+      content: '{{#report}}"name": "test/reports/children"{{/report}}',
     },
     imageNoCard: {
       content: '{{#image}}"fileName": "a.png"{{/image}}',
@@ -757,7 +775,7 @@ describe('queries.runReport', () => {
     await expect(run).rejects.toThrow(
       "Report 'test/reports/children' needs a card, but it runs without one",
     );
-    await expect(run).rejects.toBeInstanceOf(DHValidationError);
+    await expect(run).rejects.toBeInstanceOf(MacroNeedsCardError);
   });
 
   it('fails clearly when a nested macro needs a card and there is none', async () => {
@@ -766,6 +784,16 @@ describe('queries.runReport', () => {
     await expect(
       ws.queries.runReport('test/reports/imageNoCard', {}),
     ).rejects.toThrow('The image macro needs a card');
+  });
+
+  it('fails a check without a card that nests a report that needs one', async () => {
+    const { ws } = await open(spec);
+
+    await expect(
+      ws.queries.runReport('test/reports/nestedNoCard', {}),
+    ).rejects.toThrow(
+      "Report 'test/reports/children' needs a card, but it runs without one",
+    );
   });
 
   it('converts string parameters to the types of the schema', async () => {
@@ -791,6 +819,17 @@ describe('queries.runReport', () => {
         strict: 'maybe',
       }),
     ).rejects.toThrow(DHValidationError);
+  });
+
+  it('converts the parameters of a schema that refers to an asset schema', async () => {
+    const { ws } = await open(spec);
+
+    const { content } = await ws.queries.runReport('test/reports/refSchema', {
+      prefix: 'abc',
+      count: '1',
+    });
+
+    expect(content).toBe('abc 2');
   });
 
   it('converts a parameter whose schema type is a list of types', async () => {
