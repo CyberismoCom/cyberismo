@@ -22,6 +22,45 @@ For each external item, the connector should generate `{{#xref}}"cardKey":"docs_
 
 The connector should generate additional `field` facts to describe other properties of its external items, as needed. For these additional properties, the connector should also generate facts about the data type of the fields using a `dataType` fact.
 
+== Workflow state of external items
+
+If the items of the external system have a lifecycle, the connector should generate a `workflowStateCategory` field for each item. Cards get the same field from the workflow state category of their workflow. A calculation can then treat cards and external items in the same way. For example, `field(Item, "workflowStateCategory", "closed")` is true for a closed card and for a closed external item.
+
+The value of the field is one of these workflow state categories:
+
+* `initial`: the work on the item has not started
+* `active`: the work on the item is in progress
+* `closed`: the item is closed
+
+The connector can also generate a `workflowState` field with the name of the state in the external system. Cards have the same field. The data type of both fields is `shortText`. The format of the facts is:
+
+```
+field((<Connector>, <ItemKey>), "workflowState", <State>).
+field((<Connector>, <ItemKey>), "workflowStateCategory", <Category>).
+```
+
+If the connector cannot map the state of an item to a category, it does not generate `workflowStateCategory` for that item.
+
+The connector maps the states of the external system to the categories. If the external system groups its states into categories, the connector should use these groups. For example, each Jira status belongs to one of the status categories `new`, `indeterminate`, and `done`. These map to `initial`, `active`, and `closed`. If the external system has only state names, the connector can read the mapping from its configuration.
+
+== Items closed as not applicable
+
+The category `closed` does not tell whether the work was done. For example, a task that is closed as not applicable is also in the category `closed`. If the external system can close an item without the work being done, the connector should generate a `{{#xref}}"cardKey":"docs_i6zsalku"{{/xref}}` fact for such items:
+
+```
+closedNotApplicable((<Connector>, <ItemKey>)).
+```
+
+The connector generates the fact only for items in the category `closed`. Which items were not done depends on how the external system is set up, so the connector should read the rule from its configuration. For example, a Jira connector can take a list of statuses and a list of resolutions, such as "Won't Do" and "Duplicate". A project can also add its own rules for the predicate.
+
+A calculation that counts the work that is done reads the category and the predicate together:
+
+```
+myModule_workDone(Item) :-
+    field(Item, "workflowStateCategory", "closed"),
+    not closedNotApplicable(Item).
+```
+
 == Composition
 
 If an external item contains other external items, the connector can generate `{{#xref}}"cardKey":"docs_ti38h9et"{{/xref}}` facts. Since external items are identified by a tuple `(Connector, ItemKey)`, the format of a `parent` fact is:

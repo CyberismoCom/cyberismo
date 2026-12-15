@@ -1,0 +1,13 @@
+{
+    "title": "closedNotApplicable(Item)",
+    "cardType": "base/cardTypes/predicate",
+    "workflowState": "Ready",
+    "rank": "0|n",
+    "lastUpdated": "2026-12-05T21:00:00.000Z",
+    "base/fieldTypes/briefDescription": "A card or an external item is closed, but its work was not done",
+    "base/fieldTypes/category": "Cards",
+    "links": [],
+    "templateCardKey": "base_weu9g7lz",
+    "createdAt": "2026-12-05T21:00:00.000Z",
+    "lastTransitioned": "2026-12-05T21:00:00.000Z"
+}
