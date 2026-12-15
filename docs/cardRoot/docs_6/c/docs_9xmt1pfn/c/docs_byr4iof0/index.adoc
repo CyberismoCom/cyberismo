@@ -111,7 +111,7 @@ To make a report a check report, set `"exitCode": "required"` in its metadata. T
 
 The app and the report macro in cards ignore the `exitCode` facts.
 
-On the command line, the output of a report can be in any format, such as JUnit XML. Use the `xmlEscape` helper for values in XML output.
+On the command line, the output of a report can be in any format, such as JUnit XML. Use the `xmlEscape` helper for values in XML output, and the `shellEscape` helper for values in a shell command that the report shows.
 
 == Report macro parameter schema
 
@@ -216,6 +216,7 @@ In addition to the built-in Handlebars helpers (such as `each`, `if`, and `log`)
 * `formatValue` -- formats a value from a logic program for use in templates. Arrays are rendered as comma-separated lists of formatted values. For objects, a string `displayValue` property is used if present; otherwise a string `value` property is used; otherwise the object is rendered as formatted JSON. Boolean values are rendered as `Yes` or `No`. Other values are converted using their string representation.
 * `jsonEscape` -- escapes a string for safe inclusion inside a JSON string value. Escapes double quotes, backslashes, newlines, and other control characters. For example, `{{#raw}}{{jsonEscape this.description}}{{/raw}}` produces a string that can be safely placed inside JSON double quotes.
 * `xmlEscape` -- escapes a value for XML text and attribute values, such as in a JUnit report. Removes characters that XML 1.0 does not allow, such as most control characters, and then escapes the value as `{{#raw}}{{x}}{{/raw}}` does. For example, `{{#raw}}{{xmlEscape this.title}}{{/raw}}`.
+* `shellEscape` -- quotes a value as one literal argument of a POSIX shell command, such as a command that a report shows for a CI pipeline. Puts the value in single quotes, so that the shell expands nothing in it, and writes each single quote in the value as `'\''`. For example, `{{#raw}}--param instance={{shellEscape this.version}}{{/raw}}`.
 * `csvEscape` -- escapes a string for safe inclusion as a CSV field. Doubles any double quote characters in the string. The caller is responsible for wrapping the result in quotes if needed. For example, `{{#raw}}{{csvEscape this.title}}{{/raw}}` produces a string suitable for use in a CSV field.
 
 == Report JSON file format

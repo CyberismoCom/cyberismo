@@ -90,6 +90,27 @@ const CLINGO_ESCAPE = '__clingoEscape';
 const CLINGO_SAFE_HELPERS = new Set(['logicEscape']);
 
 /**
+ * Marks each `cardKey` among the arguments of a helper, also in nested
+ * helper calls, for a strict lookup.
+ * @param params the arguments of the helper.
+ * @param hash the named arguments of the helper.
+ */
+function strictCardKey(params: hbs.AST.Expression[], hash?: hbs.AST.Hash) {
+  const values = [...params, ...(hash?.pairs ?? []).map((pair) => pair.value)];
+  for (const value of values) {
+    if (value.type === 'PathExpression') {
+      const path = value as hbs.AST.PathExpression & { strict?: boolean };
+      if (path.original === 'cardKey') {
+        path.strict = true;
+      }
+    } else if (value.type === 'SubExpression') {
+      const sub = value as hbs.AST.SubExpression;
+      strictCardKey(sub.params, sub.hash);
+    }
+  }
+}
+
+/**
  * Parses a query template so that each `{{x}}` escapes for Clingo, not for
  * HTML: a parameter value cannot end a string and add logic. `{{{x}}}` stays
  * raw, as before.
@@ -110,6 +131,10 @@ function clingoEscapedQuery(
   const visitor = new Handlebars.Visitor();
   visitor.MustacheStatement = function (node: hbs.AST.MustacheStatement) {
     const path = node.path as hbs.AST.PathExpression;
+    // A helper accepts a missing value, so `{{logicEscape cardKey}}` would
+    // render an empty string without a card. Look up `cardKey` strictly in
+    // the arguments too, so that the query fails as needing a card.
+    strictCardKey(node.params, node.hash);
     if (!node.escaped) {
       return;
     }

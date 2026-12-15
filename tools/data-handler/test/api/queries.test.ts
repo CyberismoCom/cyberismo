@@ -94,6 +94,9 @@ const spec = {
     escaped: {
       content: '{{{xmlEscape value}}}',
     },
+    shell: {
+      content: 'run --param instance={{shellEscape value}}',
+    },
     refSchema: {
       parameters: {
         prefix: { $ref: 'cardsConfigSchema#/$defs/projectPrefix' },
@@ -108,6 +111,18 @@ const spec = {
       parameters: { value: { type: 'string' } },
       query: 'exitCode(0).\n',
       content: '{{#report}}"name": "test/reports/children"{{/report}}',
+    },
+    helperNoCard: {
+      exitCode: 'required',
+      parameters: { value: { type: 'string' } },
+      query:
+        'exitCode(0) :- not field("{{logicEscape cardKey}}", "title", _).\nresult("r").\n',
+      content: 'ran',
+    },
+    nestedHelperNoCard: {
+      query:
+        'result("r").\nresultField("r", "k", "{{add (eq cardKey "x") 1}}").\n',
+      content: 'ran',
     },
     imageNoCard: {
       content: '{{#image}}"fileName": "a.png"{{/image}}',
@@ -786,6 +801,25 @@ describe('queries.runReport', () => {
     ).rejects.toThrow('The image macro needs a card');
   });
 
+  it('fails a check without a card whose query gives cardKey to a helper', async () => {
+    const { ws } = await open(spec);
+
+    const run = ws.queries.runReport('test/reports/helperNoCard', {});
+
+    await expect(run).rejects.toThrow(
+      "Report 'test/reports/helperNoCard' needs a card, but it runs without one",
+    );
+    await expect(run).rejects.toBeInstanceOf(MacroNeedsCardError);
+  });
+
+  it('fails a query without a card that gives cardKey to a nested helper', async () => {
+    const { ws } = await open(spec);
+
+    await expect(
+      ws.queries.runReport('test/reports/nestedHelperNoCard', {}),
+    ).rejects.toBeInstanceOf(MacroNeedsCardError);
+  });
+
   it('fails a check without a card that nests a report that needs one', async () => {
     const { ws } = await open(spec);
 
@@ -985,6 +1019,25 @@ describe('queries.runReport', () => {
     expect(
       (await ws.queries.runReport('test/reports/cardPattern', {})).content,
     ).toBe('ran');
+  });
+
+  it('quotes a value as one shell argument with shellEscape', async () => {
+    const { ws } = await open(spec);
+    const value = `$(printf marker) \`id\` "a" 'b' \\ ; & | > *`;
+
+    const { content } = await ws.queries.runReport('test/reports/shell', {
+      value,
+    });
+
+    expect(content).toBe(
+      `run --param instance='$(printf marker) \`id\` "a" '\\''b'\\'' \\ ; & | > *'`,
+    );
+    // The shell reads the quoted value back as the value itself.
+    const { execFileSync } = await import('node:child_process');
+    const quoted = content.slice('run --param instance='.length);
+    expect(
+      execFileSync('sh', ['-c', `printf %s ${quoted}`], { encoding: 'utf8' }),
+    ).toBe(value);
   });
 
   it('escapes a value for XML with xmlEscape', async () => {

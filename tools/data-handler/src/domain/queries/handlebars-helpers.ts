@@ -207,6 +207,24 @@ export function registerReportHelpers(instance: typeof Handlebars) {
       // The default escaping of `{{x}}` gives entities that XML accepts too.
       new instance.SafeString(instance.escapeExpression(xmlText(value))),
   );
+  instance.registerHelper(
+    'shellEscape',
+    (value: unknown) => new instance.SafeString(shellQuote(value)),
+  );
+}
+
+/**
+ * Quotes a value as one literal argument of a POSIX shell command, such as
+ * a command that a report shows for a CI pipeline. The value goes in single
+ * quotes, so the shell expands nothing in it, and each single quote in the
+ * value becomes `'\''`. Both `{{shellEscape value}}` and
+ * `{{{shellEscape value}}}` work.
+ * @param value - The value
+ * @returns The quoted value; `''` for null and undefined
+ */
+export function shellQuote(value: unknown): string {
+  const text = value === undefined || value === null ? '' : String(value);
+  return `'${text.replaceAll("'", `'\\''`)}'`;
 }
 
 /**
