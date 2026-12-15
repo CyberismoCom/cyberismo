@@ -84,7 +84,7 @@ The report writes its output to stdout. To write it to a file, give the file nam
 
 The values of `--param` are strings. If the parameter schema gives a parameter the type `number`, `integer`, or `boolean`, Cyberismo converts the value to that type. The schema then validates the parameters.
 
-Without `--card`, the report runs without a card. Then the report context has no `cardKey` property, and a query that uses `cardKey` fails with an error. A nested macro that needs a card, such as `image` without a `cardKey`, also fails with an error.
+Without `--card`, the report runs without a card. Then the report context has no `cardKey` property, and a query that uses `cardKey` fails with an error, also as an argument of a helper. To make the card optional, test for it with a block helper, as in {{#raw}}`{{#if cardKey}}`{{/raw}}. A nested macro that needs a card, such as `image` without a `cardKey`, also fails with an error.
 
 The older form with a parameters file still works. The file names the report and its parameters, and its `cardKey` parameter sets the card:
 

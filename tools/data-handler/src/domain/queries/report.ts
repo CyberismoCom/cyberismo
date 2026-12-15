@@ -90,17 +90,37 @@ const CLINGO_ESCAPE = '__clingoEscape';
 const CLINGO_SAFE_HELPERS = new Set(['logicEscape']);
 
 /**
- * Marks each `cardKey` among the arguments of a helper, also in nested
+ * Tells whether a path names the card key: `cardKey`, `this.cardKey`, or
+ * `@root.cardKey`.
+ * @param path the path.
+ */
+function isCardKeyPath(path: hbs.AST.PathExpression): boolean {
+  const parts = path.parts;
+  if (path.data) {
+    return parts.length === 2 && parts[0] === 'root' && parts[1] === 'cardKey';
+  }
+  return path.depth === 0 && parts.length === 1 && parts[0] === 'cardKey';
+}
+
+/**
+ * Marks each card key among the arguments of a helper, also in nested
  * helper calls, for a strict lookup.
  * @param params the arguments of the helper.
  * @param hash the named arguments of the helper.
+ * @param bare whether a card key that is itself an argument is marked too.
+ *   A block helper such as `{{#if cardKey}}` tests whether there is a card,
+ *   so there it is not.
  */
-function strictCardKey(params: hbs.AST.Expression[], hash?: hbs.AST.Hash) {
+function strictCardKey(
+  params: hbs.AST.Expression[],
+  hash?: hbs.AST.Hash,
+  bare = true,
+) {
   const values = [...params, ...(hash?.pairs ?? []).map((pair) => pair.value)];
   for (const value of values) {
     if (value.type === 'PathExpression') {
       const path = value as hbs.AST.PathExpression & { strict?: boolean };
-      if (path.original === 'cardKey') {
+      if (bare && isCardKeyPath(path)) {
         path.strict = true;
       }
     } else if (value.type === 'SubExpression') {
@@ -173,6 +193,12 @@ function clingoEscapedQuery(
     node.params = [argument];
     node.hash = undefined as unknown as hbs.AST.Hash;
     node.escaped = false;
+  };
+  // In a block, `{{#if cardKey}}` is how a query handles a missing card, so
+  // only the card key in a helper call is strict: `{{#if (eq cardKey "x")}}`.
+  visitor.BlockStatement = function (node: hbs.AST.BlockStatement) {
+    strictCardKey(node.params, node.hash, false);
+    Handlebars.Visitor.prototype.BlockStatement.call(this, node);
   };
   visitor.accept(ast);
   return ast;

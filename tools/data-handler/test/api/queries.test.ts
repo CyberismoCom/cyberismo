@@ -124,6 +124,30 @@ const spec = {
         'result("r").\nresultField("r", "k", "{{add (eq cardKey "x") 1}}").\n',
       content: 'ran',
     },
+    thisCardNoCard: {
+      exitCode: 'required',
+      query:
+        'exitCode(0) :- not field("{{logicEscape this.cardKey}}", "title", _).\nresult("r").\n',
+      content: 'ran',
+    },
+    rootCardNoCard: {
+      exitCode: 'required',
+      query:
+        'exitCode(0) :- not field("{{logicEscape @root.cardKey}}", "title", _).\nresult("r").\n',
+      content: 'ran',
+    },
+    blockHelperNoCard: {
+      exitCode: 'required',
+      query:
+        '{{#if (eq cardKey "x")}}exitCode(10).{{else}}exitCode(0).{{/if}}\nresult("r").\n',
+      content: 'ran',
+    },
+    optionalCard: {
+      exitCode: 'required',
+      query:
+        '{{#if cardKey}}exitCode(10).{{else}}exitCode(0).{{/if}}\nresult("r").\n',
+      content: 'ran',
+    },
     imageNoCard: {
       content: '{{#image}}"fileName": "a.png"{{/image}}',
     },
@@ -818,6 +842,25 @@ describe('queries.runReport', () => {
     await expect(
       ws.queries.runReport('test/reports/nestedHelperNoCard', {}),
     ).rejects.toBeInstanceOf(MacroNeedsCardError);
+  });
+
+  it.each(['thisCardNoCard', 'rootCardNoCard', 'blockHelperNoCard'])(
+    'fails a check without a card whose query reads the card key in %s',
+    async (name) => {
+      const { ws } = await open(spec);
+
+      await expect(
+        ws.queries.runReport(`test/reports/${name}`, {}),
+      ).rejects.toBeInstanceOf(MacroNeedsCardError);
+    },
+  );
+
+  it('runs a query without a card that tests for the card with #if', async () => {
+    const { ws } = await open(spec);
+
+    const result = await ws.queries.runReport('test/reports/optionalCard', {});
+
+    expect(result.exitCode).toBe(0);
   });
 
   it('fails a check without a card that nests a report that needs one', async () => {
