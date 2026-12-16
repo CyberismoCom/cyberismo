@@ -63,6 +63,9 @@ export default class ImageMacro extends BaseMacro {
     this.validate(input);
   };
 
+  // A picture: no text.
+  protected override handleText = async () => '';
+
   handleStatic = async (
     context: MacroGenerationContext,
     input: unknown,

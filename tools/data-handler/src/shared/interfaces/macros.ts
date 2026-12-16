@@ -10,7 +10,7 @@ import type {
 import type { LogicUnavailableError } from '../../infra/logic/logic-backend.js';
 import type { Context, QueryResult, RenderedPart } from '@cyberismo/model';
 
-export type Mode = 'validate' | 'static' | 'inject' | 'staticSite';
+export type Mode = 'validate' | 'static' | 'inject' | 'staticSite' | 'text';
 
 export interface MacroGenerationContext {
   context: Context;
@@ -24,6 +24,10 @@ export interface MacroGenerationContext {
   parts?: PartSink;
   // A check report: a macro error fails the run instead of showing in the content
   failOnMacroError?: boolean;
+  // In a text render, the cards on the page so far, shared by one evaluation
+  // and its nested ones, and how deep in includes this evaluation is
+  included?: Set<string>;
+  includeDepth?: number;
 }
 
 /** Records the parts of one render and hands out references to them. */

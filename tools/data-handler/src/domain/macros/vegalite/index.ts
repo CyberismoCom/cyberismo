@@ -17,6 +17,9 @@ class VegaLiteMacro extends BaseMacro {
     this.validate(input);
   };
 
+  // A picture: no text.
+  protected override handleText = async () => '';
+
   handleStatic = async (_: MacroGenerationContext, input: unknown) => {
     const options = this.validate(input) as VegaLiteMacroInput;
     const vegaLite = await import('vega-lite');

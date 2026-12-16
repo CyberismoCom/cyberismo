@@ -19,6 +19,16 @@ class ScoreCardMacro extends BaseMacro {
     this.validate(data);
   };
 
+  // The words of the picture: title, value with unit, legend.
+  protected override handleText = async (
+    _: MacroGenerationContext,
+    input: unknown,
+  ) => {
+    const { title, value, unit, legend } = this.validate(input);
+    const figure = unit ? `${value} ${unit}` : `${value}`;
+    return `${[title, figure, legend].filter(Boolean).join(' ')}\n\n`;
+  };
+
   handleStatic = async (context: MacroGenerationContext, input: unknown) => {
     const options = this.validate(input);
     return createImage(

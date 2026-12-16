@@ -20,6 +20,9 @@ class GraphMacro extends BaseMacro {
     this.parseOptions(input, context);
   };
 
+  // A picture: no text.
+  protected override handleText = async () => '';
+
   handleStatic = async (context: MacroGenerationContext, input: unknown) => {
     const options = this.parseOptions(input, context);
     const result = await renderGraph(

@@ -19,10 +19,15 @@ export function notExportedWarning(cardKey: string): string {
   return `card "${cardKey}" is not part of this export; links to it are rendered as text`;
 }
 
-type RewriteMode = 'inject' | 'staticSite' | 'static';
+type RewriteMode = 'inject' | 'staticSite' | 'static' | 'text';
 
 function isRewriteMode(mode: Mode): mode is RewriteMode {
-  return mode === 'inject' || mode === 'staticSite' || mode === 'static';
+  return (
+    mode === 'inject' ||
+    mode === 'staticSite' ||
+    mode === 'static' ||
+    mode === 'text'
+  );
 }
 
 /**
@@ -35,6 +40,8 @@ function isRewriteMode(mode: Mode): mode is RewriteMode {
  * - `static` (PDF) → `<<cardKey,label>>` (or `<<cardKey>>` when the label is
  *   empty), targeting the `[[cardKey]]` anchor declared by the include macro
  *   for each card in the PDF source.
+ * - `text` → the label, or else the card's title, as plain text; so does a
+ *   `<<cardKey>>` reference to a card.
  * - any other mode → content returned unchanged.
  *
  * In `static` and `staticSite` mode, a card that is not in `exported` has no
@@ -98,6 +105,10 @@ export function rewriteAsciidocCardXrefs(
           return match;
         }
 
+        if (mode === 'text') {
+          return label !== '' ? label : (card.metadata?.title ?? cardKey);
+        }
+
         if (mode !== 'inject' && exported && !exported.has(cardKey)) {
           return notExported(cardKey, label, card.metadata?.title);
         }
@@ -132,6 +143,16 @@ export function rewriteAsciidocCardXrefs(
       },
     );
 
+    if (mode === 'text') {
+      return rewritten.replace(
+        CARD_ANCHOR_REF,
+        (match, cardKey: string, label: string | undefined) => {
+          const card = findCard(cardKey);
+          if (!card) return match;
+          return label || (card.metadata?.title ?? cardKey);
+        },
+      );
+    }
     if (mode !== 'static' || !exported) {
       return rewritten;
     }

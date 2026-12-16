@@ -68,6 +68,14 @@ abstract class BaseMacro {
     return this.handleStatic(context, input);
   }
 
+  // Default: text uses static output unless overridden by subclass
+  protected handleText(
+    context: MacroGenerationContext,
+    input: unknown,
+  ): Promise<string> {
+    return this.handleStatic(context, input);
+  }
+
   protected abstract handleStatic(
     context: MacroGenerationContext,
     input: unknown,
@@ -211,7 +219,9 @@ abstract class BaseMacro {
             ? this.handleInject
             : context.mode === 'staticSite'
               ? this.handleStaticSite
-              : this.handleStatic;
+              : context.mode === 'text'
+                ? this.handleText
+                : this.handleStatic;
 
         // Execute the function and handle its result
         return functionToCall.call(this, context, parsed);

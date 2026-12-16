@@ -17,6 +17,9 @@ import {
 } from '../../../shared/utils/asciidoc-blocks.js';
 import { cardNode, cardContent } from '../../cards/read.js';
 
+// How deep includes go in a text render.
+const MAX_TEXT_INCLUDE_DEPTH = 10;
+
 export default class IncludeMacro extends BaseMacro {
   constructor(tasksQueue: TaskQueue) {
     super(macroMetadata, tasksQueue);
@@ -24,6 +27,24 @@ export default class IncludeMacro extends BaseMacro {
 
   handleValidate = (_: MacroGenerationContext, input: unknown) => {
     this.validate(input);
+  };
+
+  // The text render shows each card once, and includes at most 10 deep:
+  // an include past that, or of a card already on the page, gives nothing.
+  protected override handleText = async (
+    context: MacroGenerationContext,
+    input: unknown,
+  ): Promise<string> => {
+    const { cardKey } = this.validate(input);
+    const includeDepth = (context.includeDepth ?? 0) + 1;
+    if (
+      context.included?.has(cardKey) ||
+      includeDepth > MAX_TEXT_INCLUDE_DEPTH
+    ) {
+      return '';
+    }
+    context.included?.add(cardKey);
+    return this.handleStatic({ ...context, includeDepth }, input);
   };
 
   handleStatic = async (

@@ -37,6 +37,16 @@ export default class XrefMacro extends BaseMacro {
     return `xref:${options.cardKey}.adoc[]`;
   };
 
+  // A reader sees the link as the card's title.
+  protected override handleText = async (
+    context: MacroGenerationContext,
+    input: unknown,
+  ): Promise<string> => {
+    const options = this.validate(input);
+    this.checkCard(options.cardKey, context);
+    return this.getCard(options.cardKey, context).metadata!.title;
+  };
+
   private checkCard(cardKey: string, context: MacroGenerationContext) {
     const card = this.getCard(cardKey, context);
     if (!card || !card.metadata) {

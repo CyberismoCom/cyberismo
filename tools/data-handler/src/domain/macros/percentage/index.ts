@@ -19,6 +19,15 @@ class PercentageMacro extends BaseMacro {
     this.validate(data);
   };
 
+  // The words of the picture: title, value with unit, legend.
+  protected override handleText = async (
+    _: MacroGenerationContext,
+    input: unknown,
+  ) => {
+    const { title, value, legend } = this.validate(input);
+    return `${[title, `${value}%`, legend].filter(Boolean).join(' ')}\n\n`;
+  };
+
   handleStatic = async (context: MacroGenerationContext, input: unknown) => {
     const options = this.validate(input);
     return createImage(

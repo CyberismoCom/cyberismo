@@ -17,6 +17,7 @@ import {
 } from '../macros/index.js';
 import { mermaidBlocksAsHtml } from '../../shared/utils/mermaid-renderer.js';
 import { resourceExists } from '../../shared/utils/resource-utils.js';
+import { asciidocToText } from '../../infra/render/asciidoc-text.js';
 import { findCard, hasCard } from './read.js';
 import { transitionsFrom } from './transition.js';
 
@@ -24,8 +25,11 @@ import { transitionsFrom } from './transition.js';
 export interface CardContentOptions {
   /** The context the macros run in. */
   context: Context;
-  /** 'inject' for the app, 'staticSite' for a site export. */
-  mode: 'inject' | 'staticSite';
+  /**
+   * 'inject' for the app, 'staticSite' for a site export, 'text' for the
+   * plain text a reader sees.
+   */
+  mode: 'inject' | 'staticSite' | 'text';
   /** Content to render instead of the stored one, e.g. an unsaved edit. */
   content?: string;
   /** What a failing macro is followed by; the content by default. */
@@ -47,8 +51,9 @@ export interface CardContentOptions {
 /**
  * The card's content as AsciiDoc for a view: its macros evaluated, then
  * (with mermaid 'html') its mermaid blocks made passthrough, then its xrefs
- * to other cards outside mermaid blocks rewritten into links. Throws if the
- * checkout does not hold the card.
+ * to other cards outside mermaid blocks rewritten into links. In mode
+ * 'text', the result is then made plain text, links to cards being their
+ * label or title. Throws if the checkout does not hold the card.
  */
 export async function renderCardContent(
   checkout: Checkout,
@@ -69,15 +74,16 @@ export async function renderCardContent(
     options.mermaid === 'html'
       ? mermaidBlocksAsHtml(evaluated.content)
       : evaluated.content;
+  const rewritten = rewriteAsciidocCardXrefs(
+    prepared,
+    checkout,
+    mode,
+    onWarning,
+    exported,
+  );
   return {
     ...evaluated,
-    content: rewriteAsciidocCardXrefs(
-      prepared,
-      checkout,
-      mode,
-      onWarning,
-      exported,
-    ),
+    content: mode === 'text' ? await asciidocToText(rewritten) : rewritten,
   };
 }
 

@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, expect, it } from 'vitest';
+
+import { asciidocToText } from '../../../src/infra/render/asciidoc-text.js';
+
+describe('asciidocToText', () => {
+  it.each<[string, string, string]>([
+    ['nothing', '  \n', ''],
+    [
+      'markup and entities',
+      '= Title\n\nSome *bold* and _em_ text &amp; more.\n\n* one\n* two',
+      'Title\nSome bold and em text & more.\none\ntwo',
+    ],
+    [
+      'a table, one line per row, without pipes',
+      '|===\n| Name | State\n\n| Alpha | Open\n| Beta | Closed\n|===',
+      'Name State\nAlpha Open\nBeta Closed',
+    ],
+    [
+      'attributes, as their values',
+      ':product: Cyberismo\n\nUse {product} today.',
+      'Use Cyberismo today.',
+    ],
+    [
+      'Handlebars tags, dropped',
+      'Show {{{name}}} and {{#if a}}this{{/if}}.',
+      'Show and this.',
+    ],
+    [
+      'a report template row shown in a listing',
+      '----\n|{{this.workflowState}}\n----',
+      '',
+    ],
+    [
+      'a report template table',
+      '|===\n| Title | State\n\n{{#each results}}\n|{{this.title}}\n|{{this.workflowState}}\n{{/each}}\n|===',
+      'Title State',
+    ],
+    [
+      'pictures, scripts and styles',
+      'Before\n\nimage::data:image/png;base64,AAAA[]\n\n++++\n<svg><text>label</text></svg><script>x()</script><style>p{}</style>\n++++\n\nAfter',
+      'Before\nAfter',
+    ],
+  ])('gives the text of %s', async (_, adoc, expected) => {
+    expect(await asciidocToText(adoc)).toBe(expected);
+  });
+});
