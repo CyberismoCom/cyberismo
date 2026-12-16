@@ -125,4 +125,4 @@ When you ask for support, attach a report. The following command writes `cyberis
 $ cyberismo logs report
 ----
 
-The report lists the versions of Cyberismo, the operating system and Node.js, the schema version and modules of the project, and the last 500 log records of the project. Credentials in URLs, such as a token in the address of a module's repository, are replaced with `***`. Read the report before you send it: the log records name cards, files and folders of the project. Reports are not deleted with the old log files; delete a report once you no longer need it.
+The report lists the versions of Cyberismo, the operating system and Node.js, the schema version and modules of the project, and the last 500 log records of the project; outside a project, the last 500 records whatever project they belong to. Credentials in URLs, such as a token in the address of a module's repository, are replaced with `***`. Read the report before you send it: the log records name cards, files and folders of the project. Reports are not deleted with the old log files; delete a report once you no longer need it.

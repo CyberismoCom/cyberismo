@@ -5,6 +5,7 @@
 
 import { execFile } from 'node:child_process';
 import {
+  appendFile,
   chmod,
   mkdir,
   mkdtemp,
@@ -144,6 +145,38 @@ describe('cyberismo logs', { timeout: 60000 }, () => {
     expect(any.stdout).toContain('"msg":"other project"');
     expect(any.stdout).toContain('"msg":"four"');
   });
+
+  it('lists no record of its own outside a project', async () => {
+    await appendFile(
+      join(folder, `cyberismo-${dayBefore(0)}.log`),
+      record('beta', 'newest') + '\n',
+    );
+    for (let i = 0; i < 2; i++) {
+      const { code, stdout } = await cli(state, 'logs', '-n', '1');
+      expect(code).toBe(0);
+      expect(messages(stdout)).toEqual(['newest']);
+    }
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    "fails rather than show no records when a log file can't be read",
+    async () => {
+      const file = join(folder, `cyberismo-${dayBefore(4)}.log`);
+      await writeFile(file, record('alpha', 'hidden') + '\n');
+      await chmod(file, 0);
+      onTestFinished(() => rm(file, { force: true }));
+      for (const args of [
+        ['logs', '-n', '1000'],
+        ['logs', 'report'],
+      ]) {
+        const { code, stdout, stderr } = await cli(state, ...args);
+        expect(code).toBe(1);
+        expect(stdout).toBe('');
+        expect(stderr).toContain('permission denied');
+        expect(stderr).toContain(file);
+      }
+    },
+  );
 
   it("refuses to show records in a project whose configuration can't be read", async () => {
     const broken = await mkdtemp(join(tmpdir(), 'cyberismo-broken-'));

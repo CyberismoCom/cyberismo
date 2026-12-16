@@ -128,7 +128,7 @@ export function registerLogs(program: Command) {
   logs
     .command('report')
     .description(
-      'Write a report for support to cyberismo-report-YYYY-MM-DD.txt in the log folder and print its path: versions, the operating system, the project and its modules, and the last 500 log records of the project. Credentials in URLs are left out',
+      "Write a report for support to cyberismo-report-YYYY-MM-DD.txt in the log folder and print its path: versions, the operating system, the project and its modules, and the last 500 log records of the project (in a project, or with '-p'), or of any project outside one. Credentials in URLs are left out",
     )
     .action(() =>
       writeReport(logs.opts<LogsCommandOptions>(), program.version() ?? ''),
