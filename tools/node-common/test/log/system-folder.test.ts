@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import {
+  chmodSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -104,6 +106,20 @@ test('lists the daily files newest first, and none for a missing folder', () => 
   ]);
   expect(systemLogFiles(join(dir, 'missing'))).toEqual([]);
 });
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'throws when the folder cannot be read',
+  () => {
+    const dir = folder();
+    mkdirSync(dir);
+    chmodSync(dir, 0);
+    try {
+      expect(() => systemLogFiles(dir)).toThrow(/EACCES/);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+  },
+);
 
 test("names the day's report beside the daily files", () => {
   expect(systemReportFile(new Date(2026, 0, 2), '/logs')).toBe(

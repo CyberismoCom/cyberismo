@@ -49,13 +49,17 @@ export function systemReportFile(
   return join(folder, `cyberismo-report-${day(date)}.txt`);
 }
 
-/** The daily log files in the folder, newest first. */
+/**
+ * The daily log files in the folder, newest first; none when the folder is
+ * missing. Any other failure to read it is thrown.
+ */
 export function systemLogFiles(folder: string = systemLogFolder()): string[] {
   let names: string[];
   try {
     names = readdirSync(folder);
-  } catch {
-    return [];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
   }
   return names
     .filter((name) => DAILY_FILE.test(name))

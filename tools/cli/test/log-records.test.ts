@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
@@ -27,6 +27,16 @@ it('reads whole lines across the chunks a file is read in', () => {
   expect(lastRecords([file], 2, 'odd')).toEqual([records[2997], records[2999]]);
   expect(lastRecords([join(dir, 'missing.log')], 5)).toEqual([]);
 });
+
+it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  "throws when a file can't be read, rather than showing no records",
+  () => {
+    const file = join(dir, 'locked.log');
+    writeFileSync(file, JSON.stringify({ msg: 'hidden' }) + '\n');
+    chmodSync(file, 0);
+    expect(() => lastRecords([file], 5)).toThrow(/EACCES/);
+  },
+);
 
 it("redacts a password that holds '@', quotes or %-escapes", () => {
   expect(

@@ -6,13 +6,16 @@ import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 const CHUNK = 64 * 1024;
 const NEWLINE = 0x0a;
 
-// The non-empty lines of `file`, last first, read from the end in chunks.
+// The non-empty lines of `file`, last first, read from the end in chunks;
+// none when it is missing, as the cleanup of old files may delete it after
+// it was listed. Any other failure to open it is thrown.
 function* linesBackwards(file: string): Generator<string> {
   let fd: number;
   try {
     fd = openSync(file, 'r');
-  } catch {
-    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
   }
   try {
     const chunk = Buffer.alloc(CHUNK);
