@@ -16,6 +16,7 @@ import {
   sources,
 } from './fixture.js';
 import { gitLog } from '../versions/fixture.js';
+import { ModuleNotFoundError } from '../../../src/shared/exceptions/index.js';
 
 const open = projects();
 const source = sources();
@@ -307,7 +308,7 @@ describe('modules.remove', () => {
     await expectRefused(
       path,
       () => ws.modules.remove('nothing'),
-      /Module 'nothing' is not part of the project/,
+      ModuleNotFoundError,
     );
   });
 });

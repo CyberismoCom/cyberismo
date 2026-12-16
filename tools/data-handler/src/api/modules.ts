@@ -6,6 +6,7 @@ import { join, resolve as pathResolve } from 'node:path';
 
 import {
   ModuleConflictError,
+  ModuleNotFoundError,
   redactUserinfo,
   unreachable,
 } from '../shared/exceptions/index.js';
@@ -563,7 +564,7 @@ export class Modules {
           `Cannot remove module '${moduleName}' because it is required by ${parentList}. Remove the parent module(s) first.`,
         );
       }
-      throw new Error(`Module '${moduleName}' is not part of the project`);
+      throw new ModuleNotFoundError(moduleName);
     }
 
     // Delete the top-level declaration from cardsConfig.json.
