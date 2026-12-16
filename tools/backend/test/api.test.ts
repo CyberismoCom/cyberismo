@@ -172,6 +172,28 @@ test('/api/projects/:prefix/cards/:key/content logs an unresolved xref at debug'
   }
 });
 
+test('POST /api/projects/decision/cards/decision_5/parse logs an unresolved xref at debug', async () => {
+  const logs = captureLogs('debug');
+
+  const response = await app.request(
+    '/api/projects/decision/cards/decision_5/parse',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: 'See xref:decision_gone.adoc[Gone].\n' }),
+    },
+  );
+
+  expect(response.status).toBe(200);
+  expect(logs()).toContainEqual(
+    expect.objectContaining({
+      level: 20,
+      cardKey: 'decision_5',
+      warning: expect.objectContaining({ code: 'xref-unresolved' }),
+    }),
+  );
+});
+
 test.each(['', '/content', '/source'])(
   'GET /api/projects/decision/cards/bogus_999%s returns 404',
   async (route) => {

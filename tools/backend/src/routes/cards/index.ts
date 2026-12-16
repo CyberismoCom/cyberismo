@@ -15,6 +15,7 @@ import {
   getCardData,
   getCardSource,
   getProjectInfo,
+  logRenderWarnings,
 } from './mapping.js';
 import { getLogger } from '@cyberismo/node-common/log';
 import { exportedKeys } from '../../export.js';
@@ -707,6 +708,7 @@ router.post('/:key/parse', async (c) => {
   }
 
   const rendered = await ws.render.card(key, { content, mermaid: 'html' });
+  logRenderWarnings(key, rendered.warnings);
   return c.json({ adocContent: rendered.content, parts: rendered.parts });
 });
 
