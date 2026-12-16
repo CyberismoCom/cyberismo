@@ -179,8 +179,8 @@ export class GitSourceLayer implements SourceLayer {
     const paths = [...this.repos.values()];
     this.repos.clear();
     for (const p of paths) {
-      // A failed clone was already removed by ensureRepo, and its error
-      // carries the credentialed clone URL.
+      // ensureRepo already tried to remove a failed clone and warned if it
+      // could not; its error carries the credentialed clone URL.
       const dir = await p.catch(() => undefined);
       if (dir === undefined) continue;
       try {
