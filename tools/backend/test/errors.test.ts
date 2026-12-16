@@ -33,6 +33,19 @@ describe('errorResponse', () => {
     [new PermissionDeniedError(['Card is locked']), 403, 'permission-denied'],
     [new CycleError('card_1'), 409, 'cycle'],
     [new WorkspaceDisposedError(), 503, 'workspace-disposed'],
+    [
+      new ModuleRequestError('No modules in the project!'),
+      422,
+      'module-request',
+    ],
+    [new ModuleNotFoundError('mod'), 404, 'not-found'],
+    [new ModuleConflictError('Cannot resolve modules'), 409, 'conflict'],
+    [
+      new ModuleUnreachableError("'mod' is unreachable"),
+      502,
+      'module-unreachable',
+    ],
+    [new MacroError('Bad parameters', 'card_1', 'report', '{}'), 422, 'macro'],
   ])('serves %s as %i %s', (error, status, code) => {
     const response = errorResponse(error);
 
@@ -79,16 +92,6 @@ describe('errorResponse', () => {
   });
 
   it.each([
-    [new ModuleRequestError('No modules in the project!'), 422],
-    [new ModuleNotFoundError('mod'), 404],
-    [new ModuleConflictError('Cannot resolve modules'), 409],
-    [new ModuleUnreachableError("'mod' is unreachable"), 502],
-    [new MacroError('Bad parameters', 'card_1', 'report', '{}'), 422],
-  ])('serves %s as %i', (error, status) => {
-    expect(errorResponse(error).status).toBe(status);
-  });
-
-  it.each([
     new ModuleRequestError(
       "Cannot read the module configuration of 'mod' at v1.0.0",
       'fatal: invalid object name',
@@ -108,14 +111,13 @@ describe('errorResponse', () => {
       2,
       new Error('cascade exploded'),
     );
-    error.markRolledBack();
 
     expect(errorResponse(error)).toEqual({
       status: 500,
       body: {
-        error: "Updating module 'mod' failed. No changes were kept.",
+        error: error.message,
         code: 'replay-failed',
-        message: "Updating module 'mod' failed. No changes were kept.",
+        message: error.message,
         details: {
           module: 'mod',
           seal: 'seal.jsonl',

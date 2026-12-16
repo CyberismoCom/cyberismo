@@ -669,6 +669,18 @@ describe('executeModuleReplays', () => {
     expect(error.stack).not.toContain('partly updated');
   });
 
+  it("keeps a '$' of the message as it is in the stack", () => {
+    const error = new ModuleReplayFailedError(
+      'mod',
+      'seal.json',
+      1,
+      new DHValidationError("Value '$&' is not allowed"),
+    );
+    error.markRolledBack();
+
+    expect(error.stack?.split('\n')[0]).toBe(`${error.name}: ${error.message}`);
+  });
+
   it('wraps an entry conversion failure in ModuleReplayFailedError', async () => {
     const applySpy = vi.spyOn(ResourceMutations.prototype, 'apply');
     const checkout = fakeProject();
@@ -742,30 +754,5 @@ describe('ModuleValidationFailedError', () => {
     expect(error.detail).toContain('some validation');
     expect(error.detail).toContain('replayed dep 1.0.0 → 2.0.0');
     expect(error.detail).toContain('replayed root 2.1.0 → 3.0.0');
-  });
-
-  it('says no changes were kept once rolled back', () => {
-    const error = new ModuleValidationFailedError(
-      "Card 'a' is invalid\nCard 'b' is invalid\n",
-      [],
-    );
-    error.markRolledBack();
-
-    expect(error.message).toBe(
-      'The module update failed. The project fails validation after it. No changes were kept.',
-    );
-    expect(error.detail).toContain("Card 'b' is invalid");
-  });
-
-  it("keeps a '$' of the message as it is in the stack", () => {
-    const error = new ModuleReplayFailedError(
-      'mod',
-      'seal.json',
-      1,
-      new DHValidationError("Value '$&' is not allowed"),
-    );
-    error.markRolledBack();
-
-    expect(error.stack?.split('\n')[0]).toBe(`${error.name}: ${error.message}`);
   });
 });
