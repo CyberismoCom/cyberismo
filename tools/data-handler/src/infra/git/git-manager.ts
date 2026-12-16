@@ -62,7 +62,9 @@ export class GitManager {
       .then((tree) => tree.trim())
       .catch(() => undefined);
     try {
-      return await this.stageAndCommit(message, identity, trailers);
+      if (!(await this.stageAndCommit(message, identity, trailers))) {
+        return undefined;
+      }
     } catch (error) {
       if (index) {
         try {
@@ -74,13 +76,17 @@ export class GitManager {
       }
       throw error;
     }
+    // Outside the restore: the commit holds the write, so the index must too.
+    // simple-git reports an abbreviated SHA.
+    return (await this.git.revparse(['HEAD'])).trim();
   }
 
+  /** @returns whether a commit was made. */
   private async stageAndCommit(
     message: string,
     identity: CommitIdentity | undefined,
     trailers: Record<string, string>,
-  ): Promise<string | undefined> {
+  ): Promise<boolean> {
     // Stage only the directories we care about
     this.logger.debug('Staging changes');
     await this.git.add(['cardRoot', '.cards']);
@@ -92,7 +98,7 @@ export class GitManager {
       .filter((line) => line !== '');
     if (staged.length === 0) {
       this.logger.debug('Nothing to commit, skipping');
-      return undefined;
+      return false;
     }
 
     this.logger.info(
@@ -111,13 +117,12 @@ export class GitManager {
     // simple-git passes each array item as its own -m (i.e. paragraph)
     const fullMessage = trailerBlock ? [message, trailerBlock] : message;
     await this.git.commit(fullMessage, undefined, commitOpts);
-    // simple-git reports an abbreviated SHA.
-    return (await this.git.revparse(['HEAD'])).trim();
+    return true;
   }
 
   /**
-   * Rollback: restore cardRoot and .cards to the index, which holds the last
-   * commit and whatever was staged before the failed write.
+   * Rollback: restore cardRoot and .cards to the index, which holds what was
+   * committed or staged before the failed write.
    * @returns whether both were restored; a failure is logged, not thrown.
    */
   async rollback(): Promise<boolean> {
@@ -133,6 +138,12 @@ export class GitManager {
       if (tracked.length > 0) {
         await this.git.checkout(['--', ...tracked]);
       }
+      // With no commit, files that were never staged are the project's own
+      // files, not the write's; cleaning would delete them.
+      if (!(await this.hasCommit())) {
+        this.logger.warn('No commit yet; new files of the write are kept');
+        return false;
+      }
       // Remove new untracked files created during the failed write
       await this.git.clean('f', ['-d', 'cardRoot', '.cards']);
     } catch (error) {
@@ -141,6 +152,13 @@ export class GitManager {
     }
     this.logger.info('Rollback completed');
     return true;
+  }
+
+  private async hasCommit(): Promise<boolean> {
+    // With -q, git prints nothing and simple-git doesn't throw when HEAD is
+    // unborn.
+    const head = await this.git.raw(['rev-parse', '--verify', '-q', 'HEAD']);
+    return head.trim() !== '';
   }
 
   /** List all version tags (v*) sorted by version descending. */

@@ -13,7 +13,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { simpleGit } from 'simple-git';
+import { simpleGit, type SimpleGit } from 'simple-git';
 
 import { GitManager } from '../../../src/infra/git/git-manager.js';
 
@@ -165,6 +165,16 @@ describe('GitManager', () => {
         'Cyberismo-Agent: Claude Code Cyberismo-Agent: forged',
       ]);
     });
+    it('should keep a made commit staged when reading its SHA fails', async () => {
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'content');
+      const git = (gm as unknown as { git: SimpleGit }).git;
+      vi.spyOn(git, 'revparse').mockRejectedValueOnce(new Error('revparse'));
+
+      await expect(gm.commit('Committed')).rejects.toThrow('revparse');
+
+      const status = await testGit(dir).status();
+      expect(status.isClean()).toBe(true);
+    });
   });
 
   describe('rollback()', () => {
@@ -241,7 +251,7 @@ describe('GitManager', () => {
       ).toEqual(['cardRoot/edited.json', 'cardRoot/staged.json']);
     });
 
-    it('should keep staged files in a repo with no commits', async () => {
+    it('should keep the files of a repo with no commits when its commit fails', async () => {
       const unborn = await mkdtemp(join(tmpdir(), 'git-manager-unborn-'));
       try {
         await mkdir(join(unborn, 'cardRoot'));
@@ -250,21 +260,17 @@ describe('GitManager', () => {
         const config = join(unborn, '.cards', 'cardsConfig.json');
         await writeFile(card, 'original');
         await writeFile(config, '{}');
-        const git = testGit(unborn);
-        await git.init();
-        await git.add('.');
+        await testGit(unborn).init();
+        await refuseCommits(unborn);
         const unbornGm = new GitManager(unborn);
-        await unbornGm.initialize();
 
         await writeFile(card, 'written');
-        await writeFile(join(unborn, 'cardRoot', 'new.json'), 'new');
-        expect(await unbornGm.rollback()).toBe(true);
+        await expect(unbornGm.commit('Refused')).rejects.toThrow('refused');
+        // Nothing to restore from, so the write is not undone.
+        expect(await unbornGm.rollback()).toBe(false);
 
-        expect(await readFile(card, 'utf-8')).toBe('original');
+        expect(await readFile(card, 'utf-8')).toBe('written');
         expect(await readFile(config, 'utf-8')).toBe('{}');
-        await expect(
-          readFile(join(unborn, 'cardRoot', 'new.json'), 'utf-8'),
-        ).rejects.toThrow('ENOENT');
       } finally {
         await rm(unborn, { recursive: true, force: true });
       }
