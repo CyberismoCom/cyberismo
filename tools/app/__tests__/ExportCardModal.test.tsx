@@ -65,3 +65,24 @@ describe('the card export dialog without child cards', () => {
     );
   });
 });
+
+describe('the card export dialog options', () => {
+  it('sends the metadata, table of contents and revision remark choices', () => {
+    render(<ExportCardModal open onClose={vi.fn()} cardKey="test_1" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    const defaults = exportCard.mock.lastCall![0];
+    expect(defaults).toMatchObject({ showMetadata: true, tocLevels: 3 });
+    expect(defaults).not.toHaveProperty('revremark');
+
+    fireEvent.click(screen.getByLabelText('Include card metadata'));
+    fireEvent.change(screen.getByLabelText('Revision remark'), {
+      target: { value: 'Draft' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+
+    expect(exportCard).toHaveBeenLastCalledWith(
+      expect.objectContaining({ showMetadata: false, revremark: 'Draft' }),
+    );
+  });
+});

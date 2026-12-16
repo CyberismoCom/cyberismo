@@ -69,8 +69,8 @@ describe.skipIf(!asciidoctorPdfInstalled && !process.env.CI)(
     it('holds the hidden cards with --include-hidden, out of the outline', async () => {
       const pdf = await exportPdf('with-hidden.pdf', '--include-hidden');
 
-      // Numbered without a gap where the hidden card is
-      expect(outline(pdf)).toEqual(['1. Alpha', '1.1. Shown', '1.2. After']);
+      // Alpha is the document; numbered without a gap where the hidden card is
+      expect(outline(pdf)).toEqual(['1. Shown', '2. After']);
       // The hidden cards are in the document all the same
       expect(holdsCard(pdf, gone)).toBe(true);
       expect(holdsCard(pdf, goneLeaf)).toBe(true);
@@ -79,7 +79,7 @@ describe.skipIf(!asciidoctorPdfInstalled && !process.env.CI)(
     it('leaves the hidden cards out without --include-hidden', async () => {
       const pdf = await exportPdf('without-hidden.pdf');
 
-      expect(outline(pdf)).toEqual(['1. Alpha', '1.1. Shown', '1.2. After']);
+      expect(outline(pdf)).toEqual(['1. Shown', '2. After']);
       expect(holdsCard(pdf, alpha)).toBe(true);
       expect(holdsCard(pdf, gone)).toBe(false);
       expect(holdsCard(pdf, goneLeaf)).toBe(false);

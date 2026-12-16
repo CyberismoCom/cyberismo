@@ -52,14 +52,12 @@ export default class IncludeMacro extends BaseMacro {
     const card = this.getCard(options.cardKey, context);
     const anchor = this.generateAnchor(options);
     const title = this.generateTitle(options, card.metadata?.title);
-    const included = await this.generateCardContent(
+    const content = await this.generateCardContent(
       options,
       cardContent(context.checkout, options.cardKey),
       newContext,
     );
-
-    // Skip the leading newlines if trim is enabled
-    const content = `\n\n${anchor}${title}${included}`;
+    const nest = options.headingLevels === 'nest';
 
     let levelOffset = 0;
     if (options.levelOffset) {
@@ -73,11 +71,16 @@ export default class IncludeMacro extends BaseMacro {
       );
     }
 
-    const adjustedContent = this.adjustTitles(
-      content,
-      levelOffset,
-      options.pageTitles === 'discrete',
-    );
+    const discrete = options.pageTitles === 'discrete';
+    // Nesting and the offset shift the content together, so that it is capped once
+    const adjustedContent =
+      this.adjustTitles(`\n\n${anchor}${title}`, levelOffset, discrete) +
+      this.adjustTitles(
+        content,
+        levelOffset + (nest ? this.nestShift(content) : 0),
+        discrete,
+        nest,
+      );
     return options.whitespace === 'trim'
       ? adjustedContent.trim()
       : adjustedContent;
@@ -125,20 +128,56 @@ export default class IncludeMacro extends BaseMacro {
     return cardNode(context.checkout, cardKey);
   }
 
-  // Adjust asciidoc titles to match the level offset
+  // Adjust asciidoc titles to match the level offset. Titles that would go
+  // deeper than Asciidoctor allows stay at the deepest level, or are made
+  // discrete with 'keepBelow' so that they stay below the title they follow.
   private adjustTitles(
     content: string,
     levelOffset: number,
     discrete: boolean,
+    keepBelow = false,
   ) {
-    const lines = content.split('\n');
+    return this.mapTitles(content, (level, text) => {
+      const newLevel = Math.max(1, level + levelOffset);
+      const maxLevel = MAX_LEVEL_OFFSET + 1;
+      const isDiscrete = discrete || (keepBelow && newLevel > maxLevel);
+      return `${isDiscrete ? '[discrete]\n' : ''}${'='.repeat(Math.min(newLevel, maxLevel))} ${text}`;
+    });
+  }
+
+  // How much to shift the titles so that the shallowest section is a level
+  // below the card title; discrete headings are not sections, so they do not count
+  private nestShift(content: string) {
+    const levels = this.titles(content).flatMap(({ title }) =>
+      title && !title.discrete ? [title.level] : [],
+    );
+    return levels.length > 0 ? 2 - Math.min(...levels) : 0;
+  }
+
+  // Replace each section title, as level and text, with what 'replace' returns
+  private mapTitles(
+    content: string,
+    replace: (level: number, text: string) => string,
+  ) {
+    return this.titles(content)
+      .map(({ line, title }) =>
+        title ? replace(title.level, title.text) : line,
+      )
+      .join('\n');
+  }
+
+  // The lines of the content, with the level and text of the section titles
+  private titles(content: string): {
+    line: string;
+    title?: { level: number; text: string; discrete: boolean };
+  }[] {
     let verbatimTerminator: string | undefined;
-    const adjustedLines = lines.map((line) => {
+    return content.split('\n').map((line, index, lines) => {
       if (verbatimTerminator) {
         if (line.trimEnd() === verbatimTerminator) {
           verbatimTerminator = undefined;
         }
-        return line;
+        return { line };
       }
       verbatimTerminator = verbatimBlockTerminator(line);
       // A section title starts at column 0 and has a space after the marker;
@@ -146,17 +185,17 @@ export default class IncludeMacro extends BaseMacro {
       const match = verbatimTerminator
         ? null
         : line.match(/^([=#]{1,6})[ \t]+(\S.*?)\s*$/);
-      if (match) {
-        const currentLevel = match[1].length;
-        const newLevel = Math.min(
-          Math.max(1, currentLevel + levelOffset),
-          MAX_LEVEL_OFFSET + 1,
-        );
-        const equals = '='.repeat(newLevel);
-        return `${discrete ? '[discrete]\n' : ''}${equals} ${match[2]}`;
+      if (!match) {
+        return { line };
       }
-      return line;
+      // A [discrete] or [float] attribute line above makes it a discrete heading
+      const discrete = /^\[(discrete|float)\b[^\]]*\]\s*$/.test(
+        lines[index - 1] ?? '',
+      );
+      return {
+        line,
+        title: { level: match[1].length, text: match[2], discrete },
+      };
     });
-    return adjustedLines.join('\n');
   }
 }

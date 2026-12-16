@@ -737,6 +737,86 @@ Some content here`;
         expect(result).toContain('\n#TODO# Add content');
         expect(result).toContain('----\n# comment\n----');
       });
+      it('includeMacro nests the headings a level below the card title, then applies the level offset', async () => {
+        const nested = structuredClone(
+          cardDetailsByIdStub('test-card') as Card,
+        );
+        nested.key = 'testCardTopHeadings';
+        nested.content =
+          '= Background\n\n== Detail\n\n----\n= not a heading\n----\n\n= Scope';
+        cardDetailsByIdStub.withArgs('testCardTopHeadings').returns(nested);
+        const include = (options: string) =>
+          evaluateMacros(
+            `{{#include}}"cardKey": "testCardTopHeadings", ${options}{{/include}}`,
+            { mode: 'static', checkout, cardKey: '', context: 'localApp' },
+          );
+
+        const kept = await include('"title": "exclude", "levelOffset": "+1"');
+        const result = await include(
+          '"levelOffset": "+1", "headingLevels": "nest"',
+        );
+
+        expect(kept).toContain('== Background\n\n=== Detail');
+        expect(result).toContain('== Test Card Title');
+        expect(result).toContain('=== Background\n\n==== Detail');
+        expect(result).toContain('----\n= not a heading\n----');
+        expect(result).toContain('=== Scope');
+      });
+      it('includeMacro nests and offsets the headings together, so that they are capped once', async () => {
+        const nested = structuredClone(
+          cardDetailsByIdStub('test-card') as Card,
+        );
+        nested.key = 'testCardDeepHeadings';
+        nested.content = '= Background\n\n====== Deepest';
+        cardDetailsByIdStub.withArgs('testCardDeepHeadings').returns(nested);
+        const include = (levelOffset: string) =>
+          evaluateMacros(
+            `{{#include}}"cardKey": "testCardDeepHeadings", "levelOffset": "${levelOffset}", "headingLevels": "nest"{{/include}}`,
+            { mode: 'static', checkout, cardKey: '', context: 'localApp' },
+          );
+
+        // Nested a level down and offset a level up, the deepest keeps its level
+        expect(await include('-1')).toContain('\n====== Deepest');
+        // Below a card title at the deepest level, headings stay out of the outline
+        const deep = await include('+5');
+        expect(deep).toContain('====== Test Card Title');
+        expect(deep).toContain('[discrete]\n====== Background');
+      });
+      it('includeMacro nests the sections by the shallowest section, not by a discrete heading', async () => {
+        const nested = structuredClone(
+          cardDetailsByIdStub('test-card') as Card,
+        );
+        nested.key = 'testCardDiscreteHeadings';
+        cardDetailsByIdStub
+          .withArgs('testCardDiscreteHeadings')
+          .returns(nested);
+        const include = () =>
+          evaluateMacros(
+            `{{#include}}"cardKey": "testCardDiscreteHeadings", "title": "exclude", "levelOffset": "+1", "headingLevels": "nest"{{/include}}`,
+            { mode: 'static', checkout, cardKey: '', context: 'localApp' },
+          );
+
+        // Written in the card
+        nested.content = '[discrete]\n= Note\n\n== Background';
+        const written = await include();
+        expect(written).toContain('[discrete]\n== Note');
+        expect(written).toContain('\n=== Background');
+
+        // From an include of another card with discrete titles
+        nested.content =
+          '{{#include}}"cardKey": "test-card", "pageTitles": "discrete"{{/include}}\n\n== Background';
+        const included = await include();
+        expect(included).toContain('[discrete]\n== Test Card Title');
+        expect(included).toContain('\n=== Background');
+      });
+      it('includeMacro leaves headings that already start a level below the title where they are', async () => {
+        const result = await evaluateMacros(
+          `{{#include}}"cardKey": "test-card", "headingLevels": "nest"{{/include}}`,
+          { mode: 'static', checkout, cardKey: '', context: 'localApp' },
+        );
+        expect(result).toContain('= Test Card Title');
+        expect(result).toContain('\n== Test subtitle');
+      });
       it('includeMacro closes a block the included card leaves open', async () => {
         const macro = `{{#include}}"cardKey": "testCardOpenTable", "title": "exclude"{{/include}}\n\nAfter`;
         const result = await evaluateMacros(macro, {
