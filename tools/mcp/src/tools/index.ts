@@ -1050,7 +1050,7 @@ export function registerTools(
     'update_file_resource',
     {
       description:
-        "Update a file based resource (card types, field types, workflows, link types). The result's warnings (each with code, message and details) name the cards whose value a dataType change could not convert, or that it could not update; their values are left as they were.",
+        "Update a file based resource (card types, field types, workflows, link types). The result's warnings (each with code, message and details) name the cards whose value a dataType change could not convert, which keep their old value, or could not update after converting, whose value may already be converted; and the states a workflow change could not map, whose cards keep their state.",
       inputSchema: {
         projectPrefix: projectPrefixParam,
         query: z.strictObject({
