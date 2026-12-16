@@ -13,6 +13,9 @@ const LINE_BREAKING = /[\s\p{Cc}]+/gu;
 export class GitManager {
   private git: ReturnType<typeof createGit>;
   private logger = getChildLogger({ module: 'GitManager' });
+  // Set when a commit failed with an index it could not save: the index
+  // then holds the write, so a rollback cannot restore what came before.
+  private indexHoldsWrite = false;
 
   constructor(projectPath: string) {
     this.git = createGit({
@@ -66,6 +69,7 @@ export class GitManager {
         return undefined;
       }
     } catch (error) {
+      if (!index) this.indexHoldsWrite = true;
       if (index) {
         try {
           await this.git.raw(['read-tree', index]);
@@ -146,6 +150,11 @@ export class GitManager {
       }
       // Remove new untracked files created during the failed write
       await this.git.clean('f', ['-d', 'cardRoot', '.cards']);
+      if (this.indexHoldsWrite) {
+        this.indexHoldsWrite = false;
+        this.logger.warn('The index held the failed write; it was kept');
+        return false;
+      }
     } catch (error) {
       this.logger.error({ error }, 'Rollback failed');
       return false;

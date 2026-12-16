@@ -11,6 +11,7 @@ import {
   rename,
   rm,
 } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { simpleGit, type SimpleGit } from 'simple-git';
@@ -274,6 +275,27 @@ describe('GitManager', () => {
       } finally {
         await rm(unborn, { recursive: true, force: true });
       }
+    });
+
+    it('reports a failed write it could not undo when the index has unmerged entries', async () => {
+      const filePath = join(dir, 'cardRoot', 'data.json');
+      await writeFile(filePath, 'original');
+      await gm.commit('Add data');
+      // An unmerged path outside the project folders: git write-tree and
+      // git commit both refuse while it is there.
+      const git = (args: string[], input?: string) =>
+        execFileSync('git', args, { cwd: dir, input, encoding: 'utf-8' });
+      const blob = git(['hash-object', '-w', '--stdin'], 'x').trim();
+      git(
+        ['update-index', '--index-info'],
+        [1, 2, 3]
+          .map((stage) => `100644 ${blob} ${stage}\tother.txt\n`)
+          .join(''),
+      );
+      await writeFile(filePath, 'written');
+
+      await expect(gm.commit('Refused')).rejects.toThrow();
+      expect(await gm.rollback()).toBe(false);
     });
 
     it('reports that it could not restore modified files', async () => {

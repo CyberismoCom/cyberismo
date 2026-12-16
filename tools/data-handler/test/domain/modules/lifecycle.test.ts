@@ -16,7 +16,10 @@ import {
   sources,
 } from './fixture.js';
 import { gitLog } from '../versions/fixture.js';
-import { ModuleNotFoundError } from '../../../src/shared/exceptions/index.js';
+import {
+  ModuleNotFoundError,
+  ModuleRequestError,
+} from '../../../src/shared/exceptions/index.js';
 
 const open = projects();
 const source = sources();
@@ -299,6 +302,9 @@ describe('modules.remove', () => {
       path,
       () => ws.modules.remove('base'),
       /required by 'lib'\. Remove the parent module\(s\) first/,
+    );
+    await expect(ws.modules.remove('base')).rejects.toBeInstanceOf(
+      ModuleRequestError,
     );
   });
 

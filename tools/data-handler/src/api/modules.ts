@@ -7,6 +7,7 @@ import { join, resolve as pathResolve } from 'node:path';
 import {
   ModuleConflictError,
   ModuleNotFoundError,
+  ModuleRequestError,
   redactUserinfo,
   unreachable,
 } from '../shared/exceptions/index.js';
@@ -560,7 +561,7 @@ export class Modules {
         .map((m) => m.name);
       if (parents.length > 0) {
         const parentList = parents.map((n) => `'${n}'`).join(', ');
-        throw new Error(
+        throw new ModuleRequestError(
           `Cannot remove module '${moduleName}' because it is required by ${parentList}. Remove the parent module(s) first.`,
         );
       }
