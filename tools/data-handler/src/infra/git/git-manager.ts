@@ -54,6 +54,33 @@ export class GitManager {
     identity?: CommitIdentity,
     trailers: Record<string, string> = {},
   ): Promise<string | undefined> {
+    // A failed commit must leave the index as it found it, so a rollback
+    // restores the files from it. Unmerged entries can't be saved; a commit
+    // that fails then leaves the write staged.
+    const index = await this.git
+      .raw(['write-tree'])
+      .then((tree) => tree.trim())
+      .catch(() => undefined);
+    try {
+      return await this.stageAndCommit(message, identity, trailers);
+    } catch (error) {
+      if (index) {
+        try {
+          await this.git.raw(['read-tree', index]);
+        } catch (restoreError) {
+          // The commit's own error is the one its caller needs.
+          this.logger.error({ error: restoreError }, 'Restoring index failed');
+        }
+      }
+      throw error;
+    }
+  }
+
+  private async stageAndCommit(
+    message: string,
+    identity: CommitIdentity | undefined,
+    trailers: Record<string, string>,
+  ): Promise<string | undefined> {
     // Stage only the directories we care about
     this.logger.debug('Staging changes');
     await this.git.add(['cardRoot', '.cards']);
@@ -89,14 +116,13 @@ export class GitManager {
   }
 
   /**
-   * Rollback: restore cardRoot and .cards to last committed state.
+   * Rollback: restore cardRoot and .cards to the index, which holds the last
+   * commit and whatever was staged before the failed write.
    * @returns whether both were restored; a failure is logged, not thrown.
    */
   async rollback(): Promise<boolean> {
     this.logger.info('Rollback starting');
     try {
-      // A failed commit leaves the write staged; checkout restores from the index.
-      await this.git.reset(['-q', 'HEAD', '--', 'cardRoot', '.cards']);
       // A path git tracks nothing under would fail the checkout.
       const tracked: string[] = [];
       for (const path of ['cardRoot', '.cards']) {

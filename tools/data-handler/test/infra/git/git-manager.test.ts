@@ -3,6 +3,7 @@
 
 import { expect, it, describe, beforeEach, afterEach, vi } from 'vitest';
 import {
+  appendFile,
   mkdtemp,
   mkdir,
   writeFile,
@@ -21,6 +22,24 @@ function testGit(dir: string) {
   return simpleGit(dir, {
     config: ['user.name=Test', 'user.email=test@test.com'],
   });
+}
+
+/** Make every later commit in the repo fail, as a refusing hook would. */
+async function refuseCommits(dir: string) {
+  const hooks = join(dir, '.git', 'refusing-hooks');
+  await mkdir(hooks);
+  await writeFile(
+    join(hooks, 'pre-commit'),
+    '#!/bin/sh\necho refused >&2\nexit 1\n',
+    {
+      mode: 0o755,
+    },
+  );
+  // Set in the repo so a global core.hooksPath can't override it.
+  await appendFile(
+    join(dir, '.git', 'config'),
+    `[core]\n\thooksPath = ${hooks.replaceAll('\\', '/')}\n`,
+  );
 }
 
 describe('GitManager', () => {
@@ -177,7 +196,7 @@ describe('GitManager', () => {
       await expect(readFile(newFile, 'utf-8')).rejects.toThrow('ENOENT');
     });
 
-    it('should revert changes a failed commit left staged', async () => {
+    it('should revert a write whose commit failed', async () => {
       const kept = join(dir, 'cardRoot', 'kept.json');
       const removed = join(dir, 'cardRoot', 'removed.json');
       const added = join(dir, 'cardRoot', 'added.json');
@@ -188,15 +207,67 @@ describe('GitManager', () => {
       await writeFile(kept, 'modified');
       await rm(removed);
       await writeFile(added, 'added');
-      const git = testGit(dir);
-      await git.add(['cardRoot']);
+      await refuseCommits(dir);
+      await expect(gm.commit('Refused')).rejects.toThrow('refused');
 
       expect(await gm.rollback()).toBe(true);
 
       expect(await readFile(kept, 'utf-8')).toBe('original');
       expect(await readFile(removed, 'utf-8')).toBe('original');
       await expect(readFile(added, 'utf-8')).rejects.toThrow('ENOENT');
-      expect((await git.status()).isClean()).toBe(true);
+      expect((await testGit(dir).status()).isClean()).toBe(true);
+    });
+
+    it('should keep what was staged before the failed write', async () => {
+      const edited = join(dir, 'cardRoot', 'edited.json');
+      const staged = join(dir, 'cardRoot', 'staged.json');
+      await writeFile(edited, 'original');
+      await gm.commit('Add data');
+      await writeFile(edited, 'staged edit');
+      await writeFile(staged, 'staged');
+      const git = testGit(dir);
+      await git.add(['cardRoot']);
+
+      await writeFile(edited, 'written');
+      await writeFile(join(dir, 'cardRoot', 'written.json'), 'written');
+      await refuseCommits(dir);
+      await expect(gm.commit('Refused')).rejects.toThrow('refused');
+      expect(await gm.rollback()).toBe(true);
+
+      expect(await readFile(edited, 'utf-8')).toBe('staged edit');
+      expect(await readFile(staged, 'utf-8')).toBe('staged');
+      expect(
+        (await git.diff(['--cached', '--name-only'])).trim().split('\n'),
+      ).toEqual(['cardRoot/edited.json', 'cardRoot/staged.json']);
+    });
+
+    it('should keep staged files in a repo with no commits', async () => {
+      const unborn = await mkdtemp(join(tmpdir(), 'git-manager-unborn-'));
+      try {
+        await mkdir(join(unborn, 'cardRoot'));
+        await mkdir(join(unborn, '.cards'));
+        const card = join(unborn, 'cardRoot', 'card.json');
+        const config = join(unborn, '.cards', 'cardsConfig.json');
+        await writeFile(card, 'original');
+        await writeFile(config, '{}');
+        const git = testGit(unborn);
+        await git.init();
+        await git.add('.');
+        const unbornGm = new GitManager(unborn);
+        await unbornGm.initialize();
+
+        await writeFile(card, 'written');
+        await writeFile(join(unborn, 'cardRoot', 'new.json'), 'new');
+        expect(await unbornGm.rollback()).toBe(true);
+
+        expect(await readFile(card, 'utf-8')).toBe('original');
+        expect(await readFile(config, 'utf-8')).toBe('{}');
+        await expect(
+          readFile(join(unborn, 'cardRoot', 'new.json'), 'utf-8'),
+        ).rejects.toThrow('ENOENT');
+      } finally {
+        await rm(unborn, { recursive: true, force: true });
+      }
     });
 
     it('reports that it could not restore modified files', async () => {
