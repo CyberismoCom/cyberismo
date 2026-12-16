@@ -49,6 +49,13 @@ import { program } from './lib/program.js';
 const packageDef = (await import('../package.json', { with: { type: 'json' } }))
   .default;
 
+// Commands not bound to the project of the current folder. The app and the
+// MCP server serve a folder that need not be that project, and log each
+// project they open with its own prefix. 'create project' makes another
+// project. Reading the logs is not work on the project, and would list its
+// own records.
+const UNBOUND_COMMANDS = new Set(['app', 'mcp', 'logs', 'create project']);
+
 // Main CLI program.
 program
   .name('cyberismo')
@@ -75,16 +82,15 @@ program
       names.unshift(c.name());
     }
     // A command works on one project, so every record it logs carries the
-    // project's prefix. In a folder of projects (app, mcp) there is none
-    // here: each request or tool call is logged with its own. Reading the
-    // logs is not work on the project, and would list its own records.
+    // project's prefix. Set on every command, as a process may run several.
+    const command = names.join(' ');
     const prefix =
-      names[0] === 'logs'
+      UNBOUND_COMMANDS.has(names[0]) || UNBOUND_COMMANDS.has(command)
         ? undefined
         : projectPrefixOf(actionCommand.optsWithGlobals());
-    if (prefix) setLogContext({ project: prefix });
+    setLogContext(prefix ? { project: prefix } : {});
     getLogger({ module: 'cli' }).info(
-      { version: packageDef.version, command: names.join(' ') },
+      { version: packageDef.version, command },
       'Command started',
     );
   });
