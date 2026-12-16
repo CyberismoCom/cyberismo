@@ -13,9 +13,18 @@ import {
 } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { DEFAULT_HUB } from '@cyberismo/assets';
+import { logToStream } from '@cyberismo/node-common/log';
 
 import { Workspace } from '../../../src/api/workspace.js';
 import { localFolder } from '../../../src/api/directory/local-folder.js';
@@ -32,6 +41,7 @@ import {
   OFFLINE_EGRESS_PROXY,
 } from '../../helpers/project-snapshot.js';
 import { folders } from './folder.js';
+import { buildProject } from '../../helpers/project-builder.js';
 import { checkoutOf } from '../../../src/state/checkout/internal.js';
 import {
   PERMIT_ALL,
@@ -292,6 +302,42 @@ describe('localFolder', () => {
     await expect(localFolder('/nonexistent/cyberismo-folder')).rejects.toThrow(
       'does not exist or is not a directory',
     );
+  });
+
+  it('logs opening the projects of a folder with their prefix, and adds nothing to what a host runs', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const records: any[] = [];
+    logToStream({
+      stream: { write: (line: string) => records.push(JSON.parse(line)) },
+      level: 'trace',
+    });
+    onTestFinished(() => logToStream({ stream: { write: () => {} } }));
+    const project = await buildProject({
+      git: true,
+      prefix: 'tagged',
+      cards: [{ title: 'A' }],
+    });
+    onTestFinished(() => project.cleanup());
+    records.length = 0;
+
+    const { directory } = await localFolder(project.path, {
+      autocommit: true,
+    });
+    const opening = records.splice(0);
+    const ws = await directory.open('tagged', ann.actor, PERMIT_ALL);
+    await ws.cards.remove(project.keys[0]);
+    const operating = records.splice(0);
+
+    // Module-level loggers, made at import, among them.
+    expect(opening.map((r) => r.module)).toContain('resourceCache');
+    for (const record of opening) {
+      expect(record).toMatchObject({ project: 'tagged' });
+    }
+    // The host sets the context of its own work.
+    expect(operating.map((r) => r.module)).toContain('GitManager');
+    for (const record of operating) {
+      expect(record).not.toHaveProperty('project');
+    }
   });
 });
 

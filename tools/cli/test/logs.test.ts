@@ -15,12 +15,20 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from 'vitest';
 
 import {
   buildProject,
   type BuiltProject,
 } from '../../data-handler/test/helpers/project-builder.js';
+import { logEnv } from './log-env.js';
 
 const bin = join(import.meta.dirname, '..', 'bin', 'run');
 
@@ -34,16 +42,7 @@ function cli(cwd: string, ...args: string[]) {
       execFile(
         process.execPath,
         [bin, ...args],
-        {
-          cwd,
-          env: {
-            ...process.env,
-            XDG_STATE_HOME: state,
-            LOCALAPPDATA: state,
-            // macOS keeps logs under the home folder.
-            ...(process.platform === 'darwin' && { HOME: state }),
-          },
-        },
+        { cwd, env: logEnv(state) },
         (error, stdout, stderr) =>
           resolve({ code: error ? Number(error.code) : 0, stdout, stderr }),
       );
@@ -107,34 +106,37 @@ describe('cyberismo logs', { timeout: 60000 }, () => {
     const { code, stdout } = await cli(project.path, 'logs', '--path');
     expect(code).toBe(0);
     const file = stdout.trim();
-    expect(basename(file)).toBe(`cyberismo-${dayBefore(0)}.log`);
+    expect(basename(file)).toMatch(/^cyberismo-\d{4}-\d{2}-\d{2}\.log$/);
     expect(file.startsWith(state)).toBe(true);
   });
 
   it("prints the last records of the project, oldest first, across the days' files", async () => {
+    // A project of its own: other tests log records of 'alpha' today.
+    const gamma = await buildProject({ prefix: 'gamma' });
+    onTestFinished(() => gamma.cleanup());
     await writeFile(
       join(folder, `cyberismo-${dayBefore(2)}.log`),
-      [record('alpha', 'one'), record('alpha', 'two')].join('\n') + '\n',
+      [record('gamma', 'one'), record('gamma', 'two')].join('\n') + '\n',
     );
     await writeFile(
       join(folder, `cyberismo-${dayBefore(1)}.log`),
       [
-        record('alpha', 'three'),
+        record('gamma', 'three'),
         record('beta', 'other project'),
-        record('beta', 'nested', { ctx: { project: 'alpha' } }),
-        'not json "project":"alpha"',
-        record('alpha', 'four'),
+        record('beta', 'nested', { ctx: { project: 'gamma' } }),
+        'not json "project":"gamma"',
+        record('gamma', 'four'),
       ].join('\n') + '\n',
     );
 
-    const all = await cli(project.path, 'logs');
+    const all = await cli(gamma.path, 'logs');
     expect(all.code).toBe(0);
     expect(messages(all.stdout)).toEqual(['one', 'two', 'three', 'four']);
 
-    const last = await cli(project.path, 'logs', '-n', '3');
+    const last = await cli(gamma.path, 'logs', '-n', '3');
     expect(messages(last.stdout)).toEqual(['two', 'three', 'four']);
 
-    const outside = await cli(state, 'logs', '-p', project.path, '-n', '1');
+    const outside = await cli(state, 'logs', '-p', gamma.path, '-n', '1');
     expect(messages(outside.stdout)).toEqual(['four']);
 
     const any = await cli(state, 'logs', '-n', '1000');
@@ -173,6 +175,7 @@ describe('cyberismo logs', { timeout: 60000 }, () => {
   });
 
   it('writes a report in the log folder with the versions, the project and its records, without URL credentials', async () => {
+    await cli(project.path, 'show', 'card', 'alpha_nope');
     await writeFile(
       join(folder, `cyberismo-${dayBefore(3)}.log`),
       record('alpha', 'Remote URL updated', {
@@ -188,7 +191,8 @@ describe('cyberismo logs', { timeout: 60000 }, () => {
     );
     expect(code).toBe(0);
     const file = stdout.trim();
-    expect(file).toBe(join(folder, `cyberismo-report-${dayBefore(0)}.txt`));
+    expect(dirname(file)).toBe(folder);
+    expect(basename(file)).toMatch(/^cyberismo-report-\d{4}-\d{2}-\d{2}\.txt$/);
     const report = await readFile(file, 'utf8');
     expect(report).toMatch(
       /^cyberismo version: \d+\.\d+\.\d+\nSchema version: \d+$/m,

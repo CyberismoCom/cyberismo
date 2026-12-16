@@ -14,6 +14,7 @@ import {
   rmSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { logEnv } from './log-env.js';
 
 const execAsync = promisify(exec);
 
@@ -484,13 +485,7 @@ describe('Logging', function () {
   const runLogged = (args: string) => {
     const state = mkdtempSync(join(tmpdir(), 'cyberismo-cli-log-'));
     states.push(state);
-    const env = {
-      ...process.env,
-      XDG_STATE_HOME: state,
-      LOCALAPPDATA: state,
-      ...(process.platform === 'darwin' ? { HOME: state } : {}),
-    };
-    return execAsync(`${cli} ${args}`, { env }).then(
+    return execAsync(`${cli} ${args}`, { env: logEnv(state) }).then(
       (result) => ({ ...result, state, failed: false }),
       (error) => ({ ...error, state, failed: true }),
     );
