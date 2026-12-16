@@ -32,7 +32,7 @@ interface ModalProps {
 }
 
 const TOC_LEVELS = [1, 2, 3, 4, 5];
-const DEFAULT_TOC_LEVELS = 5;
+const DEFAULT_TOC_LEVELS = 3;
 
 type ExportModalProps = Omit<
   ModalProps,

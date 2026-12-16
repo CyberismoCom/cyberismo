@@ -37,11 +37,15 @@ const spec = {
 const headings = (pdf: Uint8Array) =>
   outline(pdf).map((heading) => heading.replace(/^[\d.]+ /, ''));
 
-// The number of pages in the document.
+// The number of pages in the document, from the page tree in any key order.
 const pages = (pdf: Uint8Array) =>
-  /\/Kids \[([^\]]*)\]\n\/Type \/Pages/
-    .exec(Buffer.from(pdf).toString('latin1'))![1]
-    .match(/\d+ 0 R/g)!.length;
+  Number(
+    /\/Count (\d+)/.exec(
+      /<<[^>]*\/Type \/Pages\b[^>]*>>/.exec(
+        Buffer.from(pdf).toString('latin1'),
+      )?.[0] ?? '',
+    )?.[1],
+  );
 
 const info = (pdf: Uint8Array, field: 'Title' | 'Author') =>
   new RegExp(`/${field} \\(([^)]*)\\)`).exec(
@@ -388,10 +392,6 @@ describe.skipIf(!installed && !process.env.CI)('export.pdf', () => {
         const outside = mkdtempSync(join(tmpdir(), 'pdf-outside-'));
         dirs.push(outside);
         const cover = join(outside, 'cover.pdf');
-        const pages = (pdf: Uint8Array) =>
-          Number(
-            /\/Count (\d+)/.exec(Buffer.from(pdf).toString('latin1'))?.[1],
-          );
         const control = (await ws.export.pdf({ cardKey: keys[2], name: 'N' }))
           .pdf;
         writeFileSync(cover, control);
