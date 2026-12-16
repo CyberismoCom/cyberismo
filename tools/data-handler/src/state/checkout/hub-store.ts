@@ -22,31 +22,6 @@ import { write } from '../../infra/tx/rw-lock.js';
 import type { HubFetchFailure, ModuleSetting } from '@cyberismo/model';
 import type { Checkout } from './checkout.js';
 
-// A hub location can carry userinfo, and so can an error that quotes it:
-// fetch refuses such a URL with a message that contains it.
-// The copy keeps the error's class and own fields, which the log record
-// shows as its type and, for one, the connection's code.
-function redacted(error: unknown): unknown {
-  if (typeof error === 'string') return redactUserinfo(error);
-  if (!(error instanceof Error)) return error;
-  const copy = Object.create(Object.getPrototypeOf(error)) as Error;
-  for (const [key, value] of Object.entries(error)) {
-    Object.assign(copy, { [key]: redacted(value) });
-  }
-  const set = (key: string, value: unknown) =>
-    Object.defineProperty(copy, key, {
-      value,
-      writable: true,
-      configurable: true,
-    });
-  set('message', redactUserinfo(error.message));
-  if (error.stack !== undefined) set('stack', redactUserinfo(error.stack));
-  if (error.cause !== undefined) set('cause', redacted(error.cause));
-  if (error instanceof AggregateError)
-    set('errors', error.errors.map(redacted));
-  return copy;
-}
-
 // Cached data of a single hub.
 export interface CachedHub {
   location: string;
@@ -128,7 +103,7 @@ export class Fetch {
       return json.success ? json.data.version : undefined;
     } catch (error) {
       this.logger.error(
-        redacted(error),
+        error,
         `Could not check hub version for ${redactUserinfo(location)}`,
       );
       return undefined;
@@ -192,7 +167,7 @@ export class Fetch {
       return hubDocumentSchema.parse(json);
     } catch (error) {
       this.logger.error(
-        redacted(error),
+        error,
         `Failed to fetch module list from hub ${redactUserinfo(location)}`,
       );
       throw error;

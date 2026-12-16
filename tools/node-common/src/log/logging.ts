@@ -4,6 +4,7 @@
 import pino from 'pino';
 
 import { contextMixin } from './context.js';
+import { serializeError } from './redact.js';
 import type { DestinationStream, Level as LogLevel, Logger } from 'pino';
 
 export type { Logger, LogLevel };
@@ -154,13 +155,10 @@ export function configureLogging(
       ? pino({ level: 'silent' })
       : pino(
           {
+            mixin: contextMixin,
             // data-handler logs errors under `error` as well as pino's `err`;
             // without a serializer an Error there is written as `{}`.
-            mixin: contextMixin,
-            serializers: {
-              err: pino.stdSerializers.err,
-              error: pino.stdSerializers.err,
-            },
+            serializers: { err: serializeError, error: serializeError },
             level: streams.reduce(
               (lowest, s) =>
                 pino.levels.values[s.level] < pino.levels.values[lowest]

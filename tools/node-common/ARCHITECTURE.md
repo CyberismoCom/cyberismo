@@ -57,6 +57,13 @@ kind as another function next to these two.
 `LOG_LEVELS` and `isLogLevel` are the level names, for an entry point that
 reads a level from a flag or the environment.
 
+An error logged under `err` or `error` is written as pino's err serializer
+writes it, with the userinfo of URLs (`//user:token@`) removed from every
+string in it: message, stack, causes and own fields. A module source or a
+hub location can carry credentials, and git and fetch quote it in their
+errors. Text the caller puts elsewhere in a record, such as its message,
+is the caller's to redact, with `redactUserinfo`.
+
 The rule for data-handler, backend, mcp and migrations:
 
 - emit application logs through `getLogger` only;

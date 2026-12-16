@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { redactUserinfo } from '@cyberismo/node-common/log';
 import type { ErrorObject } from 'ajv';
 import type { ActionRequest, ErrorCode } from '@cyberismo/model';
 
@@ -84,10 +85,9 @@ export class ModuleConflictError extends DomainError {
   }
 }
 
-/** Git errors quote the remote URL, which may carry credentials. */
-export function redactUserinfo(message: string): string {
-  return message.replace(/\/\/[^/\s]*@/g, '//');
-}
+// Git errors quote the remote URL, which may carry credentials. The logs
+// redact errors with the same function.
+export { redactUserinfo };
 
 /** A module source that could not be reached; git's text is kept as redacted detail. */
 export function unreachable(

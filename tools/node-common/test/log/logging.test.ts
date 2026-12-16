@@ -80,6 +80,55 @@ test('an Error under err or error is written with its message and stack', () => 
   expect(lines[1].error.stack).toContain('second');
 });
 
+test('an error is written without the userinfo of the URLs it holds, and is left as it was', () => {
+  const { lines, stream } = sink();
+  configureLogging([{ stream }]);
+  const url = 'https://user:token@hub.test/list.json';
+  const error = Object.assign(
+    new TypeError(`cannot fetch ${url}`, {
+      cause: new Error(`getaddrinfo ENOTFOUND ${url}`),
+    }),
+    {
+      code: 'ERR_INVALID_URL',
+      request: { urls: [url] },
+      inner: new AggregateError([new Error(url)], 'all failed'),
+    },
+  );
+  Object.assign(error, { self: error });
+  getLogger().error({ err: error }, 'a');
+  getLogger().error({ error }, 'b');
+
+  expect(JSON.stringify(lines)).not.toContain('token');
+  for (const logged of [lines[0].err, lines[1].error]) {
+    expect(logged).toMatchObject({
+      type: 'TypeError',
+      message: expect.stringContaining('ENOTFOUND https://hub.test/list.json'),
+      code: 'ERR_INVALID_URL',
+      request: { urls: ['https://hub.test/list.json'] },
+      inner: {
+        aggregateErrors: [{ message: 'https://hub.test/list.json' }],
+      },
+    });
+  }
+  expect(error.message).toContain(url);
+  expect(error.request.urls).toEqual([url]);
+});
+
+test('a DOMException, such as a fetch that timed out, is written', () => {
+  const { lines, stream } = sink();
+  configureLogging([{ stream }]);
+  const error = new DOMException(
+    'https://user:token@hub.test/',
+    'TimeoutError',
+  );
+  getLogger().error(error, 'timed out');
+  expect(lines[0].err).toMatchObject({
+    type: 'DOMException',
+    name: 'TimeoutError',
+    message: 'https://hub.test/',
+  });
+});
+
 test('a file that fails to open on a new name is retried after a minute', () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   const dir = tempDir();

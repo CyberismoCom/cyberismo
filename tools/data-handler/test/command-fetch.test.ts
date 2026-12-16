@@ -287,5 +287,44 @@ describe('fetch command', () => {
         });
       }
     });
+
+    it('logs a hub request that times out, and reports the timeout', async () => {
+      const originalHubs = checkout.configuration.hubs;
+      const location = 'https://user:secret-token@hub.test.com/';
+      checkout.configuration.hubs = [{ location }];
+      await mkdir(join(decisionRecordsPath, '.temp'), { recursive: true });
+      await writeFile(
+        join(decisionRecordsPath, MODULE_LIST_FULL_PATH),
+        JSON.stringify({ hubs: [{ location, version: 1, modules: [] }] }),
+      );
+      // What fetch rejects with when its AbortSignal.timeout fires.
+      const message = 'The operation was aborted due to timeout';
+      fetchStub.mockRejectedValue(new DOMException(message, 'TimeoutError'));
+      const lines: string[] = [];
+      logToStream({
+        stream: { write: (line) => lines.push(line) },
+        level: 'trace',
+      });
+
+      let failures;
+      try {
+        // The version check, then the fetch itself.
+        await fetchCmd.fetchHubs();
+        failures = await fetchCmd.fetchHubs(true);
+      } finally {
+        logToStream({ stream: { write: () => {} } });
+        checkout.configuration.hubs = originalHubs;
+      }
+
+      expect(failures).toEqual([expect.objectContaining({ message })]);
+      const logged = lines
+        .map((line) => JSON.parse(line))
+        .filter((record) => record.err);
+      expect(logged).toHaveLength(2);
+      for (const { err } of logged) {
+        expect(err).toMatchObject({ message, name: 'TimeoutError' });
+      }
+      expect(lines.join('')).not.toContain('secret-token');
+    });
   });
 });
