@@ -72,11 +72,7 @@ export class CalculationEngine {
     private backend: LogicBackend,
   ) {}
 
-  private get logger() {
-    return getLogger({
-      module: 'calculate',
-    });
-  }
+  private readonly logger = getLogger({ module: 'calculate' });
 
   /**
    * Gets the logic program content for a specific card

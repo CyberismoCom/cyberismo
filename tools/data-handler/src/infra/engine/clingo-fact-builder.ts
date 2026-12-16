@@ -35,11 +35,7 @@ export class ClingoFactBuilder {
   protected predicate: string;
   private end: string;
   private arguments: ClingoArgumentInternal[] = [];
-  private get logger() {
-    return getLogger({
-      module: 'clingoFactBuilder',
-    });
-  }
+  private readonly logger = getLogger({ module: 'clingoFactBuilder' });
 
   /**
    * Constructs an instance of ClingoFactBuilder.

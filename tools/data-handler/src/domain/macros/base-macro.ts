@@ -21,18 +21,13 @@ abstract class BaseMacro {
   private globalId: string;
   private localCounter: number = 0;
 
-  // Macros share the same logger
-  protected get logger(): Logger {
-    return getLogger({
-      module: 'macro',
-      macro: this.macroMetadata.name,
-    });
-  }
+  protected readonly logger: Logger;
 
   constructor(
     protected macroMetadata: MacroMetadata,
     private readonly tasks: TaskQueue,
   ) {
+    this.logger = getLogger({ module: 'macro', macro: macroMetadata.name });
     // Set a unique global id for each instance of the macro
     this.globalId = `${generateRandomString(36, 10)}`;
   }

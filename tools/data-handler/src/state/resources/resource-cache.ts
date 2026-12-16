@@ -323,12 +323,7 @@ export class ResourceCache {
     );
   }
 
-  // Returns instance of logger.
-  private static get logger() {
-    return getLogger({
-      module: 'resourceCache',
-    });
-  }
+  private static readonly logger = getLogger({ module: 'resourceCache' });
 
   // Normalize resource name (string or ResourceName) to a consistent string format.
   private normalizeResourceName(name: string | ResourceName): string {

@@ -39,12 +39,7 @@ export class ContentWatcher {
     this.watcher.unref();
   }
 
-  // Returns instance of logger.
-  private static get logger() {
-    return getLogger({
-      module: 'contentWatcher',
-    });
-  }
+  private static readonly logger = getLogger({ module: 'contentWatcher' });
 
   /**
    * Close content watcher. Removes watcher.

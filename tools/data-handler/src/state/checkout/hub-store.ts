@@ -73,11 +73,7 @@ export class Fetch {
     );
   }
 
-  private get logger() {
-    return getLogger({
-      module: 'fetch',
-    });
-  }
+  private readonly logger = getLogger({ module: 'fetch' });
 
   // Checks the version of the remote moduleList.json.
   private async checkRemoteVersion(

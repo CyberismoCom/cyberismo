@@ -291,11 +291,7 @@ export class CardTree {
     return sanitized as CardMetadata;
   }
 
-  private static get logger() {
-    return getLogger({
-      module: 'cardTree',
-    });
-  }
+  private static readonly logger = getLogger({ module: 'cardTree' });
 
   /**
    * Whether the tree has been loaded.

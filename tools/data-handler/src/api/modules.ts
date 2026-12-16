@@ -136,9 +136,7 @@ interface Staged {
  * Writes through it are the handle's actor's. Holds no state of its own.
  */
 export class Modules {
-  private get logger() {
-    return getLogger({ module: 'modules' });
-  }
+  private readonly logger = getLogger({ module: 'modules' });
 
   private readonly fetchCmd: Fetch;
 
