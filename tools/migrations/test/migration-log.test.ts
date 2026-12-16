@@ -44,6 +44,9 @@ describe('migration output', () => {
     const messages = records
       .filter((r) => r.module === 'migrations')
       .map((r) => r.msg);
+    expect(messages).toContain(
+      'Added the action macro; no files change for it',
+    );
     for (let v = 8; v <= SCHEMA_VERSION; v++) {
       expect(messages).toContain(
         `Migrating from schema version ${v - 1} to ${v}`,

@@ -39,6 +39,7 @@ const renameHelper = (content: string) =>
  * Idempotent: a template without `clingoEscape` is left untouched.
  */
 const migration: Migration = async (context) => {
+  logger.info('Added the action macro; no files change for it');
   const roots = [join(context.cardsConfigPath, 'local')];
   const modulesFolder = join(context.cardsConfigPath, 'modules');
   for (const entry of await readdirOrEmpty(modulesFolder)) {
