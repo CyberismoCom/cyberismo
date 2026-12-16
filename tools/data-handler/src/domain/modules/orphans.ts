@@ -8,6 +8,8 @@ import { declaredModules, installedModules } from './inventory.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import type { ModuleInstallation } from '../resources/changes/replay/module-types.js';
 
+const logger = getLogger({ module: 'orphans' });
+
 /**
  * Options for {@link cleanOrphans}.
  */
@@ -54,7 +56,6 @@ export async function cleanOrphans(
   checkout: Checkout,
   options: CleanOrphansOptions = {},
 ): Promise<number> {
-  const logger = getLogger({ module: 'orphans' });
   const orphans = findOrphans(
     declaredModules(checkout).map((d) => d.name),
     await installedModules(checkout),

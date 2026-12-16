@@ -10,6 +10,8 @@ import type { Card, ChangeOperation, Operation } from '@cyberismo/model';
 import { updateCardMetadata } from '../../../cards/update.js';
 import { settleAll } from '../../../../shared/utils/settle.js';
 
+const logger = getLogger({ module: 'card-type-workflow-change' });
+
 /**
  * When a mapping is supplied, the handler validates it before writing
  * anything, applies the workflow change to the card type resource, and then
@@ -68,7 +70,6 @@ export class CardTypeWorkflowChangeHandler implements Handler<EditInput> {
     cardTypeName: string,
     stateMapping: Record<string, string>,
   ): Promise<void> {
-    const logger = getLogger({ module: 'card-type-workflow-change' });
     const cards = this.affectedCards(ctx, cardTypeName);
     const unmappedStates: string[] = [];
 
