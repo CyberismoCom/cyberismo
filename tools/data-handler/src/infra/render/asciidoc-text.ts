@@ -37,17 +37,11 @@ export async function asciidocToText(asciidoc: string): Promise<string> {
       attributes: { showtitle: true },
     })
   ).toString();
-  // Until nothing is left to drop, as dropping one element can join another.
-  let shown = html.replace(BETWEEN_TAGS, '> <');
-  for (let last = ''; last !== shown;) {
-    last = shown;
-    shown = shown.replace(DROPPED, ' ');
-  }
-  const text = shown
+  const lines = untilStable(html.replace(BETWEEN_TAGS, '> <'), DROPPED, ' ')
     .replace(CELL, (cell) => cell.replace(LINE_BREAKS, ' '))
     .replace(LINE_BREAKS, '\n')
-    .replace(CELL_BREAKS, ' ')
-    .replace(TAGS, '')
+    .replace(CELL_BREAKS, ' ');
+  const text = untilStable(lines, TAGS, '')
     // A < left over is part of a broken tag: text's own < is still &lt; here.
     .replace(/</g, '')
     // Before decoding: an encoded {{ is text written on the page.
@@ -61,4 +55,14 @@ export async function asciidocToText(asciidoc: string): Promise<string> {
       .filter((line) => !/^[|\s]*$/.test(line))
       .join('\n')
   );
+}
+
+// Replaces `pattern` until the text stops changing: removing one tag can
+// join the pieces of another.
+function untilStable(text: string, pattern: RegExp, by: string): string {
+  for (let last = ''; last !== text;) {
+    last = text;
+    text = text.replace(pattern, by);
+  }
+  return text;
 }
