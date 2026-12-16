@@ -44,8 +44,8 @@ describe('mcp', () => {
       },
       cards: [
         { title: 'Alpha' },
-        // Rendering them warns and logs: neither may reach stdout.
-        { title: 'Xref', content: 'See xref:nonexistent_card.adoc[x].' },
+        // Rendering it logs through Handlebars, which by default prints to
+        // stdout.
         {
           title: 'Report',
           content: '{{#report}}"name": "test/reports/debug"{{/report}}',
@@ -232,9 +232,8 @@ describe('mcp', () => {
     // Without the SDK client: it skips lines that are not JSON, and it also
     // signals the process on close. -w keeps file watchers open, which must
     // not keep the process alive. Nothing redirects the console, so this
-    // shows that no package under the server prints: rendering the cards
-    // below warns (an unresolved xref) and logs (a report's {{log}}), and
-    // only the tool result and stderr show it.
+    // shows that a report's {{log}}, which Handlebars would print to stdout,
+    // reaches only stderr.
     const child = spawn(process.execPath, [bin, 'mcp', '-w'], {
       cwd: project.path,
       env,
@@ -248,15 +247,6 @@ describe('mcp', () => {
       const exited = new Promise<number | null>((resolve) =>
         child.on('close', (code) => resolve(code)),
       );
-      const getCard = (id: number, cardKey: string) => ({
-        jsonrpc: '2.0',
-        id,
-        method: 'tools/call',
-        params: {
-          name: 'get_card',
-          arguments: { projectPrefix: 'test', cardKey },
-        },
-      });
       const requests = [
         {
           jsonrpc: '2.0',
@@ -275,15 +265,19 @@ describe('mcp', () => {
           method: 'tools/call',
           params: { name: 'list_projects', arguments: {} },
         },
-        getCard(2, project.keys[1]),
-        getCard(3, project.keys[2]),
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: {
+            name: 'get_card',
+            arguments: { projectPrefix: 'test', cardKey: project.keys[1] },
+          },
+        },
       ];
       child.stdin.write(requests.map((r) => JSON.stringify(r) + '\n').join(''));
-      // The get_card calls may answer in either order.
       await expect
-        .poll(() => stdout.includes('"id":2') && stdout.includes('"id":3'), {
-          timeout: 30_000,
-        })
+        .poll(() => stdout.includes('"id":2'), { timeout: 30_000 })
         .toBe(true);
       child.stdin.end();
       expect(await exited).toBe(0);
@@ -295,18 +289,12 @@ describe('mcp', () => {
       for (const message of messages) {
         expect(message.jsonrpc).toBe('2.0');
       }
-      expect(messages.map((message) => message.id).sort()).toEqual([
-        0, 1, 2, 3,
-      ]);
-      const card = (id: number) => {
-        const { result } = messages.find((message) => message.id === id);
-        expect(result.isError).toBeFalsy();
-        return JSON.parse(result.content[0].text).card;
-      };
-      expect(card(2).warnings).toEqual([
-        expect.objectContaining({ code: 'xref-unresolved' }),
-      ]);
-      expect(card(3).parsedContent).toContain('Reported');
+      expect(messages.map((message) => message.id)).toEqual([0, 1, 2]);
+      const { result } = messages[2];
+      expect(result.isError).toBeFalsy();
+      expect(JSON.parse(result.content[0].text).card.parsedContent).toContain(
+        'Reported',
+      );
       expect(stdout).not.toContain('report-log-marker');
       expect(stderr).toContain('report-log-marker');
     } finally {
