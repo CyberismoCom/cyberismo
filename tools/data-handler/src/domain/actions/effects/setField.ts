@@ -5,8 +5,7 @@ import { isEmptyFieldValue } from '../../../shared/utils/constants.js';
 import { findCard } from '../../cards/read.js';
 import { editCardMetadata } from '../../cards/update.js';
 import { quoted } from '../facts.js';
-import { resourceExists } from '../../../shared/utils/resource-utils.js';
-import { cardTypeOf, projectCard } from './checks.js';
+import { customFieldOf, projectCard } from './checks.js';
 import { defineEffect, refuse } from './define.js';
 import { coerce } from './value.js';
 
@@ -14,7 +13,7 @@ import { coerce } from './value.js';
  * setField(Card, Field, Value): sets the title or a custom field of a card.
  * The value is converted to the field's data type. The constant null
  * clears any field; "" clears any custom field. A list field can only be
- * cleared.
+ * cleared; addFieldValue and removeFieldValue change its values.
  */
 export const setField = defineEffect({
   name: 'setField',
@@ -24,17 +23,13 @@ export const setField = defineEffect({
     const card = projectCard(checkout, e.card);
     let dataType = 'shortText';
     if (e.field !== 'title') {
-      const custom = cardTypeOf(checkout, card).customFields.find(
-        (field) => field.name === e.field,
-      );
-      if (!custom || !resourceExists(checkout, e.field, 'fieldTypes')) {
+      const found = customFieldOf(checkout, card, e.field);
+      if (!found) {
         refuse(
           `field '${e.field}' is neither 'title' nor a custom field of card type '${card.metadata?.cardType}' (card '${card.key}')`,
         );
       }
-      dataType = checkout.resources
-        .byType(e.field, 'fieldTypes')
-        .show().dataType;
+      dataType = found.fieldType.dataType;
     }
     // An empty custom field is no value, so "" clears one like null; the
     // title keeps "".
@@ -43,7 +38,9 @@ export const setField = defineEffect({
         ? null
         : coerce(dataType, e.value);
     if (dataType === 'list' && coerced !== null) {
-      refuse(`list field '${e.field}' can only be cleared`);
+      refuse(
+        `list field '${e.field}' can only be cleared; use addFieldValue or removeFieldValue to change its values`,
+      );
     }
     if (coerced === undefined) {
       refuse(

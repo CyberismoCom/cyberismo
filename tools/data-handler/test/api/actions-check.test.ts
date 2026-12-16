@@ -291,7 +291,7 @@ describe('an effect refused in the check', () => {
     [
       'a list field',
       'setField(A,"proj/fieldTypes/many","x")',
-      /list field 'proj\/fieldTypes\/many' can only be cleared/,
+      /list field 'proj\/fieldTypes\/many' can only be cleared; use addFieldValue or removeFieldValue/,
     ],
     [
       '"abc" for a number',

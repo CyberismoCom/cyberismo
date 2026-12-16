@@ -36,6 +36,7 @@ const [
   STEP,
   CONTROLLED_DOCUMENT,
   CHECKLIST,
+  RESET_TAGS,
   SET_CONTENT,
   RISKS_QUERY,
   RISKS,
@@ -62,9 +63,14 @@ const spec: ProjectSpec = {
   fieldTypes: [
     { name: 'owner', dataType: 'shortText' },
     { name: 'step', dataType: 'shortText' },
+    {
+      name: 'tags',
+      dataType: 'list',
+      enumValues: ['blue', 'green', 'red'],
+    },
   ],
   cardTypes: [
-    { name: 'page', customFields: [{ name: 'step' }] },
+    { name: 'page', customFields: [{ name: 'step' }, { name: 'tags' }] },
     { name: 'doc' },
     { name: 'reviewTask', customFields: [{ name: 'owner' }] },
     { name: 'asset' },
@@ -103,11 +109,15 @@ const spec: ProjectSpec = {
     step: { content: STEP },
     controlledDocument: { content: CONTROLLED_DOCUMENT },
     checklist: { content: CHECKLIST },
+    resetTags: { content: RESET_TAGS },
     setContent: { content: SET_CONTENT },
     risks: { query: RISKS_QUERY, content: RISKS },
   },
   cards: [
-    { title: 'Host' },
+    {
+      title: 'Host',
+      fields: { 'mymodule/fieldTypes/tags': ['green', 'red'] },
+    },
     { title: 'Todo', labels: ['todo'] },
     { cardType: 'asset', title: 'Asset 1' },
     { cardType: 'asset', title: 'Asset 2' },
@@ -144,7 +154,7 @@ async function openProject() {
 
 describe('the action macro docs examples', () => {
   it('reads every example of the docs card, in order', () => {
-    expect(blocks).toHaveLength(7);
+    expect(blocks).toHaveLength(8);
     const labels = blocks.map(
       (block) => /"buttonLabel": "([^"]*)"/.exec(block)?.[1],
     );
@@ -153,6 +163,7 @@ describe('the action macro docs examples', () => {
       'Move to step 2',
       'New controlled document',
       'New asset checklist',
+      'Reset tags',
       'Reset instructions',
       undefined,
       'Mitigates this',
@@ -239,6 +250,18 @@ describe('the action macro docs examples', () => {
         { cardKey: k.host, linkType: 'mymodule/linkTypes/mitigates' },
       ]);
     }
+  });
+
+  it('Reset tags leaves exactly the wanted tags', async () => {
+    const { k, buttons, click, metadata } = await openProject();
+
+    const [button] = await buttons('resetTags');
+    await click(button);
+
+    expect((await metadata(k.host))['mymodule/fieldTypes/tags']).toEqual([
+      'red',
+      'blue',
+    ]);
   });
 
   it('Reset instructions replaces the content with the multi-line text', async () => {
