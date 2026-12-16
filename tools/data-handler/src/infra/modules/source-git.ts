@@ -101,7 +101,12 @@ export class GitSourceLayer implements SourceLayer {
           return dir;
         } catch (e) {
           this.repos.delete(url); // don't cache the failure
-          await rm(dir, { recursive: true, force: true }).catch(() => {});
+          await rm(dir, { recursive: true, force: true }).catch((error) =>
+            logger.warn(
+              { err: error },
+              'Cannot remove a temporary module clone',
+            ),
+          );
           throw e;
         }
       })();
@@ -154,8 +159,14 @@ export class GitSourceLayer implements SourceLayer {
         .filter((s): s is SealFile => s !== undefined);
     } catch (error) {
       // A missing migrations folder lists as empty; this is a git failure.
+      // git's text can quote the remote URL, credentials included.
       logger.warn(
-        { err: error },
+        {
+          reason:
+            error instanceof Error
+              ? redactUserinfo(error.message)
+              : String(error),
+        },
         `Cannot list the migration logs of '${redactUserinfo(source.location)}' at ${ref}; reading it as having none`,
       );
       seals = [];
@@ -168,8 +179,12 @@ export class GitSourceLayer implements SourceLayer {
     const paths = [...this.repos.values()];
     this.repos.clear();
     for (const p of paths) {
+      // A failed clone was already removed by ensureRepo, and its error
+      // carries the credentialed clone URL.
+      const dir = await p.catch(() => undefined);
+      if (dir === undefined) continue;
       try {
-        await rm(await p, { recursive: true, force: true });
+        await rm(dir, { recursive: true, force: true });
       } catch (error) {
         logger.warn({ err: error }, 'Cannot remove a temporary module clone');
       }
