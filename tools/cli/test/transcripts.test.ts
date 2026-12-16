@@ -298,6 +298,41 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
         // Titled by the exported card
         expect(source).toMatch(/^= Alpha\nName\n/);
         expect(source).not.toContain(':revremark:');
+        expect(source).toContain(':toclevels: 5\n');
+        expect(source).toContain('| Workflow state |');
+
+        expect(
+          await cli(
+            'export',
+            'pdf',
+            'out.pdf',
+            '<card1>',
+            '-m',
+            'Draft',
+            '--no-metadata',
+            '--toc-levels',
+            '2',
+          ),
+        ).toEqual(ok('Content exported as PDF to out.pdf\n'));
+        const asked = await readFile(join(project.path, 'out.pdf'), 'utf-8');
+        expect(asked).toContain(':revremark: Draft\n');
+        expect(asked).toContain(':toclevels: 2\n');
+        expect(asked).not.toContain('| Workflow state |');
+
+        expect(
+          await cli(
+            'export',
+            'pdf',
+            'out.pdf',
+            '<card1>',
+            '--toc-levels',
+            '0x2',
+          ),
+        ).toEqual(
+          fail(
+            "error: option '--toc-levels <levels>' argument '0x2' is invalid. Must be a whole number from 1 to 5.\n",
+          ),
+        );
 
         await stub(
           'cat > /dev/null\necho "asciidoctor: ERROR: /srv/secret/path" >&2\nexit 1\n',

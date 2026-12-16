@@ -379,15 +379,28 @@ describe('vega charts in an exported document', () => {
     expect(svg).not.toContain('currentColor');
   });
 
+  it('resolves currentColor however it is cased, and leaves chart text as written', async () => {
+    const spec = structuredClone(colourSpec);
+    spec.axes[0].labelColor = 'CURRENTCOLOR';
+    spec.data[0].values[0].a = 'currentColor';
+
+    const svg = decoded(await renderStatic('vega', spec, 'exportedDocument'));
+
+    expect(svg).toContain('fill="#333333"');
+    expect(svg).not.toMatch(/fill="currentcolor"/i);
+    expect(svg).toContain('>currentColor</text>');
+  });
+
   // A card's spec is untrusted, so its colours must not make the export backtrack
   it('resolves a colour from a card in time however it is written', async () => {
     const hostile = structuredClone(colourSpec);
     hostile.scales[1].range = [`light-dark(${' '.repeat(50000)}`, '#fff'];
 
+    // Unclosed, so not a colour function, and passed through as written
     expect(
       decoded(await renderStatic('vega', hostile, 'exportedDocument')),
-    ).toContain('fill="#fff"');
-  }, 5000);
+    ).toContain('fill="light-dark(');
+  });
 
   it('leaves CSS colour functions to the browser elsewhere', async () => {
     const svg = decoded(await renderStatic('vega', colourSpec, 'exportedSite'));

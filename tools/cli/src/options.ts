@@ -43,7 +43,7 @@ export interface ExportCommandOptions extends BaseCommandOptions {
   date?: string;
   revremark?: string;
   metadata?: boolean;
-  tocLevels?: string;
+  tocLevels?: number;
   defaultProject?: string;
 }
 

@@ -762,6 +762,26 @@ Some content here`;
         expect(result).toContain('----\n= not a heading\n----');
         expect(result).toContain('=== Scope');
       });
+      it('includeMacro nests and offsets the headings together, so that they are capped once', async () => {
+        const nested = structuredClone(
+          cardDetailsByIdStub('test-card') as Card,
+        );
+        nested.key = 'testCardDeepHeadings';
+        nested.content = '= Background\n\n====== Deepest';
+        cardDetailsByIdStub.withArgs('testCardDeepHeadings').returns(nested);
+        const include = (levelOffset: string) =>
+          evaluateMacros(
+            `{{#include}}"cardKey": "testCardDeepHeadings", "levelOffset": "${levelOffset}", "headingLevels": "nest"{{/include}}`,
+            { mode: 'static', checkout, cardKey: '', context: 'localApp' },
+          );
+
+        // Nested a level down and offset a level up, the deepest keeps its level
+        expect(await include('-1')).toContain('\n====== Deepest');
+        // Below a card title at the deepest level, headings stay out of the outline
+        const deep = await include('+5');
+        expect(deep).toContain('====== Test Card Title');
+        expect(deep).toContain('[discrete]\n====== Background');
+      });
       it('includeMacro leaves headings that already start a level below the title where they are', async () => {
         const result = await evaluateMacros(
           `{{#include}}"cardKey": "test-card", "headingLevels": "nest"{{/include}}`,

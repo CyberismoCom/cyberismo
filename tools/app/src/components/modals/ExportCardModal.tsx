@@ -18,6 +18,7 @@ import {
   Select,
 } from '@mui/joy';
 import { useTranslation } from 'react-i18next';
+import { MAX_TOC_LEVELS } from '@cyberismo/model';
 import { useCard, useCardExport } from '@/lib/api/card';
 import { useProject } from '@/lib/api/project';
 
@@ -31,7 +32,7 @@ interface ModalProps {
   forceChildExport?: boolean;
 }
 
-const TOC_LEVELS = [1, 2, 3, 4, 5];
+const TOC_LEVELS = Array.from({ length: MAX_TOC_LEVELS }, (_, i) => i + 1);
 const DEFAULT_TOC_LEVELS = 3;
 
 type ExportModalProps = Omit<
@@ -58,6 +59,7 @@ const ExportModal = ({
   const [title, setTitle] = useState(card?.title ?? defaultTitle);
   const [name, setName] = useState(defaultFileName);
   const [version, setVersion] = useState('');
+  const [revremark, setRevremark] = useState('');
 
   useEffect(() => {
     if (card) {
@@ -74,6 +76,7 @@ const ExportModal = ({
     setTitle(card?.title ?? defaultTitle);
     setName(defaultFileName);
     setVersion('');
+    setRevremark('');
     onClose();
   };
 
@@ -116,6 +119,18 @@ const ExportModal = ({
               onChange={(e) => setVersion(e.target.value)}
             />
             <FormHelperText>{t('exportCardVersionDescription')}</FormHelperText>
+          </FormControl>
+
+          <FormControl>
+            <FormLabel>{t('exportRevisionRemark')}</FormLabel>
+            <Input
+              fullWidth
+              value={revremark}
+              onChange={(e) => setRevremark(e.target.value)}
+            />
+            <FormHelperText>
+              {t('exportRevisionRemarkDescription')}
+            </FormHelperText>
           </FormControl>
 
           <FormControl>
@@ -170,6 +185,7 @@ const ExportModal = ({
                 showMetadata,
                 tocLevels,
                 ...(version && { version }),
+                ...(revremark && { revremark }),
               });
               handleClose();
             }}

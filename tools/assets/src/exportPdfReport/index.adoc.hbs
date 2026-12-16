@@ -107,10 +107,16 @@ content before may not end with a newline. --}}
 |===
 {empty} +
 {{/if}}
+{{!-- In an exported card's document, card headings are sections below the
+card; in a project's, they stay out of the table of contents --}}
 {{#include}}
     "cardKey": "{{this.key}}",
     "levelOffset": "{{this.levelOffset}}",
     "title": "exclude",
+{{#if @root.cardKey}}
     "headingLevels": "nest"
+{{else}}
+    "pageTitles": "discrete"
+{{/if}}
 {{/include}}
 {{/each}}

@@ -227,6 +227,23 @@ describe.skipIf(!installed && !process.env.CI)('export.pdf', () => {
   );
 
   it(
+    "leaves a card's own sections out of the outline of a project",
+    async () => {
+      const { ws, keys } = await open(spec);
+      await ws.cards.edit(
+        keys[0],
+        '== Background\n\nText.\n\n==== Skipped a level\n\nMore.',
+      );
+
+      const { pdf, warnings } = await ws.export.pdf({});
+
+      expect(headings(pdf)).toEqual(['Top', 'Sub', 'Other']);
+      expect(warnings).toEqual([]);
+    },
+    SPAWN_TIMEOUT,
+  );
+
+  it(
     'makes the sections of a card that starts them from = its chapters, like those from ==',
     async () => {
       const { ws, keys } = await open(spec);

@@ -18,12 +18,19 @@ const DOCUMENT_TEXT_COLOR = '#333333';
 const LIGHT_DARK =
   /light-dark\(([^(),]*(?:\([^()]*\)[^(),]*)*),(?:[^()]|\([^()]*\))*\)/g;
 
+// The attributes that can hold a colour; chart text is left as written.
+const COLOR_ATTRIBUTE = /\b(fill|stroke|color|stop-color|style)="([^"]*)"/g;
+
 // The PDF renderer does not know CSS colour functions and draws them black, so
 // a light page gets the light colour and the theme's text colour.
 function resolveDocumentColors(svg: string) {
-  return svg
-    .replace(LIGHT_DARK, (_, light: string) => light.trim())
-    .replaceAll('currentColor', DOCUMENT_TEXT_COLOR);
+  return svg.replace(
+    COLOR_ATTRIBUTE,
+    (_, name: string, value: string) =>
+      `${name}="${value
+        .replace(LIGHT_DARK, (_, light: string) => light.trim())
+        .replace(/currentcolor/gi, DOCUMENT_TEXT_COLOR)}"`,
+  );
 }
 
 class VegaMacro extends BaseMacro {

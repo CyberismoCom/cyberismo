@@ -91,6 +91,15 @@ router.get('/', async (c) => {
  *       version:
  *         type: string
  *       description: Version of the exported PDF (optional)
+ *       revremark:
+ *         type: string
+ *       description: Revision remark of the exported PDF (optional)
+ *       showMetadata:
+ *         type: boolean
+ *       description: Whether to show each card's metadata table (optional, defaults to true)
+ *       tocLevels:
+ *         type: integer
+ *       description: Section levels in the table of contents, 1 to 5 (optional, defaults to 5)
  *     responses:
  *       200:
  *         description: Card exported successfully
@@ -114,6 +123,7 @@ router.post(
       showMetadata: body.showMetadata,
       tocLevels: body.tocLevels,
       version: body.version,
+      revremark: body.revremark,
     });
     return new Response(pdf, {
       status: 200,

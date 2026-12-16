@@ -118,6 +118,10 @@ export interface DotSchemaItem {
 }
 export type DotSchemaContent = DotSchemaItem[];
 
+// Section levels a PDF table of contents can list: Asciidoctor has five below
+// the document title.
+export const MAX_TOC_LEVELS = 5;
+
 /**
  * Options for exporting to pdf.
  * @param name - Name of the exported document.

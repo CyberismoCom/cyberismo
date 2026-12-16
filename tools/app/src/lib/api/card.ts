@@ -409,6 +409,7 @@ type ExportCardParams = {
   showMetadata: boolean;
   tocLevels: number;
   version?: string;
+  revremark?: string;
 };
 async function exportCard(
   {
@@ -420,6 +421,7 @@ async function exportCard(
     tocLevels,
     name,
     version,
+    revremark,
   }: ExportCardParams,
   dispatch: ReturnType<typeof useAppDispatch>,
   projectPrefix?: string,
@@ -445,6 +447,7 @@ async function exportCard(
         tocLevels,
         name,
         ...(version && { version }),
+        ...(revremark && { revremark }),
       },
       { responseType: 'blob' },
     );

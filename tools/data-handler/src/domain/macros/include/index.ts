@@ -57,11 +57,7 @@ export default class IncludeMacro extends BaseMacro {
       cardContent(context.checkout, options.cardKey),
       newContext,
     );
-    const included =
-      options.headingLevels === 'nest' ? this.nestTitles(content) : content;
-
-    // Skip the leading newlines if trim is enabled
-    const output = `\n\n${anchor}${title}${included}`;
+    const nest = options.headingLevels === 'nest';
 
     let levelOffset = 0;
     if (options.levelOffset) {
@@ -75,11 +71,16 @@ export default class IncludeMacro extends BaseMacro {
       );
     }
 
-    const adjustedContent = this.adjustTitles(
-      output,
-      levelOffset,
-      options.pageTitles === 'discrete',
-    );
+    const discrete = options.pageTitles === 'discrete';
+    // Nesting and the offset shift the content together, so that it is capped once
+    const adjustedContent =
+      this.adjustTitles(`\n\n${anchor}${title}`, levelOffset, discrete) +
+      this.adjustTitles(
+        content,
+        levelOffset + (nest ? this.nestShift(content) : 0),
+        discrete,
+        nest,
+      );
     return options.whitespace === 'trim'
       ? adjustedContent.trim()
       : adjustedContent;
@@ -127,36 +128,29 @@ export default class IncludeMacro extends BaseMacro {
     return cardNode(context.checkout, cardKey);
   }
 
-  // Adjust asciidoc titles to match the level offset
+  // Adjust asciidoc titles to match the level offset. Titles that would go
+  // deeper than Asciidoctor allows stay at the deepest level, or are made
+  // discrete with 'keepBelow' so that they stay below the title they follow.
   private adjustTitles(
     content: string,
     levelOffset: number,
     discrete: boolean,
+    keepBelow = false,
   ) {
     return this.mapTitles(content, (level, text) => {
-      const newLevel = Math.min(
-        Math.max(1, level + levelOffset),
-        MAX_LEVEL_OFFSET + 1,
-      );
-      return `${discrete ? '[discrete]\n' : ''}${'='.repeat(newLevel)} ${text}`;
+      const newLevel = Math.max(1, level + levelOffset);
+      const maxLevel = MAX_LEVEL_OFFSET + 1;
+      const isDiscrete = discrete || (keepBelow && newLevel > maxLevel);
+      return `${isDiscrete ? '[discrete]\n' : ''}${'='.repeat(Math.min(newLevel, maxLevel))} ${text}`;
     });
   }
 
-  // Shift the titles so that the shallowest one is a level below the card title
-  private nestTitles(content: string) {
-    let shallowest = Infinity;
-    this.mapTitles(content, (level, text) => {
-      shallowest = Math.min(shallowest, level);
-      return text;
-    });
-    if (shallowest === Infinity || shallowest === 2) {
-      return content;
-    }
-    return this.mapTitles(
-      content,
-      (level, text) =>
-        `${'='.repeat(Math.min(level + 2 - shallowest, MAX_LEVEL_OFFSET + 1))} ${text}`,
+  // How much to shift the titles so that the shallowest one is a level below the card title
+  private nestShift(content: string) {
+    const levels = this.titles(content).flatMap(({ title }) =>
+      title ? [title.level] : [],
     );
+    return levels.length > 0 ? 2 - Math.min(...levels) : 0;
   }
 
   // Replace each section title, as level and text, with what 'replace' returns
@@ -164,14 +158,24 @@ export default class IncludeMacro extends BaseMacro {
     content: string,
     replace: (level: number, text: string) => string,
   ) {
-    const lines = content.split('\n');
+    return this.titles(content)
+      .map(({ line, title }) =>
+        title ? replace(title.level, title.text) : line,
+      )
+      .join('\n');
+  }
+
+  // The lines of the content, with the level and text of the section titles
+  private titles(
+    content: string,
+  ): { line: string; title?: { level: number; text: string } }[] {
     let verbatimTerminator: string | undefined;
-    const adjustedLines = lines.map((line) => {
+    return content.split('\n').map((line) => {
       if (verbatimTerminator) {
         if (line.trimEnd() === verbatimTerminator) {
           verbatimTerminator = undefined;
         }
-        return line;
+        return { line };
       }
       verbatimTerminator = verbatimBlockTerminator(line);
       // A section title starts at column 0 and has a space after the marker;
@@ -179,11 +183,9 @@ export default class IncludeMacro extends BaseMacro {
       const match = verbatimTerminator
         ? null
         : line.match(/^([=#]{1,6})[ \t]+(\S.*?)\s*$/);
-      if (match) {
-        return replace(match[1].length, match[2]);
-      }
-      return line;
+      return match
+        ? { line, title: { level: match[1].length, text: match[2] } }
+        : { line };
     });
-    return adjustedLines.join('\n');
   }
 }

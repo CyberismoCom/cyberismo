@@ -29,6 +29,7 @@ export {
 export {
   attachment,
   attachments,
+  cardNode,
   cardsByKeys,
   findCard,
   hasCard,

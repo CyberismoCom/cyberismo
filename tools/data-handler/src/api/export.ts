@@ -15,6 +15,7 @@ import type {
   ExportPdfOptions,
   QueryResult,
 } from '@cyberismo/model';
+import { MAX_TOC_LEVELS } from '@cyberismo/model';
 import { evaluateMacros } from '../domain/macros/index.js';
 import { generateReportContent } from '../domain/queries/index.js';
 import { preprocessMermaidBlocksForPdf } from '../shared/utils/mermaid-renderer.js';
@@ -24,9 +25,10 @@ import { Checkout } from '../state/checkout/checkout.js';
 import { ROOT } from '../shared/utils/constants.js';
 import { read } from '../infra/tx/rw-lock.js';
 import { sortItems } from '../shared/utils/lexorank.js';
-import { findCard, visibleCardTree } from '../domain/cards/index.js';
+import { cardNode, findCard, visibleCardTree } from '../domain/cards/index.js';
 import { LogicUnavailableError } from '../infra/logic/logic-backend.js';
 import { requires, type Permits } from './authorization.js';
+import { DHValidationError } from '../shared/exceptions/index.js';
 
 // The document the PDF is rendered from.
 type PdfDocument = Omit<ExportPdfOptions, 'date'> & { date?: Date };
@@ -36,8 +38,6 @@ const ASCIIDOCTOR_DIAGNOSTIC = /^asciidoctor: (WARNING|ERROR):/;
 const FAILURE_DIAGNOSTIC_LINES = 20;
 // An anchor as the include macro gives each card.
 const CARD_ANCHOR = /^\[\[([\w-]+)\]\]$/gm;
-// Asciidoctor has five section levels below the document title.
-const MAX_TOC_LEVELS = 5;
 
 // To what format the content can be exported to.
 export enum ExportFormats {
@@ -401,10 +401,12 @@ export class Export {
    * Renders the card(s) as a PDF, with its rendering warnings. An exported card
    * is the document, its sections and children the chapters. Unset document
    * fields default to the card's title (or Title), Name, 1.0.0 and today; the
-   * revision remark is left out unless given. Hidden cards are left out unless includeHidden is set; then they
-   * are unnumbered and left out of the table of contents and bookmarks. Card
-   * metadata is shown unless showMetadata is false, and the table of contents
-   * lists five levels unless tocLevels says otherwise.
+   * revision remark is left out unless given. Hidden cards are left out unless
+   * includeHidden is set; then they are unnumbered and left out of the table of
+   * contents and bookmarks. Card metadata is shown unless showMetadata is
+   * false, and the table of contents lists five levels unless tocLevels says
+   * otherwise.
+   * @throws DHValidationError when tocLevels is not a whole number from 1 to 5.
    * @throws AsciidoctorPdfError when asciidoctor-pdf fails; its diagnostics
    *   stay off the message.
    */
@@ -417,16 +419,20 @@ export class Export {
       tocLevels < 1 ||
       tocLevels > MAX_TOC_LEVELS
     ) {
-      throw new Error(
+      throw new DHValidationError(
         `Table of contents levels must be a whole number from 1 to ${MAX_TOC_LEVELS}`,
       );
     }
     return this.renderPdf({
       ...options,
+      // The header ends at a line break, so a card title is kept to one line
       title:
         options.title ||
         (options.cardKey &&
-          findCard(this.checkout, options.cardKey).metadata?.title) ||
+          cardNode(this.checkout, options.cardKey).metadata?.title?.replace(
+            /[\r\n]+/g,
+            ' ',
+          )) ||
         'Title',
       name: options.name || 'Name',
       version: options.version || '1.0.0',
