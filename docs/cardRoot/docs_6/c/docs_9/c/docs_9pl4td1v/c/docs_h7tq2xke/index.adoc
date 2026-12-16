@@ -9,7 +9,7 @@
 
 If `onTransitionExecuteTransition(CardKey, Transition, AffectedCard, TransitionToExecute)` is true, and if the workflow transition `Transition` is executed on `CardKey`, then the transition `TransitionToExecute` shall be executed on `AffectedCard`.
 
-A side effect declared with `onTransitionExecuteTransition` or `onTransitionSetField` is called a hook. Creating a card is also a workflow transition, so a hook can also be declared for the transition that creates a card.
+A side effect declared with `onTransitionExecuteTransition`, `onTransitionSetField`, `onTransitionAddFieldValue` or `onTransitionRemoveFieldValue` is called a hook. Creating a card is also a workflow transition, so a hook can also be declared for the transition that creates a card.
 
 The transition is executed as if a user executed it: it must be in the workflow of `AffectedCard`, it must be possible from the card's current workflow state, and `transitionDenied` must not deny it. A transition that cannot be executed is skipped and logged; it never prevents the transition that set off the hook.
 

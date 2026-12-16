@@ -1,0 +1,27 @@
+== Parameters
+
+* `CardKey`: The card key of the card, whose workflow state transition shall have a side effect
+* `Transition`: The name of a workflow transition
+* `AffectedCard`: The card key of the card, whose field will be changed
+* `Field`: The name of a list field
+* `Value`: The value that will be added
+
+== Description
+
+If `onTransitionAddFieldValue(CardKey, Transition, AffectedCard, Field, Value)` is true, and if the workflow transition `Transition` is executed on `CardKey`, then `Value` shall be added to the list field `Field` of `AffectedCard`, after the values it has. A value that the field already has is not added again. The other values of the field are kept.
+
+Creating a card is also a workflow transition, so the side effect can also be declared for the transition that creates a card.
+
+== Rules
+
+A side effect declared with `onTransitionAddFieldValue` is a hook, like one declared with `onTransitionSetField`. It changes the field as if a user edited it:
+
+* `AffectedCard` must be a card of the project; template and module cards cannot be changed.
+* `Field` must be a list field of the card type of `AffectedCard`. The values of a calculated field cannot be changed, even if the card type enables override for it.
+* `Value` must be one of the values of the field type. If the field type has no values, any text except an empty string is accepted.
+* `editingFieldDenied` must not deny editing the field.
+* The card must be valid after the change.
+
+A change that breaks one of these rules is skipped and logged; it never prevents the transition that set off the hook, and the other hooks are still applied.
+
+The hooks of one transition can add and remove different values of the same field, also when they are in different modules. If they both add and remove the same value, both changes are skipped. If one of them clears the field with `onTransitionSetField` and others change its values, all of these are skipped. To declare the opposite change, use `onTransitionRemoveFieldValue`.

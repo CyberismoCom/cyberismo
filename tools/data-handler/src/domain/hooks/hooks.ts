@@ -6,10 +6,12 @@ import { errorFunction } from '../../shared/utils/error-utils.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import {
+  addFieldValue,
   applyEffects,
   checkEffects,
   effectRule,
   quoted,
+  removeFieldValue,
   setField,
   solveEffects,
   transition,
@@ -48,6 +50,8 @@ export function performed(visited: Visited, trigger: Trigger): boolean {
 // that set off the hook, then the arguments of the effect.
 const HOOKS = [
   { predicate: 'onTransitionSetField', effect: setField },
+  { predicate: 'onTransitionAddFieldValue', effect: addFieldValue },
+  { predicate: 'onTransitionRemoveFieldValue', effect: removeFieldValue },
   { predicate: 'onTransitionExecuteTransition', effect: transition },
 ];
 
