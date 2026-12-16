@@ -39,17 +39,17 @@ host; library code calls `getLogger({ module: '...' })`.
 `mixin`), loggers made at import included. Nested contexts merge. An
 operation on a project runs in `{ project: <prefix> }`; other bindings, such
 as a request's id, go in the same way. A key the logger or the log call sets
-wins, so no key is written twice. Outside any context a record carries
-only what `setLogContext` bound. `addLogBindings(bindings)` adds to the
-current context, for a host that learns part of it partway through, such
-as a request's project; outside a context it does nothing.
-`setLogContext(bindings)` binds them to
-every record of the process, for a host that works on one project for its
-whole run (a CLI command); a context's bindings win over them. Set either
-where work on a project starts: a host's request, tool call or command, or
-library code that starts work no request or command started for that
-project, such as data-handler opening a folder's project or its resource
-watcher (see data-handler's `ARCHITECTURE.md`).
+wins, so no key is written twice. Outside any context a record carries only
+what `setLogContext` bound. `addLogBindings(bindings)` adds to the current
+context, for a host that learns part of it partway through, such as a
+request's project; outside a context it does nothing.
+`setLogContext(bindings)` binds them to every record of the process, for a
+host that works on one project for its whole run (a CLI command); a
+context's bindings win over them. Set either where work on a project starts:
+a host's request, tool call or command, or library code that starts work no
+request or command started for that project, such as data-handler opening a
+folder's project or its resource watcher (see data-handler's
+`ARCHITECTURE.md`).
 
 The destinations mechanism (`configureLogging`) is internal; add a new host
 kind as another function next to these two.
