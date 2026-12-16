@@ -84,21 +84,23 @@ export function checkEffects(
   >();
   const repeated = new Set<number>();
   alone.forEach((effect, index) => {
-    if (!passed(effect) || !effect.conflict) return;
-    const { on, value = String(index), once, reason } = effect.conflict;
-    const key = JSON.stringify(on);
-    const group = groups.get(key) ?? {
-      values: new Set<string>(),
-      members: [],
-      reason,
-    };
-    groups.set(key, group);
-    if (once && group.values.has(value)) {
-      repeated.add(index);
-      return;
+    if (!passed(effect)) return;
+    for (const conflict of effect.conflicts) {
+      const { on, value = String(index), once, reason } = conflict;
+      const key = JSON.stringify(on);
+      const group = groups.get(key) ?? {
+        values: new Set<string>(),
+        members: [],
+        reason,
+      };
+      groups.set(key, group);
+      if (once && group.values.has(value)) {
+        repeated.add(index);
+        continue;
+      }
+      group.values.add(value);
+      group.members.push(index);
     }
-    group.values.add(value);
-    group.members.push(index);
   });
   const conflicts = new Map<number, string>();
   for (const group of groups.values()) {
