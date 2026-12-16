@@ -13,7 +13,8 @@ import { coerce } from './value.js';
 /**
  * setField(Card, Field, Value): sets the title or a custom field of a card.
  * The value is converted to the field's data type. The constant null
- * clears any field; "" clears any custom field.
+ * clears any field; "" clears any custom field. A list field can only be
+ * cleared.
  */
 export const setField = defineEffect({
   name: 'setField',
@@ -35,15 +36,15 @@ export const setField = defineEffect({
         .byType(e.field, 'fieldTypes')
         .show().dataType;
     }
-    if (dataType === 'list') {
-      refuse(`list field '${e.field}' cannot be set`);
-    }
     // An empty custom field is no value, so "" clears one like null; the
     // title keeps "".
     const coerced =
       e.value === null || (e.value === '' && e.field !== 'title')
         ? null
         : coerce(dataType, e.value);
+    if (dataType === 'list' && coerced !== null) {
+      refuse(`list field '${e.field}' can only be cleared`);
+    }
     if (coerced === undefined) {
       refuse(
         `${quoted(e.value!)} is not a valid ${dataType} value for field '${e.field}' of card '${card.key}'`,
@@ -59,7 +60,10 @@ export const setField = defineEffect({
   inPlace(checkout, e, coerced) {
     const current = findCard(checkout, e.card).metadata?.[e.field];
     return (
-      current === coerced || (coerced === null && isEmptyFieldValue(current))
+      current === coerced ||
+      (coerced === null &&
+        (isEmptyFieldValue(current) ||
+          (Array.isArray(current) && current.length === 0)))
     );
   },
   async apply(checkout, e, coerced) {

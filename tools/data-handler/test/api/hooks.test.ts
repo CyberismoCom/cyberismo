@@ -39,6 +39,7 @@ const spec = {
     { name: 'note', dataType: 'shortText' },
     { name: 'calc', dataType: 'shortText' },
     { name: 'other', dataType: 'shortText' },
+    { name: 'tags', dataType: 'list', enumValues: ['a', 'b', 'c'] },
   ],
   cardTypes: [
     {
@@ -51,6 +52,7 @@ const spec = {
         { name: 'who' },
         { name: 'note' },
         { name: 'calc', isCalculated: true },
+        { name: 'tags' },
       ],
     },
   ],
@@ -63,6 +65,7 @@ const spec = {
         [field('at')]: '2026-01-02T01:04:00.000Z',
         [field('who')]: 'a@b.fi',
         [field('note')]: 'x',
+        [field('tags')]: ['a', 'b'],
       },
     },
     { title: 'C' },
@@ -325,6 +328,13 @@ describe('hook field updates', () => {
       [set('A', 'Start', 'B', field('due'), 'null')],
       1,
       field('due'),
+      undefined,
+    ],
+    [
+      'clears a list field with null',
+      [set('A', 'Start', 'B', field('tags'), 'null')],
+      1,
+      field('tags'),
       undefined,
     ],
     [

@@ -231,7 +231,7 @@ For example, this button creates a checklist with one item per asset, in the ord
 
 === Setting fields
 
-`setField` sets only the `title` and the custom fields of the card's card type. Other fields, such as `workflowState` or `labels`, cannot be set; use the other effects for them. List fields cannot be set.
+`setField` sets only the `title` and the custom fields of the card's card type. Other fields, such as `workflowState` or `labels`, cannot be set; use the other effects for them. A list field can only be cleared, with `null` or `""`.
 
 A calculated field can be set only if its card type allows overriding it, but it can always be cleared with `null` or `""`. The check does not look at this: setting a calculated field that cannot be overridden fails when the effect is applied, like a transition from the wrong state.
 
