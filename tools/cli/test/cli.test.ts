@@ -514,6 +514,7 @@ describe('Logging', function () {
     ['validate', `validate -p ${missing}`],
     ['migrate', `migrate -p ${missing}`],
     ['create project', `create project Name "Bad Prefix" ${missing}`],
+    ['export', `export site ${join(missing, 'out')} -p ${missing}`],
   ])(
     "a failed %s logs its start and its error with the stack to the day's file",
     async (command, args) => {
