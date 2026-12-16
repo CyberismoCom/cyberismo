@@ -30,9 +30,10 @@ Logging goes through `@cyberismo/node-common/log`; see `tools/node-common/ARCHIT
 Records logged while working on a project carry `project: <prefix>`
 (node-common's log context). The hosts set it where their work on a project
 starts: a CLI command, a backend request, an MCP tool call. data-handler
-sets it itself when it opens a project (`openFolder`, at startup and from a
-clone, whatever context the caller runs in) and for the resource watcher's
-events.
+sets it only where the host cannot know the project: opening a project
+folder (`openFolder` in `local-folder.ts`, for each folder at startup and
+each project a clone brings in, whose prefix is read from the folder) and
+the resource watcher's events.
 eslint's `no-console` holds for `src/`. What the user should know about an
 operation that succeeded (a CSV row skipped, a project folder skipped, an
 xref a PDF could not resolve) is a `Warning` (`@cyberismo/model`: `code`,

@@ -49,7 +49,7 @@ whole run (a CLI command); a context's bindings win over them. Set either
 where work on a project starts: a host's request, tool call or command, or
 library code that starts work no request or command started for that
 project, such as data-handler opening a folder's project or its resource
-watcher.
+watcher (see data-handler's `ARCHITECTURE.md`).
 
 The destinations mechanism (`configureLogging`) is internal; add a new host
 kind as another function next to these two.
