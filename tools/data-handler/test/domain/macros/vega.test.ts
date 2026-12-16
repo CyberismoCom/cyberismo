@@ -379,15 +379,18 @@ describe('vega charts in an exported document', () => {
     expect(svg).not.toContain('currentColor');
   });
 
-  it('resolves currentColor however it is cased, and leaves chart text as written', async () => {
+  it('resolves colour functions however they are cased, and leaves chart text as written', async () => {
     const spec = structuredClone(colourSpec);
     spec.axes[0].labelColor = 'CURRENTCOLOR';
+    spec.scales[1].range[0] = 'LIGHT-DARK(#9c1c1c,#f06a6a)';
     spec.data[0].values[0].a = 'currentColor';
 
     const svg = decoded(await renderStatic('vega', spec, 'exportedDocument'));
 
     expect(svg).toContain('fill="#333333"');
+    expect(svg).toContain('fill="#9c1c1c"');
     expect(svg).not.toMatch(/fill="currentcolor"/i);
+    expect(svg).not.toMatch(/fill="light-dark/i);
     expect(svg).toContain('>currentColor</text>');
   });
 

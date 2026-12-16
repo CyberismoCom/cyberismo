@@ -145,10 +145,11 @@ export default class IncludeMacro extends BaseMacro {
     });
   }
 
-  // How much to shift the titles so that the shallowest one is a level below the card title
+  // How much to shift the titles so that the shallowest section is a level
+  // below the card title; discrete headings are not sections, so they do not count
   private nestShift(content: string) {
     const levels = this.titles(content).flatMap(({ title }) =>
-      title ? [title.level] : [],
+      title && !title.discrete ? [title.level] : [],
     );
     return levels.length > 0 ? 2 - Math.min(...levels) : 0;
   }
@@ -166,11 +167,12 @@ export default class IncludeMacro extends BaseMacro {
   }
 
   // The lines of the content, with the level and text of the section titles
-  private titles(
-    content: string,
-  ): { line: string; title?: { level: number; text: string } }[] {
+  private titles(content: string): {
+    line: string;
+    title?: { level: number; text: string; discrete: boolean };
+  }[] {
     let verbatimTerminator: string | undefined;
-    return content.split('\n').map((line) => {
+    return content.split('\n').map((line, index, lines) => {
       if (verbatimTerminator) {
         if (line.trimEnd() === verbatimTerminator) {
           verbatimTerminator = undefined;
@@ -183,9 +185,17 @@ export default class IncludeMacro extends BaseMacro {
       const match = verbatimTerminator
         ? null
         : line.match(/^([=#]{1,6})[ \t]+(\S.*?)\s*$/);
-      return match
-        ? { line, title: { level: match[1].length, text: match[2] } }
-        : { line };
+      if (!match) {
+        return { line };
+      }
+      // A [discrete] or [float] attribute line above makes it a discrete heading
+      const discrete = /^\[(discrete|float)\b[^\]]*\]\s*$/.test(
+        lines[index - 1] ?? '',
+      );
+      return {
+        line,
+        title: { level: match[1].length, text: match[2], discrete },
+      };
     });
   }
 }

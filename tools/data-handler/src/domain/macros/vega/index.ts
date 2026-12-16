@@ -13,10 +13,10 @@ import { InlineOnlyLoader } from './loader.js';
 
 // The body text colour of the PDF theme, which 'currentColor' stands for there
 const DOCUMENT_TEXT_COLOR = '#333333';
-// light-dark(<light>, <dark>), where either colour may itself be a function such as rgb().
+// light-dark(<light>, <dark>) in any case, where either colour may itself be a function such as rgb().
 // No two parts can match the same character, so matching stays linear on card input.
 const LIGHT_DARK =
-  /light-dark\(([^(),]*(?:\([^()]*\)[^(),]*)*),(?:[^()]|\([^()]*\))*\)/g;
+  /light-dark\(([^(),]*(?:\([^()]*\)[^(),]*)*),(?:[^()]|\([^()]*\))*\)/gi;
 
 // The attributes that can hold a colour; chart text is left as written.
 const COLOR_ATTRIBUTE = /\b(fill|stroke|color|stop-color|style)="([^"]*)"/g;
