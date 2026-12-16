@@ -51,16 +51,18 @@ Entry points own logging; nothing else in the backend sets it up or prints
   which stay plain text.
 - `app.ts` logs each 5xx once at `error`: the error under `err` (its own
   fields too, such as an `AsciidoctorPdfError`'s diagnostics, which are never
-  sent), with method, path and status. A 4xx is answered, not logged. A
-  static site export logs none: it reports the error message of each route
-  that failed.
+  sent), with method, path and status, also in a static site export, which
+  reports each failed route's message besides. A 4xx is answered, not logged.
 - Every request runs in a log context of its own, opened by the first
   middleware in `app.ts`. What a request learns about itself goes into it
   with `addLogBindings`: `attachProjectDirectory` adds the project before
   opening it, and creating a project adds the new prefix. Hono calls
-  `onError` inside that context, so the 5xx record carries them too; never
-  open a nested `withLogContext` for them, since it ends before `onError`
-  runs.
+  `onError` inside that context, so the 5xx record carries them too. It
+  calls `onError` where the error was thrown, inside every middleware that
+  called `next()` before it: a `withLogContext` around a middleware's
+  `next()` covers the errors of the handlers after it, but not the
+  middleware's own. So `attachProjectDirectory` uses `addLogBindings`, and
+  a project that fails to open is logged with its prefix too.
 
 ## Authorization
 

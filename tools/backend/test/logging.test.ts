@@ -34,6 +34,7 @@ describe('request logging', () => {
   let unopenable: ReturnType<typeof roleApp>;
   let logging: ReturnType<typeof roleApp>;
   let creating: ReturnType<typeof roleApp>;
+  let leaking: ReturnType<typeof roleApp>;
   let records: Record<string, unknown>[];
 
   beforeAll(async () => {
@@ -85,6 +86,20 @@ describe('request logging', () => {
       undefined,
       path,
     );
+    // A project whose reads fail with an error that quotes a credential.
+    leaking = roleApp(
+      new MockAuthProvider(),
+      bound<ProjectDirectory>(real, {
+        open: async (...args) =>
+          bound<Workspace>(await real.open(...args), {
+            consistent: async () => {
+              throw new Error(
+                "Hub 'https://user:secret-token@hub.test/' already exists",
+              );
+            },
+          }),
+      }),
+    );
   });
 
   afterAll(async () => {
@@ -124,6 +139,38 @@ describe('request logging', () => {
         }),
       }),
     ]);
+  });
+
+  it('logs a server fault in a static site export too', async () => {
+    const response = await app.request(
+      '/api/projects/decision/project',
+      undefined,
+      // The env key toSSG sets on the requests it makes; hono does not export it.
+      { HONO_SSG_CONTEXT: true },
+    );
+
+    expect(response.status).toBe(500);
+    expect(errors()).toEqual([
+      expect.objectContaining({
+        msg: 'Request failed',
+        err: expect.objectContaining({ message: 'disk on fire' }),
+      }),
+    ]);
+  });
+
+  it('logs a server fault without the credentials its error quotes', async () => {
+    const response = await leaking.request('/api/projects/decision/project');
+
+    expect(response.status).toBe(500);
+    expect(errors()).toEqual([
+      expect.objectContaining({
+        msg: 'Request failed',
+        err: expect.objectContaining({
+          message: "Hub 'https://hub.test/' already exists",
+        }),
+      }),
+    ]);
+    expect(JSON.stringify(records)).not.toContain('secret-token');
   });
 
   it('logs a project that fails to open with its project', async () => {
