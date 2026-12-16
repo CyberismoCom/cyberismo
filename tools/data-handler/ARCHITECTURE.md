@@ -206,6 +206,9 @@ from then on the checkout refuses every read and write.
   `@cyberismo/node-clingo`. The contract every backend must pass is the
   suite in `test/logic-contract/contract.ts`, which runs on clingo in
   data-handler's tests; another backend's tests import it by path.
+
+## Modules
+
 - A module failure's code says whose problem it is. A request the
   project cannot carry out is `ModuleRequestError` (`module-request`), a
   module not in the project `ModuleNotFoundError` (`not-found`), one at
