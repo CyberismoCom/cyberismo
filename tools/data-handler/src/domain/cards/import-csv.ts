@@ -72,7 +72,7 @@ export async function importCsv(
     }
 
     if (labels) {
-      for (const label of labels.split(' ')) {
+      for (const label of labels.split(' ').filter(Boolean)) {
         try {
           await addLabel(checkout, cardKey, label);
         } catch (error) {

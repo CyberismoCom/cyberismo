@@ -95,7 +95,7 @@ describe('cards.importCsv', () => {
       cards: [key],
       warnings,
     } = await ws.cards.importCsv(
-      'title,template,labels\nTitle,test/templates/tpl,from-template added\n',
+      'title,template,labels\nTitle,test/templates/tpl, from-template  added \n',
     );
 
     expect((await ws.cards.details(key)).metadata?.labels).toEqual([
