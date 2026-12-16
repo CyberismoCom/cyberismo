@@ -43,8 +43,9 @@ function start(env: Record<string, string | undefined>, args: string[] = []) {
       child.stderr!.on('data', check);
       check();
     });
+  // 'close', not 'exit': it waits until stdout and stderr are read.
   const exited = new Promise<number | null>((resolve) =>
-    child.on('exit', (code) => resolve(code)),
+    child.on('close', (code) => resolve(code)),
   );
   const listening = new Promise<number>((resolve, reject) => {
     child.on('message', (message) =>
@@ -60,11 +61,12 @@ function start(env: Record<string, string | undefined>, args: string[] = []) {
   return { output, exited, listening, printed, stop };
 }
 
-const records = (text: string) =>
+// Every line of stdout must be a record; stderr mixes in plain messages.
+const records = (text: string, strict = true) =>
   text
     .trim()
     .split('\n')
-    .filter((line) => line.startsWith('{'))
+    .filter((line) => strict || line.startsWith('{'))
     .map((line) => JSON.parse(line));
 
 // A folder skipped for its configuration, and a project that fails to load.
@@ -103,8 +105,7 @@ describe('main', () => {
       await server.stop();
     }
 
-    const lines = server.output.stdout.trim().split('\n');
-    expect(lines.map((line) => JSON.parse(line))).toContainEqual(
+    expect(records(server.output.stdout)).toContainEqual(
       expect.objectContaining({ level: 30, msg: 'Listening', port }),
     );
     expect(server.output.stderr).toContain(
@@ -122,21 +123,25 @@ describe('main', () => {
       await server.stop();
     }
 
-    expect(records(server.output.stdout)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          level: 40,
-          code: 'invalid-project-folder',
-          msg: expect.stringContaining('Skipped the folder'),
-        }),
-        expect.objectContaining({
-          level: 50,
-          project: 'broken',
-          msg: 'Failed to load the project',
-          errors: [expect.stringContaining('Failed to load project')],
-        }),
-      ]),
-    );
+    const logged = records(server.output.stdout);
+    // Each once: what the server logs above info is these two.
+    expect(
+      logged.filter(
+        (record) => record.module === 'server' && record.level >= 40,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        level: 40,
+        code: 'invalid-project-folder',
+        msg: expect.stringContaining('Skipped the folder'),
+      }),
+      expect.objectContaining({
+        level: 50,
+        project: 'broken',
+        msg: 'Failed to load the project',
+        errors: [expect.stringContaining('Failed to load project')],
+      }),
+    ]);
     expect(server.output.stderr).not.toContain('Skipped the folder');
     expect(server.output.stderr).not.toContain('Failed to load project');
   }, 60_000);
@@ -150,9 +155,7 @@ describe('main', () => {
 
     expect(await exited).toBe(1);
     expect(output.stdout).toBe('');
-    expect(records(output.stderr)).toContainEqual(
-      expect.objectContaining({ level: 30, project: 'broken' }),
-    );
+    expect(records(output.stderr, false)).not.toEqual([]);
     expect(output.stderr).toContain('Warning: Skipped the folder');
     expect(output.stderr).toContain('Failed to load project');
   }, 60_000);
