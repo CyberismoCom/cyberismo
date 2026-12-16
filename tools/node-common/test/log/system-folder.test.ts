@@ -1,7 +1,13 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -9,9 +15,19 @@ import { afterEach, expect, test } from 'vitest';
 import { getLogger, logToSystemFolder } from '../../src/log/index.js';
 import { configureLogging } from '../../src/log/logging.js';
 
-afterEach(() => configureLogging([]));
+const dirs: string[] = [];
 
-const folder = () => join(mkdtempSync(join(tmpdir(), 'log-')), 'logs');
+afterEach(() => {
+  configureLogging([]);
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+
+const folder = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'log-'));
+  dirs.push(dir);
+  return join(dir, 'logs');
+};
 
 test("logs at debug to the day's file, creating the folder", () => {
   const dir = folder();

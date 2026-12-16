@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
 import pino from 'pino';
 import type { DestinationStream, Level as LogLevel, Logger } from 'pino';
 
@@ -28,11 +26,11 @@ let state: { root: Logger; generation: number } = {
 let openFiles: Closable[] = [];
 
 function openOne(file: string): DestinationStream & Closable & Failable {
-  mkdirSync(dirname(file), { recursive: true });
   const destination = pino.destination({
     dest: file,
     sync: true,
     append: true,
+    mkdir: true,
   });
   // Logging must never take the process down. A failed write marks the
   // file failed, so that `openFile` closes it and tries again later.
@@ -49,7 +47,8 @@ function openOne(file: string): DestinationStream & Closable & Failable {
         failed = true;
       }
     },
-    end: () => destination.end(),
+    // `end()` would retry the failed write and never close the fd.
+    end: () => (failed ? destination.destroy() : destination.end()),
     failed: () => failed,
   };
 }
@@ -111,26 +110,22 @@ export function configureLogging(
   const streams: { level: LogLevel; stream: DestinationStream }[] = [];
   for (const destination of destinations) {
     const level = destination.level ?? 'trace';
-    try {
-      if ('file' in destination) {
-        const stream = openFile(destination.file);
-        openFiles.push(stream);
-        streams.push({ level, stream });
-      } else if (destination.stream === 'stdout') {
-        streams.push({
-          level,
-          stream: pino.destination({ fd: 1, sync: true }),
-        });
-      } else if (destination.stream === 'stderr') {
-        streams.push({
-          level,
-          stream: pino.destination({ fd: 2, sync: true }),
-        });
-      } else {
-        streams.push({ level, stream: destination.stream });
-      }
-    } catch {
-      // An unusable destination is dropped; the others still log.
+    if ('file' in destination) {
+      const stream = openFile(destination.file);
+      openFiles.push(stream);
+      streams.push({ level, stream });
+    } else if (destination.stream === 'stdout') {
+      streams.push({
+        level,
+        stream: pino.destination({ fd: 1, sync: true }),
+      });
+    } else if (destination.stream === 'stderr') {
+      streams.push({
+        level,
+        stream: pino.destination({ fd: 2, sync: true }),
+      });
+    } else {
+      streams.push({ level, stream: destination.stream });
     }
   }
 

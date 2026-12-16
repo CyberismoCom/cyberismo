@@ -5,7 +5,10 @@ import { afterEach, expect, test, vi } from 'vitest';
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  readlinkSync,
+  rmSync,
   rmdirSync,
   symlinkSync,
   unlinkSync,
@@ -21,9 +24,18 @@ const sink = () => {
   return { lines, stream: { write: (s: string) => lines.push(JSON.parse(s)) } };
 };
 
+const dirs: string[] = [];
+const tempDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'log-'));
+  dirs.push(dir);
+  return dir;
+};
+
 afterEach(() => {
   configureLogging([]);
   vi.useRealTimers();
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true });
 });
 
 test('a logger obtained before configuration logs after it', () => {
@@ -36,7 +48,7 @@ test('a logger obtained before configuration logs after it', () => {
 });
 
 test('a file destination creates its folders and is readable right after the call', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'log-'));
+  const dir = tempDir();
   const file = join(dir, 'state', 'cyberismo', 'logs', 'x.log');
   configureLogging([{ file: () => file }]);
   getLogger().info('on disk');
@@ -44,7 +56,7 @@ test('a file destination creates its folders and is readable right after the cal
 });
 
 test('a file destination that cannot be opened stays quiet and the others still log', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'log-'));
+  const dir = tempDir();
   const blocker = join(dir, 'not-a-folder');
   writeFileSync(blocker, '');
   const { lines, stream } = sink();
@@ -65,7 +77,7 @@ test('an Error under err or error is written with its message and stack', () => 
 
 test('a file that fails to open on a new name is retried after a minute', () => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  const dir = mkdtempSync(join(tmpdir(), 'log-'));
+  const dir = tempDir();
   let name = join(dir, 'day1.log');
   configureLogging([{ file: () => name }]);
   name = join(dir, 'day2.log');
@@ -83,7 +95,7 @@ test('a file that fails to open on a new name is retried after a minute', () => 
 
 test('a file that fails to open at the start is retried after a minute', () => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  const dir = mkdtempSync(join(tmpdir(), 'log-'));
+  const dir = tempDir();
   const name = join(dir, 'day.log');
   mkdirSync(name);
   configureLogging([{ file: () => name }]);
@@ -102,7 +114,7 @@ test.runIf(process.platform === 'linux')(
   'a file whose write fails is retried after a minute',
   () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    const dir = mkdtempSync(join(tmpdir(), 'log-'));
+    const dir = tempDir();
     const name = join(dir, 'day.log');
     symlinkSync('/dev/full', name);
     configureLogging([{ file: () => name }]);
@@ -114,5 +126,28 @@ test.runIf(process.platform === 'linux')(
     const text = readFileSync(name, 'utf8');
     expect(text).toContain('"msg":"recovered"');
     expect(text).not.toContain('too soon');
+  },
+);
+
+const openFdsOn = (target: string) =>
+  readdirSync('/proc/self/fd').filter((fd) => {
+    try {
+      return readlinkSync(join('/proc/self/fd', fd)) === target;
+    } catch {
+      return false;
+    }
+  }).length;
+
+test.runIf(process.platform === 'linux')(
+  'a file whose write fails is closed',
+  async () => {
+    const dir = tempDir();
+    const name = join(dir, 'day.log');
+    symlinkSync('/dev/full', name);
+    configureLogging([{ file: () => name }]);
+    expect(openFdsOn('/dev/full')).toBeGreaterThan(0);
+    getLogger().info('lost');
+    // Includes the file of the test above, which is closed the same way.
+    await vi.waitFor(() => expect(openFdsOn('/dev/full')).toBe(0));
   },
 );
