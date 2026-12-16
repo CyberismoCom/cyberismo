@@ -54,10 +54,7 @@ class ClingoBackend implements LogicBackend {
   private readonly texts = new Map<string, string>();
   private open = false;
   private closed = false;
-  // Bound on use, so a backend made before the logger is set up still logs.
-  private get logger() {
-    return getLogger({ module: 'clingo' });
-  }
+  private logger = getLogger({ module: 'clingo' });
 
   private available() {
     if (this.closed) {
