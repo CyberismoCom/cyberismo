@@ -662,7 +662,6 @@ describe('executeModuleReplays', () => {
 
     expect(error).toBeInstanceOf(ModuleReplayFailedError);
     expect(error.code).toBe('replay-failed');
-    expect(error.rolledBack).toBe(true);
     expect(error.message).toBe(
       "Updating module 'mod' failed. No changes were kept.",
     );

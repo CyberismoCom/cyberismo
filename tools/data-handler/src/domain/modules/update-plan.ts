@@ -138,17 +138,14 @@ async function confirmVersion(
     .catch((error) => {
       throw unreachable(module, error);
     });
-  const normalized = semver.valid(version);
-  if (
-    remote.length > 0 &&
-    (normalized === null || !remote.includes(normalized))
-  ) {
+  const to = toVersion(version);
+  if (remote.length > 0 && !remote.includes(to)) {
     throw new ModuleRequestError(
       `Version '${version}' is not available for module '${module}'. ` +
         `Available versions: ${remote.join(', ') || 'none'}`,
     );
   }
-  return { kind: 'update', module, to: toVersion(version) };
+  return { kind: 'update', module, to };
 }
 
 /** A solved update and the target it answers. */

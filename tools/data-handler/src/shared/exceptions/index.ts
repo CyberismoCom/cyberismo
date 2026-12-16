@@ -23,8 +23,6 @@ export abstract class DomainError extends Error {
  * until the write's rollback reports it restored the project's files.
  */
 export abstract class WriteFailedError extends DomainError {
-  private restored = false;
-
   constructor(
     /** What failed, as a sentence. */
     private readonly summary: string,
@@ -33,18 +31,12 @@ export abstract class WriteFailedError extends DomainError {
     super(`${summary} The project may be partly updated.`, options);
   }
 
-  /** Whether the write's rollback restored the project's files. */
-  get rolledBack(): boolean {
-    return this.restored;
-  }
-
   /** Called by the write's rollback once it restored the project's files. */
   markRolledBack(): void {
     const message = `${this.summary} No changes were kept.`;
     // A function, so that '$' in the message is not read as a pattern.
     this.stack = this.stack?.replace(this.message, () => message);
     this.message = message;
-    this.restored = true;
   }
 }
 
