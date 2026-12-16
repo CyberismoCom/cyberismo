@@ -30,10 +30,13 @@ Logging goes through `@cyberismo/node-common/log`; see `tools/node-common/ARCHIT
 eslint's `no-console` holds for `src/`. What the user should know about an
 operation that succeeded (a CSV row skipped, a project folder skipped, an
 xref a PDF could not resolve) is a `Warning` (`@cyberismo/model`: `code`,
-`message`, optional `details`) in the operation's result, under `warnings`;
-the CLI prints it on stderr, the backend returns it in the response body,
-MCP in the tool result and the app shows it as a warning toast. Only the
-operations that warn have the field.
+`message`, optional `details`) in the operation's result, under `warnings`.
+Only the operations that warn have the field. The operation returns its
+warnings and each adapter decides what to do with them: the CLI prints
+them on stderr and MCP returns them in the tool result; the backend
+returns them in the response body, or logs them where no client would see
+them (PDF export, card render). The app shows them only where it has a
+place for them (a toast after project create and clone).
 
 Inside `domain/`, `cards`, `actions` and `hooks` are layers. `cards` has
 the plain card writes and knows nothing of the other two; `actions` has the

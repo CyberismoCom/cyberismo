@@ -34,7 +34,8 @@ export class Changes {
    * Applies a resource create, edit, rename or delete with its cascade, and
    * logs it unless it is classified 'none'.
    * @returns warnings: what the cascade left out (a card value that a data
-   *   type change could not convert, or a card it could not update).
+   *   type change could not convert, or a card it could not update, and a
+   *   state that a workflow change could not map).
    */
   @requires('configuration.write')
   @write()
