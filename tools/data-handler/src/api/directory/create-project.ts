@@ -13,12 +13,13 @@ import type {
   ProjectFile,
   Warning,
 } from '@cyberismo/model';
+import { getLogger } from '@cyberismo/node-common/log';
 import { Validate } from '../../domain/validation/index.js';
 import {
   Checkout,
   type CheckoutOptions,
 } from '../../state/checkout/checkout.js';
-import { errorFunction } from '../../shared/utils/error-utils.js';
+import { errorFunction, hasCode } from '../../shared/utils/error-utils.js';
 import { isValidFolderName } from '../../shared/utils/file-utils.js';
 import { GitManager } from '../../infra/git/git-manager.js';
 import { writeJsonFile } from '../../shared/utils/json.js';
@@ -162,12 +163,17 @@ async function addDefaultHub(
       })),
     };
   } catch (error) {
+    // The error can name server paths, which the warning's reader must not see.
+    getLogger({ module: 'createProject' }).warn(
+      error,
+      'Could not fetch hub data',
+    );
     return {
       failures: [],
       warnings: [
         {
           code: 'hub-not-fetched',
-          message: `Could not fetch hub data - ${errorFunction(error)}`,
+          message: `Could not fetch hub data - ${hasCode(error) ? error.code : 'unknown error'}`,
         },
       ],
     };
@@ -272,7 +278,7 @@ async function writeProjectFiles(
     return [
       {
         code: 'gitignore-not-written',
-        message: `Could not write .gitignore - ${(error as NodeJS.ErrnoException).code ?? 'unknown error'}`,
+        message: `Could not write .gitignore - ${hasCode(error) ? error.code : 'unknown error'}`,
       },
     ];
   }

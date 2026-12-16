@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { pathExists, resolveTilde } from '../../shared/utils/file-utils.js';
-import { errorFunction } from '../../shared/utils/error-utils.js';
+import { errorFunction, hasCode } from '../../shared/utils/error-utils.js';
 
 /**
  * Whether the folder at `path` is a project: it has `.cards` and `cardRoot`.
@@ -95,7 +95,7 @@ function prefixOf(path: string): string {
     const reason =
       error instanceof SyntaxError
         ? `Invalid JSON in '${CONFIG_FILE}': ${error.message}`
-        : `Cannot read '${CONFIG_FILE}': ${(error as NodeJS.ErrnoException).code ?? 'unknown error'}`;
+        : `Cannot read '${CONFIG_FILE}': ${hasCode(error) ? error.code : 'unknown error'}`;
     throw new Error(reason, { cause: error });
   }
   if (!config?.cardKeyPrefix || !config?.name) {
