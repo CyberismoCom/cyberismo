@@ -246,11 +246,14 @@ describe('fetch command', () => {
         join(decisionRecordsPath, MODULE_LIST_FULL_PATH),
         JSON.stringify({ hubs: [{ location, version: 1, modules: [] }] }),
       );
-      // What undici's fetch throws for such a URL.
+      // What undici's fetch throws for such a URL, with a field of its own.
       fetchStub.mockImplementation(async (url: string) => {
-        throw new TypeError(
-          `Request cannot be constructed from a URL that includes credentials: ${url}`,
-          { cause: new Error(`getaddrinfo ENOTFOUND for ${url}`) },
+        throw Object.assign(
+          new TypeError(
+            `Request cannot be constructed from a URL that includes credentials: ${url}`,
+            { cause: new Error(`getaddrinfo ENOTFOUND for ${url}`) },
+          ),
+          { code: 'ERR_INVALID_URL', input: url },
         );
       });
       const lines: string[] = [];
@@ -269,8 +272,20 @@ describe('fetch command', () => {
       }
 
       expect(lines.join('')).toContain('https://hub.test.com/');
-      expect(lines.join('')).toContain('getaddrinfo ENOTFOUND');
       expect(lines.join('')).not.toContain('secret-token');
+      // The error's type and own fields are kept, and its cause.
+      const failures = lines
+        .map((line) => JSON.parse(line))
+        .filter((record) => record.err);
+      expect(failures).toHaveLength(2);
+      for (const { err } of failures) {
+        expect(err).toMatchObject({
+          type: 'TypeError',
+          message: expect.stringContaining('getaddrinfo ENOTFOUND'),
+          code: 'ERR_INVALID_URL',
+          input: 'https://hub.test.com/moduleList.json',
+        });
+      }
     });
   });
 });
