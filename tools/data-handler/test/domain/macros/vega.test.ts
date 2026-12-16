@@ -111,28 +111,41 @@ describe('vega macros rendered on the server', () => {
     expect(decoded(result)).toContain('inline-label');
   });
 
-  it('log the warnings of vega-lite, not print them', async () => {
+  it.each([
+    {
+      macro: 'vega' as const,
+      spec: {
+        scales: [{ name: 'x', type: 'log', domain: [0, 10], range: [0, 1] }],
+      },
+      warning: 'Log scale domain includes zero',
+    },
+    {
+      macro: 'vegaLite' as const,
+      spec: {
+        data: { values: [{ a: 1, b: 'x' }] },
+        mark: 'bar',
+        encoding: {
+          x: { field: 'a', type: 'quantitative' },
+          shape: { field: 'b', type: 'nominal' },
+        },
+      },
+      warning: 'shape',
+    },
+  ])('log the warnings of $macro, not print them', async (example) => {
     const lines: string[] = [];
     logToStream({ stream: { write: (line) => lines.push(line) } });
     onTestFinished(() => logToStream({ stream: { write: () => {} } }));
     const consoleWarn = vi.spyOn(console, 'warn');
     onTestFinished(() => consoleWarn.mockRestore());
 
-    await renderStatic('vegaLite', {
-      data: { values: [{ a: 1, b: 'x' }] },
-      mark: 'bar',
-      encoding: {
-        x: { field: 'a', type: 'quantitative' },
-        shape: { field: 'b', type: 'nominal' },
-      },
-    });
+    await renderStatic(example.macro, example.spec);
 
     expect(lines.map((line) => JSON.parse(line))).toContainEqual(
       expect.objectContaining({
         level: 40,
         module: 'macro',
-        macro: 'vegaLite',
-        msg: expect.stringContaining('shape'),
+        macro: example.macro,
+        msg: expect.stringContaining(example.warning),
       }),
     );
     expect(consoleWarn).not.toHaveBeenCalled();
