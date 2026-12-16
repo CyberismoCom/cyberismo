@@ -40,6 +40,20 @@ interface CreateProjectModalProps {
   onClose: () => void;
 }
 
+// The body of a failed request is not checked against a type, so only the
+// warnings that have a message are shown.
+function warningsIn(value: unknown): Pick<Warning, 'message'>[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((warning: unknown) =>
+    typeof warning === 'object' &&
+    warning !== null &&
+    'message' in warning &&
+    typeof warning.message === 'string'
+      ? [{ message: warning.message }]
+      : [],
+  );
+}
+
 export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -67,7 +81,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
     createdPrefix ?? undefined,
   );
 
-  const notifyWarnings = (warnings: Warning[]) => {
+  const notifyWarnings = (warnings: Pick<Warning, 'message'>[]) => {
     for (const warning of warnings) {
       dispatch(addNotification({ message: warning.message, type: 'warning' }));
     }
@@ -122,11 +136,8 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
           type: 'error',
         }),
       );
-      if (
-        error instanceof ApiCallError &&
-        Array.isArray(error.details?.warnings)
-      ) {
-        notifyWarnings(error.details.warnings as Warning[]);
+      if (error instanceof ApiCallError) {
+        notifyWarnings(warningsIn(error.details?.warnings));
       }
       setIsLoading(false);
     }
