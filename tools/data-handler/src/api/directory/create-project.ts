@@ -27,6 +27,8 @@ import type { CommitIdentity } from '../../infra/tx/tx-record.js';
 import { Workspace } from '../workspace.js';
 import { demand, PERMIT_ALL, type Permits } from '../authorization.js';
 
+const logger = getLogger({ module: 'createProject' });
+
 // todo: Is there a easy to way to make JSON schema into a TypeScript interface/type?
 //       Check this out: https://www.npmjs.com/package/json-schema-to-ts
 
@@ -164,10 +166,7 @@ async function addDefaultHub(
     };
   } catch (error) {
     // The error can name server paths, which the warning's reader must not see.
-    getLogger({ module: 'createProject' }).warn(
-      error,
-      'Could not fetch hub data',
-    );
+    logger.warn(error, 'Could not fetch hub data');
     return {
       failures: [],
       warnings: [
@@ -275,6 +274,8 @@ async function writeProjectFiles(
       gitIgnoreContent.join('\n') + '\n',
     );
   } catch (error) {
+    // The error can name server paths, which the warning's reader must not see.
+    logger.warn(error, 'Could not write .gitignore');
     return [
       {
         code: 'gitignore-not-written',

@@ -91,12 +91,19 @@ describe('createProject', () => {
     );
   });
 
-  it('returns a warning when it cannot write .gitignore, and creates the project', async () => {
+  it('logs a .gitignore write error and returns a warning without its text, and creates the project', async () => {
     const path = join(root, 'new');
     // A folder where the file would go.
     await mkdir(join(path, '.gitignore'), { recursive: true });
+    const lines: string[] = [];
+    logToStream({ stream: { write: (line) => lines.push(line) } });
 
-    const result = await createOffline(path, { name: 'New', prefix: 'newp' });
+    let result;
+    try {
+      result = await createOffline(path, { name: 'New', prefix: 'newp' });
+    } finally {
+      logToStream({ stream: { write: () => {} } });
+    }
 
     expect(config(path).cardKeyPrefix).toBe('newp');
     expect(result.failures).toEqual([]);
@@ -106,6 +113,15 @@ describe('createProject', () => {
         message: 'Could not write .gitignore - EISDIR',
       },
     ]);
+    expect(lines.map((line) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({
+        level: 40,
+        msg: 'Could not write .gitignore',
+        err: expect.objectContaining({
+          message: expect.stringContaining(join(path, '.gitignore')),
+        }),
+      }),
+    );
   });
 
   it('writes a valid project with the given values, committed as the actor', async () => {
