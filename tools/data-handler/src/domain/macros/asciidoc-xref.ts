@@ -6,6 +6,7 @@ import type { Mode } from '../../shared/interfaces/macros.js';
 import { moduleNameFromCardKey } from '../../shared/utils/card-utils.js';
 import { transformOutsideMermaidBlocks } from '../../shared/utils/mermaid-renderer.js';
 import { cardNode } from '../cards/read.js';
+import { asciidocLiteral } from './asciidoc-literal.js';
 
 // xref:<cardKey>.adoc[<label>] or xref:<cardKey>.adoc#<anchor>[<label>]
 // Card key chars: word chars plus hyphen. Anchor (optional) is anything up to
@@ -18,6 +19,21 @@ const CARD_ANCHOR_REF = /<<([\w-]+)(?:,([^>]*))?>>/g;
 export function notExportedWarning(cardKey: string): string {
   return `card "${cardKey}" is not part of this export; links to it are rendered as text`;
 }
+
+// What stands for a link to a card as text: its label, else the card's
+// title, else its key.
+const shownText = (
+  label: string | undefined,
+  title: string | undefined,
+  cardKey: string,
+) => (label ? label : (title ?? cardKey));
+
+// As shownText, with the title shown literally: a title is no AsciiDoc.
+const plainText = (
+  label: string | undefined,
+  title: string | undefined,
+  cardKey: string,
+) => (label ? label : asciidocLiteral(title ?? cardKey));
 
 type RewriteMode = 'inject' | 'staticSite' | 'static' | 'text';
 
@@ -86,7 +102,7 @@ export function rewriteAsciidocCardXrefs(
       notExportedWarned.add(cardKey);
       onWarning(notExportedWarning(cardKey));
     }
-    return label !== '' ? label : (title ?? cardKey);
+    return shownText(label, title, cardKey);
   };
 
   const rewrite = (text: string) => {
@@ -106,7 +122,7 @@ export function rewriteAsciidocCardXrefs(
         }
 
         if (mode === 'text') {
-          return label !== '' ? label : (card.metadata?.title ?? cardKey);
+          return plainText(label, card.metadata?.title, cardKey);
         }
 
         if (mode !== 'inject' && exported && !exported.has(cardKey)) {
@@ -136,8 +152,7 @@ export function rewriteAsciidocCardXrefs(
           return match;
         }
 
-        const linkText =
-          label !== '' ? label : (card.metadata?.title ?? cardKey);
+        const linkText = shownText(label, card.metadata?.title, cardKey);
         const target = `/projects/${projectPrefix}/cards/${cardKey}${anchor ?? ''}`;
         return `link:${target}[${linkText}]`;
       },
@@ -149,7 +164,7 @@ export function rewriteAsciidocCardXrefs(
         (match, cardKey: string, label: string | undefined) => {
           const card = findCard(cardKey);
           if (!card) return match;
-          return label || (card.metadata?.title ?? cardKey);
+          return plainText(label, card.metadata?.title, cardKey);
         },
       );
     }

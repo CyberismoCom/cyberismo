@@ -8,8 +8,8 @@ import { decodeHTML } from 'entities';
 const HANDLEBARS = /\{\{\{?[^{}]*\}?\}\}/g;
 // Whitespace between tags is layout of the HTML, not text.
 const BETWEEN_TAGS = />\s+</g;
-// A table cell's paragraph does not end the row's line.
-const CELL_PARAGRAPH_END = /<\/p>(\s*<\/t[dh]>)/gi;
+// A table cell, whose blocks stay on the row's line.
+const CELL = /<(td|th)\b[\s\S]*?<\/\1\s*>/gi;
 // Elements whose content a reader never sees as text.
 const DROPPED =
   /<(script|style|svg|math|template)\b[\s\S]*?<\/\1\s*>|<img\b[^>]*>/gi;
@@ -22,8 +22,8 @@ const TAGS = /<[^>]*>/g;
 
 /**
  * Plain text of what a reader of `asciidoc` sees: AsciiDoc to HTML, then
- * the tags dropped, entities decoded and Handlebars tags (which raw blocks
- * show) dropped. Images, diagrams and scripts are left out; each block and
+ * the tags and Handlebars tags (which raw blocks show) dropped and entities
+ * decoded. Images, diagrams and scripts are left out; each block and
  * table row is a line of its own.
  */
 export async function asciidocToText(asciidoc: string): Promise<string> {
@@ -40,18 +40,19 @@ export async function asciidocToText(asciidoc: string): Promise<string> {
   const text = html
     .replace(BETWEEN_TAGS, '> <')
     .replace(DROPPED, ' ')
-    .replace(CELL_PARAGRAPH_END, '$1')
+    .replace(CELL, (cell) => cell.replace(LINE_BREAKS, ' '))
     .replace(LINE_BREAKS, '\n')
     .replace(CELL_BREAKS, ' ')
-    .replace(TAGS, '');
+    .replace(TAGS, '')
+    // Before decoding: an encoded {{ is text written on the page.
+    .replace(HANDLEBARS, '');
   return (
     decodeHTML(text)
-      .replace(HANDLEBARS, '')
       .split('\n')
       .map((line) => line.replace(/\s+/g, ' ').trim())
-      // A line with no letter or digit is markup left over, such as the
-      // pipe of a table row shown as a listing.
-      .filter((line) => /[\p{L}\p{N}]/u.test(line))
+      // A line of only pipes is a table row's markup left over, as in a
+      // report template shown in a listing.
+      .filter((line) => !/^[|\s]*$/.test(line))
       .join('\n')
   );
 }

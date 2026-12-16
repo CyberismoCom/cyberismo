@@ -19,6 +19,17 @@ describe('asciidocToText', () => {
       'Name State\nAlpha Open\nBeta Closed',
     ],
     [
+      'an AsciiDoc-style table, one line per row',
+      '[cols="a,a"]\n|===\n|one |two\n|three |four\n|===',
+      'one two\nthree four',
+    ],
+    ['lines of symbols only', '✓\n\n—', '✓\n—'],
+    [
+      'encoded braces, as text',
+      'pass:[&#123;&#123;name&#125;&#125;]',
+      '{{name}}',
+    ],
+    [
       'attributes, as their values',
       ':product: Cyberismo\n\nUse {product} today.',
       'Use Cyberismo today.',

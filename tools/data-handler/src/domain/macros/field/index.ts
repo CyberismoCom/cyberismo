@@ -16,6 +16,7 @@ import type TaskQueue from '../task-queue.js';
 import { isEmptyFieldValue } from '../../../shared/utils/constants.js';
 import { cardNode } from '../../cards/read.js';
 import { formatValue } from '../../queries/handlebars-helpers.js';
+import { asciidocLiteral, encode } from '../asciidoc-literal.js';
 
 type Display = NonNullable<FieldMacroOptions['display']>;
 
@@ -25,22 +26,6 @@ type CardQueryField = QueryResult<'card'>['fields'][number];
 export type FieldValueRow = Pick<CardQueryField, 'dataType' | 'value'>;
 
 const EMPTY = '—';
-
-// Everything outside letters, digits and spaces becomes a numeric entity, so
-// no AsciiDoc or macro syntax survives. A character missing from the allowlist
-// only costs a needless entity, so punctuation is not added to it. Numeric,
-// because asciidoctor-pdf rejects named entities beyond amp, apos, gt, lt,
-// nbsp and quot.
-const encode = (line: string) =>
-  line.replace(/[^\p{L}\p{N} ]/gu, (c) => `&#${c.codePointAt(0)};`);
-
-// Each line is its own passthrough, so a line cannot start a block, comment or
-// heading; ` +` keeps the line breaks.
-const literal = (text: string) =>
-  text
-    .split(/\r?\n/)
-    .map((line) => `pass:[${encode(line)}]`)
-    .join(' +\n');
 
 /**
  * AsciiDoc text that shows a field value exactly as typed.
@@ -61,8 +46,8 @@ export function fieldStaticText(
       ? EMPTY
       : formatValue(value);
   const text = showLabel
-    ? `pass:[<strong>${encode(label)}</strong>]: ${literal(shown)}`
-    : literal(shown);
+    ? `pass:[<strong>${encode(label)}</strong>]: ${asciidocLiteral(shown)}`
+    : asciidocLiteral(shown);
   return display === 'row' ? `\n\n${text}\n\n` : text;
 }
 

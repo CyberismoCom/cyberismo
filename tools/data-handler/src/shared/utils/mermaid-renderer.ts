@@ -15,6 +15,19 @@ import { tmpdir } from 'node:os';
 const MERMAID_BLOCK_REGEX =
   /\[mermaid[^\]]*\]\r?\n(\.{4,}|-{4,})\r?\n([\s\S]*?)\r?\n\1/g;
 
+// Mermaid blocks, and listings of mermaid source ([source,mermaid]).
+const MERMAID_OR_SOURCE_BLOCK_REGEX =
+  /\[(?:source,\s*)?mermaid[^\]]*\]\r?\n(\.{4,}|-{4,})\r?\n([\s\S]*?)\r?\n\1/g;
+
+/**
+ * AsciiDoc content without its mermaid blocks and mermaid source listings.
+ * @param content AsciiDoc content
+ * @returns the content with each such block left out
+ */
+export function withoutMermaidBlocks(content: string): string {
+  return content.replace(MERMAID_OR_SOURCE_BLOCK_REGEX, '');
+}
+
 /**
  * Applies `transform` to the parts of AsciiDoc content outside its mermaid
  * blocks, leaving the blocks as they are.

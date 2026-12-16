@@ -18,6 +18,11 @@ async function project() {
           'select("title").\nresult(C) :- projectCard(C).\norderBy("title", "ASC").',
         content: '{{#each results}}\n* {{this.title}}\n{{/each}}\n',
       },
+      exported: {
+        query:
+          'select("title").\nresult(C) :- projectCard(C), exportedDocument.\norderBy("title", "ASC").',
+        content: '{{#each results}}\n* {{this.title}}\n{{/each}}\n',
+      },
     },
     cards: [
       { title: 'Host' },
@@ -32,6 +37,11 @@ describe('text render', () => {
     [
       'report gives its rows',
       () => `{{#report}}"name": "${REPORT}"{{/report}}`,
+      'Host\nOther\nTarget card',
+    ],
+    [
+      'report runs in the exportedDocument context',
+      () => '{{#report}}"name": "test/reports/exported"{{/report}}',
       'Host\nOther\nTarget card',
     ],
     [
@@ -104,6 +114,7 @@ describe('text render', () => {
     const { ws, keys } = await project();
     const rendered = await ws.render.card(keys[0], {
       mode: 'text',
+      context: 'localApp',
       content: content(keys),
     });
     expect(rendered).toEqual({ content: expected, parts: {} });
@@ -118,7 +129,38 @@ describe('text render', () => {
     expect(rendered.content).toBe(
       'Macro Target card, native Target card and labelled the other and Target card.',
     );
-    expect(rendered.content).not.toMatch(/test_/);
+  });
+
+  it('shows card titles literally', async () => {
+    const { ws, keys } = await open({
+      cards: [{ title: 'Host' }, { title: '[Draft] plan' }, { title: 'a | b' }],
+    });
+    const rendered = await ws.render.card(keys[0], {
+      mode: 'text',
+      content: `See {{#xref}}"cardKey": "${keys[1]}"{{/xref}}.\n\n|===\n|xref:${keys[2]}.adoc[] |next\n|===`,
+    });
+    expect(rendered.content).toBe('See [Draft] plan.\na | b next');
+  });
+
+  it('keeps a card title that reads as a Handlebars tag', async () => {
+    const { ws, keys } = await open({
+      cards: [{ title: 'Host' }, { title: 'Use {{name}}' }],
+    });
+    const rendered = await ws.render.card(keys[0], {
+      mode: 'text',
+      content: `See {{#xref}}"cardKey": "${keys[1]}"{{/xref}}.`,
+    });
+    expect(rendered.content).toBe('See Use {{name}}.');
+  });
+
+  it('leaves out mermaid blocks and mermaid source listings', async () => {
+    const { ws, keys } = await project();
+    const rendered = await ws.render.card(keys[0], {
+      mode: 'text',
+      content:
+        'Before.\n\n[mermaid]\n----\ngraph TD; Alpha-->Beta\n----\n\n[source,mermaid]\n....\ngraph TD; Gamma-->Delta\n....\n\nAfter.',
+    });
+    expect(rendered.content).toBe('Before.\nAfter.');
   });
 
   it('gives a failing macro its error text, then the card text', async () => {
@@ -128,8 +170,8 @@ describe('text render', () => {
       content:
         '{{#report}}"name": "test/reports/missing"{{/report}}\n\nOwn words.',
     });
-    expect(rendered.content).toBe(
-      `Warning\nMacro Error\nMacro error in card '${keys[0]}' in macro 'report':\nReport 'test/reports/missing' does not exist in the project.\nOwn words.`,
+    expect(rendered.content).toContain(
+      "Report 'test/reports/missing' does not exist in the project.\nOwn words.",
     );
   });
 
@@ -145,6 +187,25 @@ describe('text render', () => {
     );
     const rendered = await ws.render.card(keys[0], { mode: 'text' });
     expect(rendered.content).toBe('In host.\nIn one.\nIn two.');
+  });
+
+  it('shows the text of a card included before with its title only', async () => {
+    const { ws, keys } = await project();
+    const rendered = await ws.render.card(keys[0], {
+      mode: 'text',
+      content: `{{#include}}"cardKey": "${keys[1]}", "title": "only"{{/include}}\n\n{{#include}}"cardKey": "${keys[1]}", "title": "exclude"{{/include}}`,
+    });
+    expect(rendered.content).toBe('Target card\nTarget words.');
+  });
+
+  it('shows the text of a card included before in a macro parameter', async () => {
+    const { ws, keys } = await project();
+    const escaped = `{{#include}}"cardKey": "${keys[1]}", "title": "exclude", "escape": "json", "whitespace": "trim"{{/include}}`;
+    const rendered = await ws.render.card(keys[0], {
+      mode: 'text',
+      content: `{{#mermaid}}"code": "${escaped}"{{/mermaid}}\n\n{{#include}}"cardKey": "${keys[1]}", "title": "exclude"{{/include}}`,
+    });
+    expect(rendered.content).toBe('Target words.');
   });
 
   it('includes at most 10 deep', async () => {

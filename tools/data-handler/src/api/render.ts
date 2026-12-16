@@ -54,7 +54,7 @@ export class Render {
     const { context = 'localApp', mode = 'inject', ...rest } = options;
     return renderCardContent(this.checkout, cardKey, {
       ...rest,
-      context: mode === 'text' ? 'exportedDocument' : context,
+      context,
       mode,
     });
   }

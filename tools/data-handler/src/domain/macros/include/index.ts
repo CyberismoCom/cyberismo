@@ -17,7 +17,7 @@ import {
 } from '../../../shared/utils/asciidoc-blocks.js';
 import { cardNode, cardContent } from '../../cards/read.js';
 
-// How deep includes go in a text render.
+// How deep includes go in a text render; an include past it gives nothing.
 const MAX_TEXT_INCLUDE_DEPTH = 10;
 
 export default class IncludeMacro extends BaseMacro {
@@ -29,22 +29,28 @@ export default class IncludeMacro extends BaseMacro {
     this.validate(input);
   };
 
-  // The text render shows each card once, and includes at most 10 deep:
-  // an include past that, or of a card already on the page, gives nothing.
+  // The text render shows each card's text once: an include of a card whose
+  // text is already on the page gives nothing. A title-only include shows no
+  // text, and an escaped one is data for another macro, not the page.
   protected override handleText = async (
     context: MacroGenerationContext,
     input: unknown,
   ): Promise<string> => {
-    const { cardKey } = this.validate(input);
+    const { cardKey, title, escape } = this.validate(input);
+    const included = context.included!;
     const includeDepth = (context.includeDepth ?? 0) + 1;
-    if (
-      context.included?.has(cardKey) ||
-      includeDepth > MAX_TEXT_INCLUDE_DEPTH
-    ) {
+    if (included.has(cardKey) || includeDepth > MAX_TEXT_INCLUDE_DEPTH) {
       return '';
     }
-    context.included?.add(cardKey);
-    return this.handleStatic({ ...context, includeDepth }, input);
+    // Marked before its text renders, so that an include of it there stops.
+    const showsText = title !== 'only' && !escape;
+    if (showsText) included.add(cardKey);
+    try {
+      return await this.handleStatic({ ...context, includeDepth }, input);
+    } catch (error) {
+      if (showsText) included.delete(cardKey);
+      throw error;
+    }
   };
 
   handleStatic = async (
