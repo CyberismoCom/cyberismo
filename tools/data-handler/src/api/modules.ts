@@ -6,7 +6,6 @@ import { join, resolve as pathResolve } from 'node:path';
 
 import {
   ModuleConflictError,
-  ModuleUnreachableError,
   redactUserinfo,
   unreachable,
 } from '../shared/exceptions/index.js';
@@ -630,11 +629,10 @@ export class Modules {
         buildRemoteUrl(source, credentials),
       );
     } catch (error) {
-      if (!('source' in target))
-        throw unreachable(target.module, error, 'list versions');
-      throw new ModuleUnreachableError(
-        `Couldn't list versions of '${redactUserinfo(target.source)}'`,
-        error instanceof Error ? redactUserinfo(error.message) : undefined,
+      throw unreachable(
+        'source' in target ? redactUserinfo(target.source) : target.module,
+        error,
+        'list versions',
       );
     } finally {
       await layer.dispose?.();
