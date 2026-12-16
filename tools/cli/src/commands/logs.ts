@@ -118,7 +118,7 @@ export function registerLogs(program: Command) {
       const project = projectOf(options);
       const records = lastRecords(
         systemLogFiles(),
-        options.lines ?? 100,
+        options.lines,
         project?.prefix,
       );
       for (const record of records) {

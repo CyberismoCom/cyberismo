@@ -89,7 +89,7 @@ export async function openProject(
 // The command's project path; refuses one that is not a project.
 export function projectPathOf(options: AllCommandOptions): string {
   const path = options.projectPath || '';
-  const projectPath = resolveTilde(projectRoot(options));
+  const projectPath = projectRoot(options);
   if (!Validate.validateFolder(projectPath)) {
     const errorMessage =
       path === '' || path === undefined

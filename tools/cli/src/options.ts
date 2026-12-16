@@ -25,7 +25,7 @@ export type CalcCommandOptions = ContextualCommandOptions;
 
 // Options for 'logs' command
 export interface LogsCommandOptions extends BaseCommandOptions {
-  lines?: number;
+  lines: number;
   path?: boolean;
 }
 

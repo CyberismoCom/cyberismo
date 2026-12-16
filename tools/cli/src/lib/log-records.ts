@@ -38,40 +38,46 @@ function* linesBackwards(file: string): Generator<string> {
   }
 }
 
+type LogRecord = Record<string, unknown>;
+
 // `line` as a record: a JSON object; undefined when it is not one.
-function recordOf(line: string): Record<string, unknown> | undefined {
+function recordOf(line: string): LogRecord | undefined {
   try {
     const value: unknown = JSON.parse(line);
     return value !== null && typeof value === 'object' && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
+      ? (value as LogRecord)
       : undefined;
   } catch {
     return undefined;
   }
 }
 
-// Whether `line` is a record, of the project `prefix` when given.
-function isRecord(line: string, prefix?: string): boolean {
-  if (prefix === undefined) return recordOf(line) !== undefined;
-  if (!line.includes(`"project":${JSON.stringify(prefix)}`)) return false;
-  return recordOf(line)?.project === prefix;
+// `line` as a record of the project `prefix` when given; undefined when it
+// is not one. Lines of other projects are skipped without parsing them.
+function recordIn(line: string, prefix?: string): LogRecord | undefined {
+  if (prefix === undefined) return recordOf(line);
+  if (!line.includes(`"project":${JSON.stringify(prefix)}`)) return undefined;
+  const record = recordOf(line);
+  return record?.project === prefix ? record : undefined;
 }
 
 /**
- * The last `count` log records of `files` (newest first), oldest first, as
- * the lines they are written as; only those of the project `prefix` when
- * given. Lines that are not JSON objects are skipped. Reads each file from its end and stops once it has enough.
+ * The last `count` log records of `files` (newest first), oldest first;
+ * only those of the project `prefix` when given. Lines that are not JSON
+ * objects are skipped. Reads each file from its end and stops once it has
+ * enough.
  */
 export function lastRecords(
   files: string[],
   count: number,
   prefix?: string,
-): string[] {
-  const found: string[] = [];
+): LogRecord[] {
+  const found: LogRecord[] = [];
   for (const file of files) {
     for (const line of linesBackwards(file)) {
       if (found.length >= count) break;
-      if (isRecord(line, prefix)) found.push(line);
+      const record = recordIn(line, prefix);
+      if (record) found.push(record);
     }
     if (found.length >= count) break;
   }
@@ -99,14 +105,10 @@ function redactValue(value: unknown): unknown {
 }
 
 /**
- * A log record with the credentials in its string values replaced by `***`.
- * Redacting each value keeps a password with a '"' from reaching into the
- * next field of the record.
+ * `record` as a line, with the credentials in its string values replaced by
+ * `***`. Redacting each value keeps a password with a '"' from reaching into
+ * the next field of the record.
  */
-export function redactRecord(line: string): string {
-  try {
-    return JSON.stringify(redactValue(JSON.parse(line)));
-  } catch {
-    return redactCredentials(line);
-  }
+export function redactRecord(record: LogRecord): string {
+  return JSON.stringify(redactValue(record));
 }

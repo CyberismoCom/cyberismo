@@ -22,8 +22,9 @@ it('reads whole lines across the chunks a file is read in', () => {
   );
   const file = join(dir, 'big.log');
   writeFileSync(file, lines.join('\n') + '\n');
-  expect(lastRecords([file], 3000)).toEqual(lines);
-  expect(lastRecords([file], 2, 'odd')).toEqual([lines[2997], lines[2999]]);
+  const records = lines.map((line) => JSON.parse(line));
+  expect(lastRecords([file], 3000)).toEqual(records);
+  expect(lastRecords([file], 2, 'odd')).toEqual([records[2997], records[2999]]);
   expect(lastRecords([join(dir, 'missing.log')], 5)).toEqual([]);
 });
 
@@ -48,19 +49,16 @@ it('redacts the user information of URLs only', () => {
 });
 
 it('does not cross the strings of a JSON record', () => {
-  const line = JSON.stringify({
+  const record = {
     url: 'https://example.com',
     details: { email: 'a@example.org', path: 'C:\\x' },
     remote: 'https://u:p"w@example.com/r',
-  });
-  expect(JSON.parse(redactRecord(line))).toEqual({
+  };
+  expect(JSON.parse(redactRecord(record))).toEqual({
     url: 'https://example.com',
     details: { email: 'a@example.org', path: 'C:\\x' },
     remote: 'https://***@example.com/r',
   });
-  expect(redactRecord('not json https://u:p@h/r')).toBe(
-    'not json https://***@h/r',
-  );
 });
 
 it('skips lines that are not JSON objects', () => {
@@ -70,5 +68,5 @@ it('skips lines that are not JSON objects', () => {
     file,
     [lines[0], 'not json', lines[1], '[1]', 'null', '{"msg":"cut'].join('\n'),
   );
-  expect(lastRecords([file], 2)).toEqual(lines);
+  expect(lastRecords([file], 2)).toEqual([{ msg: 'a' }, { msg: 'b' }]);
 });
