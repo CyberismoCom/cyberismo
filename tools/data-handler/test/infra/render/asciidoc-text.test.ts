@@ -54,6 +54,11 @@ describe('asciidocToText', () => {
       'Before\n\nimage::data:image/png;base64,AAAA[]\n\n++++\n<svg><text>label</text></svg><script>x()</script><style>p{}</style>\n++++\n\nAfter',
       'Before\nAfter',
     ],
+    [
+      'broken and nested tags, with no tag left',
+      '++++\n<scr<script>ipt>alert(1)</script> a &lt; b\n++++',
+      'scr a < b',
+    ],
   ])('gives the text of %s', async (_, adoc, expected) => {
     expect(await asciidocToText(adoc)).toBe(expected);
   });

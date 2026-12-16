@@ -44,6 +44,8 @@ export async function asciidocToText(asciidoc: string): Promise<string> {
     .replace(LINE_BREAKS, '\n')
     .replace(CELL_BREAKS, ' ')
     .replace(TAGS, '')
+    // A < left over is part of a broken tag: text's own < is still &lt; here.
+    .replace(/</g, '')
     // Before decoding: an encoded {{ is text written on the page.
     .replace(HANDLEBARS, '');
   return (
