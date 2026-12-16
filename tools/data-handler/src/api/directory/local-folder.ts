@@ -127,7 +127,8 @@ async function openFolder(
   options: WorkspaceOptions | undefined,
 ): Promise<Opened> {
   try {
-    // Opened at startup, outside any request: it logs with the project.
+    // Run at startup and by clone, from a request or tool call: what opening
+    // logs belongs to this project, whatever context the caller runs in.
     const checkout = await withLogContext({ project: prefix }, () =>
       Checkout.open(path, options),
     );
