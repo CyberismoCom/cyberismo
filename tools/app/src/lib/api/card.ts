@@ -406,6 +406,8 @@ type ExportCardParams = {
   name: string;
   exportChildCards: boolean;
   includeHidden: boolean;
+  showMetadata: boolean;
+  tocLevels: number;
   version?: string;
 };
 async function exportCard(
@@ -414,6 +416,8 @@ async function exportCard(
     title,
     exportChildCards,
     includeHidden,
+    showMetadata,
+    tocLevels,
     name,
     version,
   }: ExportCardParams,
@@ -437,6 +441,8 @@ async function exportCard(
         title,
         exportChildCards,
         includeHidden,
+        showMetadata,
+        tocLevels,
         name,
         ...(version && { version }),
       },

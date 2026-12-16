@@ -12,6 +12,7 @@ import { View } from 'vega';
 
 import { evaluateMacros } from '../../../src/domain/macros/registry.js';
 import type { Checkout } from '../../../src/state/checkout/checkout.js';
+import type { Context } from '@cyberismo/model';
 
 // Vega and vega-lite macros use nothing of the project.
 const checkout = {} as Checkout;
@@ -46,10 +47,14 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function renderStatic(macro: 'vega' | 'vegaLite', spec: object) {
+async function renderStatic(
+  macro: 'vega' | 'vegaLite',
+  spec: object,
+  context: Context = 'localApp',
+) {
   return evaluateMacros(
     `{{#${macro}}}"spec": ${JSON.stringify(spec)}{{/${macro}}}`,
-    { mode: 'static', checkout, cardKey: 'test_1', context: 'localApp' },
+    { mode: 'static', checkout, cardKey: 'test_1', context },
   );
 }
 
@@ -310,5 +315,84 @@ describe('vega macros rendered on the server', () => {
       const { result } = await renderWatchingFunction('vega', vegaSpec);
       expect(decoded(result)).toContain('translate(14,');
     });
+  });
+});
+
+describe('vega charts in an exported document', () => {
+  // Two bars coloured by CSS colour functions, with axis labels in the text colour
+  const colourSpec = {
+    width: 40,
+    height: 40,
+    data: [
+      {
+        name: 'table',
+        values: [
+          { a: 'x', b: 1 },
+          { a: 'y', b: 2 },
+        ],
+      },
+    ],
+    scales: [
+      {
+        name: 'x',
+        type: 'band',
+        domain: { data: 'table', field: 'a' },
+        range: 'width',
+      },
+      {
+        name: 'color',
+        type: 'ordinal',
+        domain: { data: 'table', field: 'a' },
+        range: [
+          'light-dark(#9c1c1c,#f06a6a)',
+          'light-dark(rgb(1, 2, 3), #fff)',
+        ],
+      },
+    ],
+    axes: [{ orient: 'bottom', scale: 'x', labelColor: 'currentColor' }],
+    marks: [
+      {
+        type: 'rect',
+        from: { data: 'table' },
+        encode: {
+          enter: {
+            x: { scale: 'x', field: 'a' },
+            width: { value: 10 },
+            y: { value: 0 },
+            height: { value: 10 },
+            fill: { scale: 'color', field: 'a' },
+          },
+        },
+      },
+    ],
+  };
+
+  it('draws CSS colour functions in a PDF as the light page colours', async () => {
+    const svg = decoded(
+      await renderStatic('vega', colourSpec, 'exportedDocument'),
+    );
+
+    expect(svg).toContain('fill="#9c1c1c"');
+    expect(svg).toContain('fill="rgb(1, 2, 3)"');
+    expect(svg).toContain('fill="#333333"');
+    expect(svg).not.toContain('light-dark');
+    expect(svg).not.toContain('currentColor');
+  });
+
+  // A card's spec is untrusted, so its colours must not make the export backtrack
+  it('resolves a colour from a card in time however it is written', async () => {
+    const hostile = structuredClone(colourSpec);
+    hostile.scales[1].range = [`light-dark(${' '.repeat(50000)}`, '#fff'];
+
+    expect(
+      decoded(await renderStatic('vega', hostile, 'exportedDocument')),
+    ).toContain('fill="#fff"');
+  }, 5000);
+
+  it('leaves CSS colour functions to the browser elsewhere', async () => {
+    const svg = decoded(await renderStatic('vega', colourSpec, 'exportedSite'));
+
+    expect(svg).toContain('fill="light-dark(#9c1c1c,#f06a6a)"');
+    expect(svg).toContain('fill="currentColor"');
   });
 });

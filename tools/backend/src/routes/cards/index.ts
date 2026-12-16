@@ -111,6 +111,8 @@ router.post(
       name: body.name,
       recursive: body.exportChildCards,
       includeHidden: body.includeHidden,
+      showMetadata: body.showMetadata,
+      tocLevels: body.tocLevels,
       version: body.version,
     });
     return new Response(pdf, {

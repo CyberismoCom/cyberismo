@@ -9,7 +9,7 @@
 {{/if}}{{#if revremark}}:revremark: {{revremark}}
 {{/if}}:!chapter-signifier:
 :source-highlighter: rouge
-:toclevels: 5
+:toclevels: {{tocLevels}}
 
 toc::[]
 {{#each results}}
@@ -27,11 +27,17 @@ content before may not end with a newline. --}}
 :sectnums:
 {{/if}}
 {{/if}}
+{{!-- An exported card is the document, titled by it, so only its anchor is kept --}}
+{{#if (eq this.key @root.cardKey)}}
+[[{{this.key}}]]
+{{else}}
   {{#include}}
      "cardKey": "{{this.key}}",
      "levelOffset": "{{this.levelOffset}}",
      "title": "only"
   {{/include}}
+{{/if}}
+{{#if @root.showMetadata}}
 [cols="1,4",frame=none,grid=none]
 |===
 | Workflow state | {{this.workflowState}}
@@ -49,6 +55,7 @@ content before may not end with a newline. --}}
 {{/each}}
 |===
 {empty} +
+{{/if}}
 {{#if this.links}}
 [discrete]  
 ==== Linked cards
@@ -104,6 +111,6 @@ content before may not end with a newline. --}}
     "cardKey": "{{this.key}}",
     "levelOffset": "{{this.levelOffset}}",
     "title": "exclude",
-    "pageTitles": "discrete"
+    "headingLevels": "nest"
 {{/include}}
 {{/each}}

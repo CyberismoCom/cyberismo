@@ -11,6 +11,21 @@ import { sanitizeSvgBase64 } from '../../../shared/utils/sanitize-svg.js';
 import type { VegaMacroInput } from '@cyberismo/model';
 import { InlineOnlyLoader } from './loader.js';
 
+// The body text colour of the PDF theme, which 'currentColor' stands for there
+const DOCUMENT_TEXT_COLOR = '#333333';
+// light-dark(<light>, <dark>), where either colour may itself be a function such as rgb().
+// No two parts can match the same character, so matching stays linear on card input.
+const LIGHT_DARK =
+  /light-dark\(([^(),]*(?:\([^()]*\)[^(),]*)*),(?:[^()]|\([^()]*\))*\)/g;
+
+// The PDF renderer does not know CSS colour functions and draws them black, so
+// a light page gets the light colour and the theme's text colour.
+function resolveDocumentColors(svg: string) {
+  return svg
+    .replace(LIGHT_DARK, (_, light: string) => light.trim())
+    .replaceAll('currentColor', DOCUMENT_TEXT_COLOR);
+}
+
 class VegaMacro extends BaseMacro {
   constructor(tasksQueue: TaskQueue) {
     super(macroMetadata, tasksQueue);
@@ -45,7 +60,15 @@ class VegaMacro extends BaseMacro {
         `A chart rendered on the server can only use data written into its spec ('values'). Not loaded: ${loader.refused.join(', ')}`,
       );
     }
-    return createImage(await sanitizeSvgBase64(svg), context.mode, false);
+    return createImage(
+      await sanitizeSvgBase64(
+        context.context === 'exportedDocument'
+          ? resolveDocumentColors(svg)
+          : svg,
+      ),
+      context.mode,
+      false,
+    );
   };
 
   handleInject = async (context: MacroGenerationContext, input: unknown) => {

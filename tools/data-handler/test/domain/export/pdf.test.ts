@@ -37,6 +37,12 @@ const spec = {
 const headings = (pdf: Uint8Array) =>
   outline(pdf).map((heading) => heading.replace(/^[\d.]+ /, ''));
 
+// The number of pages in the document.
+const pages = (pdf: Uint8Array) =>
+  /\/Kids \[([^\]]*)\]\n\/Type \/Pages/
+    .exec(Buffer.from(pdf).toString('latin1'))![1]
+    .match(/\d+ 0 R/g)!.length;
+
 const info = (pdf: Uint8Array, field: 'Title' | 'Author') =>
   new RegExp(`/${field} \\(([^)]*)\\)`).exec(
     Buffer.from(pdf).toString('latin1'),
@@ -80,9 +86,9 @@ describe.skipIf(!installed && !process.env.CI)('export.pdf', () => {
         );
 
       expect(await render({})).toEqual(['Top', 'Sub', 'Other']);
-      expect(await render({ cardKey: keys[0] })).toEqual(['Top']);
+      // An exported card is the document, so not a heading in it
+      expect(await render({ cardKey: keys[0] })).toEqual([]);
       expect(await render({ cardKey: keys[0], recursive: true })).toEqual([
-        'Top',
         'Sub',
       ]);
     },
@@ -141,7 +147,7 @@ describe.skipIf(!installed && !process.env.CI)('export.pdf', () => {
   );
 
   it(
-    'numbers an export from a hidden card and its subtree as visible chapters',
+    'numbers the subtree of a hidden card exported as the document as visible chapters',
     async () => {
       const { ws, keys } = await open(hiddenSpec);
 
@@ -151,8 +157,148 @@ describe.skipIf(!installed && !process.env.CI)('export.pdf', () => {
         includeHidden: true,
       });
 
-      expect(outline(pdf)).toEqual(['1. Gone', '1.1. Gone leaf']);
+      // Gone is the document, so its child is the first chapter
+      expect(outline(pdf)).toEqual(['1. Gone leaf']);
       expect(warnings).toEqual([]);
+    },
+    SPAWN_TIMEOUT,
+  );
+
+  it(
+    'makes an exported card the document, titled by it, with its sections and children as the chapters',
+    async () => {
+      const { ws, keys } = await open({
+        cards: [
+          {
+            title: 'Top',
+            children: [
+              {
+                title: 'Mid',
+                content: '== Detail\n\nText.',
+                children: [{ title: 'Leaf A' }, { title: 'Leaf B' }],
+              },
+            ],
+          },
+        ],
+      });
+
+      const { pdf, warnings } = await ws.export.pdf({
+        cardKey: keys[1],
+        recursive: true,
+        showMetadata: false,
+      });
+
+      expect(info(pdf, 'Title')).toBe('Mid');
+      expect(outline(pdf)).toEqual(['1. Detail', '2. Leaf A', '3. Leaf B']);
+      // Title page, table of contents, and a page per chapter
+      expect(pages(pdf)).toBe(5);
+      expect(warnings).toEqual([]);
+    },
+    SPAWN_TIMEOUT,
+  );
+
+  it(
+    "lists a card's own sections in the outline, under the card and before its children",
+    async () => {
+      const { ws, keys } = await open(spec);
+      await ws.cards.edit(
+        keys[0],
+        '== Background\n\nText.\n\n=== Detail\n\nMore.\n\n== Scope\n\nText.',
+      );
+
+      const { pdf, warnings } = await ws.export.pdf({
+        cardKey: keys[0],
+        recursive: true,
+      });
+
+      expect(outline(pdf)).toEqual([
+        '1. Background',
+        '1.1. Detail',
+        '2. Scope',
+        '3. Sub',
+      ]);
+      expect(warnings).toEqual([]);
+    },
+    SPAWN_TIMEOUT,
+  );
+
+  it(
+    'makes the sections of a card that starts them from = its chapters, like those from ==',
+    async () => {
+      const { ws, keys } = await open(spec);
+      await ws.cards.edit(
+        keys[0],
+        '= Background\n\nText.\n\n== Detail\n\nMore.\n\n= Scope\n\nText.',
+      );
+
+      const { pdf, warnings } = await ws.export.pdf({
+        cardKey: keys[0],
+        recursive: true,
+        showMetadata: false,
+      });
+
+      expect(outline(pdf)).toEqual([
+        '1. Background',
+        '1.1. Detail',
+        '2. Scope',
+        '3. Sub',
+      ]);
+      // Title page, table of contents, and a page per chapter
+      expect(pages(pdf)).toBe(5);
+      expect(warnings).toEqual([]);
+    },
+    SPAWN_TIMEOUT,
+  );
+
+  it(
+    'lists five levels in the table of contents, or as many as asked',
+    async () => {
+      const { ws } = await open(spec);
+      const run = vi.spyOn(
+        Export.prototype as unknown as {
+          runAsciidoctorPdf: (content: string) => Promise<unknown>;
+        },
+        'runAsciidoctorPdf',
+      );
+
+      await ws.export.pdf({});
+      await ws.export.pdf({ tocLevels: 2 });
+
+      const [byDefault, asked] = run.mock.calls.map(([content]) => content);
+      expect(byDefault).toContain(':toclevels: 5\n');
+      expect(asked).toContain(':toclevels: 2\n');
+    },
+    SPAWN_TIMEOUT,
+  );
+
+  it('refuses table of contents levels outside 1 to 5', async () => {
+    const { ws } = await open(spec);
+
+    for (const tocLevels of [0, 6, 2.5, NaN]) {
+      await expect(ws.export.pdf({ tocLevels })).rejects.toThrow(
+        'Table of contents levels must be a whole number from 1 to 5',
+      );
+    }
+  });
+
+  it(
+    'shows the metadata table of each card unless asked not to',
+    async () => {
+      const { ws } = await open(spec);
+      const run = vi.spyOn(
+        Export.prototype as unknown as {
+          runAsciidoctorPdf: (content: string) => Promise<unknown>;
+        },
+        'runAsciidoctorPdf',
+      );
+
+      await ws.export.pdf({});
+      await ws.export.pdf({ showMetadata: false });
+
+      const [shown, hidden] = run.mock.calls.map(([content]) => content);
+      expect(shown).toContain('| Workflow state |');
+      expect(hidden).not.toContain('| Workflow state |');
+      expect(hidden).toContain('Top body.');
     },
     SPAWN_TIMEOUT,
   );
@@ -212,7 +358,8 @@ describe.skipIf(!installed && !process.env.CI)('export.pdf', () => {
 
         const { pdf } = await ws.export.pdf({ cardKey: keys[2] });
 
-        expect(headings(pdf)).toEqual(['Other']);
+        // The exported card is the document, so any heading is the included one
+        expect(headings(pdf)).toEqual([]);
       },
       SPAWN_TIMEOUT,
     );
@@ -387,17 +534,17 @@ describe('export.pdf cards', () => {
     ).toEqual([keys[0], ...byKey]);
   });
 
-  it('makes a card below the top a chapter, its descendants sections below it', async () => {
+  it('makes a card below the top the document, its children chapters', async () => {
     const { ws, keys } = await open(hiddenCaseSpec([]));
 
     const source = await sourceOf(() =>
       ws.export.pdf({ cardKey: keyOf(keys, 'Gone'), recursive: true }),
     );
 
-    // The card titles, at their levels in the document, in document order.
+    // The document title, then the card titles at their levels, in document order.
     expect(source.match(/^=+ (Gone|GoneLeaf)$/gm)).toEqual([
-      '== Gone',
-      '=== GoneLeaf',
+      '= Gone',
+      '== GoneLeaf',
     ]);
   });
 });
