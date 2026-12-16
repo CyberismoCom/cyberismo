@@ -37,9 +37,13 @@ export async function asciidocToText(asciidoc: string): Promise<string> {
       attributes: { showtitle: true },
     })
   ).toString();
-  const text = html
-    .replace(BETWEEN_TAGS, '> <')
-    .replace(DROPPED, ' ')
+  // Until nothing is left to drop, as dropping one element can join another.
+  let shown = html.replace(BETWEEN_TAGS, '> <');
+  for (let last = ''; last !== shown;) {
+    last = shown;
+    shown = shown.replace(DROPPED, ' ');
+  }
+  const text = shown
     .replace(CELL, (cell) => cell.replace(LINE_BREAKS, ' '))
     .replace(LINE_BREAKS, '\n')
     .replace(CELL_BREAKS, ' ')
