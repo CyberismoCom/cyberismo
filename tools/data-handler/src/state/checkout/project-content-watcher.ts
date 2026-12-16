@@ -22,8 +22,10 @@ export class ContentWatcher {
     this.watcher = watch(
       this.watchPath,
       {
-        // Never keeps the process alive: on Linux a recursive watch opens a
-        // watcher for each folder, and unref() reaches only the first.
+        // A watch must not keep the process alive, or cyberismo mcp -w would
+        // not exit when its client closes stdin. On Linux, unref() on a
+        // recursive watch does not release the watchers that Node opens for
+        // its folders, so only this option keeps them from holding the process.
         persistent: false,
         recursive: true,
         signal: this.abortController.signal,
