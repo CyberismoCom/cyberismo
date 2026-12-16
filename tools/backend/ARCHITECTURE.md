@@ -49,9 +49,11 @@ Entry points own logging; nothing else in the backend sets it up or prints
   (the URL, startup failures) go to stderr. Exporting, it logs to stderr
   next to its messages (skipped folders, project errors, export warnings),
   which stay plain text.
-- `app.ts` logs each 5xx once at `error`: the error under `err`, with
-  method, path and status, and an `AsciidoctorPdfError`'s diagnostics, which
-  are never sent. A 4xx is answered, not logged.
+- `app.ts` logs each 5xx once at `error`: the error under `err` (its own
+  fields too, such as an `AsciidoctorPdfError`'s diagnostics, which are never
+  sent), with method, path and status. A 4xx is answered, not logged. A
+  static site export logs none: it reports the error message of each route
+  that failed.
 - Every request runs in a log context of its own, opened by the first
   middleware in `app.ts`. What a request learns about itself goes into it
   with `addLogBindings`: `attachProjectDirectory` adds the project before

@@ -420,10 +420,7 @@ test.skipIf(process.platform === 'win32').each([false, true])(
 test.runIf(process.platform === 'linux')(
   '/api/cards/export-pdf logs failure diagnostics instead of sending them',
   async () => {
-    const records: Record<string, unknown>[] = [];
-    logToStream({
-      stream: { write: (line) => records.push(JSON.parse(line)) },
-    });
+    const logs = captureLogs('warn');
     const response = await withPdfStub(
       'cat > /dev/null\necho "asciidoctor: ERROR: /srv/secret/path" >&2\nexit 1\n',
       exportPdf,
@@ -435,14 +432,18 @@ test.runIf(process.platform === 'linux')(
       code: 'internal',
       message,
     });
-    const failures = records.filter((record) => record.level === 50);
+    const failures = logs().filter((record) => record.level === 50);
     expect(failures).toEqual([
       expect.objectContaining({
         msg: 'Request failed',
-        err: expect.objectContaining({ message }),
-        diagnostics: [expect.stringContaining('/srv/secret/path')],
+        err: expect.objectContaining({
+          message,
+          diagnostics: [expect.stringContaining('/srv/secret/path')],
+        }),
       }),
     ]);
+    // Once, with the error.
+    expect(failures[0]).not.toHaveProperty('diagnostics');
   },
 );
 

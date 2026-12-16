@@ -44,7 +44,6 @@ import { createAuthMiddleware } from './middleware/auth.js';
 import type { AuthProvider } from './auth/types.js';
 import { MockAuthProvider } from './auth/mock.js';
 import {
-  AsciidoctorPdfError,
   PERMIT_READ,
   type NoticeProvider,
   type ProjectDirectory,
@@ -288,20 +287,15 @@ export function createApp(
     return frontendFallback(c, path.join(staticFrontendDir, 'index.html'));
   });
   // Only server faults are logged; client errors are answered, not logged.
+  // A static site export does not log them: it reports each failed route's
+  // error message itself. The record's `err` carries the error's own
+  // fields, such as an AsciidoctorPdfError's diagnostics, which can hold
+  // server paths and so are never sent.
   app.onError((err, c) => {
     const { status, body, headers } = errorResponse(err);
-    // Diagnostics can carry server paths: always logged, never sent.
     if (status >= 500 && !isSSGContext(c)) {
       logger.error(
-        {
-          err,
-          method: c.req.method,
-          path: c.req.path,
-          status,
-          ...(err instanceof AsciidoctorPdfError && {
-            diagnostics: err.diagnostics,
-          }),
-        },
+        { err, method: c.req.method, path: c.req.path, status },
         'Request failed',
       );
     }
