@@ -74,8 +74,9 @@ export function registerMcp(program: Command) {
       permits: () => PERMIT_ALL,
     };
     // The process ends when the client closes standard input: nothing else
-    // keeps it alive (-w's file watchers do not), and a write in flight, with
-    // its autocommit and push, ends first.
+    // keeps it alive (-w's file watchers do not). A write in flight, with its
+    // autocommit and a push attempt already started, ends first, but a failed
+    // push is not retried: its backoff timer does not hold the process open.
     await serveStdio(directory, user);
   });
 }
