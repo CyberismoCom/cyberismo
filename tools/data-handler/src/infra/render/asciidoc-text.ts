@@ -12,13 +12,14 @@ const BETWEEN_TAGS = />\s+</g;
 const CELL = /<(td|th)\b[\s\S]*?<\/\1\s*>/gi;
 // Elements whose content a reader never sees as text.
 const DROPPED =
-  /<(script|style|svg|math|template)\b[\s\S]*?<\/\1\s*>|<img\b[^>]*>/gi;
+  /<(script|style|svg|math|template|video|audio)\b[\s\S]*?<\/\1\s*>|<img\b[^>]*>/gi;
 // Tags that end a line of text.
 const LINE_BREAKS =
   /<\/(p|div|li|dt|dd|tr|h[1-6]|pre|blockquote|caption|table|thead|tbody|ul|ol|dl)\s*>|<br\s*\/?>/gi;
 // Tags that separate words within a line (table cells).
 const CELL_BREAKS = /<\/(td|th)\s*>/gi;
-const TAGS = /<[^>]*>/g;
+// A tag; a quoted attribute value may hold a >.
+const TAGS = /<(?:[^>"']|"[^"]*"|'[^']*')*>/g;
 
 /**
  * Plain text of what a reader of `asciidoc` sees: AsciiDoc to HTML, then

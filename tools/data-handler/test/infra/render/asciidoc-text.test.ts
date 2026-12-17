@@ -59,6 +59,16 @@ describe('asciidocToText', () => {
       '++++\n<scr<script>ipt>alert(1)</script> a &lt; b\n++++',
       'scr a < b',
     ],
+    [
+      'a tag with a > in a quoted attribute',
+      '++++\n<span title="a > b">Visible</span>\n++++',
+      'Visible',
+    ],
+    [
+      'video and audio, without their fallback text',
+      'Before\n\nvideo::clip.mp4[]\n\naudio::sound.mp3[]\n\nAfter',
+      'Before\nAfter',
+    ],
   ])('gives the text of %s', async (_, adoc, expected) => {
     expect(await asciidocToText(adoc)).toBe(expected);
   });
