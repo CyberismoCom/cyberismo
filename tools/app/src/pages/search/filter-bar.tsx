@@ -49,7 +49,7 @@ import {
   useCoarsePointer,
   useSheets,
 } from '@/components/search/touch';
-import { categoryOf, categoryValue, type FieldFilter } from './url';
+import { CLEARED, categoryOf, categoryValue, type FieldFilter } from './url';
 import type { SearchState } from './url';
 import { stateMenu } from './state-menu';
 import { fieldFilterLabel, fieldFilterValue, summary } from './labels';
@@ -151,38 +151,42 @@ function CheckList({
 
 const plain = (value: string, label = value) => ({ value, label, text: label });
 
+/** A range's ends as the inputs show them. */
+const endsOf = (filter?: FieldFilter): [string, string] =>
+  filter && 'between' in filter
+    ? [
+        filter.between[0] === null ? '' : String(filter.between[0]),
+        filter.between[1] === null ? '' : String(filter.between[1]),
+      ]
+    : ['', ''];
+
 /** The control of one field filter; null removes the filter. */
 function FieldPanel({
   field,
   filter,
-  onChange: setFilter,
+  onChange,
   removable = true,
 }: {
   field: FieldOption;
   filter?: FieldFilter;
   onChange: (filter: FieldFilter | null) => void;
-  /** A Remove button under the control; the phone sheet unticks instead. */
+  /** A Remove button under the control; the phone sheet has Any instead. */
   removable?: boolean;
 }) {
   const { t } = useTranslation();
-  // The panel offers only the filters the field's data type takes.
-  const onChange = (filter: object | null) =>
-    setFilter(filter as FieldFilter | null);
-  const base = {
-    on: 'field',
-    name: field.value,
-    dataType: field.dataType,
-  } as const;
+  const on = 'field';
+  const name = field.value;
   const isEmpty = !!filter && 'isEmpty' in filter;
   const anyOf = filter && 'anyOf' in filter ? filter.anyOf : [];
-  const between = filter && 'between' in filter ? filter.between : null;
-  // Range ends are sent when the input is left, not on every keystroke.
-  const [ends, setEnds] = useState<[string, string]>([
-    between?.[0] === null || between === null ? '' : String(between[0]),
-    between?.[1] === null || between === null ? '' : String(between[1]),
-  ]);
-  const setAnyOf = (values: (string | boolean)[]) =>
-    onChange(values.length ? { ...base, anyOf: values } : null);
+  // Range ends are sent when an input is left or Enter is pressed, and only
+  // when they changed; they follow the filter when it changes elsewhere.
+  const applied = endsOf(filter);
+  const [ends, setEnds] = useState(applied);
+  const [shown, setShown] = useState(applied.join('\n'));
+  if (shown !== applied.join('\n')) {
+    setShown(applied.join('\n'));
+    setEnds(applied);
+  }
   const noValue = (
     <Checkbox
       size="sm"
@@ -190,14 +194,24 @@ function FieldPanel({
       checked={isEmpty}
       sx={{ [COARSE]: { minHeight: 44, alignItems: 'center' } }}
       onChange={(e) =>
-        onChange(e.target.checked ? { ...base, isEmpty: true } : null)
+        onChange(
+          e.target.checked
+            ? ({
+                on,
+                name,
+                dataType: field.dataType,
+                isEmpty: true,
+              } satisfies FieldFilter)
+            : null,
+        )
       }
     />
   );
 
+  const dataType = field.dataType;
   let body: React.ReactNode;
-  if (field.dataType === 'boolean') {
-    const current = isEmpty ? 'empty' : anyOf.length ? String(anyOf[0]) : '';
+  if (dataType === 'boolean') {
+    const current = isEmpty ? 'empty' : anyOf.length ? String(anyOf[0]) : 'any';
     body = (
       <RadioGroup
         size="sm"
@@ -205,50 +219,67 @@ function FieldPanel({
         sx={RADIOS}
         onChange={(e) =>
           onChange(
-            e.target.value === 'empty'
-              ? { ...base, isEmpty: true }
-              : { ...base, anyOf: [e.target.value === 'true'] },
+            e.target.value === 'any'
+              ? null
+              : e.target.value === 'empty'
+                ? { on, name, dataType, isEmpty: true }
+                : { on, name, dataType, anyOf: [e.target.value === 'true'] },
           )
         }
       >
+        {!removable && <Radio value="any" label={t('search.any')} />}
         <Radio value="true" label={t('yes')} />
         <Radio value="false" label={t('no')} />
         <Radio value="empty" label={t('search.noValue')} />
       </RadioGroup>
     );
   } else if (
-    field.dataType === 'enum' ||
-    field.dataType === 'list' ||
-    field.dataType === 'person'
+    dataType === 'enum' ||
+    dataType === 'list' ||
+    dataType === 'person'
   ) {
     body = (
       <>
         <CheckList
-          find={
-            field.dataType === 'person' ? t('search.findPerson') : undefined
-          }
+          find={dataType === 'person' ? t('search.findPerson') : undefined}
           items={(field.values ?? []).map((v) => plain(v.value, v.label))}
           selected={anyOf.filter((v) => typeof v === 'string')}
-          onChange={setAnyOf}
+          onChange={(values) =>
+            onChange(
+              values.length ? { on, name, dataType, anyOf: values } : null,
+            )
+          }
           emptyText={t('search.noValues')}
         />
         {noValue}
       </>
     );
-  } else {
-    const date = field.dataType === 'date';
-    const commit = (next: [string, string]) => {
-      const end = (v: string) => (v === '' ? null : date ? v : Number(v));
+  } else if (
+    dataType === 'date' ||
+    dataType === 'integer' ||
+    dataType === 'number'
+  ) {
+    const commit = () => {
+      if (ends.join('\n') === applied.join('\n')) return;
+      const text = (v: string) => (v === '' ? null : v);
+      const number = (v: string) => (v === '' ? null : Number(v));
       onChange(
-        next[0] === '' && next[1] === ''
+        ends[0] === '' && ends[1] === ''
           ? null
-          : { ...base, between: [end(next[0]), end(next[1])] },
+          : dataType === 'date'
+            ? { on, name, dataType, between: [text(ends[0]), text(ends[1])] }
+            : {
+                on,
+                name,
+                dataType,
+                between: [number(ends[0]), number(ends[1])],
+              },
       );
     };
     const input = (i: 0 | 1) => (
       <Input
         size="sm"
-        type={date ? 'date' : 'number'}
+        type={dataType === 'date' ? 'date' : 'number'}
         placeholder={t(i ? 'search.to' : 'search.from')}
         value={ends[i]}
         onChange={(e) => {
@@ -256,9 +287,9 @@ function FieldPanel({
           next[i] = e.target.value;
           setEnds(next);
         }}
-        onBlur={() => commit(ends)}
+        onBlur={commit}
         sx={TOUCH_INPUT}
-        onKeyDown={(e) => e.key === 'Enter' && commit(ends)}
+        onKeyDown={(e) => e.key === 'Enter' && commit()}
         slotProps={{
           input: {
             'aria-label': t('search.rangeInput', {
@@ -266,7 +297,7 @@ function FieldPanel({
               end: t(i ? 'search.to' : 'search.from'),
             }),
             // Integers step by one; numbers take any decimals.
-            step: field.dataType === 'integer' ? 1 : 'any',
+            step: dataType === 'integer' ? 1 : 'any',
           },
         }}
       />
@@ -291,6 +322,31 @@ function FieldPanel({
         </>
       )}
     </Stack>
+  );
+}
+
+/** Instead of a menu while its options load, or when they failed to. */
+function OptionsStatus({
+  failed,
+  onRetry,
+}: {
+  failed: boolean;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  return failed ? (
+    <Stack direction="row" spacing={1} alignItems="center" sx={{ p: 1 }}>
+      <Typography level="body-sm" sx={{ flex: 1 }}>
+        {t('search.optionsFailed')}
+      </Typography>
+      <Button size="sm" variant="outlined" color="neutral" onClick={onRetry}>
+        {t('search.retry')}
+      </Button>
+    </Stack>
+  ) : (
+    <Typography level="body-sm" sx={{ p: 1, color: 'text.tertiary' }}>
+      {t('search.loadingOptions')}
+    </Typography>
   );
 }
 
@@ -468,11 +524,16 @@ export function FilterBar({
   projectName,
   several,
   total,
+  optionsFailed,
+  onRetryOptions,
 }: {
   state: SearchState;
   /** Applies a change of the filters; paging starts again. */
   onChange: (next: Partial<SearchState>) => void;
+  /** What the menus offer for the scope and card types; none while loading. */
   options?: SearchFilterOptions;
+  optionsFailed: boolean;
+  onRetryOptions: () => void;
   /** The projects the user may read. */
   projects: ProjectListing[];
   prefix: string;
@@ -565,14 +626,13 @@ export function FilterBar({
     state.fields.length;
   const clearAll = () => {
     setDraft(undefined);
-    onChange({
-      projects: 'this',
-      types: [],
-      states: [],
-      labels: [],
-      fields: [],
-    });
+    onChange(CLEARED);
   };
+  // A menu that needs the options shows that they load, or failed to.
+  const status = (
+    <OptionsStatus failed={optionsFailed} onRetry={onRetryOptions} />
+  );
+  const needs = (node: React.ReactNode) => (options ? node : status);
 
   // The panels' contents, shared by the dropdowns and the sheet.
   const scopeSection = (
@@ -583,24 +643,24 @@ export function FilterBar({
       prefix={prefix}
     />
   );
-  const typeSection = (
+  const typeSection = needs(
     <CheckList
       find={t('search.findCardType')}
       items={cardTypes}
       selected={state.types}
       onChange={setTypes}
       emptyText={t('search.noCardTypes')}
-    />
+    />,
   );
-  const stateSection = (
+  const stateSection = needs(
     <StateSection
       states={state.states}
       menu={menu}
       several={several}
       toggle={toggle}
-    />
+    />,
   );
-  const labelsSection = (
+  const labelsSection = needs(
     <CheckList
       items={[...(options?.labels ?? [])]
         .sort((a, b) => a.label.localeCompare(b.label))
@@ -608,7 +668,7 @@ export function FilterBar({
       selected={state.labels}
       onChange={(labels) => onChange({ labels })}
       emptyText={t('search.noLabels')}
-    />
+    />,
   );
   const hint = t('search.moreFiltersHint');
 
@@ -647,9 +707,13 @@ export function FilterBar({
       oneType
         ? {
             key: 'fields',
-            note: fields.length
-              ? t('search.fieldsOf', { type: typeLabel(oneType) })
-              : t('search.noFields'),
+            note: !options
+              ? optionsFailed
+                ? t('search.optionsFailed')
+                : t('search.loadingOptions')
+              : fields.length
+                ? t('search.fieldsOf', { type: typeLabel(oneType) })
+                : t('search.noFields'),
           }
         : { key: 'fields', note: hint },
       ...fields.map((field) => {
@@ -760,7 +824,9 @@ export function FilterBar({
           width={300}
         >
           {(close) =>
-            fields.length ? (
+            !options ? (
+              status
+            ) : fields.length ? (
               <List size="sm" sx={TAP_ROWS}>
                 {fields
                   .filter((f) => !state.fields.some((x) => x.name === f.value))

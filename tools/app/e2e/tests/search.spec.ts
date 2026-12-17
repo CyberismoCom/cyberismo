@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Page } from '@playwright/test';
-import type { SearchFilterOptions, SearchRequest } from '@cyberismo/model';
+import {
+  WorkflowCategory,
+  type SearchFilterOptions,
+  type SearchRequest,
+} from '@cyberismo/model';
 import { test, expect } from '../fixtures.js';
 import t from '../../src/locales/en/translation.json' with { type: 'json' };
 
@@ -38,7 +42,10 @@ async function fakeSearch(page: Page, total: number) {
 }
 
 /** Answers the filter menus with one card type and two of its fields. */
-async function fakeFilters(page: Page) {
+async function fakeFilters(
+  page: Page,
+  change: Partial<SearchFilterOptions> = {},
+) {
   const options: SearchFilterOptions = {
     cardTypes: [{ value: 'test/cardTypes/page', label: 'Page' }],
     states: [],
@@ -55,6 +62,7 @@ async function fakeFilters(page: Page) {
       },
       { value: 'test/fieldTypes/size', label: 'Size', dataType: 'integer' },
     ],
+    ...change,
   };
   await page.route('**/api/search/filters', (route) =>
     route.fulfill({ json: options }),
@@ -171,6 +179,80 @@ test.describe('Search', () => {
       });
   });
 
+  test('an exact key in capitals opens its card with Enter at once', async ({
+    page,
+  }) => {
+    await page.goto('/projects/bat/cards');
+    await expect(page).toHaveURL(/\/cards\/bat_\w+$/);
+    const key = page.url().split('/').at(-1)!;
+    await page.goto('/projects/bat/configuration/general');
+    await page.getByTestId('toolbarSearch').click();
+    const box = page.getByRole('dialog').getByLabel(t.searchCards);
+    await box.fill(key.toUpperCase());
+    await box.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/projects/bat/cards/${key}$`));
+  });
+
+  test('an unavailable search offers Retry', async ({ page }) => {
+    let fail = true;
+    await page.route('**/api/search', async (route) => {
+      if (fail) return route.fulfill({ status: 503, json: {} });
+      await route.fulfill({
+        json: { hits: [hit(1)], total: 1, stale: false },
+      });
+    });
+    await page.goto('/projects/bat/search?q=hit');
+    await expect(page.getByText(t.search.unavailable)).toBeVisible();
+    fail = false;
+    await page.getByRole('button', { name: t.search.retry }).click();
+    await expect(page.locator('[data-row]')).toHaveCount(1);
+  });
+
+  test('a refused filter offers Clear filters', async ({ page }) => {
+    await page.route('**/api/search', (route) =>
+      route.fulfill({ status: 400, json: {} }),
+    );
+    await page.goto('/projects/bat/search?q=hit&type=test%2FcardTypes%2Fpage');
+    await expect(page.getByText(t.search.malformed)).toBeVisible();
+    await page
+      .getByRole('alert')
+      .getByRole('button', { name: t.search.clearFilters })
+      .click();
+    await expect(page).not.toHaveURL(/[?&]type=/);
+  });
+
+  test('a state category in one project becomes its states, in place', async ({
+    page,
+  }) => {
+    await fakeSearch(page, 3);
+    await fakeFilters(page, {
+      states: [
+        {
+          category: WorkflowCategory.active,
+          options: [
+            { value: 'Doing', label: 'Doing' },
+            { value: 'Review', label: 'Review' },
+          ],
+        },
+      ],
+    });
+    await page.goto('/projects/bat/search?q=hit');
+    await page.goto('/projects/bat/search?q=hit&state=%40active');
+    const length = await page.evaluate(() => history.length);
+    await expect(page).toHaveURL(/state=Doing&state=Review/);
+    expect(await page.evaluate(() => history.length)).toBe(length);
+  });
+
+  test('a link with n loads in requests of up to 100', async ({ page }) => {
+    const requests = await fakeSearch(page, 120);
+    await page.goto('/projects/bat/search?q=hit&n=150');
+    await expect(page.locator('[data-row]')).toHaveCount(120);
+    expect(requests.map((r) => [r.offset, r.limit])).toEqual([
+      [0, 100],
+      [100, 20],
+    ]);
+  });
+
   test.describe('on a phone', () => {
     test.use({
       viewport: { width: 390, height: 844 },
@@ -223,6 +305,30 @@ test.describe('Search', () => {
           name: t.search.filtersCount.replace('{{count}}', '2'),
         }),
       ).toBeFocused();
+    });
+
+    test('a range typed in the sheet is kept by Show N cards', async ({
+      page,
+    }) => {
+      await fakeSearch(page, 3);
+      await fakeFilters(page);
+      await page.goto(
+        '/projects/bat/search?q=hit&type=test%2FcardTypes%2Fpage',
+      );
+      await expect(page.locator('[data-row]')).toHaveCount(3);
+      await page.getByRole('button', { name: /^Filters/ }).tap();
+      const sheet = page.getByRole('dialog', { name: t.search.filters });
+      await sheet.getByRole('button', { name: /^Size/ }).tap();
+      await sheet.getByRole('spinbutton').first().fill('5');
+      await sheet
+        .getByRole('button', {
+          name: t.search.showCards_other.replace('{{count}}', '3'),
+        })
+        .tap();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect
+        .poll(() => fieldsInUrl(page))
+        .toMatchObject([{ name: 'test/fieldTypes/size', between: [5, null] }]);
     });
   });
 });

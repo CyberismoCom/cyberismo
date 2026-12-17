@@ -23,7 +23,13 @@ import CloseIcon from '@mui/icons-material/Close';
 import ErrorOutline from '@mui/icons-material/ErrorOutlineOutlined';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import SearchIcon from '@mui/icons-material/Search';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import {
+  Link,
+  useLocation,
+  useNavigationType,
+  useParams,
+  useSearchParams,
+} from 'react-router';
 import { useTranslation } from 'react-i18next';
 import type { CardSearchHit } from '@cyberismo/model';
 import { ApiCallError } from '@/lib/swr';
@@ -32,11 +38,17 @@ import { useSearchFilters, useSearchPages } from '@/lib/api/search';
 import { useDocumentTitle, useSlow } from '@/lib/hooks';
 import { Highlighted, HitKey, StateDot } from '@/components/search/Highlighted';
 import { useSheets } from '@/components/search/touch';
+import {
+  MAX_SEARCH_TERMS,
+  MAX_SEARCH_TEXT,
+  wordsFit,
+} from '@/components/search/limits';
 import { FilterBar } from './filter-bar';
 import { fieldFilterLabel } from './labels';
 import { PAGE_SIZE, mergePages, pageRanges } from './paging';
 import { categoriesToNames, hasCategory } from './state-menu';
 import {
+  CLEARED,
   parseSearchParams,
   scopeProjects,
   severalProjects,
@@ -66,12 +78,10 @@ const titleWrap = {
 function ResultRow({
   hit,
   project,
-  onClick,
 }: {
   hit: CardSearchHit;
   /** The project's name, when several projects are in scope. */
   project?: string;
-  onClick: () => void;
 }) {
   const fact = (text: React.ReactNode, width: number, tertiary?: boolean) => (
     <Typography
@@ -89,9 +99,11 @@ function ResultRow({
   );
   return (
     <ListItem>
+      {/* A link, so it opens in a new tab and its address can be copied. */}
       <ListItemButton
         data-row
-        onClick={onClick}
+        component={Link}
+        to={`/projects/${hit.project}/cards/${hit.key}`}
         sx={{ py: 1.5, px: 1.5, borderRadius: 0 }}
       >
         <Stack spacing={0.5} sx={{ minWidth: 0, width: '100%' }}>
@@ -183,6 +195,12 @@ function PageSearchBox({
   }
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // Back or forward drops words that were not sent yet.
+  const { key } = useLocation();
+  const navigation = useNavigationType();
+  useEffect(() => {
+    if (navigation === 'POP') clearTimeout(timer.current);
+  }, [key, navigation]);
   const commit = (value: string) => {
     clearTimeout(timer.current);
     if (value !== q) onCommit(value);
@@ -194,7 +212,9 @@ function PageSearchBox({
       startDecorator={<SearchIcon />}
       placeholder={t('searchCards')}
       value={text}
-      slotProps={{ input: { 'aria-label': t('searchCards') } }}
+      slotProps={{
+        input: { 'aria-label': t('searchCards'), maxLength: MAX_SEARCH_TEXT },
+      }}
       onChange={(e) => {
         const value = e.target.value;
         setText(value);
@@ -264,7 +284,6 @@ const status = (error: unknown) =>
 export default function SearchPage() {
   const { t } = useTranslation();
   const { projectPrefix = '' } = useParams();
-  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const state = useMemo(() => parseSearchParams(params), [params]);
   const { data: projectList } = useAvailableProjects();
@@ -274,24 +293,41 @@ export default function SearchPage() {
   const several = severalProjects(state.projects);
   useDocumentTitle(`${t('search.title')} - Cyberismo`);
 
+  // From the URL as it is when the change lands, so a late change, such as
+  // the words after a typing pause, keeps the changes made since.
   const set = (next: Partial<SearchState>, replace = false) =>
-    setParams(toSearchParams({ ...state, n: PAGE_SIZE, ...next }), {
-      replace,
-    });
+    setParams(
+      (current) =>
+        toSearchParams({
+          ...parseSearchParams(current),
+          n: PAGE_SIZE,
+          ...next,
+        }),
+      { replace },
+    );
 
   // The menus follow the projects and card types, not the words.
   const filtersRequest = {
     projects: scopeProjects(state.projects, projectPrefix),
     ...(state.types.length && { cardTypes: state.types }),
   };
-  const { data: options } = useSearchFilters(filtersRequest);
+  const {
+    data: options,
+    error: optionsError,
+    mutate: retryOptions,
+  } = useSearchFilters(filtersRequest);
   const optionsFresh =
     JSON.stringify(options?.request) === JSON.stringify(filtersRequest);
 
   // Categories are offered with several projects only. In one project they
   // become its state names in the category, so the results do not change.
+  // A card type narrows the menus' states, so they are not rewritten then.
   const names =
-    !several && hasCategory(state.states) && optionsFresh && options
+    !several &&
+    !state.types.length &&
+    hasCategory(state.states) &&
+    optionsFresh &&
+    options
       ? categoriesToNames(state.states, options.result.states)
       : undefined;
   const toNames =
@@ -309,8 +345,9 @@ export default function SearchPage() {
     state.labels.length +
     state.fields.length;
   const empty = !state.q.trim() && filterCount === 0;
+  const fits = wordsFit(state.q);
   const request =
-    empty || state.malformed ? null : toRequest(state, projectPrefix);
+    empty || state.malformed || !fits ? null : toRequest(state, projectPrefix);
   const requestKey = JSON.stringify(request);
 
   // The hits the list opened with load in big requests; Show more adds pages.
@@ -331,7 +368,8 @@ export default function SearchPage() {
       return JSON.stringify(asked) === requestKey;
     })();
   const hits = mergePages(replies.map((reply) => reply.result.hits));
-  const total = replies[0]?.result.total ?? 0;
+  // The latest page's total counts, offers Show more and ends the list.
+  const total = replies.at(-1)?.result.total ?? 0;
   const stale = replies.some((reply) => reply.result.stale);
   const last = ranges[replies.length - 1];
   const loadedEnd = last ? last.offset + last.limit : 0;
@@ -342,9 +380,6 @@ export default function SearchPage() {
   const sheets = useSheets();
   const loadingMore =
     fresh && !failed && !done && replies.length < ranges.length;
-
-  const openHit = (hit: CardSearchHit) =>
-    navigate(`/projects/${hit.project}/cards/${hit.key}`);
 
   // What the no-match view offers to drop.
   const drops: { label: string; next: Partial<SearchState> }[] = [
@@ -368,17 +403,21 @@ export default function SearchPage() {
       next: { fields: state.fields.filter((f) => f !== filter) },
     })),
   ];
-  const cleared: Partial<SearchState> = {
-    projects: 'this',
-    types: [],
-    states: [],
-    labels: [],
-    fields: [],
-  };
-  const clearFilters = () => set(cleared);
+  const clearFilters = () => set(CLEARED);
 
   let body: React.ReactNode;
-  if (state.malformed || (failed && !fresh && status(pages.error) === 400))
+  if (!fits)
+    body = (
+      <Problem
+        text={t('search.tooManyWords', {
+          count: MAX_SEARCH_TERMS,
+          max: MAX_SEARCH_TEXT,
+        })}
+        action={t('search.clearWords')}
+        onAction={() => set({ q: '' }, true)}
+      />
+    );
+  else if (state.malformed || (failed && !fresh && status(pages.error) === 400))
     body = (
       <Problem
         text={t('search.malformed')}
@@ -411,7 +450,7 @@ export default function SearchPage() {
           {[
             ...drops,
             ...(drops.length > 1 || state.projects !== 'this'
-              ? [{ label: t('search.clearFilters'), next: cleared }]
+              ? [{ label: t('search.clearFilters'), next: CLEARED }]
               : []),
           ].map((drop) => (
             <Button
@@ -447,7 +486,6 @@ export default function SearchPage() {
                 key={id}
                 hit={hit}
                 project={several ? projectName(hit.project) : undefined}
-                onClick={() => openHit(hit)}
               />
             );
             return i ? [<ListDivider key={`${id}-divider`} />, row] : [row];
@@ -517,7 +555,9 @@ export default function SearchPage() {
           <FilterBar
             state={state}
             onChange={(next) => set(next)}
-            options={options?.result}
+            options={optionsFresh ? options?.result : undefined}
+            optionsFailed={!optionsFresh && !!optionsError}
+            onRetryOptions={() => void retryOptions()}
             projects={projects}
             prefix={projectPrefix}
             projectName={projectName}

@@ -48,6 +48,20 @@ describe('state menu', () => {
     ]);
   });
 
+  it('keeps a category whose names are in another category too', () => {
+    const shared = [
+      { category: WorkflowCategory.active, options: [option('Doing')] },
+      {
+        category: WorkflowCategory.closed,
+        options: [option('Doing'), option('Done')],
+      },
+    ];
+    expect(categoriesToNames(['@active', '@closed'], shared)).toEqual([
+      '@active',
+      '@closed',
+    ]);
+  });
+
   it('keeps a category with no states in scope, so it still matches nothing', () => {
     expect(
       categoriesToNames(['@active', 'Draft'], [states[0], states[2]]),

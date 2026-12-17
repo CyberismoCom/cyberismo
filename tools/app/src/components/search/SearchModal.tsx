@@ -4,7 +4,7 @@
 // Quick search: a field in the toolbar, `/` or Ctrl/Cmd+K open a dialog that
 // searches this project as you type and opens a card with Enter.
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -17,16 +17,24 @@ import {
   Typography,
 } from '@mui/joy';
 import { useMediaQuery } from '@mui/material';
-import { BACKDROP, useCoarsePointer, useVisualViewport } from './touch';
+import {
+  BACKDROP,
+  COARSE,
+  TAP,
+  useCoarsePointer,
+  useVisualViewport,
+} from './touch';
+import { MAX_SEARCH_TERMS, MAX_SEARCH_TEXT, wordsFit } from './limits';
 import SearchIcon from '@mui/icons-material/Search';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import { useLocation, useMatch, useNavigate, useParams } from 'react-router';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import type { CardSearchHit, QueryResult } from '@cyberismo/model';
+import type { CardSearchHit } from '@cyberismo/model';
 import { useSearch } from '@/lib/api/search';
 import { useTree } from '@/lib/api/tree';
-import { useAppSelector, useSlow } from '@/lib/hooks';
-import { getConfig } from '@/lib/utils';
+import { useAppSelector, useIsInSearch, useSlow } from '@/lib/hooks';
+import { ApiCallError } from '@/lib/swr';
+import { flattenTree, getConfig } from '@/lib/utils';
 import { Highlighted, HitKey } from './Highlighted';
 
 /** The modal asks for one page and splits it into two groups. */
@@ -45,24 +53,30 @@ const modKey =
 const inTitle = (hit: CardSearchHit) =>
   hit.matched.includes('title') || hit.matched.includes('key');
 
-/** `/` outside a text field, or Ctrl/Cmd+K anywhere, calls `onOpen`. */
-function useSearchShortcut(onOpen: () => void) {
-  const latest = useRef(onOpen);
+/**
+ * While `enabled`, `/` outside a text field, or Ctrl/Cmd+K anywhere, calls
+ * `onOpen`. Ctrl+Shift+K and the like stay the browser's. `/` may need
+ * Shift on some keyboards, so Shift does not matter for it.
+ */
+function useSearchShortcut(enabled: boolean, onOpen: () => void) {
+  const latest = useRef({ enabled, onOpen });
   useEffect(() => {
-    latest.current = onOpen;
+    latest.current = { enabled, onOpen };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!latest.current.enabled) return;
       const target = e.target as HTMLElement;
       const typing =
         ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
         target.isContentEditable;
+      const mod = e.ctrlKey || e.metaKey;
       if (
-        ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') ||
-        (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey)
+        (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') ||
+        (e.key === '/' && !typing && !mod && !e.altKey)
       ) {
         e.preventDefault();
-        latest.current();
+        latest.current.onOpen();
       }
     };
     document.addEventListener('keydown', onKey);
@@ -71,7 +85,7 @@ function useSearchShortcut(onOpen: () => void) {
 }
 
 /** A key name in a small outlined box, for shortcut hints. */
-export function Kbd({
+function Kbd({
   children,
   dark,
 }: {
@@ -135,11 +149,13 @@ const mono = {
 } as const;
 
 function Row({
+  id,
   selected,
   onHover,
   onClick,
   children,
 }: {
+  id: string;
   selected: boolean;
   onHover: () => void;
   onClick: () => void;
@@ -147,6 +163,7 @@ function Row({
 }) {
   return (
     <Box
+      id={id}
       role="option"
       aria-selected={selected}
       onMouseMove={onHover}
@@ -157,7 +174,7 @@ function Row({
         gap: 1.5,
         px: 1.5,
         py: 0.75,
-        '@media (pointer: coarse)': { py: 1, minHeight: 44 },
+        [COARSE]: { py: 1, minHeight: 44 },
         borderRadius: 'sm',
         cursor: 'pointer',
         bgcolor: selected ? 'neutral.softBg' : 'transparent',
@@ -169,9 +186,7 @@ function Row({
 }
 
 const EnterHint = () => (
-  <Box
-    sx={{ display: 'flex', '@media (pointer: coarse)': { display: 'none' } }}
-  >
+  <Box sx={{ display: 'flex', [COARSE]: { display: 'none' } }}>
     <Kbd>↵</Kbd>
   </Box>
 );
@@ -184,6 +199,7 @@ function HitRow({
 }: {
   hit: CardSearchHit;
   snippet: boolean;
+  id: string;
   selected: boolean;
   onHover: () => void;
   onClick: () => void;
@@ -243,14 +259,9 @@ function useRecents(prefix: string): Recent[] {
   const pages = useAppSelector((s) => s.recentlyViewed.pages);
   const { tree } = useTree();
   return useMemo(() => {
-    const titles = new Map<string, string>();
-    const walk = (nodes: QueryResult<'tree'>[]) => {
-      for (const node of nodes) {
-        titles.set(node.key, node.title);
-        walk(node.children ?? []);
-      }
-    };
-    walk(tree ?? []);
+    const titles = new Map(
+      flattenTree(tree ?? []).map((node) => [node.key, node.title]),
+    );
     return pages
       .filter((page) => page.key.startsWith(`${prefix}_`))
       .flatMap((page) => {
@@ -266,14 +277,10 @@ function useExactKey(text: string) {
   const { tree } = useTree();
   return useMemo(() => {
     const wanted = text.trim().toLowerCase();
-    const find = (nodes: QueryResult<'tree'>[]): string | undefined => {
-      for (const node of nodes) {
-        if (node.key.toLowerCase() === wanted) return node.key;
-        const inside = find(node.children ?? []);
-        if (inside) return inside;
-      }
-    };
-    return wanted ? find(tree ?? []) : undefined;
+    if (!wanted) return undefined;
+    return flattenTree(tree ?? []).find(
+      (node) => node.key.toLowerCase() === wanted,
+    )?.key;
   }, [tree, text]);
 }
 
@@ -388,6 +395,9 @@ function SearchDialogBody({
   // The text whose first hit opens when its reply comes (Enter while waiting).
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [active, setActive] = useState(0);
+  // Whether the arrows moved the selection since the text last changed.
+  const [moved, setMoved] = useState(false);
+  const listId = useId();
 
   // After the modal's own focus handling, so the input keeps the focus.
   useEffect(() => {
@@ -406,15 +416,20 @@ function SearchDialogBody({
   }, []);
 
   const empty = !text.trim();
-  const request = sent.trim()
-    ? {
-        text: sent,
-        projects: [projectPrefix],
-        prefix: true,
-        limit: QUICK_LIMIT,
-      }
-    : null;
+  const fits = wordsFit(text);
+  const request =
+    sent.trim() && wordsFit(sent)
+      ? {
+          text: sent,
+          projects: [projectPrefix],
+          prefix: true,
+          limit: QUICK_LIMIT,
+        }
+      : null;
   const { data, error, mutate } = useSearch(request);
+  // Too many words, or words the search refused.
+  const refused =
+    !fits || (error instanceof ApiCallError && error.response.status === 400);
   const fresh = !!data && data.request.text === text && sent === text;
   const loading = !empty && !fresh && !error;
   const slow = useSlow(loading);
@@ -427,8 +442,15 @@ function SearchDialogBody({
     .filter((hit) => !inTitle(hit))
     .slice(0, MAX_OTHER_HITS);
   const shown = [...titleHits, ...otherHits];
-  const count = empty ? recents.length : error ? 0 : shown.length;
+  const count = empty ? recents.length : error || refused ? 0 : shown.length;
   const at = count ? Math.min(active, count - 1) : -1;
+  const optionId = (i: number) => `${listId}-${i}`;
+  useEffect(() => {
+    if (at >= 0)
+      document
+        .getElementById(`${listId}-${at}`)
+        ?.scrollIntoView?.({ block: 'nearest' });
+  }, [at, listId]);
 
   const openCard = (project: string, key: string) => {
     onClose();
@@ -453,6 +475,7 @@ function SearchDialogBody({
   const type = (value: string) => {
     setText(value);
     setActive(0);
+    setMoved(false);
     setOpenFor(null);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setSent(value), TYPING_PAUSE_MS);
@@ -462,15 +485,20 @@ function SearchDialogBody({
     if (e.key === 'ArrowDown' && count) {
       e.preventDefault();
       setActive((at + 1) % count);
+      setMoved(true);
     } else if (e.key === 'ArrowUp' && count) {
       e.preventDefault();
       setActive(at <= 0 ? count - 1 : at - 1);
+      setMoved(true);
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) seeAll();
       else if (empty) {
         if (at >= 0) openCard(projectPrefix, recents[at].key);
-      } else if (fresh) {
+      } else if (refused) {
+        // Nothing to open.
+      } else if (fresh || (moved && at >= 0)) {
+        // A row the arrows picked opens, even from the previous reply.
         if (at >= 0) openCard(shown[at].project, shown[at].key);
       } else if (exactKey) openCard(projectPrefix, exactKey);
       else {
@@ -486,6 +514,7 @@ function SearchDialogBody({
   };
 
   const row = (i: number) => ({
+    id: optionId(i),
     selected: i === at,
     onHover: () => setActive(i),
   });
@@ -493,7 +522,7 @@ function SearchDialogBody({
   let list: React.ReactNode;
   if (empty)
     list = recents.length ? (
-      <Box role="listbox" sx={{ pb: 0.75 }}>
+      <Box id={listId} role="listbox" sx={{ pb: 0.75 }}>
         <GroupLabel>{t('search.recent')}</GroupLabel>
         <Stack spacing={0.25} sx={{ px: 0.5 }}>
           {recents.map((recent, i) => (
@@ -515,6 +544,34 @@ function SearchDialogBody({
       </Box>
     ) : (
       <Note>{t('search.noRecents')}</Note>
+    );
+  else if (refused)
+    list = (
+      <Stack
+        role="alert"
+        direction="row"
+        spacing={1.5}
+        alignItems="center"
+        sx={{ px: 2, py: 1.5 }}
+      >
+        <Typography level="body-sm" sx={{ flex: 1 }}>
+          {t('search.tooManyWords', {
+            count: MAX_SEARCH_TERMS,
+            max: MAX_SEARCH_TEXT,
+          })}
+        </Typography>
+        <Button
+          size="sm"
+          variant="outlined"
+          color="neutral"
+          onClick={() => {
+            type('');
+            input.current?.focus();
+          }}
+        >
+          {t('search.clearWords')}
+        </Button>
+      </Stack>
     );
   else if (error)
     list = (
@@ -548,7 +605,12 @@ function SearchDialogBody({
       },
     ].filter((group) => group.hits.length);
     list = (
-      <Box role="listbox" sx={{ pb: 0.75 }}>
+      // The previous reply stays, dimmed, until the new one comes.
+      <Box
+        id={listId}
+        role="listbox"
+        sx={{ pb: 0.75, opacity: fresh ? 1 : 0.5, transition: 'opacity 150ms' }}
+      >
         {groups.map((group) => (
           <Fragment key={group.label}>
             <GroupLabel>{group.label}</GroupLabel>
@@ -600,7 +662,18 @@ function SearchDialogBody({
               </Box>
             )
           }
-          slotProps={{ input: { ref: input, 'aria-label': t('searchCards') } }}
+          slotProps={{
+            input: {
+              ref: input,
+              'aria-label': t('searchCards'),
+              maxLength: MAX_SEARCH_TEXT,
+              role: 'combobox',
+              'aria-autocomplete': 'list',
+              'aria-expanded': count > 0,
+              'aria-controls': count > 0 ? listId : undefined,
+              'aria-activedescendant': at >= 0 ? optionId(at) : undefined,
+            },
+          }}
           value={text}
           onChange={(e) => type(e.target.value)}
           onKeyDown={onKeyDown}
@@ -613,12 +686,7 @@ function SearchDialogBody({
           }}
         />
         {cancel && (
-          <Button
-            variant="plain"
-            color="neutral"
-            onClick={onClose}
-            sx={{ minHeight: 44 }}
-          >
+          <Button variant="plain" color="neutral" onClick={onClose} sx={TAP}>
             {t('cancel')}
           </Button>
         )}
@@ -699,12 +767,9 @@ export default function ToolbarSearch() {
   const [openOn, setOpenOn] = useState<string | null>(null);
   const open = openOn === pathname;
   const setOpen = (on: boolean) => setOpenOn(on ? pathname : null);
-  const onResults =
-    useMatch({ path: '/projects/:projectPrefix/search' }) !== null;
-  useSearchShortcut(() => {
-    if (!onResults && !getConfig().staticMode) setOpen(true);
-  });
-  if (onResults || getConfig().staticMode) return null;
+  const off = useIsInSearch() || getConfig().staticMode;
+  useSearchShortcut(!off, () => setOpen(true));
+  if (off) return null;
   return (
     <>
       <Box

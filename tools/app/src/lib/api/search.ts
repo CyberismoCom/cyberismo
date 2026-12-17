@@ -42,6 +42,9 @@ const search = async (request: SearchRequest) => ({
   ),
 });
 
+// Drops a page's range from its request, for comparing with the search.
+const noRange = { offset: undefined, limit: undefined };
+
 /** One page of hits; no request while `request` is null. */
 export function useSearch(request: SearchRequest | null) {
   return useSWR<SearchReply<SearchRequest, CardSearchResult>>(
@@ -52,7 +55,7 @@ export function useSearch(request: SearchRequest | null) {
 }
 
 /**
- * The pages of hits that `ranges` ask for, one request each, stopping at the
+ * The pages of hits that `ranges` ask for, one request each, up to the
  * total. A range added to the end loads only that page.
  */
 export function useSearchPages(
@@ -63,8 +66,14 @@ export function useSearchPages(
     (index, previous: SearchReply<SearchRequest, CardSearchResult> | null) => {
       const range = ranges[index];
       if (!request || !range) return null;
-      if (previous && range.offset >= previous.result.total) return null;
-      return ['search', { ...request, ...range }];
+      if (!previous) return ['search', { ...request, ...range }];
+      // Pages load in turn, so each asks only for hits the total still has.
+      const left = previous.result.total - range.offset;
+      if (left <= 0) return null;
+      return [
+        'search',
+        { ...request, ...range, limit: Math.min(range.limit, left) },
+      ];
     },
     ([, body]: [string, SearchRequest]) => search(body),
     {
@@ -75,8 +84,18 @@ export function useSearchPages(
     },
   );
   // A range added to the same request loads that page.
-  const { setSize } = pages;
+  const { setSize, mutate } = pages;
   const asked = JSON.stringify(request);
+  // A search shown from the cache, as on Back or a return to the page, is
+  // asked again once, so the list does not stay as it was.
+  const first = pages.data?.[0]?.request;
+  const cached = !!first && JSON.stringify({ ...first, ...noRange }) === asked;
+  const refreshed = useRef<string>(undefined);
+  useEffect(() => {
+    if (refreshed.current === asked) return;
+    refreshed.current = asked;
+    if (cached) void mutate();
+  }, [asked, cached, mutate]);
   const sized = useRef({ asked, length: ranges.length });
   useEffect(() => {
     const before = sized.current;

@@ -23,6 +23,16 @@ export function summary(
     : t('search.summary', { name, values: first });
 }
 
+/** One value of a field filter as the field names it. */
+const valueLabel = (
+  t: TFunction,
+  value: string | boolean,
+  field?: FieldOption,
+) =>
+  typeof value === 'boolean'
+    ? t(value ? 'yes' : 'no')
+    : (field?.values?.find((v) => v.value === value)?.label ?? value);
+
 /** How a field filter reads on its chip and in the no-match view. */
 export function fieldFilterLabel(
   t: TFunction,
@@ -35,11 +45,7 @@ export function fieldFilterLabel(
     return summary(
       t,
       name,
-      filter.anyOf.map((value) =>
-        typeof value === 'boolean'
-          ? t(value ? 'yes' : 'no')
-          : (field?.values?.find((v) => v.value === value)?.label ?? value),
-      ),
+      filter.anyOf.map((value) => valueLabel(t, value, field)),
       2,
     );
   const [from, to] = filter.between;
@@ -56,13 +62,7 @@ export function fieldFilterValue(
 ) {
   if ('isEmpty' in filter) return t('search.noValue');
   if ('anyOf' in filter)
-    return filter.anyOf
-      .map((value) =>
-        typeof value === 'boolean'
-          ? t(value ? 'yes' : 'no')
-          : (field?.values?.find((v) => v.value === value)?.label ?? value),
-      )
-      .join(', ');
+    return filter.anyOf.map((value) => valueLabel(t, value, field)).join(', ');
   const [from, to] = filter.between;
   if (to === null) return t('search.fromValue', { from });
   if (from === null) return t('search.toValue', { to });

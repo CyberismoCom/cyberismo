@@ -8,6 +8,11 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { useTranslation } from 'react-i18next';
 import { TAP, useVisualViewport } from './touch';
 
+const blurFocused = () => {
+  const focused = document.activeElement;
+  if (focused instanceof HTMLElement) focused.blur();
+};
+
 /** One filter in the sheet: its name, what it is set to, and its control. */
 export interface SheetRow {
   key: string;
@@ -49,8 +54,7 @@ export function FilterSheet({
   const viewport = useVisualViewport();
   // Leave the focused input first, so a value it commits on blur is kept.
   const close = () => {
-    const focused = document.activeElement;
-    if (focused instanceof HTMLElement) focused.blur();
+    blurFocused();
     onClose();
   };
   return (
@@ -117,7 +121,12 @@ export function FilterSheet({
                 type="button"
                 aria-expanded={expanded}
                 aria-controls={region}
-                onClick={() => setOpened(expanded ? undefined : row.key)}
+                onClick={() => {
+                  // iOS leaves an input focused when a button is tapped;
+                  // leaving it commits what it holds before its row closes.
+                  blurFocused();
+                  setOpened(expanded ? undefined : row.key);
+                }}
                 sx={{
                   all: 'unset',
                   boxSizing: 'border-box',

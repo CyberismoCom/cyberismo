@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_LOADED,
   parseSearchParams,
   toRequest,
   toSearchParams,
@@ -85,5 +86,26 @@ describe('search URL', () => {
     const parsed = parseSearchParams(new URLSearchParams('q=x&f=%7Bbad'));
     expect(parsed.fields).toEqual([]);
     expect(parsed.malformed).toBe(true);
+  });
+
+  it.each([
+    ['{"on":"field"}'],
+    ['{"on":"field","name":"x","dataType":"integer","between":["a",null]}'],
+    ['{"on":"field","name":"x","dataType":"enum","anyOf":[]}'],
+    ['{"on":"labels","anyOf":["a"]}'],
+  ])('marks a field filter the search does not take as malformed: %s', (f) => {
+    const parsed = parseSearchParams(new URLSearchParams({ q: 'x', f }));
+    expect(parsed.fields).toEqual([]);
+    expect(parsed.malformed).toBe(true);
+  });
+
+  it.each([
+    ['Infinity', 50],
+    ['NaN', 50],
+    ['-5', 50],
+    ['120.7', 120],
+    ['1e9', MAX_LOADED],
+  ])('loads a page at least and at most MAX_LOADED hits: n=%s', (n, want) => {
+    expect(parseSearchParams(new URLSearchParams({ n })).n).toBe(want);
   });
 });

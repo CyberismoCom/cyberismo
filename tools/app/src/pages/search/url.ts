@@ -16,7 +16,11 @@ import type {
   SearchRequest,
   WorkflowCategory,
 } from '@cyberismo/model';
+import { searchFilterSchema } from '@cyberismo/model/search/request';
 import { PAGE_SIZE } from './paging';
+
+/** The most hits a link may ask to load. */
+export const MAX_LOADED = 1000;
 
 export type FieldFilter = Extract<SearchFilter, { on: 'field' }>;
 
@@ -43,20 +47,30 @@ export const categoryValue = (category: WorkflowCategory) => `@${category}`;
 export const categoryOf = (value: string) =>
   value.startsWith('@') ? (value.slice(1) as WorkflowCategory) : undefined;
 
+/** A field filter as the search takes it, else undefined. */
 function parseField(raw: string): FieldFilter | undefined {
+  let json: unknown;
   try {
-    const filter = JSON.parse(raw);
-    return filter?.on === 'field' ? filter : undefined;
+    json = JSON.parse(raw);
   } catch {
     return undefined;
   }
+  const parsed = searchFilterSchema.safeParse(json);
+  return parsed.success && parsed.data.on === 'field' ? parsed.data : undefined;
+}
+
+/** How many hits to load: a page at least, and at most MAX_LOADED. */
+function parseN(raw: string | null) {
+  const n = Math.floor(Number(raw));
+  return Number.isFinite(n)
+    ? Math.min(Math.max(n, PAGE_SIZE), MAX_LOADED)
+    : PAGE_SIZE;
 }
 
 export function parseSearchParams(params: URLSearchParams): SearchState {
   const projects = params.get('projects');
   const raw = params.getAll('f');
   const fields = raw.map(parseField).filter((f) => f !== undefined);
-  const n = Math.floor(Number(params.get('n')));
   return {
     q: params.get('q') ?? '',
     projects: !projects
@@ -68,7 +82,7 @@ export function parseSearchParams(params: URLSearchParams): SearchState {
     labels: params.getAll('label'),
     states: params.getAll('state'),
     fields,
-    n: n > PAGE_SIZE ? n : PAGE_SIZE,
+    n: parseN(params.get('n')),
     ...(fields.length < raw.length && { malformed: true }),
   };
 }
@@ -100,13 +114,14 @@ export function scopeProjects(
   return projects === 'this' ? [prefix] : projects;
 }
 
-/** Whether the state sets any filter, or a scope other than this project. */
-export const hasFilters = (state: SearchState) =>
-  state.projects !== 'this' ||
-  state.types.length > 0 ||
-  state.labels.length > 0 ||
-  state.states.length > 0 ||
-  state.fields.length > 0;
+/** The state's filters and scope with nothing set. */
+export const CLEARED = {
+  projects: 'this',
+  types: [],
+  states: [],
+  labels: [],
+  fields: [],
+} satisfies Partial<SearchState>;
 
 /**
  * The search the state asks for; paging is added per request. The last word

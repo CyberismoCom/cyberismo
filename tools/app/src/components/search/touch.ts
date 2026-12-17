@@ -25,7 +25,10 @@ export const TOUCH_INPUT = {
 
 /** The backdrop behind search's dialogs and sheets: dimmed, not blurred. */
 export const BACKDROP = {
-  sx: { backdropFilter: 'none', bgcolor: 'rgba(11 13 14 / 0.45)' },
+  sx: {
+    backdropFilter: 'none',
+    bgcolor: 'rgba(var(--joy-palette-neutral-darkChannel) / 0.45)',
+  },
 };
 
 export const useCoarsePointer = () =>

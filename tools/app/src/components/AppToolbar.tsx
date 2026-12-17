@@ -119,12 +119,12 @@ export function CreateButton({
 export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
   const { t } = useTranslation();
   const inCards = useIsInCards();
+  // The search page has no Create button: it has no card or resource to
+  // create next to.
   const inSearch = useIsInSearch();
-  // Cards are created from the search page too.
-  const cardSide = inCards || inSearch;
   const canEdit = useCan('cards.write');
   const canConfigure = useCan('configuration.write');
-  const canCreate = cardSide ? canEdit : canConfigure;
+  const canCreate = !inSearch && (inCards ? canEdit : canConfigure);
   useKeyboardShortcut(
     {
       key: 'c',
@@ -175,10 +175,7 @@ export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
         <ThemeModeToggle />
       </Box>
       {canCreate && (
-        <CreateButton
-          type={cardSide ? 'Card' : 'Resource'}
-          onClick={onCreate}
-        />
+        <CreateButton type={inCards ? 'Card' : 'Resource'} onClick={onCreate} />
       )}
       <UserMenu />
     </Stack>

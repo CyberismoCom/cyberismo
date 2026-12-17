@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Box, Button, Sheet } from '@mui/joy';
-import Popper from '@mui/material/Popper';
+import { ClickAwayListener, Popper } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { TAP } from './touch';
 
@@ -38,30 +38,26 @@ export function FilterButton({
   };
   const body = typeof children === 'function' ? children(close) : children;
 
-  // A dropdown closes on Escape and on a press outside it and its chip.
+  // A dropdown closes on Escape, and on a click outside it and its chip.
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (panel.current?.contains(target) || chip?.contains(target)) return;
-      // Leave the focused input first, so a value it commits on blur is kept.
-      const focused = document.activeElement;
-      if (focused instanceof HTMLElement && panel.current?.contains(focused))
-        focused.blur();
-      setOpen(false);
-    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       setOpen(false);
       chip?.focus();
     };
-    document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
+    return () => document.removeEventListener('keydown', onKey);
   }, [open, chip]);
+  const onClickAway = (e: MouseEvent | TouchEvent) => {
+    // The chip toggles the dropdown itself.
+    if (chip?.contains(e.target as Node)) return;
+    // Leave the focused input first, so a value it commits on blur is kept.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && panel.current?.contains(focused))
+      focused.blur();
+    setOpen(false);
+  };
 
   // The dropdown may use the room on the side it opens to.
   const rect = open ? chip?.getBoundingClientRect() : null;
@@ -121,22 +117,24 @@ export function FilterButton({
           { name: 'preventOverflow', options: { padding: EDGE / 2 } },
         ]}
       >
-        <Sheet
-          ref={panel}
-          role="dialog"
-          aria-label={label}
-          variant="outlined"
-          sx={{
-            width: `min(${width}px, calc(100vw - ${EDGE}px))`,
-            maxHeight: `min(420px, ${room}px)`,
-            overflow: 'auto',
-            borderRadius: 'sm',
-            boxShadow: 'md',
-            p: 1,
-          }}
-        >
-          {body}
-        </Sheet>
+        <ClickAwayListener onClickAway={onClickAway}>
+          <Sheet
+            ref={panel}
+            role="dialog"
+            aria-label={label}
+            variant="outlined"
+            sx={{
+              width: `min(${width}px, calc(100vw - ${EDGE}px))`,
+              maxHeight: `min(420px, ${room}px)`,
+              overflow: 'auto',
+              borderRadius: 'sm',
+              boxShadow: 'md',
+              p: 1,
+            }}
+          >
+            {body}
+          </Sheet>
+        </ClickAwayListener>
       </Popper>
     </>
   );
