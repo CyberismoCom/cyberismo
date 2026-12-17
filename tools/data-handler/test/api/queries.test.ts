@@ -1114,6 +1114,33 @@ describe('queries.runReport', () => {
     ).toBe(value);
   });
 
+  it.each([
+    ['an include macro', 'include'],
+    ['three braces in a row', '{{{x}}} and {{y}}'],
+    ['a name that is not defined', 'feature/{{x}}'],
+  ])(
+    'keeps macro syntax in a shellEscape value literal: %s',
+    async (_, given) => {
+      const { ws, keys } = await open(spec);
+      const value =
+        given === 'include'
+          ? `{{#include}}"cardKey":"${keys[0]}","title":"only"{{/include}}`
+          : given;
+
+      const { content } = await ws.queries.runReport('test/reports/shell', {
+        value,
+      });
+
+      // No macro runs: the value comes back from the shell as it is.
+      expect(content).not.toContain('Macro Error');
+      const { execFileSync } = await import('node:child_process');
+      const quoted = content.slice('run --param instance='.length);
+      expect(
+        execFileSync('sh', ['-c', `printf %s ${quoted}`], { encoding: 'utf8' }),
+      ).toBe(value);
+    },
+  );
+
   it('escapes a value for XML with xmlEscape', async () => {
     const { ws } = await open(spec);
 

@@ -217,14 +217,18 @@ export function registerReportHelpers(instance: typeof Handlebars) {
  * Quotes a value as one literal argument of a POSIX shell command, such as
  * a command that a report shows for a CI pipeline. The value goes in single
  * quotes, so the shell expands nothing in it, and each single quote in the
- * value becomes `'\''`. Both `{{shellEscape value}}` and
- * `{{{shellEscape value}}}` work.
+ * value becomes `'\''`. Macros run on the output of a report after its
+ * content template, so `''` goes between two braces in a row, as in
+ * `{''{`: the value cannot start a macro, and the shell reads it back
+ * unchanged. Both `{{shellEscape value}}` and `{{{shellEscape value}}}`
+ * work.
  * @param value - The value
  * @returns The quoted value; `''` for null and undefined
  */
 export function shellQuote(value: unknown): string {
   const text = value === undefined || value === null ? '' : String(value);
-  return `'${text.replaceAll("'", `'\\''`)}'`;
+  const quoted = text.replaceAll("'", `'\\''`).replace(/([{}])(?=\1)/g, "$1''");
+  return `'${quoted}'`;
 }
 
 /**
