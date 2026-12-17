@@ -23,6 +23,11 @@ export const TOUCH_INPUT = {
   [COARSE]: { minHeight: 44, '& input': { fontSize: '16px' } },
 };
 
+/** The backdrop behind search's dialogs and sheets: dimmed, not blurred. */
+export const BACKDROP = {
+  sx: { backdropFilter: 'none', bgcolor: 'rgba(11 13 14 / 0.45)' },
+};
+
 export const useCoarsePointer = () =>
   useMediaQuery('(pointer: coarse)', { noSsr: true });
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Page } from '@playwright/test';
-import type { SearchRequest } from '@cyberismo/model';
+import type { SearchFilterOptions, SearchRequest } from '@cyberismo/model';
 import { test, expect } from '../fixtures.js';
 import t from '../../src/locales/en/translation.json' with { type: 'json' };
 
@@ -36,6 +36,34 @@ async function fakeSearch(page: Page, total: number) {
   });
   return requests;
 }
+
+/** Answers the filter menus with one card type and two of its fields. */
+async function fakeFilters(page: Page) {
+  const options: SearchFilterOptions = {
+    cardTypes: [{ value: 'test/cardTypes/page', label: 'Page' }],
+    states: [],
+    labels: [],
+    fields: [
+      {
+        value: 'test/fieldTypes/colour',
+        label: 'Colour',
+        dataType: 'enum',
+        values: [
+          { value: 'red', label: 'Red' },
+          { value: 'blue', label: 'Blue' },
+        ],
+      },
+      { value: 'test/fieldTypes/size', label: 'Size', dataType: 'integer' },
+    ],
+  };
+  await page.route('**/api/search/filters', (route) =>
+    route.fulfill({ json: options }),
+  );
+}
+
+/** The field filters in the page's URL. */
+const fieldsInUrl = (page: Page) =>
+  new URL(page.url()).searchParams.getAll('f').map((f) => JSON.parse(f));
 
 test.describe('Search', () => {
   test.beforeAll(async ({ resetProject }) => {
@@ -98,6 +126,49 @@ test.describe('Search', () => {
     await expect(
       page.getByRole('button', { name: t.search.cardType, exact: true }),
     ).toBeVisible();
+  });
+
+  test('a new field filter stays open, and a range is kept on an outside click', async ({
+    page,
+  }) => {
+    await fakeSearch(page, 3);
+    await fakeFilters(page);
+    await page.goto('/projects/bat/search?q=hit&type=test%2FcardTypes%2Fpage');
+    await expect(page.locator('[data-row]')).toHaveCount(3);
+    const more = page.getByRole('button', { name: t.search.moreFilters });
+
+    await more.click();
+    await page.getByRole('dialog').getByText('Colour').click();
+    const colour = page.getByRole('dialog', { name: 'Colour' });
+    await colour.getByLabel('Red').click();
+    await expect
+      .poll(() => fieldsInUrl(page))
+      .toMatchObject([{ name: 'test/fieldTypes/colour', anyOf: ['red'] }]);
+    // The panel of the new filter is still open for a second value.
+    await colour.getByLabel('Blue').click();
+    await expect
+      .poll(() => fieldsInUrl(page)[0]?.anyOf)
+      .toEqual(['red', 'blue']);
+    await page.keyboard.press('Escape');
+
+    await more.click();
+    await page.getByRole('dialog').getByText('Size').click();
+    await page
+      .getByRole('dialog', { name: 'Size' })
+      .getByRole('spinbutton')
+      .first()
+      .fill('5');
+    // A click outside closes the panel before the input loses the focus.
+    await page
+      .getByText(t.search.cardCount_other.replace('{{count}}', '3'))
+      .click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect
+      .poll(() => fieldsInUrl(page)[1])
+      .toMatchObject({
+        name: 'test/fieldTypes/size',
+        between: [5, null],
+      });
   });
 
   test.describe('on a phone', () => {

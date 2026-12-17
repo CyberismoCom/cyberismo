@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Button, Drawer, Sheet, Stack, Typography } from '@mui/joy';
 import Popper from '@mui/material/Popper';
 import { useTranslation } from 'react-i18next';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import { TAP, useSheets, useVisualViewport } from './touch';
+import { BACKDROP, TAP, useSheets, useVisualViewport } from './touch';
 
 /** Space kept between a dropdown and the edges of the screen. */
 const EDGE = 16;
@@ -36,6 +36,20 @@ export function FilterButton({
   const panel = useRef<HTMLDivElement>(null);
   const sheets = useSheets();
   const viewport = useVisualViewport();
+  // A sheet never gets shorter while it is open, so it does not jump while
+  // the list under a find box shrinks.
+  const [tallest, setTallest] = useState(0);
+  const measure = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const observer = new ResizeObserver(() =>
+      setTallest((h) => Math.max(h, node.offsetHeight)),
+    );
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      setTallest(0);
+    };
+  }, []);
   const close = () => {
     setOpen(false);
     chip?.focus();
@@ -47,8 +61,12 @@ export function FilterButton({
     if (!open || sheets) return;
     const onDown = (e: PointerEvent) => {
       const target = e.target as Node;
-      if (!panel.current?.contains(target) && !chip?.contains(target))
-        setOpen(false);
+      if (panel.current?.contains(target) || chip?.contains(target)) return;
+      // Leave the focused input first, so a value it commits on blur is kept.
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && panel.current?.contains(focused))
+        focused.blur();
+      setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -62,6 +80,11 @@ export function FilterButton({
       document.removeEventListener('keydown', onKey);
     };
   }, [open, sheets, chip]);
+
+  const cap = Math.min(
+    Math.round(window.innerHeight * 0.75),
+    viewport.height - EDGE,
+  );
 
   // The dropdown may use the room on the side it opens to.
   const rect = open && !sheets ? chip?.getBoundingClientRect() : null;
@@ -106,15 +129,15 @@ export function FilterButton({
           onClose={close}
           anchor="bottom"
           slotProps={{
+            backdrop: BACKDROP,
             content: {
               'aria-label': label,
               sx: {
-                // A fixed height, so the sheet does not jump while the list
-                // under a find box shrinks; it moves above the keyboard.
-                height: Math.min(
-                  Math.round(window.innerHeight * 0.75),
-                  viewport.height - EDGE,
-                ),
+                // As tall as its content, up to three quarters of the
+                // screen; it moves above the keyboard.
+                height: 'auto',
+                maxHeight: cap,
+                minHeight: Math.min(tallest, cap),
                 top: 'auto',
                 bottom: viewport.bottom,
                 borderTopLeftRadius: 'var(--joy-radius-sm)',
@@ -123,31 +146,37 @@ export function FilterButton({
             },
           }}
         >
-          <Stack
-            direction="row"
-            alignItems="center"
-            sx={{
-              px: 2,
-              py: 1,
-              borderBottom: '1px solid',
-              borderColor: 'divider',
-            }}
-          >
-            <Typography level="title-md" noWrap sx={{ flex: 1 }}>
-              {label}
-            </Typography>
-            <Button variant="plain" onClick={close} sx={TAP}>
-              {t('search.done')}
-            </Button>
+          <Stack ref={measure} sx={{ flex: 1, minHeight: 0 }}>
+            <Stack
+              direction="row"
+              alignItems="center"
+              sx={{
+                px: 2,
+                py: 1,
+                borderBottom: '1px solid',
+                borderColor: 'divider',
+              }}
+            >
+              <Typography level="title-md" noWrap sx={{ flex: 1 }}>
+                {label}
+              </Typography>
+              <Button variant="plain" onClick={close} sx={TAP}>
+                {t('search.done')}
+              </Button>
+            </Stack>
+            <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', p: 1.5 }}>
+              {body}
+            </Box>
           </Stack>
-          <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', p: 1.5 }}>
-            {body}
-          </Box>
         </Drawer>
       ) : (
         <Popper
           open={open && !!chip}
           anchorEl={chip}
+          // Next to its chip in the page, so Tab moves from the chip into it;
+          // fixed, so a scrolling chip row does not clip it.
+          disablePortal
+          popperOptions={{ strategy: 'fixed' }}
           placement="bottom-start"
           // Above the page, below dialogs.
           sx={{ zIndex: 'var(--joy-zIndex-popup)' }}

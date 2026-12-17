@@ -17,7 +17,7 @@ import {
   Typography,
 } from '@mui/joy';
 import { useMediaQuery } from '@mui/material';
-import { useCoarsePointer, useVisualViewport } from './touch';
+import { BACKDROP, useCoarsePointer, useVisualViewport } from './touch';
 import SearchIcon from '@mui/icons-material/Search';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { useLocation, useMatch, useNavigate, useParams } from 'react-router';
@@ -653,9 +653,7 @@ function SearchModal({
       onClose={onClose}
       disableAutoFocus
       slotProps={{
-        backdrop: {
-          sx: { backdropFilter: 'none', bgcolor: 'rgba(11 13 14 / 0.45)' },
-        },
+        backdrop: BACKDROP,
       }}
     >
       <ModalDialog
