@@ -59,11 +59,18 @@ export const searchFilterSchema = z.union([
     dataType: z.literal('boolean'),
     anyOf: values(z.boolean()),
   }),
-  z.strictObject({
-    ...field,
-    dataType: z.enum(['enum', 'list', 'person']),
-    anyOf: values(name),
-  }),
+  z
+    .strictObject({
+      ...field,
+      dataType: z.enum(['enum', 'list', 'person']),
+      anyOf: values(name),
+    })
+    // Emails are indexed lower-case.
+    .transform((filter) =>
+      filter.dataType === 'person'
+        ? { ...filter, anyOf: filter.anyOf.map((email) => email.toLowerCase()) }
+        : filter,
+    ),
   z.strictObject({
     ...field,
     dataType: z.enum(['integer', 'number']),

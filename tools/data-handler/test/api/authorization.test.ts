@@ -176,6 +176,12 @@ const DIRECTORY: Record<string, Record<string, string>> = {
     create: 'projects.create',
     clone: 'projects.create',
     rename: 'configuration.write',
+    search: 'the directory search, below',
+    close: "the host's own upkeep",
+  },
+  DirectorySearch: {
+    query: 'only the projects the permits for each let the caller read',
+    filters: 'only the projects the permits for each let the caller read',
   },
 };
 

@@ -330,6 +330,15 @@ export class WorkspaceDisposedError extends DomainError {
   }
 }
 
+/** The search backend cannot answer now; the search may be tried again. */
+export class SearchUnavailableError extends DomainError {
+  readonly code = 'search-unavailable';
+  constructor(message = 'Search is not available', options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'SearchUnavailableError';
+  }
+}
+
 /**
  * Thrown when a write starts with no actor: every outermost write is opened
  * by a workspace handle, or by internal code as the system.

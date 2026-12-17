@@ -1,14 +1,28 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, expect, it } from 'vitest';
+import { mkdtemp, rename, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WorkflowCategory } from '@cyberismo/model';
 import type {
   SearchBackend,
   SearchDocument,
   SearchFilter,
+  SearchRequest,
   SearchQuery,
 } from '@cyberismo/model';
+import { localFolder } from '../../src/api/directory/local-folder.js';
+import type { ProjectDirectory } from '../../src/api/directory/project-directory.js';
+import {
+  PERMIT_ALL,
+  PERMIT_READ,
+  type Permits,
+} from '../../src/api/authorization.js';
+import { DHValidationError } from '../../src/shared/exceptions/index.js';
+import { SYSTEM_ACTOR } from '../../src/infra/tx/tx-record.js';
+import { buildProject, type ProjectSpec } from '../helpers/project-builder.js';
 import { doc, field, query } from './fixtures.js';
 
 /**
@@ -645,6 +659,244 @@ export function backendCases(
         expect(await keys(backend, query('kept'))).toEqual(['alpha_1']);
         expect((await backend.knownHashes('beta')).size).toBe(0);
       });
+    });
+  });
+}
+
+// The test projects of the directory cases. Both have an owner field;
+// beta's card type calls it Responsible.
+function projectSpec(
+  prefix: string,
+  ownerName?: string,
+): ProjectSpec & { prefix: string } {
+  return {
+    prefix,
+    fieldTypes: [
+      { name: 'owner', dataType: 'person' },
+      { name: 'score', dataType: 'number' },
+      { name: 'note', dataType: 'shortText' },
+      { name: 'secret', dataType: 'shortText' },
+      { name: 'estimate', dataType: 'shortText' },
+    ],
+    cardTypes: [
+      {
+        name: 'page',
+        customFields: [
+          { name: 'owner', displayName: ownerName },
+          { name: 'score' },
+          { name: 'note' },
+          { name: 'secret' },
+          { name: 'estimate', isCalculated: true, enableOverride: true },
+        ],
+        alwaysVisibleFields: ['owner', 'score', 'note', 'estimate'],
+      },
+    ],
+    linkTypes: [{ name: 'relates', enableLinkDescription: true }],
+    templates: [
+      { name: 'tpl', cards: [{ title: 'Templated wording only here' }] },
+    ],
+    modules: [
+      {
+        prefix: 'modx',
+        workflows: [{ name: 'flow' }],
+        cardTypes: [{ name: 'item' }],
+        templates: [
+          { name: 'mtpl', cards: [{ title: 'Moduled wording only here' }] },
+        ],
+      },
+    ],
+  };
+}
+
+const ALPHA_CARDS: ProjectSpec['cards'] = [
+  {
+    title: 'Risk register',
+    content:
+      'Every risk is listed here.\nThe register is reviewed by the audit board.',
+    fields: {
+      'alpha/fieldTypes/owner': 'Ann@Example.COM',
+      'alpha/fieldTypes/score': 0.3,
+      'alpha/fieldTypes/note': 'quarterly review',
+      'alpha/fieldTypes/secret': 'clandestine',
+      'alpha/fieldTypes/estimate': 'tremendous',
+    },
+  },
+  {
+    title: 'Audit plan',
+    content: 'Plan the yearly audit.',
+    links: [{ linkType: 'relates', to: 0, linkDescription: 'covers register' }],
+  },
+  { title: 'Policies', content: 'Policy text.' },
+  { title: 'Doomed card', content: 'Ephemeral words.' },
+];
+
+const BETA_CARDS: ProjectSpec['cards'] = [
+  {
+    title: 'Beta page',
+    content: 'Nothing about it.',
+    fields: { 'beta/fieldTypes/owner': 'ann@example.com' },
+  },
+];
+
+/**
+ * The directory layer of the search contract as a vitest suite: what
+ * CardSearch promises over a backend. `makeBackend` gives a fresh, empty
+ * backend.
+ */
+export function directoryCases(
+  name: string,
+  makeBackend: () => Promise<SearchBackend>,
+) {
+  describe(`search directory contract: ${name}`, () => {
+    let root: string;
+    let directory: ProjectDirectory;
+    let alpha: string[];
+
+    beforeAll(async () => {
+      root = await mkdtemp(join(tmpdir(), 'cyberismo-search-'));
+      const keys: Record<string, string[]> = {};
+      for (const [prefix, cards, ownerName] of [
+        ['alpha', ALPHA_CARDS, undefined],
+        ['beta', BETA_CARDS, 'Responsible'],
+      ] as const) {
+        const built = await buildProject({
+          ...projectSpec(prefix, ownerName),
+          cards,
+        });
+        await rename(built.path, join(root, prefix));
+        keys[prefix] = built.keys;
+      }
+      alpha = keys.alpha;
+      const opened = await localFolder(root, {
+        search: await makeBackend(),
+      });
+      expect(opened.failed).toEqual([]);
+      directory = opened.directory;
+      // Gone by the time it is shown: indexed, then removed.
+      await directory.search.query({ text: 'ephemeral' }, () => PERMIT_ALL);
+      const ws = await directory.open('alpha', SYSTEM_ACTOR, PERMIT_ALL);
+      await ws.cards.remove(alpha[3]);
+    });
+
+    afterAll(async () => {
+      await directory.close();
+      await rm(root, { recursive: true, force: true, maxRetries: 5 });
+    });
+
+    const search = (
+      text: string,
+      options: Omit<SearchRequest, 'text'> = {},
+      permitsFor: (prefix: string) => Permits = () => PERMIT_ALL,
+    ) => directory.search.query({ text, ...options }, permitsFor);
+    const keysOf = async (...args: Parameters<typeof search>) =>
+      (await search(...args)).hits.map((hit) => hit.key);
+    const ownerIs = (anyOf: string[]): SearchFilter => ({
+      on: 'field',
+      name: 'alpha/fieldTypes/owner',
+      dataType: 'person',
+      anyOf,
+    });
+
+    it('leaves out a project the caller may not read, and gives nothing when none is left', async () => {
+      const onlyAlpha = (prefix: string): Permits =>
+        prefix === 'alpha' ? PERMIT_READ : () => false;
+      expect(
+        (await search('ann', {}, onlyAlpha)).hits.map((hit) => hit.project),
+      ).toEqual(['alpha']);
+      expect(await search('ann', { projects: ['beta'] }, onlyAlpha)).toEqual({
+        hits: [],
+        total: 0,
+        stale: false,
+      });
+    });
+
+    it('lists every part the words matched', async () => {
+      const [hit] = (await search('register')).hits.filter(
+        (hit) => hit.key === alpha[0],
+      );
+      expect(hit.matched).toEqual(['title', 'content']);
+      const [linked] = (await search('register')).hits.filter(
+        (hit) => hit.key === alpha[1],
+      );
+      expect(linked.matched).toEqual(['links']);
+      expect(linked.snippet).toMatchObject({ from: 'links', label: 'Links' });
+    });
+
+    it("labels a field's snippet as the card's own card type names the field", async () => {
+      const hits = (await search('ann')).hits;
+      expect(
+        hits.map((hit) => [hit.project, hit.snippet?.label]).sort(),
+      ).toEqual([
+        ['alpha', 'owner'],
+        ['beta', 'Responsible'],
+      ]);
+      expect(hits[0]).toMatchObject({
+        cardType: `${hits[0].project}/cardTypes/page`,
+        cardTypeLabel: 'page',
+        workflowState: 'Open',
+        stateCategory: 'initial',
+      });
+    });
+
+    it('takes the snippet from a field before the content', async () => {
+      const [hit] = (await search('review')).hits;
+      expect(hit.key).toBe(alpha[0]);
+      expect(hit.matched).toEqual([
+        { field: 'alpha/fieldTypes/note' },
+        'content',
+      ]);
+      expect(hit.snippet).toMatchObject({
+        from: { field: 'alpha/fieldTypes/note' },
+        label: 'note',
+        text: 'quarterly review',
+      });
+    });
+
+    it('marks a stem whole and a prefix as far as it was typed', async () => {
+      const [policy] = (await search('policy')).hits;
+      expect(policy.title.slice(...policy.titleHighlights[0])).toBe('Policies');
+      const [typed] = (await search('poli', { prefix: true })).hits;
+      expect(typed.titleHighlights).toEqual([[0, 4]]);
+    });
+
+    it('finds a card by its key first, with the first sentence of its content', async () => {
+      const [hit] = (await search(alpha[2].toUpperCase())).hits;
+      expect(hit.key).toBe(alpha[2]);
+      expect(hit.matched).toEqual(['key']);
+      expect(hit.snippet).toEqual({
+        from: 'content',
+        label: 'Content',
+        text: 'Policy text.',
+        highlights: [],
+      });
+    });
+
+    it('drops a hit whose card is gone', async () => {
+      const result = await search('ephemeral');
+      expect(result.hits).toEqual([]);
+      expect(result.total).toBe(1);
+    });
+
+    it('never indexes template and module cards', async () => {
+      expect(await keysOf('templated')).toEqual([]);
+      expect(await keysOf('moduled')).toEqual([]);
+    });
+
+    it('finds hidden field text nowhere, and an overridden calculated field by its value', async () => {
+      expect(await keysOf('clandestine')).toEqual([]);
+      expect(await keysOf('tremendous')).toEqual([alpha[0]]);
+    });
+
+    it('matches emails in another case', async () => {
+      expect(
+        await keysOf('', { filters: [ownerIs(['ANN@example.com'])] }),
+      ).toEqual([alpha[0]]);
+    });
+
+    it('refuses a malformed request', async () => {
+      await expect(search('risk', { limit: 101 })).rejects.toThrow(
+        DHValidationError,
+      );
     });
   });
 }

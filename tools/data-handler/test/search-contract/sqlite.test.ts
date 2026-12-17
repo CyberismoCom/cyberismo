@@ -3,8 +3,12 @@
 
 import { openCacheDb } from '../../src/infra/cache-db.js';
 import { sqliteSearchBackend } from '../../src/infra/search/sqlite-backend.js';
-import { backendCases } from './contract.js';
+import { backendCases, directoryCases } from './contract.js';
 
 backendCases('sqlite', async () =>
+  sqliteSearchBackend(await openCacheDb({ memory: true })),
+);
+
+directoryCases('sqlite', async () =>
   sqliteSearchBackend(await openCacheDb({ memory: true })),
 );

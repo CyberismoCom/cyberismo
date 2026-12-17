@@ -52,6 +52,7 @@ import {
 import type { AppConfig } from '@cyberismo/model';
 import { EventsByProject } from './routes/events/events-by-project.js';
 import { createProjectsRouter } from './routes/projects/index.js';
+import { createSearchRouter } from './routes/search/index.js';
 import { simpleMcpAuthRouter } from '@hono/mcp';
 
 /**
@@ -170,6 +171,7 @@ export function createApp(
     '/api/projects',
     createProjectsRouter(directory, policy, multiProjectRoot),
   );
+  app.route('/api/search', createSearchRouter(directory, policy));
   if (notices) {
     app.route('/api/notices', createNoticesRouter(notices, policy));
   }
