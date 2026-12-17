@@ -16,9 +16,10 @@ import {
   openSync,
   realpathSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import type * as NodeSqlite from 'node:sqlite';
 import envPaths from 'env-paths';
+import { INDEX_VERSION, SCHEMA_SQL } from '@cyberismo/model/search/sqlite-sql';
 
 import { getChildLogger } from '../shared/utils/log-utils.js';
 import {
@@ -27,8 +28,6 @@ import {
   nodeSqlite,
   type SqliteConnection,
 } from './cache-db/node-driver.js';
-import { TABLES_SQL } from './cache-db/schema.gen.js';
-import { FTS_SQL, INDEX_VERSION } from './cache-db/schema.js';
 
 export type { CacheDb } from './cache-db/node-driver.js';
 
@@ -52,15 +51,12 @@ export interface CacheDatabase {
 /** Overrides the cache folder; for tests and CI. */
 export const CACHE_DIR_ENV = 'CYBERISMO_CACHE_DIR';
 
-/** Every table of the cache database. */
-export const SCHEMA_SQL = TABLES_SQL + FTS_SQL;
+const shortHash = (text: string) =>
+  createHash('sha256').update(text).digest('hex').slice(0, 12);
 
 /** The version of a schema and index: a short hash of both. */
 export const cacheVersion = (sql: string, indexVersion: number) =>
-  createHash('sha256')
-    .update(`${sql}\0${indexVersion}`)
-    .digest('hex')
-    .slice(0, 12);
+  shortHash(`${sql}\0${indexVersion}`);
 
 /**
  * This build's cache version. Each version has a file of its own, so
@@ -69,9 +65,21 @@ export const cacheVersion = (sql: string, indexVersion: number) =>
  */
 export const CACHE_VERSION = cacheVersion(SCHEMA_SQL, INDEX_VERSION);
 
-/** This build's file in `folder`. */
-export const cacheFile = (folder: string) =>
-  join(folder, `cache-${CACHE_VERSION}.sqlite`);
+// A path as one name however it is spelled: its real path once it exists.
+function realPath(path: string) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/**
+ * This build's file in `folder` for the project directory at `root`: one
+ * file per directory, so two directories never share an index.
+ */
+export const cacheFile = (folder: string, root: string) =>
+  join(folder, `cache-${CACHE_VERSION}-${shortHash(realPath(root))}.sqlite`);
 
 const MEMORY = ':memory:';
 
@@ -277,9 +285,9 @@ async function openConnection(
 async function openFile(
   DatabaseSync: typeof NodeSqlite.DatabaseSync,
   folder: string,
+  file: string,
 ): Promise<Shared> {
   const logger = getChildLogger({ module: 'cache-db' });
-  const file = cacheFile(folder);
   let connection: SqliteConnection;
   try {
     mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -308,26 +316,18 @@ async function openMemory(
   return shared(await openConnection(DatabaseSync, MEMORY), MEMORY);
 }
 
-// The folder as one key however it is named: its real path once it exists.
-function folderKey(folder: string) {
-  try {
-    return realpathSync(folder);
-  } catch {
-    return resolve(folder);
-  }
-}
-
 /**
- * Opens this build's cache file (cacheFile()) in `folder`, by default
- * CYBERISMO_CACHE_DIR or the user's cache folder, creates its tables if it
- * is new, and prunes the projects whose folder is gone. If the folder or
- * the file cannot be opened, or the file is damaged or not ours, the same
- * tables open in memory instead, with one log line, and the file is left
- * alone. Handles on one folder in a process share one connection.
- * `{ memory: true }`, for tests, always opens a database of its own.
+ * Opens this build's cache file for the project directory at `root`
+ * (cacheFile()) in `folder`, by default CYBERISMO_CACHE_DIR or the user's
+ * cache folder, creates its tables if it is new, and prunes the projects
+ * whose folder is gone. If the folder or the file cannot be opened, or the
+ * file is damaged or not ours, the same tables open in memory instead,
+ * with one log line, and the file is left alone. Handles on one file in a
+ * process share one connection. `{ memory: true }`, for tests, always
+ * opens a database of its own.
  */
 export async function openCacheDb(
-  options: { folder?: string } | { memory: true } = {},
+  options: { root: string; folder?: string } | { memory: true },
 ): Promise<CacheDatabase> {
   const { DatabaseSync } = await loadSqlite();
   if ('memory' in options) {
@@ -336,10 +336,11 @@ export async function openCacheDb(
   }
   const folder =
     options.folder ?? (process.env[CACHE_DIR_ENV] || defaultFolder());
-  const key = folderKey(folder);
+  const file = cacheFile(folder, options.root);
+  const key = join(realPath(folder), basename(file));
   let slot = files.get(key);
   if (!slot) {
-    slot = { opened: openFile(DatabaseSync, folder), users: 0, key };
+    slot = { opened: openFile(DatabaseSync, folder, file), users: 0, key };
     files.set(key, slot);
   }
   slot.users++;

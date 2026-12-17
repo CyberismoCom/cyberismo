@@ -19,10 +19,10 @@ import {
   fieldValues,
   fts,
   labels,
+  projects,
 } from '@cyberismo/model/search/sqlite-sql';
 
 import { cacheFile, openCacheDb } from '../../../src/infra/cache-db.js';
-import { projects } from '../../../src/infra/cache-db/schema.js';
 import { sqliteSearchBackend } from '../../../src/infra/search/sqlite-backend.js';
 import { doc, field, query } from '../../search-contract/fixtures.js';
 
@@ -79,7 +79,7 @@ describe('statement check', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'statements-'));
-    file = cacheFile(dir);
+    file = cacheFile(dir, dir);
     const prepare = vi.spyOn(DatabaseSync.prototype, 'prepare');
     // Wraps a statement method so each call records its SQL and parameters.
     const recorded = (method: 'run' | 'all') => {
@@ -96,7 +96,7 @@ describe('statement check', () => {
     const run = recorded('run');
     const all = recorded('all');
     try {
-      const cache = await openCacheDb({ folder: dir });
+      const cache = await openCacheDb({ root: dir, folder: dir });
       const backend = sqliteSearchBackend(
         cache,
         () => new Map([['alpha', dir]]),

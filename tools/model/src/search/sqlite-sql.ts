@@ -1,24 +1,44 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The search query over the SQLite index, built with drizzle over any
-// sqlite-proxy database. It lives in model, not data-handler, because the
-// static site runs the same query in the browser on an exported index.
-import { and, count, eq, gte, lte, sql } from 'drizzle-orm';
+// The SQL of the SQLite search index: the rows a card becomes, the writes
+// and the search query, built with drizzle over any sqlite-proxy database.
+// It lives in model, with the tables, because the static site runs the same
+// query in the browser on an exported index; data-handler only runs it on
+// its connection.
+import { and, count, eq, gte, lte, ne, sql } from 'drizzle-orm';
 import type { SQL, SQLWrapper } from 'drizzle-orm';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy';
 import type { DataType } from '../interfaces/resource-interfaces.js';
 import type {
+  SearchDocument,
+  SearchField,
   SearchFilter,
   SearchHit,
   SearchQuery,
 } from '../interfaces/search.js';
 import { parseQuery } from './query.js';
-import { docs, fieldValues, labels } from './sqlite-tables.js';
-import { stem } from './text.js';
+import {
+  docs,
+  FTS_SQL,
+  fieldValues,
+  labels,
+  projects,
+} from './sqlite-tables.js';
+import { TABLES_SQL } from './sqlite-tables.gen.js';
+import { stem, stems, words } from './text.js';
 
-export { docs, fieldValues, labels } from './sqlite-tables.js';
+export {
+  docs,
+  fieldValues,
+  INDEX_VERSION,
+  labels,
+  projects,
+} from './sqlite-tables.js';
+
+/** Every table of the cache database, as SQL. */
+export const SCHEMA_SQL = TABLES_SQL + FTS_SQL;
 
 /**
  * The FTS5 table, declared as an ordinary table only so code gets typed
@@ -210,4 +230,171 @@ export async function search(
     .innerJoin(docs, eq(docs.id, t.ftsId))
     .where(where);
   return { hits, total: row?.total ?? 0 };
+}
+
+// The rows of one field, as [name, type, s, n]: one per value, a list
+// giving one per item.
+function fieldRows(field: SearchField) {
+  const values = Array.isArray(field.value)
+    ? field.value.length > 0
+      ? field.value
+      : [null]
+    : [field.value === '' ? null : field.value];
+  return values.map((value) => [
+    field.name,
+    field.dataType,
+    typeof value === 'string' ? value : null,
+    typeof value === 'number' || typeof value === 'boolean' ? +value : null,
+  ]);
+}
+
+// The FTS5 row: the key lower-case, each other part as its stems, and the
+// raw words of every part but the key, which the last word's prefix reads.
+function ftsRow(document: SearchDocument) {
+  const parts = {
+    title: document.title,
+    content: document.content,
+    fields: document.fields.map((field) => field.text).join(' '),
+    links: document.links,
+    rendered: document.rendered,
+  };
+  const stemmed = (text: string) => stems(text).join(' ');
+  return {
+    key: document.key.toLowerCase(),
+    title: stemmed(parts.title),
+    content: stemmed(parts.content),
+    fields: stemmed(parts.fields),
+    links: stemmed(parts.links),
+    rendered: stemmed(parts.rendered),
+    raw: words(Object.values(parts).join(' ')).join(' '),
+  };
+}
+
+/**
+ * The rows a document becomes, apart from its docs row: its words, labels
+ * and field values. A change to what this gives needs a new INDEX_VERSION.
+ */
+export const indexRows = (document: SearchDocument) => ({
+  words: ftsRow(document),
+  labels: document.labels,
+  fields: document.fields.flatMap(fieldRows),
+});
+
+/** A document ready to write: made outside the write transaction. */
+export type IndexedDocument = ReturnType<typeof indexDocument>;
+
+/**
+ * Builds everything `document` writes. Words take time, so build them
+ * before the write lock is taken: other processes wait for it.
+ */
+export function indexDocument(document: SearchDocument, path: string) {
+  const { words, labels, fields } = indexRows(document);
+  return {
+    doc: {
+      path,
+      prefix: document.project,
+      key: document.key,
+      hash: document.hash,
+      title: document.title,
+      cardType: document.cardType,
+      state: document.workflowState,
+      category: document.stateCategory,
+    },
+    words,
+    // Lists go in as one JSON parameter, however long they are.
+    labels: JSON.stringify(labels),
+    fields: JSON.stringify(fields),
+  };
+}
+
+/** Adds or replaces documents; run in one write transaction. */
+export async function writeDocuments(
+  db: SearchDatabase,
+  documents: IndexedDocument[],
+) {
+  for (const { doc } of documents)
+    await db
+      .insert(projects)
+      .values({ path: doc.path, prefix: doc.prefix })
+      .onConflictDoUpdate({
+        target: projects.path,
+        set: { prefix: doc.prefix },
+      });
+  for (const row of documents) {
+    const [{ id }] = await db
+      .insert(docs)
+      .values(row.doc)
+      .onConflictDoUpdate({ target: [docs.path, docs.key], set: row.doc })
+      .returning({ id: docs.id });
+    await db.delete(fts).where(eq(fts.rowid, id));
+    await db.delete(labels).where(eq(labels.doc, id));
+    await db.delete(fieldValues).where(eq(fieldValues.doc, id));
+    await db.insert(fts).values({ rowid: id, ...row.words });
+    await db.run(
+      sql`INSERT INTO ${labels} (doc, label) SELECT ${id}, value FROM json_each(${row.labels})`,
+    );
+    await db.run(
+      sql`INSERT INTO ${fieldValues} (doc, name, type, s, n) SELECT ${id}, json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]') FROM json_each(${row.fields})`,
+    );
+  }
+}
+
+// Deleting a docs row deletes its FTS5 row (a trigger), its labels and its
+// field values (foreign keys).
+
+/** Deletes the documents `keys` of one project. */
+export async function deleteDocuments(
+  db: SearchDatabase,
+  project: SqlSearchProject,
+  keys: string[],
+) {
+  await db
+    .delete(docs)
+    .where(
+      and(
+        eq(docs.prefix, project.prefix),
+        eq(docs.path, project.path),
+        inJson(docs.key, keys),
+      ),
+    );
+}
+
+/** Deletes every document of the prefix at any of `paths`. */
+export async function deletePrefix(
+  db: SearchDatabase,
+  prefix: string,
+  paths: string[],
+) {
+  await db
+    .delete(docs)
+    .where(and(eq(docs.prefix, prefix), inJson(docs.path, paths)));
+}
+
+/**
+ * Keeps only the kept projects: a kept project's path drops the rows of
+ * its earlier prefixes, and each path in `gone` left the directory, with
+ * all its rows.
+ */
+export async function keepProjects(
+  db: SearchDatabase,
+  kept: SqlSearchProject[],
+  gone: string[],
+) {
+  for (const { prefix, path } of kept)
+    await db
+      .delete(docs)
+      .where(and(eq(docs.path, path), ne(docs.prefix, prefix)));
+  await db.delete(projects).where(inJson(projects.path, gone));
+}
+
+/** The hash of each document of one project, by key. */
+export async function documentHashes(
+  db: SearchDatabase,
+  project: SqlSearchProject,
+) {
+  const rows = await db
+    .select({ key: docs.key, hash: docs.hash })
+    .from(docs)
+    .where(and(eq(docs.prefix, project.prefix), eq(docs.path, project.path)));
+  return new Map(rows.map((row) => [row.key, row.hash]));
 }

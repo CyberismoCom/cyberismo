@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The search tables of the SQLite index, other than the FTS5 table. This
-// file is drizzle-kit's schema for the search tables (data-handler's
-// drizzle-search.config.ts): it holds only tables drizzle-kit should create.
-// The FTS5 table is declared for typing in sqlite-sql.ts and created by
-// hand-written SQL.
+// The tables of the cache database, which holds the SQLite search index.
+// This file is drizzle-kit's schema (drizzle.config.ts): `pnpm db:generate`
+// writes their CREATE SQL into sqlite-tables.gen.ts. The FTS5 table, which
+// drizzle cannot express, is FTS_SQL below, and is declared for typing in
+// sqlite-sql.ts. Any change to the SQL gives a new cache file; nothing is
+// migrated.
 import { sql } from 'drizzle-orm';
 import {
   index,
@@ -16,11 +17,12 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
-// The cache database's projects table, which the cache database creates and
-// migrates. Declared here only as the target of the foreign keys; not
-// exported, so drizzle-kit does not create it with the search tables.
-const projects = sqliteTable('projects', {
+/** The projects whose rows the cache holds, by real path. */
+export const projects = sqliteTable('projects', {
+  /** The project's real path: rows survive a moved working directory. */
   path: text('path').primaryKey(),
+  /** What hits and filters name; two paths may share one. */
+  prefix: text('prefix').notNull(),
 });
 
 /** One row per indexed card; its id is also the FTS5 rowid. */
@@ -91,3 +93,29 @@ export const fieldValues = sqliteTable(
     index('field_values_doc').on(t.doc),
   ],
 );
+
+/**
+ * The FTS5 table. An ordinary table, not contentless: it keeps its own
+ * copy of the words, so deleting a row removes them exactly and bm25()
+ * stays right on every SQLite version. A docs row deleted by a cascade (a
+ * pruned project) takes its words along.
+ */
+export const FTS_SQL = `
+CREATE VIRTUAL TABLE fts USING fts5(
+  key, title, content, fields, links, rendered, raw,
+  detail = full, prefix = '2 3',
+  tokenize = "unicode61 remove_diacritics 0 tokenchars '_'"
+);
+CREATE TRIGGER docs_fts_delete AFTER DELETE ON docs BEGIN
+  DELETE FROM fts WHERE rowid = old.id;
+END;
+`;
+
+/**
+ * The version of how a card becomes index rows (indexRows in
+ * sqlite-sql.ts): its words, their stems and the rows built from them.
+ * Bump it on any such change; it is part of the cache file's name, so the
+ * next start builds a new index. A test holds the rows of a fixed card to
+ * it.
+ */
+export const INDEX_VERSION = 1;

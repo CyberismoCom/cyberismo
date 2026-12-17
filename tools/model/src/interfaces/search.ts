@@ -29,8 +29,6 @@ export interface CardSearchHit {
   /** The project's prefix. */
   project: string;
   key: string;
-  /** Higher is better; only the order matters. */
-  score: number;
   title: string;
   titleHighlights: Highlights;
   cardType: string;
@@ -127,6 +125,7 @@ export interface SearchDocumentId {
   key: string;
 }
 
+/** A backend's hit; the score orders hits and is not shown to callers. */
 export interface SearchHit extends SearchDocumentId {
   /** Higher is better; only the order matters. */
   score: number;

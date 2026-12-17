@@ -25,6 +25,9 @@ import {
   openCacheDb,
 } from '../../src/infra/cache-db.js';
 
+// The project directory the tests' cache belongs to.
+const ROOT = resolve('/work/directory');
+
 // Other processes run the built module, as the CLI and the app do.
 const CACHE_DB = pathToFileURL(
   resolve(import.meta.dirname, '../../dist/infra/cache-db.js'),
@@ -37,7 +40,7 @@ function openInProcess(folder: string) {
   const script = `
     const { openCacheDb } = await import(${JSON.stringify(CACHE_DB)});
     const started = performance.now();
-    const cache = await openCacheDb({ folder: ${JSON.stringify(folder)} });
+    const cache = await openCacheDb({ root: ${JSON.stringify(ROOT)}, folder: ${JSON.stringify(folder)} });
     const ms = performance.now() - started;
     await cache.close();
     console.log(JSON.stringify({ location: cache.location, ms }));`;
@@ -59,7 +62,7 @@ describe('cache database', () => {
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'cache-db-'));
-    file = cacheFile(dir);
+    file = cacheFile(dir, ROOT);
   });
 
   afterEach(async () => {
@@ -68,7 +71,7 @@ describe('cache database', () => {
   });
 
   async function open() {
-    const cache = await openCacheDb({ folder: dir });
+    const cache = await openCacheDb({ root: ROOT, folder: dir });
     opened.push(cache);
     return cache;
   }
@@ -93,11 +96,27 @@ describe('cache database', () => {
     );
 
   it('names the file by a version that changes with the schema or the index version', () => {
-    expect(file).toBe(join(dir, `cache-${CACHE_VERSION}.sqlite`));
+    expect(file).toMatch(
+      new RegExp(`cache-${CACHE_VERSION}-[0-9a-f]{12}\\.sqlite$`),
+    );
     expect(CACHE_VERSION).toMatch(/^[0-9a-f]{12}$/);
     expect(cacheVersion('a', 1)).toBe(cacheVersion('a', 1));
     expect(cacheVersion('b', 1)).not.toBe(cacheVersion('a', 1));
     expect(cacheVersion('a', 2)).not.toBe(cacheVersion('a', 1));
+  });
+
+  it('gives each project directory a file of its own', async () => {
+    const one = await open();
+    await one.write((db) =>
+      db.run(sql`INSERT INTO projects (path, prefix) VALUES ('/p', 'p')`),
+    );
+    const other = await openCacheDb({ root: join(ROOT, 'other'), folder: dir });
+    opened.push(other);
+    expect(other.location).toBe(cacheFile(dir, join(ROOT, 'other')));
+    expect(other.location).not.toBe(one.location);
+    expect(
+      await other.read((db) => db.all(sql`SELECT prefix FROM projects`)),
+    ).toEqual([]);
   });
 
   it('creates the tables once when several processes open an empty folder at once', async () => {
@@ -173,7 +192,7 @@ describe('cache database', () => {
       const link = join(dir, 'link');
       symlinkSync(dir, link);
       const first = await open();
-      const second = await openCacheDb({ folder: link });
+      const second = await openCacheDb({ root: ROOT, folder: link });
       opened.push(second);
       expect(second.location).toBe(file);
       // Two connections would make the second write wait for the first
@@ -197,10 +216,10 @@ describe('cache database', () => {
   );
 
   it('keeps a connection opened while its last handle closes', async () => {
-    const first = await openCacheDb({ folder: dir });
+    const first = await openCacheDb({ root: ROOT, folder: dir });
     // The open starts first and finds the connection; the last close then
     // runs before the open has finished.
-    const reopened = openCacheDb({ folder: dir });
+    const reopened = openCacheDb({ root: ROOT, folder: dir });
     await first.close();
     const second = await reopened;
     opened.push(second);
@@ -212,7 +231,10 @@ describe('cache database', () => {
 
   it('keeps the cache in memory when the folder cannot be made', async () => {
     writeFileSync(join(dir, 'taken'), '');
-    const cache = await openCacheDb({ folder: join(dir, 'taken', 'cache') });
+    const cache = await openCacheDb({
+      root: ROOT,
+      folder: join(dir, 'taken', 'cache'),
+    });
     opened.push(cache);
     expect(cache.location).toBe(':memory:');
     await cache.write((db) =>
@@ -291,8 +313,8 @@ describe('cache database', () => {
   it.skipIf(process.platform === 'win32')(
     'makes the folder and the files readable by the user only',
     async () => {
-      const nested = cacheFile(join(dir, 'new'));
-      const cache = await openCacheDb({ folder: join(dir, 'new') });
+      const nested = cacheFile(join(dir, 'new'), ROOT);
+      const cache = await openCacheDb({ root: ROOT, folder: join(dir, 'new') });
       opened.push(cache);
       await cache.write((db) =>
         db.run(sql`INSERT INTO projects (path, prefix) VALUES ('/p', 'p')`),

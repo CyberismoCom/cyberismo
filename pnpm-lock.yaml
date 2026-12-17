@@ -621,9 +621,6 @@ importers:
       '@types/sinon':
         specifier: ^22.0.2
         version: 22.0.2
-      drizzle-kit:
-        specifier: ^0.31.11
-        version: 0.31.11
       pino-pretty:
         specifier: ^13.2.0
         version: 13.2.0
@@ -690,6 +687,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      drizzle-kit:
+        specifier: ^0.31.11
+        version: 0.31.11
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.7)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(tsx@4.23.15))

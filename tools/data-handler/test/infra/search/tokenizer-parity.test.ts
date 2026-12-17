@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { words } from '@cyberismo/model/search/text';
 
-import { SCHEMA_SQL } from '../../../src/infra/cache-db.js';
+import { SCHEMA_SQL } from '@cyberismo/model/search/sqlite-sql';
 
 // The words model's tokenizer makes must be the terms SQLite's FTS5 table
 // makes of the same text, or a stored word and a query word could differ.

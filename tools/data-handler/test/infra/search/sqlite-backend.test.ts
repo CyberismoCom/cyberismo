@@ -3,7 +3,7 @@
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -21,6 +21,9 @@ import {
 import { sqliteSearchBackend } from '../../../src/infra/search/sqlite-backend.js';
 import { doc, field, query } from '../../search-contract/fixtures.js';
 
+// The project directory the tests' cache belongs to.
+const ROOT = resolve('/work/directory');
+
 describe('SQLite search backend', () => {
   let dir: string;
   let folder: string;
@@ -30,7 +33,7 @@ describe('SQLite search backend', () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'search-backend-'));
     folder = join(dir, 'cache');
-    file = cacheFile(folder);
+    file = cacheFile(folder, ROOT);
   });
 
   afterEach(async () => {
@@ -51,7 +54,7 @@ describe('SQLite search backend', () => {
     where: string | 'memory' = folder,
   ) {
     const cache = await openCacheDb(
-      where === 'memory' ? { memory: true } : { folder: where },
+      where === 'memory' ? { memory: true } : { root: ROOT, folder: where },
     );
     opened.push(cache);
     const backend = sqliteSearchBackend(
@@ -165,7 +168,7 @@ describe('SQLite search backend', () => {
     const first = project('first');
     const second = project('second');
     const paths = new Map([['alpha', first]]);
-    const cache = await openCacheDb({ folder });
+    const cache = await openCacheDb({ root: ROOT, folder });
     opened.push(cache);
     const backend = sqliteSearchBackend(cache, () => paths);
     await backend.upsert([doc('alpha', 'alpha_1', { content: 'old words' })]);
@@ -201,7 +204,7 @@ describe('SQLite search backend', () => {
       ['alpha', project('alpha')],
       ['beta', project('beta')],
     ]);
-    const cache = await openCacheDb({ folder });
+    const cache = await openCacheDb({ root: ROOT, folder });
     opened.push(cache);
     const backend = sqliteSearchBackend(cache, () => paths);
     await backend.upsert([
