@@ -9,8 +9,9 @@ import { createHash } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
+  constants,
   existsSync,
-  lstatSync,
+  fchmodSync,
   mkdirSync,
   openSync,
   realpathSync,
@@ -248,14 +249,14 @@ function handle(entry: Shared, slot: Slot): CacheDatabase {
 // folder. Only the file's own name is opened, and never through a link.
 // SQLite gives the -wal and -shm files the file's mode.
 function prepareFile(file: string) {
+  // O_NOFOLLOW refuses a link with ELOOP; Windows has no such flag.
+  const { O_APPEND, O_CREAT, O_NOFOLLOW = 0, O_WRONLY } = constants;
+  const fd = openSync(file, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0o600);
   try {
-    if (lstatSync(file).isSymbolicLink())
-      throw new Error('the file is a symbolic link');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    fchmodSync(fd, 0o600);
+  } finally {
+    closeSync(fd);
   }
-  closeSync(openSync(file, 'a', 0o600));
-  chmodSync(file, 0o600);
 }
 
 async function openConnection(
