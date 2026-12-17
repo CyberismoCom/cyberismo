@@ -692,7 +692,13 @@ export function FilterBar({
                 fields: [],
               });
             }}
-            sx={{ ...TAP, flexShrink: 0, mr: { xs: 1, sm: 0 } }}
+            sx={{
+              // As tall as the chips: their 24px icon, padding and border.
+              minHeight: 34,
+              ...TAP,
+              flexShrink: 0,
+              mr: { xs: 1, sm: 0 },
+            }}
           >
             {t('search.clearFilters')}
           </Button>

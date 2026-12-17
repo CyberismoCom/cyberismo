@@ -216,7 +216,6 @@ function PageSearchBox({
           </IconButton>
         )
       }
-      sx={{ maxWidth: 960 }}
     />
   );
 }
@@ -508,16 +507,19 @@ export default function SearchPage() {
           maxWidth: READABLE_WIDTH + 40,
         }}
       >
-        <PageSearchBox q={state.q} onCommit={(q) => set({ q }, true)} />
-        <FilterBar
-          state={state}
-          onChange={(next) => set(next)}
-          options={options?.result}
-          projects={projects}
-          prefix={projectPrefix}
-          projectName={projectName}
-          several={several}
-        />
+        {/* The filter bar ends where the search box does. */}
+        <Stack spacing={1.5} sx={{ maxWidth: 960 }}>
+          <PageSearchBox q={state.q} onCommit={(q) => set({ q }, true)} />
+          <FilterBar
+            state={state}
+            onChange={(next) => set(next)}
+            options={options?.result}
+            projects={projects}
+            prefix={projectPrefix}
+            projectName={projectName}
+            several={several}
+          />
+        </Stack>
         {fresh && total > 0 && (
           <Typography level="body-sm">
             {t('search.cardCount', { count: total })}
