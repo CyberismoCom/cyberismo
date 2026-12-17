@@ -138,6 +138,37 @@ describe('text render', () => {
     );
   });
 
+  it('gives a failing macro no macro source', async () => {
+    const { ws, keys } = await project();
+    const rendered = await ws.render.card(keys[0], {
+      mode: 'text',
+      content:
+        '{{#scoreCard}}"title": "{{#include}}"cardKey": "test_missing", "escape": "json", "title": "exclude"{{/include}}", "value": 1{{/scoreCard}}\n\nOwn words.',
+    });
+    expect(rendered.content).toMatch(/Macro Error.*\nOwn words\.$/);
+    expect(rendered.content).not.toContain('"cardKey"');
+  });
+
+  it('gives an escaped include of a card already on the page', async () => {
+    const { ws, keys } = await project();
+    const escaped = `{{#include}}"cardKey": "${keys[1]}", "title": "exclude", "escape": "json", "whitespace": "trim"{{/include}}`;
+    const rendered = await ws.render.card(keys[0], {
+      mode: 'text',
+      content: `{{#include}}"cardKey": "${keys[1]}", "title": "exclude"{{/include}}\n\n{{#scoreCard}}"title": "${escaped}", "value": 1{{/scoreCard}}`,
+    });
+    expect(rendered.content).toBe('Target words.\nTarget words. 1');
+  });
+
+  it('shows the words of score cards and percentages as written', async () => {
+    const { ws, keys } = await project();
+    const rendered = await ws.render.card(keys[0], {
+      mode: 'text',
+      content:
+        '{{#scoreCard}}"title": ".NET migration", "value": 3, "legend": "// x"{{/scoreCard}}\n\n{{#percentage}}"title": ".NET done", "value": 5, "legend": "// y"{{/percentage}}',
+    });
+    expect(rendered.content).toBe('.NET migration 3 // x\n.NET done 5% // y');
+  });
+
   it('includes a card only once, also in a cycle', async () => {
     const { ws, keys } = await project();
     const include = (key: string) =>

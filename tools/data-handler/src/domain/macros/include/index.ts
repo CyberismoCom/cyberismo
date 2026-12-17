@@ -31,20 +31,30 @@ export default class IncludeMacro extends BaseMacro {
 
   // The text render shows each card's text once: an include of a card whose
   // text is already on the page gives nothing. A title-only include shows no
-  // text, and an escaped one is data for another macro, not the page.
+  // text. An escaped one is data for another macro, not the page: it is
+  // always given, and the cards in it count apart from the page's.
   protected override handleText = async (
     context: MacroGenerationContext,
     input: unknown,
   ): Promise<string> => {
     const options = this.validate(input);
     const { cardKey, title, escape } = options;
-    const included = context.included!;
     const includeDepth = (context.includeDepth ?? 0) + 1;
-    if (included.has(cardKey) || includeDepth > MAX_TEXT_INCLUDE_DEPTH) {
+    if (includeDepth > MAX_TEXT_INCLUDE_DEPTH) {
+      return '';
+    }
+    if (escape) {
+      return this.include(
+        { ...context, includeDepth, included: new Set([cardKey]) },
+        options,
+      );
+    }
+    const included = context.included!;
+    if (included.has(cardKey)) {
       return '';
     }
     // Marked before its text renders, so that an include of it there stops.
-    const showsText = title !== 'only' && !escape;
+    const showsText = title !== 'only';
     if (showsText) included.add(cardKey);
     try {
       return await this.include({ ...context, includeDepth }, options);

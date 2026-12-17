@@ -6,6 +6,7 @@ import { createImage, validateMacroContent } from '../registry.js';
 import type { MacroGenerationContext } from '../../../shared/interfaces/macros.js';
 import macroMetadata from '@cyberismo/model/macros/scoreCard/metadata';
 import BaseMacro from '../base-macro.js';
+import { asciidocLiteral } from '../asciidoc-literal.js';
 import type TaskQueue from '../task-queue.js';
 import { scoreCard } from '../../../shared/svg/index.js';
 import { sanitizeSvgBase64 } from '../../../shared/utils/sanitize-svg.js';
@@ -26,7 +27,7 @@ class ScoreCardMacro extends BaseMacro {
   ) => {
     const { title, value, unit, legend } = this.validate(input);
     const figure = unit ? `${value} ${unit}` : `${value}`;
-    return `${[title, figure, legend].filter(Boolean).join(' ')}\n\n`;
+    return `${[literal(title), figure, literal(legend)].filter(Boolean).join(' ')}\n\n`;
   };
 
   handleStatic = async (context: MacroGenerationContext, input: unknown) => {
@@ -44,3 +45,8 @@ class ScoreCardMacro extends BaseMacro {
 }
 
 export default ScoreCardMacro;
+
+// Words the macro's author wrote, shown as written; none for no words.
+function literal(text: string | undefined): string {
+  return text ? asciidocLiteral(text) : '';
+}
