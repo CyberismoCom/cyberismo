@@ -67,9 +67,14 @@ ENV PUPPETEER_SKIP_DOWNLOAD=true
 # install tools needed for PDF export
 # - ruby & rubygems for installing asciidoctor/asciidoctor-pdf
 # - chromium for mermaid CLI (mmdc) diagram rendering
-RUN apk add --no-cache git openssh-client socat ruby-full chromium \
+# apk upgrade gets security fixes that the base image does not have yet.
+# npm is needed only to install mermaid-cli. Remove it in the same layer,
+# because the npm in the base image bundles vulnerable dependencies.
+RUN apk upgrade --no-cache \
+  && apk add --no-cache git openssh-client socat ruby-full chromium \
   && gem install --no-document asciidoctor-pdf rouge \
-  && npm install -g @mermaid-js/mermaid-cli
+  && npm install -g @mermaid-js/mermaid-cli \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 # node-clingo
 RUN mkdir -p ./tools/node-clingo
