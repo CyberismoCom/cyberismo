@@ -26,7 +26,6 @@ import {
 } from '../../domain/search/index.js';
 import {
   DHValidationError,
-  DomainError,
   SearchUnavailableError,
 } from '../../shared/exceptions/index.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
@@ -92,17 +91,44 @@ function partsOf({ document, fieldLabels }: CardDocument): HitPart[] {
   ];
 }
 
+// A backend whose every failure is a SearchUnavailableError.
+function guarded(backend: SearchBackend): SearchBackend {
+  const guard =
+    <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+    (...args: A) =>
+      unavailable(() => call(...args));
+  return {
+    upsert: guard(backend.upsert.bind(backend)),
+    remove: guard(backend.remove.bind(backend)),
+    reconcile: guard(backend.reconcile.bind(backend)),
+    knownHashes: guard(backend.knownHashes.bind(backend)),
+    search: guard(backend.search.bind(backend)),
+  };
+}
+
+async function unavailable<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    logger.error({ error }, 'The search backend failed');
+    throw new SearchUnavailableError('Search is not available', {
+      cause: error,
+    });
+  }
+}
+
 /**
  * The search of a directory, on one backend for all its projects. When
- * the backend opens, the rows of projects the directory no longer holds
- * are dropped. A project is brought up to its cards the first time a
- * search covers it, and again once it is reopened or renamed; the search
- * waits for it. Later writes reach the index when the project next
- * catches up.
+ * the backend opens, and when a project leaves, the rows of projects the
+ * directory no longer holds are dropped. A project is brought up to its
+ * cards the first time a search covers it, and again once it is reopened
+ * or renamed; the search waits for it. Later writes reach the index when
+ * the project next catches up.
  */
 export class DirectorySearch implements CardSearch {
   private backend?: Promise<SearchBackend>;
-  // The catch-up of each project, with the checkout it was made from.
+  // The latest catch-up of each project, with the checkout it was made
+  // from; the catch-ups of one prefix run one after another.
   private readonly caughtUp = new Map<
     string,
     { checkout: Checkout; done: Promise<void> }
@@ -110,16 +136,25 @@ export class DirectorySearch implements CardSearch {
 
   /**
    * @param projects The directory's projects now, by prefix.
-   * @param makeBackend Opens the backend; called once, on first use.
+   * @param makeBackend Opens the backend; called on first use, and again
+   *   after close().
    */
   constructor(
     private readonly projects: () => ReadonlyMap<string, Checkout>,
     private readonly makeBackend: () => Promise<SearchBackend>,
   ) {}
 
+  /** Lets go of the backend; the next search opens it again. */
+  async close() {
+    const pending = [...this.caughtUp.values()].map(({ done }) => done);
+    this.backend = undefined;
+    this.caughtUp.clear();
+    await Promise.allSettled(pending);
+  }
+
   private opened(): Promise<SearchBackend> {
     this.backend ??= (async () => {
-      const backend = await this.makeBackend();
+      const backend = guarded(await unavailable(this.makeBackend));
       await backend.reconcile([...this.projects().keys()]);
       return backend;
     })().catch((error) => {
@@ -129,8 +164,19 @@ export class DirectorySearch implements CardSearch {
     return this.backend;
   }
 
-  // The project caught up from this checkout, once; a failed catch-up is
-  // tried again.
+  // Drops what the index holds of projects that have left the directory,
+  // once their catch-ups have ended.
+  private async forgetGone(backend: SearchBackend) {
+    const projects = this.projects();
+    const gone = [...this.caughtUp].filter(([prefix]) => !projects.has(prefix));
+    if (gone.length === 0) return;
+    for (const [prefix] of gone) this.caughtUp.delete(prefix);
+    await Promise.allSettled(gone.map(([, { done }]) => done));
+    await backend.reconcile([...this.projects().keys()]);
+  }
+
+  // The project caught up from this checkout, once, after any earlier
+  // catch-up of the prefix; a failed catch-up is tried again.
   private ready(
     prefix: string,
     checkout: Checkout,
@@ -138,7 +184,9 @@ export class DirectorySearch implements CardSearch {
   ): Promise<void> {
     const known = this.caughtUp.get(prefix);
     if (known?.checkout === checkout) return known.done;
-    const done = catchUp(checkout, backend);
+    const done = (known?.done ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => catchUp(checkout, backend));
     this.caughtUp.set(prefix, { checkout, done });
     done.catch(() => {
       if (this.caughtUp.get(prefix)?.done === done)
@@ -168,35 +216,27 @@ export class DirectorySearch implements CardSearch {
     const { projects, ...query } = parsed(() => parseSearchRequest(request));
     const scope = this.scope(permitsFor, projects);
     if (scope.size === 0) return { hits: [], total: 0, stale: false };
-    try {
-      const backend = await this.opened();
-      await Promise.all(
-        [...scope].map(([prefix, checkout]) =>
-          this.ready(prefix, checkout, backend),
-        ),
+    const backend = await this.opened();
+    await this.forgetGone(backend);
+    await Promise.all(
+      [...scope].map(([prefix, checkout]) =>
+        this.ready(prefix, checkout, backend),
+      ),
+    );
+    const found = await backend.search({
+      ...query,
+      projects: [...scope.keys()],
+    });
+    const words = parseQuery(query.text, query.prefix);
+    const hits: CardSearchHit[] = [];
+    for (const id of found.hits) {
+      const checkout = scope.get(id.project)!;
+      const hit = await checkout.lock.read(() =>
+        this.hitOf(checkout, id, words),
       );
-      const found = await backend.search({
-        ...query,
-        projects: [...scope.keys()],
-      });
-      const words = parseQuery(query.text, query.prefix);
-      const hits: CardSearchHit[] = [];
-      for (const id of found.hits) {
-        const checkout = scope.get(id.project)!;
-        const hit = await checkout.lock.read(() =>
-          this.hitOf(checkout, id, words),
-        );
-        if (hit) hits.push(hit);
-      }
-      return { hits, total: found.total, stale: false };
-    } catch (error) {
-      // A refusal stays what it is; anything else is the backend failing.
-      if (error instanceof DomainError) throw error;
-      logger.error({ error }, 'The search backend failed');
-      throw new SearchUnavailableError('Search is not available', {
-        cause: error,
-      });
+      if (hit) hits.push(hit);
     }
+    return { hits, total: found.total, stale: false };
   }
 
   async filters(

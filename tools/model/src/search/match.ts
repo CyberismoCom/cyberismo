@@ -31,16 +31,13 @@ export interface HitPart {
 }
 
 /** What buildHit() gives a hit. */
-export type BuiltHit = Pick<
-  CardSearchHit,
-  'matched' | 'titleHighlights' | 'snippet'
->;
+type BuiltHit = Pick<CardSearchHit, 'matched' | 'titleHighlights' | 'snippet'>;
 
-// A query word found in a text, and which word of the query it is.
+// A query word found in a text, and the stem of that query word.
 interface Mark {
   start: number;
   end: number;
-  term: number;
+  term: string;
 }
 
 const sentenceSegmenter = new Intl.Segmenter('en', {
@@ -57,12 +54,12 @@ function marksIn(query: ParsedQuery, stems: string[], text: string): Mark[] {
     const wordStem = stem(token.word);
     query.words.forEach((typed, term) => {
       if (wordStem === stems[term])
-        marks.push({ start: token.start, end: token.end, term });
+        marks.push({ start: token.start, end: token.end, term: stems[term] });
       else if (query.prefix && term === last && token.word.startsWith(typed))
         marks.push({
           start: token.start,
           end: Math.min(token.start + typed.length, token.end),
-          term,
+          term: stems[term],
         });
     });
   }
@@ -133,7 +130,7 @@ export function buildHit(
 }
 
 // The excerpt of a matched part: the sentence with the most distinct query
-// words, the earliest on ties.
+// words (words with one stem count once), the earliest on ties.
 function excerpt(text: string, marks: Mark[]) {
   let best: { start: number; first: number; terms: number } | undefined;
   for (const [start, end] of sentencesOf(text)) {
@@ -145,7 +142,7 @@ function excerpt(text: string, marks: Mark[]) {
     if (!best || terms > best.terms)
       best = {
         start,
-        first: Math.min(...inside.map((mark) => mark.start)),
+        first: inside.reduce((min, mark) => Math.min(min, mark.start), end),
         terms,
       };
   }
@@ -196,8 +193,12 @@ function clip(
     from = end + 1;
   }
   if (out.length <= SNIPPET_LENGTH) return { text: out, highlights };
+  // On a word boundary, unless that would drop the first match.
   const space = out.lastIndexOf(' ', SNIPPET_LENGTH);
-  const cut = out.slice(0, space > 0 ? space : SNIPPET_LENGTH).trimEnd();
+  const keepsMatch = !highlights.length || highlights[0][0] < space;
+  const cut = out
+    .slice(0, space > 0 && keepsMatch ? space : SNIPPET_LENGTH)
+    .trimEnd();
   return {
     text: `${cut} …`,
     highlights: highlights

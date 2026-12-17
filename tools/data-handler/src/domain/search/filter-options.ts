@@ -14,7 +14,8 @@ import {
 } from '@cyberismo/model';
 
 import type { Checkout } from '../../state/checkout/checkout.js';
-import { resourceOf, visibleFields } from './documents.js';
+import { resourceOf } from '../../shared/utils/resource-utils.js';
+import { fieldsOf, visibleFields, type VisibleField } from './documents.js';
 
 const CATEGORIES = [
   WorkflowCategory.initial,
@@ -30,14 +31,17 @@ const byLabel = (a: Option, b: Option) =>
  * The filter options of the projects in `checkouts`. Where projects define
  * a resource differently, the first project by prefix names it, and gives
  * a field its data type and enum values. States are those of the workflows
- * of `cardTypes` (of every card type when unset), by category; a name sits
+ * of `asked` (of every card type when unset), by category; a name sits
  * under each category it has. Fields are offered only for exactly one card
- * type. Labels and the persons of person fields come from the cards.
+ * type. An empty `asked` is unset. Labels, and the persons that the
+ * card type's person fields show on its cards, come from the cards.
  */
 export async function filterOptions(
   checkouts: Checkout[],
-  cardTypes?: string[],
+  asked?: string[],
 ): Promise<SearchFilterOptions> {
+  const cardTypes = asked?.length ? asked : undefined;
+  const single = cardTypes?.length === 1 ? cardTypes[0] : undefined;
   const types = new Map<string, Option>();
   const states = new Map(
     CATEGORIES.map((category) => [category, new Set<string>()]),
@@ -50,6 +54,8 @@ export async function filterOptions(
   );
   for (const checkout of ordered)
     await checkout.lock.read(async () => {
+      // The fields the one card type shows in this project.
+      let shown: VisibleField[] = [];
       for (const resource of checkout.resources.cardTypes()) {
         const cardType = resource.show();
         if (!types.has(cardType.name))
@@ -61,11 +67,9 @@ export async function filterOptions(
         const workflow = resourceOf(checkout, cardType.workflow, 'workflows');
         for (const state of workflow?.states ?? [])
           states.get(state.category ?? WorkflowCategory.none)!.add(state.name);
-        if (cardTypes?.length !== 1) continue;
-        for (const { field, fieldType, label } of visibleFields(
-          checkout,
-          cardType,
-        )) {
+        if (cardType.name !== single) continue;
+        shown = visibleFields(checkout, cardType);
+        for (const { field, fieldType, label } of shown) {
           if (fields.has(field.name)) continue;
           const { dataType, enumValues } = fieldType;
           fields.set(field.name, {
@@ -82,13 +86,12 @@ export async function filterOptions(
           if (dataType === 'person') persons.set(field.name, new Set());
         }
       }
-      for (const card of checkout.cardTree.cards()) {
+      for (const card of checkout.cardTree.nodes()) {
         for (const label of card.metadata?.labels ?? []) labels.add(label);
-        for (const [name, found] of persons) {
-          const value = card.metadata?.[name];
-          if (typeof value === 'string' && value)
-            found.add(value.toLowerCase());
-        }
+        if (card.metadata?.cardType !== single) continue;
+        for (const { name, dataType, value } of fieldsOf(card, shown))
+          if (dataType === 'person' && typeof value === 'string')
+            persons.get(name)?.add(value);
       }
     });
   for (const [name, found] of persons)
@@ -107,6 +110,6 @@ export async function filterOptions(
       }),
     ),
     labels: [...labels].map((label) => ({ value: label, label })).sort(byLabel),
-    ...(cardTypes?.length === 1 && { fields: [...fields.values()] }),
+    ...(single !== undefined && { fields: [...fields.values()] }),
   };
 }

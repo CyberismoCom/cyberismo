@@ -6,7 +6,7 @@ import type { SearchBackend, SearchDocument } from '@cyberismo/model';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import { cardDocument } from './documents.js';
 
-/** How many documents one upsert takes. */
+/** How many documents one upsert takes: each is one write transaction, so searches wait no longer than one batch. */
 const BATCH = 200;
 
 /**
@@ -34,6 +34,5 @@ export async function catchUp(
   });
   for (let i = 0; i < changed.length; i += BATCH)
     await backend.upsert(changed.slice(i, i + BATCH));
-  if (known.size > 0)
-    await backend.remove([...known.keys()].map((key) => ({ project, key })));
+  await backend.remove([...known.keys()].map((key) => ({ project, key })));
 }

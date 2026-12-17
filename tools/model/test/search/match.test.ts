@@ -100,8 +100,9 @@ describe('buildHit', () => {
   });
 
   it('merges touching ranges', () => {
-    const title = 'docs_26';
-    expect(hit('docs_26', [], { title }).titleHighlights).toEqual([[0, 7]]);
+    expect(hit('risk risks', [], { title: 'Risk' }).titleHighlights).toEqual([
+      [0, 4],
+    ]);
   });
 
   it('takes the snippet from the first matched field, then content, links, rendered', () => {
@@ -183,5 +184,19 @@ describe('buildHit', () => {
       'Scope',
       'scope',
     ]);
+  });
+
+  it('drops the marks after the cut', () => {
+    const text = `needle ${'word '.repeat(60)}needle.`;
+    const { snippet } = hit('needle', [content(text)]);
+    expect(snippet!.text.endsWith(' …')).toBe(true);
+    expect(snippet!.highlights).toEqual([[0, 6]]);
+  });
+
+  it('cuts inside a word rather than drop the first match', () => {
+    const text = `${'word '.repeat(10)}abc${'x'.repeat(300)}`;
+    const { snippet } = hit('abc', [content(text)], { prefix: true });
+    expect(snippet!.text).toHaveLength(SNIPPET_LENGTH + 2);
+    expect(marked(snippet!.text, snippet!.highlights)).toEqual(['abc']);
   });
 });

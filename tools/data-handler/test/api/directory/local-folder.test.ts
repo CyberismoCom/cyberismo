@@ -6,11 +6,14 @@ import { readFileSync } from 'node:fs';
 import {
   cp,
   mkdir,
+  mkdtemp,
   readdir,
   readFile,
   rename,
+  rm,
   writeFile,
 } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,6 +30,7 @@ import {
 import { resetEgressDispatcherForTest } from '../../../src/shared/utils/egress.js';
 import { GitManager } from '../../../src/infra/git/git-manager.js';
 import { SYSTEM_ACTOR } from '../../../src/infra/tx/tx-record.js';
+import { buildProject } from '../../helpers/project-builder.js';
 import {
   isolatedGitEnv,
   OFFLINE_EGRESS_PROXY,
@@ -739,5 +743,30 @@ describe('directory.clone', () => {
       `Failed to clone repository '${repo}': Invalid JSON`,
     );
     expect(await readdir(root)).toEqual(['one']);
+  });
+});
+
+describe('localFolder search', () => {
+  it('opens its cache again for a search after close', async () => {
+    const cacheDir = await mkdtemp(join(tmpdir(), 'cyberismo-cache-'));
+    vi.stubEnv('CYBERISMO_CACHE_DIR', cacheDir);
+    const built = await buildProject({
+      prefix: 'srch',
+      cards: [{ title: 'Lighthouse' }],
+    });
+    try {
+      const { directory } = await localFolder(built.path);
+      const found = async () =>
+        (await directory.search.query({ text: 'lighthouse' }, () => PERMIT_ALL))
+          .total;
+      expect(await found()).toBe(1);
+      await directory.close();
+      expect(await found()).toBe(1);
+      await directory.close();
+    } finally {
+      vi.unstubAllEnvs();
+      await built.cleanup();
+      await rm(cacheDir, { recursive: true, force: true });
+    }
   });
 });

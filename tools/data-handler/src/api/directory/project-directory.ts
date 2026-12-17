@@ -107,6 +107,9 @@ export interface ProjectDirectory {
    */
   replace(prefix: string): Promise<void>;
 
-  /** Releases what the directory holds open besides its projects: its search cache. */
+  /**
+   * Releases what the directory holds open besides its projects: its search
+   * cache. A later search opens it again.
+   */
   close(): Promise<void>;
 }

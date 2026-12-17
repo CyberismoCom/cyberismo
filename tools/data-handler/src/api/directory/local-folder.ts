@@ -183,7 +183,8 @@ class LocalFolder implements ProjectDirectory {
   async close() {
     const cache = this.cache;
     this.cache = undefined;
-    await (await cache)?.close();
+    await this.search.close();
+    await (await cache?.catch(() => undefined))?.close();
   }
 
   add(prefix: string, checkout: Checkout) {

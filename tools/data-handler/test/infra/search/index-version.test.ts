@@ -17,6 +17,9 @@ const WRITTEN_BY_INDEX_VERSION: Record<number, string> = {
   1: 'b0c8fdfe89a8942be5cb9ce4a649cd9c4064e3f5f300f586ea018d588611194e',
   // 2: the indexer leaves macro source out of the content.
   2: 'b0c8fdfe89a8942be5cb9ce4a649cd9c4064e3f5f300f586ea018d588611194e',
+  // 3: raw blocks and escaped tags kept in the content, and date-times
+  // without a zone read as UTC.
+  3: 'b0c8fdfe89a8942be5cb9ce4a649cd9c4064e3f5f300f586ea018d588611194e',
 };
 
 describe('INDEX_VERSION', () => {

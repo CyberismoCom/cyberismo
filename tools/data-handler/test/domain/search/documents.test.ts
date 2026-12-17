@@ -91,12 +91,19 @@ beforeAll(async () => {
           'doc/fieldTypes/short': '',
           'doc/fieldTypes/tags': [],
           'doc/fieldTypes/due': '2026-01-15T00:00:00Z',
+          // As the app's date-time input saves it.
+          'doc/fieldTypes/at': '2026-12-17T10:00',
         },
       },
       {
         title: 'Macros',
         content:
           'Before.\n\n{{#report}}\n"name": "doc/reports/r"\n{{/report}}\n\nAfter {{percentage "value": 5}}.',
+      },
+      {
+        title: 'Raw',
+        content:
+          'Example: {{#raw}}{{#report}}"name": "doc/reports/r"{{/report}}{{/raw}}\n\nWrite \\{{title}} here.',
       },
     ],
   });
@@ -155,6 +162,8 @@ describe('cardDocument', () => {
       count: null,
       // A date-time where a date belongs does not convert.
       due: null,
+      // A date-time without a zone is UTC.
+      at: '2026-12-17T10:00:00.000Z',
     });
   });
 
@@ -179,6 +188,13 @@ describe('cardDocument', () => {
   it('leaves macro source out of the content', async () => {
     const { document } = await documentOf(keys[2]);
     expect(document.content).toBe('Before.\nAfter .');
+  });
+
+  it('keeps raw blocks, with the macros in them, and escaped tags as text', async () => {
+    const { document } = await documentOf(keys[3]);
+    expect(document.content).toBe(
+      'Example: "name": "doc/reports/r"\nWrite {{title}} here.',
+    );
   });
 
   it('gives an unchanged card the same hash, and a changed one another', async () => {

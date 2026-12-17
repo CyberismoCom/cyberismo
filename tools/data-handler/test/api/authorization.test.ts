@@ -182,6 +182,7 @@ const DIRECTORY: Record<string, Record<string, string>> = {
   DirectorySearch: {
     query: 'only the projects the permits for each let the caller read',
     filters: 'only the projects the permits for each let the caller read',
+    close: "the host's own upkeep, through the directory's close",
   },
 };
 

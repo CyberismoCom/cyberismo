@@ -143,6 +143,10 @@ describe('filterOptions', () => {
 
   it('offers fields only for exactly one card type', async () => {
     expect((await filterOptions(checkouts)).fields).toBeUndefined();
+    // An empty list is unset.
+    expect(await filterOptions(checkouts, [])).toEqual(
+      await filterOptions(checkouts),
+    );
     expect(
       (await filterOptions(checkouts, [RISK, 'prja/cardTypes/page'])).fields,
     ).toBeUndefined();

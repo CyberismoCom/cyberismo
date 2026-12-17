@@ -97,4 +97,4 @@ END;
  * next start builds a new index. A test holds the rows of a fixed card to
  * it.
  */
-export const INDEX_VERSION = 2;
+export const INDEX_VERSION = 3;

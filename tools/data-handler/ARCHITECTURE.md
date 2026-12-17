@@ -264,12 +264,14 @@ every project the caller may read (`project.read`, as `list`); a project
 it may not read is left out silently. One `SearchBackend` serves the
 whole directory: the host's (`DirectoryOptions.search`), or the SQLite
 backend on the directory's cache database, opened on first use and
-released by `directory.close()`. When the backend opens, the rows of
-projects the directory no longer holds are dropped (`reconcile`).
+released by `directory.close()` (a later search opens it again). When
+the backend opens, and when a project leaves, the rows of projects the
+directory no longer holds are dropped (`reconcile`).
 
 - Requests pass model's `searchRequestSchema` or `searchFiltersSchema`
-  first; a request that does not is a `DHValidationError`. A backend
-  that fails is a `SearchUnavailableError` (503).
+  first; a request that does not is a `DHValidationError`. A failing
+  backend call is a `SearchUnavailableError` (503); other errors stay
+  what they are.
 - A search first brings the projects it covers up to their cards
   (`domain/search/catch-up.ts`), and waits for it: each opened checkout
   once per prefix, comparing the hashes of the documents

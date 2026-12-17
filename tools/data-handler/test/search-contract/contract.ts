@@ -10,6 +10,7 @@ import type {
   SearchBackend,
   SearchDocument,
   SearchFilter,
+  SearchFilterOptions,
   SearchRequest,
   SearchQuery,
 } from '@cyberismo/model';
@@ -736,6 +737,11 @@ const BETA_CARDS: ProjectSpec['cards'] = [
     content: 'Nothing about it.',
     fields: { 'beta/fieldTypes/owner': 'ann@example.com' },
   },
+  {
+    title: 'Beta notes',
+    labels: ['betaonly'],
+    fields: { 'beta/fieldTypes/owner': 'bob@example.com' },
+  },
 ];
 
 /**
@@ -751,6 +757,7 @@ export function directoryCases(
     let root: string;
     let directory: ProjectDirectory;
     let alpha: string[];
+    let beta: string[];
 
     beforeAll(async () => {
       root = await mkdtemp(join(tmpdir(), 'cyberismo-search-'));
@@ -767,6 +774,7 @@ export function directoryCases(
         keys[prefix] = built.keys;
       }
       alpha = keys.alpha;
+      beta = keys.beta;
       const opened = await localFolder(root, {
         search: await makeBackend(),
       });
@@ -869,6 +877,35 @@ export function directoryCases(
         text: 'Policy text.',
         highlights: [],
       });
+    });
+
+    it('finds an edit once the project is reopened', async () => {
+      const ws = await directory.open('beta', SYSTEM_ACTOR, PERMIT_ALL);
+      await ws.cards.editField(beta[1], 'title', 'Lighthouse notes');
+      await directory.replace('beta');
+      expect(await keysOf('lighthouse')).toEqual([beta[1]]);
+    });
+
+    it('offers filters only from the projects the caller may read', async () => {
+      const filters = (permitsFor: (prefix: string) => Permits) =>
+        directory.search.filters(
+          { cardTypes: ['beta/cardTypes/page'] },
+          permitsFor,
+        );
+      const persons = (options: SearchFilterOptions) =>
+        options.fields?.flatMap((field) =>
+          (field.values ?? []).map((value) => value.value),
+        );
+      const all = await filters(() => PERMIT_ALL);
+      expect(all.labels.map((label) => label.value)).toContain('betaonly');
+      expect(persons(all)).toContain('bob@example.com');
+      const onlyAlpha = await filters((prefix) =>
+        prefix === 'alpha' ? PERMIT_READ : () => false,
+      );
+      expect(onlyAlpha.labels.map((label) => label.value)).not.toContain(
+        'betaonly',
+      );
+      expect(persons(onlyAlpha)).not.toContain('bob@example.com');
     });
 
     it('drops a hit whose card is gone', async () => {

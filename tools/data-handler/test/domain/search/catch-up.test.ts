@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { rm } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SearchBackend } from '@cyberismo/model';
@@ -69,6 +69,22 @@ describe('catchUp', () => {
     await rm(join(project.path, 'cardRoot', gone), { recursive: true });
     await catchUp(await open(), backend);
     expect(await keysIn(backend)).toEqual([kept]);
+  });
+
+  it("indexes a card's new content on the next open", async () => {
+    const backend = await backendFor();
+    await catchUp(await open(), backend);
+    const file = join(project.path, 'cardRoot', project.keys[0], 'index.adoc');
+    expect(await readFile(file, 'utf-8')).toBe('alpha');
+    await writeFile(file, 'gamma');
+    await catchUp(await open(), backend);
+    const found = async (text: string) =>
+      (await backend.search({ text, projects: ['cup'], limit: 10, offset: 0 }))
+        .hits;
+    expect(await found('gamma')).toEqual([
+      { project: 'cup', key: project.keys[0] },
+    ]);
+    expect(await found('alpha')).toEqual([]);
   });
 
   it('rebuilds a lost index', async () => {

@@ -17,11 +17,10 @@ import {
 
 import { asciidocToText } from '../../infra/render/asciidoc-text.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
-import type { ResourceMap } from '../../state/resources/resource-cache.js';
 import { isEmptyFieldValue } from '../../shared/utils/constants.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import { withoutMermaidBlocks } from '../../shared/utils/mermaid-renderer.js';
-import { resourceExists } from '../../shared/utils/resource-utils.js';
+import { resourceOf } from '../../shared/utils/resource-utils.js';
 import { coerce } from '../actions/index.js';
 import { rewriteAsciidocCardXrefs } from '../macros/index.js';
 
@@ -34,21 +33,6 @@ export interface CardDocument {
   fieldLabels: Map<string, string>;
   /** The card type's display name in the card's own project. */
   cardTypeLabel: string;
-}
-
-/** The resource `name` of `type`, or undefined when the project lacks it. */
-export function resourceOf<
-  T extends 'cardTypes' | 'fieldTypes' | 'linkTypes' | 'workflows',
->(
-  checkout: Checkout,
-  name: string,
-  type: T,
-): ReturnType<ResourceMap[T]['show']> | undefined {
-  return resourceExists(checkout, name, type)
-    ? (checkout.resources.byType(name, type).show() as ReturnType<
-        ResourceMap[T]['show']
-      >)
-    : undefined;
 }
 
 /** A field the card type shows, with its field type and display name. */
@@ -86,26 +70,45 @@ export function visibleFields(
   });
 }
 
-// Handlebars macro blocks, {{#name ...}}...{{/name}}, but not a raw block,
-// whose content is text; and every other tag, {{name ...}} or {{{...}}}.
-// A tag escaped with a backslash is text.
-const MACRO_BLOCK =
-  /(?<!\\)\{\{#(?!raw\}\})([\w-]+)[^{}]*\}\}[\s\S]*?\{\{\/\1\}\}/g;
-const MACRO_TAG = /(?<!\\)\{\{\{?[^{}]*\}?\}\}/g;
+// Handlebars macro blocks, {{#name ...}}...{{/name}}; a tag escaped with
+// a backslash is text.
+const MACRO_BLOCK = /(?<!\\)\{\{#([\w-]+)[^{}]*\}\}[\s\S]*?\{\{\/\1\}\}/g;
+// A raw block, whose content is text, macro examples and all.
+const RAW_BLOCK = /(?<!\\)\{\{#raw\}\}([\s\S]*?)\{\{\/raw\}\}/g;
+// A tag escaped with a backslash: Handlebars shows it without the backslash.
+const ESCAPED_TAG = /\\(\{\{[^{}]*\}\})/g;
+// Text set aside while the rest is converted: private-use characters, which
+// AsciiDoc leaves as they are.
+const KEPT = /\uE000(\d+)\uE001/g;
 
 // The card's own text as plain text: links to cards as their label or
 // title, mermaid diagrams left out. Macros are not run, and give no text:
-// what they put on the page is the rendered text, not the content.
-function contentText(checkout: Checkout, asciidoc: string): Promise<string> {
-  const withoutMacros = asciidoc
-    .replace(MACRO_BLOCK, '')
-    .replace(MACRO_TAG, '');
-  return asciidocToText(
-    withoutMermaidBlocks(
-      rewriteAsciidocCardXrefs(withoutMacros, checkout, 'text', () => {}),
+// what they put on the page is the rendered text, not the content. Raw
+// blocks and escaped tags stay as text.
+async function contentText(
+  checkout: Checkout,
+  asciidoc: string,
+): Promise<string> {
+  const kept: string[] = [];
+  const keep = (text: string) => `\uE000${kept.push(text) - 1}\uE001`;
+  const restore = (text: string) =>
+    text.replace(KEPT, (_, i: string) => kept[Number(i)]);
+  const withoutMacros = restore(
+    asciidoc
+      .replace(RAW_BLOCK, (_, raw: string) => keep(raw))
+      .replace(MACRO_BLOCK, ''),
+  ).replace(ESCAPED_TAG, (_, tag: string) => keep(tag));
+  return restore(
+    await asciidocToText(
+      withoutMermaidBlocks(
+        rewriteAsciidocCardXrefs(withoutMacros, checkout, 'text', () => {}),
+      ),
     ),
   );
 }
+
+// A date-time without a zone, as the app's date-time input gives it.
+const LOCAL_DATE_TIME = /T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?$/;
 
 // A field's value as the index stores it, by the code the write path uses
 // to turn text into a value: dates as YYYY-MM-DD, date-times as UTC
@@ -122,7 +125,10 @@ function normaliseValue(
     return value.length > 0 ? (value as string[]) : null;
   }
   if (typeof value === 'object') return undefined;
-  const coerced = coerce(dataType, String(value));
+  let text = String(value);
+  // The app saves a date-time without a zone; it is read as UTC.
+  if (dataType === 'dateTime' && LOCAL_DATE_TIME.test(text)) text += 'Z';
+  const coerced = coerce(dataType, text);
   return typeof coerced === 'string' && dataType === 'person'
     ? coerced.toLowerCase()
     : coerced;
@@ -146,7 +152,10 @@ function displayText(
 // The fields the card type shows, in its order: a calculated field with
 // the user's override, when it may have one. Calculated values come from
 // the logic program and are not part of the document yet.
-function fieldsOf(card: Card, shown: VisibleField[]): SearchField[] {
+export function fieldsOf(
+  card: Pick<Card, 'key' | 'metadata'>,
+  shown: VisibleField[],
+): SearchField[] {
   return shown.map(({ field, fieldType }) => {
     const stored =
       field.isCalculated && !field.enableOverride
