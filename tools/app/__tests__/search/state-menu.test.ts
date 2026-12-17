@@ -47,4 +47,10 @@ describe('state menu', () => {
       'Draft',
     ]);
   });
+
+  it('keeps a category with no states in scope, so it still matches nothing', () => {
+    expect(
+      categoriesToNames(['@active', 'Draft'], [states[0], states[2]]),
+    ).toEqual(['@active', 'Draft']);
+  });
 });

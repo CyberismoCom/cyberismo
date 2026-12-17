@@ -290,10 +290,12 @@ export default function SearchPage() {
 
   // Categories are offered with several projects only. In one project they
   // become its state names in the category, so the results do not change.
-  const toNames =
+  const names =
     !several && hasCategory(state.states) && optionsFresh && options
       ? categoriesToNames(state.states, options.result.states)
       : undefined;
+  const toNames =
+    names && names.join('\n') !== state.states.join('\n') ? names : undefined;
   useEffect(() => {
     if (toNames)
       setParams(toSearchParams({ ...state, states: toNames }), {

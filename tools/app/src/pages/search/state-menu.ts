@@ -41,7 +41,8 @@ export function stateMenu(states: StateOptions, several: boolean): StateMenu {
 
 /**
  * The state values with each category replaced by the names the options put
- * in it, so a search narrowed to one project finds the same cards.
+ * in it, so a search narrowed to one project finds the same cards. A
+ * category with no states in scope stays, as it still matches no card.
  */
 export function categoriesToNames(
   values: string[],
@@ -50,9 +51,9 @@ export function categoriesToNames(
   const names = values.flatMap((value) => {
     const category = categoryOf(value);
     if (!category) return [value];
-    return (
-      states.find((group) => group.category === category)?.options ?? []
-    ).map((option) => option.value);
+    const options =
+      states.find((group) => group.category === category)?.options ?? [];
+    return options.length ? options.map((option) => option.value) : [value];
   });
   return [...new Set(names)];
 }
