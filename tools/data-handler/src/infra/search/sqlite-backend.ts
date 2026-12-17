@@ -239,10 +239,10 @@ class SqliteSearchBackend implements SearchBackend {
 
   async search(query: SearchQuery) {
     const paths = this.paths();
-    const scope = query.projects.flatMap((prefix) => {
+    const projects = query.projects.flatMap((prefix) => {
       const path = paths.get(prefix);
       return path === undefined ? [] : [{ prefix, path }];
     });
-    return this.cache.read((db) => search(db, query, scope));
+    return this.cache.read((db) => search(db, { ...query, projects }));
   }
 }

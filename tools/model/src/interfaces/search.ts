@@ -1,34 +1,21 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { z } from 'zod';
+
+import type {
+  searchFiltersSchema,
+  searchFilterSchema,
+  searchRequestSchema,
+} from '../search/request.js';
 import type { DataType, WorkflowCategory } from './resource-interfaces.js';
 
 /**
- * One condition of a search; every filter of a query must hold.
- * A field filter names the field and its data type together: a card whose
- * field has another data type does not match it.
+ * One condition of a search, as searchFilterSchema makes it; every filter
+ * of a query must hold. A field filter names the field and its data type
+ * together: a card whose field has another data type does not match it.
  */
-export type SearchFilter =
-  | { on: 'cardType' | 'labels'; anyOf: string[] }
-  /** Holds when the card's state name, or its state category, is listed. */
-  | {
-      on: 'state';
-      anyOf: ({ name: string } | { category: WorkflowCategory })[];
-    }
-  | {
-      on: 'field';
-      name: string;
-      dataType: DataType;
-      anyOf: (string | boolean)[];
-    }
-  | {
-      on: 'field';
-      name: string;
-      dataType: DataType;
-      /** Both ends included; null leaves that end open. */
-      between: [string | number | null, string | number | null];
-    }
-  | { on: 'field'; name: string; dataType: DataType; isEmpty: boolean };
+export type SearchFilter = z.output<typeof searchFilterSchema>;
 
 /** A part of a card that the words matched. */
 export type SearchMatch =
@@ -95,21 +82,11 @@ export interface SearchFilterOptions {
   fields?: FieldOption[];
 }
 
-/** The body of POST /api/search. */
-export interface SearchRequest {
-  text: string;
-  projects?: string[];
-  filters?: SearchFilter[];
-  prefix?: boolean;
-  limit?: number;
-  offset?: number;
-}
+/** The body of POST /api/search, before searchRequestSchema. */
+export type SearchRequest = z.input<typeof searchRequestSchema>;
 
-/** The body of POST /api/search/filters. */
-export interface SearchFiltersRequest {
-  projects?: string[];
-  cardTypes?: string[];
-}
+/** The body of POST /api/search/filters, before searchFiltersSchema. */
+export type SearchFiltersRequest = z.input<typeof searchFiltersSchema>;
 
 /**
  * Where the cards of a project directory are indexed and searched. A

@@ -6,6 +6,7 @@ import { WorkflowCategory } from '@cyberismo/model';
 import type {
   SearchBackend,
   SearchDocument,
+  SearchFilter,
   SearchQuery,
 } from '@cyberismo/model';
 import { doc, field, query } from './fixtures.js';
@@ -439,8 +440,7 @@ export function backendCases(
           ),
         );
         const between = (
-          name: string,
-          dataType: 'date' | 'number',
+          name: 'due' | 'score',
           range: [string | number | null, string | number | null],
         ) =>
           keys(
@@ -450,26 +450,25 @@ export function backendCases(
                 {
                   on: 'field',
                   name: `alpha/fieldTypes/${name}`,
-                  dataType,
+                  dataType: name === 'due' ? 'date' : 'number',
                   between: range,
-                },
+                } as SearchFilter,
               ],
             }),
           );
-        expect(
-          await between('due', 'date', ['2026-01-01', '2026-01-15']),
-        ).toEqual(['alpha_1', 'alpha_2']);
-        expect(await between('due', 'date', ['2026-01-15', null])).toEqual([
-          'alpha_2',
-          'alpha_3',
-        ]);
-        expect(await between('score', 'number', [null, 0.3])).toEqual([
+        expect(await between('due', ['2026-01-01', '2026-01-15'])).toEqual([
           'alpha_1',
           'alpha_2',
         ]);
-        expect(await between('score', 'number', [0.3, 0.3])).toEqual([
+        expect(await between('due', ['2026-01-15', null])).toEqual([
+          'alpha_2',
+          'alpha_3',
+        ]);
+        expect(await between('score', [null, 0.3])).toEqual([
+          'alpha_1',
           'alpha_2',
         ]);
+        expect(await between('score', [0.3, 0.3])).toEqual(['alpha_2']);
       });
 
       it('treats null, "", [] and no value as empty, and a card type without the field as neither', async () => {

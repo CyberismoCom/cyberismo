@@ -218,30 +218,34 @@ data rebuilt from the card files; deleting it is safe.
   `CYBERISMO_CACHE_DIR`. The version is a hash of the schema SQL and
   `INDEX_VERSION`, so builds with different tables, or that make other
   index rows of a card, never share a file. Nothing is migrated: a new
-  version starts empty, and other versions' files unused for 7 days are
-  removed at open (a file in use is touched every day).
+  version starts empty. Only that exact file name is ever opened, and
+  never through a symbolic link.
 - The tables are declared with drizzle (`infra/cache-db/schema.ts`, and
   the search tables in `@cyberismo/model/search/sqlite-tables`).
   `pnpm db:generate` writes their SQL into `infra/cache-db/schema.gen.ts`
   (committed); the FTS5 table is hand-written SQL in `schema.ts`. A new
-  file gets the tables once, under the write lock; an existing one is only
-  read at open. Bump `INDEX_VERSION` on any change to how a card becomes
+  file gets the tables once, under the write lock, with `user_version` 1;
+  an existing one is only read at open, and any other `user_version`
+  makes the file unusable. Bump `INDEX_VERSION` on any change to how a card becomes
   index rows; a test holds the rows of a fixed card to it.
 - Only `infra/cache-db.ts` loads `node:sqlite`, and it drops the
   experimental warning Node 22 prints.
-- When the folder or the file cannot be opened, the same tables open in
-  memory, with one log line; a damaged file is created again.
+- When the folder or the file cannot be opened, or the file is damaged
+  or not ours, the same tables open in memory, with one log line, and
+  the file is left alone.
 - At open it drops the projects whose folder is gone, with every row
   keyed by their path.
-- One connection per file in a process: every `openCacheDb` of a file
-  shares it, and work runs one transaction at a time on it (`read`,
+- One connection per folder (by real path) in a process: every
+  `openCacheDb` of it shares it, counting its handle before the open is
+  awaited, and work runs one transaction at a time on it (`read`,
   `write`); nothing else may use it inside one.
 - The folder it creates is owner-only (0700), and the file is 0600.
 - No SQL text depends on the length of a list: lists go in as one JSON
   parameter (`json_each`), so the prepared statements stay a fixed set.
 - Search (`infra/search/`) implements the `SearchBackend` port from
   `@cyberismo/model`. Search input is validated and made canonical in
-  front of the port (model's `searchRequestSchema`); backends trust it.
+  front of the port (model's `searchRequestSchema`, which also bounds the
+  text, words, filters and values of one search); backends trust it.
   Rows are keyed by (prefix, real path): a project is that pair. The
   SQLite backend's query is in `@cyberismo/model/search/sqlite-sql`; the
   contract every search backend must pass is the suite in

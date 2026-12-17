@@ -143,24 +143,27 @@ function condition(db: SearchDatabase, filter: SearchFilter): SQL {
     .having(filter.isEmpty ? sql`${filled} = 0` : sql`${filled} > 0`)}`;
 }
 
+/** A search over the SQLite index: its projects as (prefix, path) pairs. */
+export type SqlSearchQuery = Omit<SearchQuery, 'projects'> & {
+  projects: SqlSearchProject[];
+};
+
 /**
- * The matching cards and their total, in `projects`: the search's own
- * project prefixes are not read, since a prefix alone does not name one
- * project in a shared file. Key matches come first, then by score,
- * project and key; with no words, by title (ignoring case), project and
- * key. Run it in one read transaction, so the page and the total agree.
+ * The matching cards and their total, both in `query.projects`. Key
+ * matches come first, then by score, project and key; with no words, by
+ * title (ignoring case), project and key. Run it in one read transaction,
+ * so the page and the total agree.
  */
 export async function search(
   db: SearchDatabase,
-  query: SearchQuery,
-  projects: SqlSearchProject[],
+  query: SqlSearchQuery,
 ): Promise<{ hits: SearchHit[]; total: number }> {
   const match = matchText(query.text, query.prefix);
   const filters = query.filters ?? [];
-  if ((match === null && filters.length === 0) || projects.length === 0)
+  if ((match === null && filters.length === 0) || query.projects.length === 0)
     return { hits: [], total: 0 };
   const where = and(
-    inProjects(projects),
+    inProjects(query.projects),
     ...filters.map((filter) => condition(db, filter)),
   );
   if (match === null) {

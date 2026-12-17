@@ -3,12 +3,11 @@
 
 import { execFile } from 'node:child_process';
 import {
-  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
-  utimesSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -130,39 +129,85 @@ describe('cache database', () => {
     expect(readFileSync(other).equals(before)).toBe(true);
   });
 
-  it('removes other versions unused for a week, and keeps its own and other files', async () => {
-    const days = (n: number) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
-    const age = (path: string, n: number) => {
-      writeFileSync(path, '');
-      utimesSync(path, days(n), days(n));
-    };
-    const stale = join(dir, 'cache-0123456789ab.sqlite');
-    for (const suffix of ['', '-wal', '-shm']) age(stale + suffix, 8);
-    const recent = join(dir, 'cache-ba9876543210.sqlite');
-    age(recent, 1);
-    const unrelated = join(dir, 'foo.sqlite');
-    age(unrelated, 30);
-    await (await open()).close();
-    utimesSync(file, days(30), days(30));
-
-    const cache = await open();
-    expect(cache.location).toBe(file);
-    for (const suffix of ['', '-wal', '-shm'])
-      expect(existsSync(stale + suffix)).toBe(false);
-    expect(existsSync(recent)).toBe(true);
-    expect(existsSync(unrelated)).toBe(true);
-    // Its own file is touched at open, so other builds keep it.
-    expect(Date.now() - statSync(file).mtimeMs).toBeLessThan(60_000);
-  });
-
-  it('creates a damaged file again', async () => {
+  it('keeps the cache in memory, and the file as it was, when the file is damaged or not ours', async () => {
     writeFileSync(
       file,
       'not a database, but long enough to be read as one'.repeat(100),
     );
-    const cache = await open();
-    expect(cache.location).toBe(file);
-    expect(tables()).toContain('docs');
+    const damaged = readFileSync(file);
+    const first = await open();
+    expect(first.location).toBe(':memory:');
+    await first.close();
+    expect(readFileSync(file).equals(damaged)).toBe(true);
+
+    rmSync(file);
+    inFile((database) => database.exec('PRAGMA user_version = 7'));
+    expect((await open()).location).toBe(':memory:');
+    expect(tables()).toEqual([]);
+  });
+
+  it('rolls the tables and user_version back together when creating them fails', async () => {
+    // A table in the way of the schema's own: creating fails part way.
+    inFile((database) => database.exec('CREATE TABLE docs (a)'));
+    expect((await open()).location).toBe(':memory:');
+    expect(tables()).toEqual(['docs']);
+    expect(
+      inFile((database) => database.prepare('PRAGMA user_version').get()),
+    ).toEqual({ user_version: 0 });
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'refuses a database file that is a symbolic link',
+    async () => {
+      const target = join(dir, 'elsewhere.sqlite');
+      writeFileSync(target, '');
+      symlinkSync(target, file);
+      expect((await open()).location).toBe(':memory:');
+      expect(readFileSync(target).length).toBe(0);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'shares one connection for a folder however it is named',
+    async () => {
+      const link = join(dir, 'link');
+      symlinkSync(dir, link);
+      const first = await open();
+      const second = await openCacheDb({ folder: link });
+      opened.push(second);
+      expect(second.location).toBe(file);
+      // Two connections would make the second write wait for the first
+      // one's lock, synchronously, for the 5 s busy_timeout.
+      const started = performance.now();
+      await Promise.all([
+        first.write(async (db) => {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          await db.run(
+            sql`INSERT INTO projects (path, prefix) VALUES ('/1', 'first')`,
+          );
+        }),
+        second.write((db) =>
+          db.run(
+            sql`INSERT INTO projects (path, prefix) VALUES ('/2', 'second')`,
+          ),
+        ),
+      ]);
+      expect(performance.now() - started).toBeLessThan(2_500);
+    },
+  );
+
+  it('keeps a connection opened while its last handle closes', async () => {
+    const first = await openCacheDb({ folder: dir });
+    // The open starts first and finds the connection; the last close then
+    // runs before the open has finished.
+    const reopened = openCacheDb({ folder: dir });
+    await first.close();
+    const second = await reopened;
+    opened.push(second);
+    await second.write((db) =>
+      db.run(sql`INSERT INTO projects (path, prefix) VALUES ('/p', 'p')`),
+    );
+    expect(second.location).toBe(file);
   });
 
   it('keeps the cache in memory when the folder cannot be made', async () => {

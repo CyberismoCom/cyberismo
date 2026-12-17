@@ -10,12 +10,10 @@ import {
   chmodSync,
   closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  utimesSync,
+  realpathSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type * as NodeSqlite from 'node:sqlite';
@@ -75,10 +73,6 @@ export const cacheFile = (folder: string) =>
   join(folder, `cache-${CACHE_VERSION}.sqlite`);
 
 const MEMORY = ':memory:';
-const DAY = 24 * 60 * 60 * 1000;
-// Other versions' files are kept this long after their last use, for a
-// build that still runs.
-const KEEP_OTHERS = 7 * DAY;
 
 const defaultFolder = () => envPaths('cyberismo', { suffix: '' }).cache;
 
@@ -131,13 +125,19 @@ async function configure(connection: SqliteConnection) {
 }
 
 // Creates the tables in a new file. A file that has them, the usual case,
-// is only read, and never waits for another process's write.
+// is only read, and never waits for another process's write. A
+// user_version other than 0 (new) or 1 (created) is no file of ours.
 function createSchema(connection: SqliteConnection) {
-  const version = () =>
-    connection.values('PRAGMA user_version', [])[0][0] as number;
-  if (version() !== 0) return;
+  const version = () => {
+    const [[value]] = connection.values('PRAGMA user_version', []);
+    if (value !== 0 && value !== 1)
+      throw new Error(`unexpected user_version ${value}`);
+    return value;
+  };
+  if (version() === 1) return;
   connection.exec('BEGIN IMMEDIATE');
   try {
+    // Another process may have created them while this one waited.
     if (version() === 0) {
       connection.exec(SCHEMA_SQL);
       connection.exec('PRAGMA user_version = 1');
@@ -146,37 +146,6 @@ function createSchema(connection: SqliteConnection) {
   } catch (error) {
     connection.exec('ROLLBACK');
     throw error;
-  }
-}
-
-// Removes the other versions' files that no build has used for a week,
-// with their -wal and -shm files. A file in use is touched every day.
-function removeStaleFiles(folder: string, own: string) {
-  try {
-    for (const name of readdirSync(folder)) {
-      const file = join(folder, name);
-      if (!/^cache-[0-9a-f]+\.sqlite$/.test(name) || file === own) continue;
-      try {
-        if (Date.now() - statSync(file).mtimeMs < KEEP_OTHERS) continue;
-        for (const suffix of ['', '-wal', '-shm'])
-          rmSync(file + suffix, { force: true });
-      } catch {
-        // Another process may be removing it.
-      }
-    }
-  } catch {
-    // The cleanup is only tidying.
-  }
-}
-
-// WAL commits leave the file's time alone, so a file in use is touched
-// at open and every day while open.
-function touch(file: string) {
-  try {
-    const now = new Date();
-    utimesSync(file, now, now);
-  } catch {
-    // Only the cleanup reads the time.
   }
 }
 
@@ -208,11 +177,18 @@ interface Shared {
   db: CacheDb;
   location: string;
   queue: Promise<unknown>;
-  users: number;
-  timer?: NodeJS.Timeout;
 }
 
-const files = new Map<string, Promise<Shared>>();
+// An open or opening connection, and the handles that hold it. A handle is
+// counted before its open is awaited, so a last close running meanwhile
+// cannot close the connection under it.
+interface Slot {
+  opened: Promise<Shared>;
+  users: number;
+  key?: string;
+}
+
+const files = new Map<string, Slot>();
 
 function shared(connection: SqliteConnection, location: string): Shared {
   return {
@@ -220,13 +196,11 @@ function shared(connection: SqliteConnection, location: string): Shared {
     db: drizzleOver(connection),
     location,
     queue: Promise.resolve(),
-    users: 0,
   };
 }
 
 // A handle on a shared connection; closing the last handle closes it.
-function handle(entry: Shared, key?: string): CacheDatabase {
-  entry.users++;
+function handle(entry: Shared, slot: Slot): CacheDatabase {
   let closed = false;
   const alone = <T>(work: () => Promise<T>): Promise<T> => {
     const next = entry.queue.then(work, work);
@@ -260,9 +234,9 @@ function handle(entry: Shared, key?: string): CacheDatabase {
       alone(async () => {
         if (closed) return;
         closed = true;
-        if (--entry.users > 0) return;
-        if (key !== undefined) files.delete(key);
-        clearInterval(entry.timer);
+        if (--slot.users > 0) return;
+        if (slot.key !== undefined && files.get(slot.key) === slot)
+          files.delete(slot.key);
         entry.connection.close();
       }),
   };
@@ -271,19 +245,18 @@ function handle(entry: Shared, key?: string): CacheDatabase {
 // Only the user may read the cache: it holds card text. The folder is
 // made owner-only when it is created, and the default folder always; a
 // folder given in CYBERISMO_CACHE_DIR may be shared, such as a temporary
-// folder. SQLite gives the -wal and -shm files the file's mode.
-function prepareFile(folder: string, file: string) {
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
-  if (folder === defaultFolder()) chmodSync(folder, 0o700);
+// folder. Only the file's own name is opened, and never through a link.
+// SQLite gives the -wal and -shm files the file's mode.
+function prepareFile(file: string) {
+  try {
+    if (lstatSync(file).isSymbolicLink())
+      throw new Error('the file is a symbolic link');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
   closeSync(openSync(file, 'a', 0o600));
   chmodSync(file, 0o600);
 }
-
-const isDamaged = (error: unknown) =>
-  error instanceof Error &&
-  /file is not a database|database disk image is malformed/i.test(
-    error.message,
-  );
 
 async function openConnection(
   DatabaseSync: typeof NodeSqlite.DatabaseSync,
@@ -308,17 +281,10 @@ async function openFile(
   const file = cacheFile(folder);
   let connection: SqliteConnection;
   try {
-    prepareFile(folder, file);
-    try {
-      connection = await openConnection(DatabaseSync, file);
-    } catch (error) {
-      // A damaged file only holds what can be built again.
-      if (!isDamaged(error)) throw error;
-      for (const suffix of ['', '-wal', '-shm'])
-        rmSync(file + suffix, { force: true });
-      prepareFile(folder, file);
-      connection = await openConnection(DatabaseSync, file);
-    }
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    if (folder === defaultFolder()) chmodSync(folder, 0o700);
+    prepareFile(file);
+    connection = await openConnection(DatabaseSync, file);
   } catch (error) {
     logger.warn(
       `Cache database ${file} not used (${error instanceof Error ? error.message : String(error)}); keeping the cache in memory`,
@@ -332,11 +298,7 @@ async function openFile(
       `Cache database ${file}: projects whose folder is gone were not removed (${error instanceof Error ? error.message : String(error)})`,
     );
   }
-  removeStaleFiles(folder, file);
-  touch(file);
-  const entry = shared(connection, file);
-  entry.timer = setInterval(() => touch(file), DAY).unref();
-  return entry;
+  return shared(connection, file);
 }
 
 async function openMemory(
@@ -345,35 +307,46 @@ async function openMemory(
   return shared(await openConnection(DatabaseSync, MEMORY), MEMORY);
 }
 
+// The folder as one key however it is named: its real path once it exists.
+function folderKey(folder: string) {
+  try {
+    return realpathSync(folder);
+  } catch {
+    return resolve(folder);
+  }
+}
+
 /**
  * Opens this build's cache file (cacheFile()) in `folder`, by default
  * CYBERISMO_CACHE_DIR or the user's cache folder, creates its tables if it
- * is new, prunes the projects whose folder is gone, and removes other
- * versions' files unused for a week. If the folder or the file cannot be
- * opened, the same tables open in memory instead, with one log line; a
- * damaged file is deleted and created again. Handles on one file in a
- * process share one connection. `{ memory: true }`, for tests, always
- * opens a database of its own.
+ * is new, and prunes the projects whose folder is gone. If the folder or
+ * the file cannot be opened, or the file is damaged or not ours, the same
+ * tables open in memory instead, with one log line, and the file is left
+ * alone. Handles on one folder in a process share one connection.
+ * `{ memory: true }`, for tests, always opens a database of its own.
  */
 export async function openCacheDb(
   options: { folder?: string } | { memory: true } = {},
 ): Promise<CacheDatabase> {
   const { DatabaseSync } = await loadSqlite();
-  if ('memory' in options) return handle(await openMemory(DatabaseSync));
+  if ('memory' in options) {
+    const slot: Slot = { opened: openMemory(DatabaseSync), users: 1 };
+    return handle(await slot.opened, slot);
+  }
   const folder =
     options.folder ?? (process.env[CACHE_DIR_ENV] || defaultFolder());
-  const key = resolve(cacheFile(folder));
-  let entry = files.get(key);
-  if (!entry) {
-    entry = openFile(DatabaseSync, folder);
-    files.set(key, entry);
+  const key = folderKey(folder);
+  let slot = files.get(key);
+  if (!slot) {
+    slot = { opened: openFile(DatabaseSync, folder), users: 0, key };
+    files.set(key, slot);
   }
-  const opened = await entry;
-  // A file that fell back to memory is not shared: the next open tries
-  // the file again.
-  if (opened.location === MEMORY) {
-    if (files.get(key) === entry) files.delete(key);
-    return handle(opened);
+  slot.users++;
+  try {
+    return handle(await slot.opened, slot);
+  } catch (error) {
+    // A failed open is not kept: the next open tries again.
+    if (--slot.users === 0 && files.get(key) === slot) files.delete(key);
+    throw error;
   }
-  return handle(opened, key);
 }
