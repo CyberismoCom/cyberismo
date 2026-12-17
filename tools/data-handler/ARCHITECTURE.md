@@ -207,6 +207,33 @@ from then on the checkout refuses every read and write.
   suite in `test/logic-contract/contract.ts`, which runs on clingo in
   data-handler's tests; another backend's tests import it by path.
 
+## Cache database
+
+`infra/cache-db.ts` opens the per-user cache database: one SQLite file
+(`cache.sqlite` in the user's cache folder, or `CYBERISMO_CACHE_DB`, a
+path or `:memory:`) that the CLI and the app share in WAL mode, through
+`node:sqlite` (Node 22.16 or later, and Bun) and drizzle's sqlite-proxy
+driver. It holds only data rebuilt from the card files; deleting it is
+safe.
+
+- Only `infra/cache-db.ts` loads `node:sqlite`, and it drops the
+  experimental warning Node 22 prints.
+- Its own tables (`projects`, `meta`, in `infra/cache-db/schema.ts`) are
+  migrated: `pnpm db:generate` writes the SQL into `drizzle/`, and the
+  build embeds it (`migrations.gen.ts`). Migrations are matched by name. A
+  file with a migration this build does not know is left untouched, and
+  the cache opens in memory; so does a file that cannot be opened.
+- At open it drops the projects whose folder is gone, with every row
+  keyed by their path.
+- Work runs one transaction at a time on the connection (`read`,
+  `write`); nothing else may use it inside one.
+- Each user owns its own tables and SQL. Search (`infra/search/`) keeps
+  its tables at a search version in `meta`: a lower version drops and
+  recreates them, and a newer one keeps them in memory. The SQLite
+  backend's query is in `@cyberismo/model/search/sqlite-sql`; the
+  contract every search backend must pass is the suite in
+  `test/search-contract/contract.ts`.
+
 ## Known debt
 
 - `Modules` (782 lines), `Export` and `Clean` are fat API classes: they

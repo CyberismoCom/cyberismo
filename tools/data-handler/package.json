@@ -11,10 +11,11 @@
   },
   "bugs": "https://github.com/CyberismoCom/cyberismo/issues",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.16"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node scripts/embed-migrations.mjs && tsc -p tsconfig.build.json",
+    "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle-search.config.ts && node scripts/embed-migrations.mjs",
     "clean": "rm -rf node_modules",
     "lint": "eslint .",
     "pretest": "pnpm build",
@@ -35,6 +36,7 @@
     "@types/jsdom": "^30.0.0",
     "@types/semver": "^7.8.0",
     "@types/sinon": "^22.0.2",
+    "drizzle-kit": "^0.31.11",
     "pino-pretty": "^13.2.0",
     "sinon": "^22.1.0",
     "typescript": "^6"
@@ -52,8 +54,10 @@
     "csv-parse": "^7.0.3",
     "directory-schema-validator": "^1.0.17",
     "dompurify": "^3.5.1",
+    "drizzle-orm": "^0.45.4",
     "email-validator": "^2.0.4",
     "entities": "^9.0.0",
+    "env-paths": "^4.0.0",
     "handlebars": "^4.7.10",
     "jsdom": "^31.0.1",
     "mime-types": "^3.0.2",

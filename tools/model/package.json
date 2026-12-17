@@ -11,7 +11,7 @@
   },
   "bugs": "https://github.com/CyberismoCom/cyberismo/issues",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.16"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -35,6 +35,10 @@
       "types": "./dist/parts/*.d.ts",
       "default": "./dist/parts/*.js"
     },
+    "./search/*": {
+      "types": "./dist/search/*.d.ts",
+      "default": "./dist/search/*.js"
+    },
     "./types/*": {
       "types": "./dist/types/*.d.ts",
       "default": "./dist/types/*.js"
@@ -43,6 +47,8 @@
   "dependencies": {
     "@asciidoctor/core": "^4.3.0",
     "ajv": "^8.20.0",
+    "drizzle-orm": "^0.45.4",
+    "snowball-stemmers": "^0.6.0",
     "vega": "^6.4.0",
     "vega-lite": "^6.5.0",
     "zod": "^4.6.7"
