@@ -274,11 +274,21 @@ directory no longer holds are dropped (`reconcile`).
   what they are.
 - A search first brings the projects it covers up to their cards
   (`domain/search/catch-up.ts`), and waits for it: each opened checkout
-  once per prefix, comparing the hashes of the documents
+  once, comparing the hashes of the documents
   (`domain/search/documents.ts`) with the backend's. Only project cards
-  are indexed; template and module cards never are. Writes are not
-  followed yet: a project's later changes reach the index when it is
-  reopened.
+  are indexed; template and module cards never are.
+- From then on the checkout's writes are indexed before they return
+  (`domain/search/indexer.ts`): the indexer is the change feed's one
+  awaited listener (`ChangeFeed.setAwaited`), and a write resolves once
+  its release hooks have settled. One queue per checkout keeps the
+  catch-up and the writes in order. A write's cards are upserted, or
+  removed when the project no longer holds them; any other change (a
+  resource, a module, the settings, a reload, a rename) catches the whole
+  project up, a rename after removing the rows under the old prefix. A
+  failed index never fails the write: the cards keep their previous rows
+  and are indexed again with the project's next write, or by the next
+  start's catch-up. Edits made outside data-handler raise no event and
+  reach the index at the next start (or reopen).
 - A document holds the fields the card type shows, each normalised with
   the write path's `coerce`; a calculated field holds only its override.
   Content is the card's AsciiDoc as plain text (`asciidocToText`), its

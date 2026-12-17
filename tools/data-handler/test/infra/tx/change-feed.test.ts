@@ -138,6 +138,33 @@ describe('change feed', () => {
     },
   ];
 
+  it('resolves a write once its awaited listener has, failing or not', async () => {
+    await open(false);
+    const feed = checkoutOf(ws).changeFeed;
+    const order: string[] = [];
+    feed.setAwaited(async (event) => {
+      order.push(`awaited ${event.revision}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      order.push(`indexed ${event.revision}`);
+      if (event.revision === 2) throw new Error('index failed');
+    });
+    ws.changes.subscribe((event) => order.push(`plain ${event.revision}`));
+    await ws.cards.edit('decision_5', 'Edited');
+    order.push('first returned');
+    await ws.cards.edit('decision_6', 'Edited');
+    order.push('second returned');
+    expect(order).toEqual([
+      'awaited 1',
+      'plain 1',
+      'indexed 1',
+      'first returned',
+      'awaited 2',
+      'plain 2',
+      'indexed 2',
+      'second returned',
+    ]);
+  });
+
   it.each(writes)('publishes $write as one event', async ({ run, changes }) => {
     await open(false);
     await run();

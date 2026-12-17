@@ -10,6 +10,9 @@ import type { TxRecord } from './tx-record.js';
 /** Receives the change events of a checkout. */
 export type ChangeListener = (event: ChangeEvent) => void;
 
+/** Receives the change events of a checkout; the write resolves once it has. */
+export type AwaitedChangeListener = (event: ChangeEvent) => Promise<void>;
+
 /** Records a settings change into the write running on `lock`, if any. */
 export function recordSettingsChange(lock: RWLock) {
   const tx = lock.currentTx();
@@ -48,12 +51,15 @@ function changesOf({ touched }: TxRecord): Change[] {
 
 /**
  * The change events of one checkout. A write's event is sealed inside its
- * lock, which numbers it, and published after the lock is released.
+ * lock, which numbers it, and published after the lock is released. The
+ * write waits for the one awaited listener, the search index's, so what it
+ * wrote can be found once it returns.
  */
 export class ChangeFeed {
   private readonly epoch = randomUUID();
   private revision = 0;
   private readonly listeners = new Set<ChangeListener>();
+  private awaited?: AwaitedChangeListener;
   private readonly logger = getChildLogger({ module: 'ChangeFeed' });
 
   /** Adds a listener; the returned function removes it. */
@@ -88,20 +94,38 @@ export class ChangeFeed {
     };
   }
 
+  /** Sets the listener a write waits for, replacing any earlier one; undefined removes it. */
+  public setAwaited(listener: AwaitedChangeListener | undefined) {
+    this.awaited = listener;
+  }
+
   /**
-   * Gives the record's event, if it has one, to every listener. A listener's
-   * error is logged and swallowed.
+   * Gives the record's event, if it has one, to the awaited listener, then
+   * to every other listener. A listener's error is logged and swallowed.
+   * @returns Settles once the awaited listener has; never rejects.
    */
-  public publish(tx: TxRecord) {
-    if (!tx.event) {
+  public async publish(tx: TxRecord): Promise<void> {
+    const event = tx.event;
+    if (!event) {
       return;
+    }
+    let awaited: Promise<void> | undefined;
+    try {
+      awaited = this.awaited?.(event);
+    } catch (error) {
+      this.logger.error({ error }, 'Change listener failed');
     }
     for (const listener of this.listeners) {
       try {
-        listener(tx.event);
+        listener(event);
       } catch (error) {
         this.logger.error({ error }, 'Change listener failed');
       }
+    }
+    try {
+      await awaited;
+    } catch (error) {
+      this.logger.error({ error }, 'Change listener failed');
     }
   }
 }

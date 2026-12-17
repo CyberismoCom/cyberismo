@@ -19,9 +19,9 @@ import {
 import { z } from 'zod';
 
 import {
-  catchUp,
   cardDocument,
   filterOptions,
+  ProjectIndexer,
   type CardDocument,
 } from '../../domain/search/index.js';
 import {
@@ -121,18 +121,14 @@ async function unavailable<T>(call: () => Promise<T>): Promise<T> {
  * The search of a directory, on one backend for all its projects. When
  * the backend opens, and when a project leaves, the rows of projects the
  * directory no longer holds are dropped. A project is brought up to its
- * cards the first time a search covers it, and again once it is reopened
- * or renamed; the search waits for it. Later writes reach the index when
- * the project next catches up.
+ * cards the first time a search covers it, and again once it is reopened;
+ * the search waits for it. From then on its writes are indexed before
+ * they return (ProjectIndexer).
  */
 export class DirectorySearch implements CardSearch {
   private backend?: Promise<SearchBackend>;
-  // The latest catch-up of each project, with the checkout it was made
-  // from; the catch-ups of one prefix run one after another.
-  private readonly caughtUp = new Map<
-    string,
-    { checkout: Checkout; done: Promise<void> }
-  >();
+  // The indexer of each checkout a search has covered.
+  private readonly indexers = new Map<Checkout, ProjectIndexer>();
 
   /**
    * @param projects The directory's projects now, by prefix.
@@ -144,12 +140,12 @@ export class DirectorySearch implements CardSearch {
     private readonly makeBackend: () => Promise<SearchBackend>,
   ) {}
 
-  /** Lets go of the backend; the next search opens it again. */
+  /** Stops indexing writes and lets go of the backend; the next search opens it again. */
   async close() {
-    const pending = [...this.caughtUp.values()].map(({ done }) => done);
+    const indexers = [...this.indexers.values()];
     this.backend = undefined;
-    this.caughtUp.clear();
-    await Promise.allSettled(pending);
+    this.indexers.clear();
+    await Promise.allSettled(indexers.map((indexer) => indexer.stop()));
   }
 
   private opened(): Promise<SearchBackend> {
@@ -165,34 +161,24 @@ export class DirectorySearch implements CardSearch {
   }
 
   // Drops what the index holds of projects that have left the directory,
-  // once their catch-ups have ended.
+  // or were reopened, once their indexers have stopped.
   private async forgetGone(backend: SearchBackend) {
-    const projects = this.projects();
-    const gone = [...this.caughtUp].filter(([prefix]) => !projects.has(prefix));
+    const held = new Set(this.projects().values());
+    const gone = [...this.indexers].filter(([checkout]) => !held.has(checkout));
     if (gone.length === 0) return;
-    for (const [prefix] of gone) this.caughtUp.delete(prefix);
-    await Promise.allSettled(gone.map(([, { done }]) => done));
+    for (const [checkout] of gone) this.indexers.delete(checkout);
+    await Promise.allSettled(gone.map(([, indexer]) => indexer.stop()));
     await backend.reconcile([...this.projects().keys()]);
   }
 
-  // The project caught up from this checkout, once, after any earlier
-  // catch-up of the prefix; a failed catch-up is tried again.
-  private ready(
-    prefix: string,
-    checkout: Checkout,
-    backend: SearchBackend,
-  ): Promise<void> {
-    const known = this.caughtUp.get(prefix);
-    if (known?.checkout === checkout) return known.done;
-    const done = (known?.done ?? Promise.resolve())
-      .catch(() => undefined)
-      .then(() => catchUp(checkout, backend));
-    this.caughtUp.set(prefix, { checkout, done });
-    done.catch(() => {
-      if (this.caughtUp.get(prefix)?.done === done)
-        this.caughtUp.delete(prefix);
-    });
-    return done;
+  // The checkout's project caught up, following its writes from then on.
+  private ready(checkout: Checkout, backend: SearchBackend): Promise<void> {
+    let indexer = this.indexers.get(checkout);
+    if (!indexer) {
+      indexer = new ProjectIndexer(checkout, backend);
+      this.indexers.set(checkout, indexer);
+    }
+    return indexer.ready();
   }
 
   // The projects the caller may read, narrowed to `projects` when given.
@@ -219,9 +205,7 @@ export class DirectorySearch implements CardSearch {
     const backend = await this.opened();
     await this.forgetGone(backend);
     await Promise.all(
-      [...scope].map(([prefix, checkout]) =>
-        this.ready(prefix, checkout, backend),
-      ),
+      [...scope.values()].map((checkout) => this.ready(checkout, backend)),
     );
     const found = await backend.search({
       ...query,
