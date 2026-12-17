@@ -31,6 +31,7 @@ import { useAvailableProjects } from '@/lib/api/projects';
 import { useSearchFilters, useSearchPages } from '@/lib/api/search';
 import { useDocumentTitle, useSlow } from '@/lib/hooks';
 import { Highlighted, HitKey, StateDot } from '@/components/search/Highlighted';
+import { useSheets } from '@/components/search/touch';
 import { FilterBar } from './filter-bar';
 import { fieldFilterLabel } from './labels';
 import { PAGE_SIZE, mergePages, pageRanges } from './paging';
@@ -336,6 +337,7 @@ export default function SearchPage() {
   const failed = !!pages.error;
   const loading = !!request && !fresh && !failed;
   const slow = useSlow(loading);
+  const sheets = useSheets();
   const loadingMore =
     fresh && !failed && !done && replies.length < ranges.length;
 
@@ -518,9 +520,11 @@ export default function SearchPage() {
             prefix={projectPrefix}
             projectName={projectName}
             several={several}
+            total={fresh ? total : undefined}
           />
         </Stack>
-        {fresh && total > 0 && (
+        {/* On a phone the filter bar shows the count. */}
+        {fresh && total > 0 && !sheets && (
           <Typography level="body-sm">
             {t('search.cardCount', { count: total })}
           </Typography>

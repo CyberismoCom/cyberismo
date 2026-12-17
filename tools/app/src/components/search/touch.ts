@@ -32,9 +32,9 @@ export const useCoarsePointer = () =>
   useMediaQuery('(pointer: coarse)', { noSsr: true });
 
 /**
- * Whether panels open as sheets from the bottom of the screen: a touch
- * screen under 900px wide, or any screen under 500px high, where a
- * dropdown has no room.
+ * Whether the filters are one full-screen sheet instead of chips with
+ * dropdowns: a touch screen under 900px wide, or any screen under 500px
+ * high, where a dropdown has no room.
  */
 export const useSheets = () =>
   useMediaQuery(

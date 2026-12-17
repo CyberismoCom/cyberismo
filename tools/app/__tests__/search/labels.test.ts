@@ -3,7 +3,11 @@
 
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
-import { fieldFilterLabel, summary } from '@/pages/search/labels';
+import {
+  fieldFilterLabel,
+  fieldFilterValue,
+  summary,
+} from '@/pages/search/labels';
 import translation from '@/locales/en/translation.json';
 
 // The English strings, interpolated, without loading i18next.
@@ -51,5 +55,27 @@ describe('filter labels', () => {
     expect(fieldFilterLabel(t, { ...field, isEmpty: true })).toBe(
       'due is empty',
     );
+  });
+
+  it('reads a value without the field name, for the phone sheet', () => {
+    expect(
+      fieldFilterValue(t, { ...field, between: ['2026-12-01', null] }),
+    ).toBe('from 2026-12-01');
+    expect(
+      fieldFilterValue(t, { ...field, dataType: 'integer', between: [1, 5] }),
+    ).toBe('1 – 5');
+    expect(
+      fieldFilterValue(
+        t,
+        { ...field, dataType: 'enum', anyOf: ['a', 'b', 'c'] },
+        {
+          value: 'due',
+          label: 'Due',
+          dataType: 'enum',
+          values: [{ value: 'a', label: 'A' }],
+        },
+      ),
+    ).toBe('A, b, c');
+    expect(fieldFilterValue(t, { ...field, isEmpty: true })).toBe('No value');
   });
 });

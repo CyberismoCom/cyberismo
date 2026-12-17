@@ -182,31 +182,48 @@ test.describe('Search', () => {
       'Firefox has no mobile emulation',
     );
 
-    test('a filter opens as a sheet, and Done closes it', async ({ page }) => {
+    test('Filters opens one sheet; a change applies at once', async ({
+      page,
+    }) => {
       await fakeSearch(page, 3);
+      await fakeFilters(page);
       await page.goto('/projects/bat/search?q=hit');
       await expect(page.locator('[data-row]')).toHaveCount(3);
-      const chip = page.getByRole('button', {
-        name: t.search.cardType,
+      const button = page.getByRole('button', {
+        name: t.search.filters,
         exact: true,
       });
-      await chip.tap();
-      const sheet = page.getByRole('dialog', { name: t.search.cardType });
+      await button.tap();
+      const sheet = page.getByRole('dialog', { name: t.search.filters });
       await expect(sheet).toHaveAttribute('aria-modal', 'true');
-      // The page behind the sheet is hidden from the accessibility tree.
-      await expect(
-        page.locator('button[aria-haspopup="dialog"][aria-expanded="true"]'),
-      ).toHaveCount(1);
-      await sheet.getByLabel('test/cardTypes/page', { exact: true }).tap();
+
+      await sheet.getByRole('button', { name: /^Card type/ }).tap();
+      await sheet.getByLabel('Page', { exact: true }).tap();
       await expect(page).toHaveURL(/[?&]type=/);
-      await page
-        .getByRole('dialog')
-        .getByRole('button', { name: t.search.done })
+      await expect(
+        sheet.getByText(t.search.fieldsOf.replace('{{type}}', 'Page')),
+      ).toBeVisible();
+
+      await sheet.getByRole('button', { name: /^Colour/ }).tap();
+      await sheet.getByLabel('Red').tap();
+      await expect
+        .poll(() => fieldsInUrl(page))
+        .toMatchObject([{ name: 'test/fieldTypes/colour', anyOf: ['red'] }]);
+      // The row stays open for a second value.
+      await expect(sheet.getByLabel('Blue')).toBeVisible();
+
+      await sheet
+        .getByRole('button', {
+          name: t.search.showCards_other.replace('{{count}}', '3'),
+        })
         .tap();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(
-        page.getByRole('button', { name: /^Card type: / }),
-      ).toHaveAttribute('aria-expanded', 'false');
+        page.getByRole('button', {
+          name: t.search.filtersCount.replace('{{count}}', '2'),
+        }),
+      ).toBeFocused();
+      await expect(page.getByText('Colour: Red')).toBeVisible();
     });
   });
 });

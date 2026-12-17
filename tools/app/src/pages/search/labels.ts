@@ -47,3 +47,24 @@ export function fieldFilterLabel(
   if (from === null) return t('search.rangeTo', { name, to });
   return t('search.range', { name, from, to });
 }
+
+/** What a field filter is set to, without the field's name. */
+export function fieldFilterValue(
+  t: TFunction,
+  filter: FieldFilter,
+  field?: FieldOption,
+) {
+  if ('isEmpty' in filter) return t('search.noValue');
+  if ('anyOf' in filter)
+    return filter.anyOf
+      .map((value) =>
+        typeof value === 'boolean'
+          ? t(value ? 'yes' : 'no')
+          : (field?.values?.find((v) => v.value === value)?.label ?? value),
+      )
+      .join(', ');
+  const [from, to] = filter.between;
+  if (to === null) return t('search.fromValue', { from });
+  if (from === null) return t('search.toValue', { to });
+  return t('search.rangeValue', { from, to });
+}
