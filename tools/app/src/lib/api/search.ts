@@ -1,0 +1,106 @@
+// SPDX-FileCopyrightText: Cyberismo Ltd and contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { useEffect, useRef } from 'react';
+import useSWR from 'swr';
+import useSWRInfinite from 'swr/infinite';
+import type {
+  CardSearchResult,
+  SearchFilterOptions,
+  SearchFiltersRequest,
+  SearchRequest,
+} from '@cyberismo/model';
+import { callApi, globalApiPaths } from '../swr';
+
+/** A reply, with the request it answers. */
+export interface SearchReply<Request, Result> {
+  request: Request;
+  result: Result;
+}
+
+/** One request of a page of hits. */
+export interface PageRange {
+  offset: number;
+  limit: number;
+}
+
+// Each key is one request: SWR shows only the reply to the latest key, and
+// keeps the previous reply on screen until it comes. Retry is the user's.
+const options = {
+  keepPreviousData: true,
+  revalidateOnFocus: false,
+  revalidateOnReconnect: false,
+  shouldRetryOnError: false,
+};
+
+const search = async (request: SearchRequest) => ({
+  request,
+  result: await callApi<CardSearchResult>(
+    globalApiPaths.search(),
+    'POST',
+    request,
+  ),
+});
+
+/** One page of hits; no request while `request` is null. */
+export function useSearch(request: SearchRequest | null) {
+  return useSWR<SearchReply<SearchRequest, CardSearchResult>>(
+    request && ['search', request],
+    ([, body]: [string, SearchRequest]) => search(body),
+    options,
+  );
+}
+
+/**
+ * The pages of hits that `ranges` ask for, one request each, stopping at the
+ * total. A range added to the end loads only that page.
+ */
+export function useSearchPages(
+  request: SearchRequest | null,
+  ranges: PageRange[],
+) {
+  const pages = useSWRInfinite<SearchReply<SearchRequest, CardSearchResult>>(
+    (index, previous: SearchReply<SearchRequest, CardSearchResult> | null) => {
+      const range = ranges[index];
+      if (!request || !range) return null;
+      if (previous && range.offset >= previous.result.total) return null;
+      return ['search', { ...request, ...range }];
+    },
+    ([, body]: [string, SearchRequest]) => search(body),
+    {
+      ...options,
+      // Read when a request is first seen: its pages load together.
+      initialSize: ranges.length,
+      revalidateFirstPage: false,
+    },
+  );
+  // A range added to the same request loads that page.
+  const { setSize } = pages;
+  const asked = JSON.stringify(request);
+  const sized = useRef({ asked, length: ranges.length });
+  useEffect(() => {
+    const before = sized.current;
+    sized.current = { asked, length: ranges.length };
+    if (before.asked === asked && before.length !== ranges.length)
+      void setSize(ranges.length);
+  }, [asked, ranges.length, setSize]);
+  return pages;
+}
+
+const filters = async (request: SearchFiltersRequest) => ({
+  request,
+  result: await callApi<SearchFilterOptions>(
+    globalApiPaths.searchFilters(),
+    'POST',
+    request,
+  ),
+});
+
+/** What the filter menus offer for these projects and card types. */
+export function useSearchFilters(request: SearchFiltersRequest) {
+  return useSWR<SearchReply<SearchFiltersRequest, SearchFilterOptions>>(
+    ['search/filters', request],
+    ([, body]: [string, SearchFiltersRequest]) => filters(body),
+    options,
+  );
+}

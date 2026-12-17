@@ -25,7 +25,7 @@ import {
   NewTemplateModal,
   NewWorkflowModal,
 } from '../components/modals/resource-forms';
-import { useIsInCards } from '../lib/hooks';
+import { useIsInCards, useIsInSearch } from '../lib/hooks';
 import { useModals } from '@/lib/utils';
 import { NewTemplateCardModal } from '../components/modals/resource-forms/NewTemplateCardModal';
 import { useConfigTemplateCreationContext } from '@/lib/hooks';
@@ -53,6 +53,7 @@ export default function Layout() {
   useNavigationGuard();
 
   const inCards = useIsInCards();
+  const inSearch = useIsInSearch();
   const canEdit = useCan('cards.write');
   const canConfigure = useCan('configuration.write');
   const { templateResource, parentCardKey } =
@@ -108,7 +109,7 @@ export default function Layout() {
         <StaleConnectionBanner />
         <AppToolbar
           onCreate={(resourceType) => {
-            if (inCards) {
+            if (inCards || inSearch) {
               if (!canEdit) return;
               openModal('card')();
             } else {

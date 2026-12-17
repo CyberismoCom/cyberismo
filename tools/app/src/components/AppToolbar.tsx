@@ -21,12 +21,14 @@ import {
 } from '@mui/joy';
 import {
   useIsInCards,
+  useIsInSearch,
   useKeyboardShortcut,
   useConfigTemplateCreationContext,
 } from '@/lib/hooks';
 import { useCan } from '@/lib/auth';
 import type { ResourceName } from '@/lib/constants';
 import { RESOURCES } from '@/lib/constants';
+import ToolbarSearch from './search/SearchModal';
 import { ThemeModeToggle } from './ThemeModeToggle';
 import UserMenu from './UserMenu';
 
@@ -117,9 +119,12 @@ export function CreateButton({
 export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
   const { t } = useTranslation();
   const inCards = useIsInCards();
+  const inSearch = useIsInSearch();
+  // Cards are created from the search page too.
+  const cardSide = inCards || inSearch;
   const canEdit = useCan('cards.write');
   const canConfigure = useCan('configuration.write');
-  const canCreate = inCards ? canEdit : canConfigure;
+  const canCreate = cardSide ? canEdit : canConfigure;
   useKeyboardShortcut(
     {
       key: 'c',
@@ -137,6 +142,7 @@ export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
       direction="row"
       alignItems="center"
       sx={{
+        position: 'relative',
         borderBottom: '1px solid',
         borderColor: 'divider',
       }}
@@ -164,11 +170,15 @@ export default function AppToolbar({ onCreate, onMenuClick }: AppToolbarProps) {
         </Link>
       </Box>
       <Box sx={{ flexGrow: 1 }} />
+      <ToolbarSearch />
       <Box sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
         <ThemeModeToggle />
       </Box>
       {canCreate && (
-        <CreateButton type={inCards ? 'Card' : 'Resource'} onClick={onCreate} />
+        <CreateButton
+          type={cardSide ? 'Card' : 'Resource'}
+          onClick={onCreate}
+        />
       )}
       <UserMenu />
     </Stack>
