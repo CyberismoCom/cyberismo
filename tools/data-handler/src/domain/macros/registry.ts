@@ -22,6 +22,7 @@ import { validateJson } from '../../shared/utils/validate.js';
 import {
   DHValidationError,
   MacroError,
+  MacroFailsCheckError,
 } from '../../shared/exceptions/index.js';
 import type { AdmonitionType } from '../../shared/interfaces/adoc.js';
 import type {
@@ -392,6 +393,9 @@ export function handleMacroError(
   // The message can repeat a macro's input, with the references placed in it;
   // a failed macro leaves no part.
   message = context.parts?.plain(message) ?? message;
+  if (context.failOnMacroError) {
+    throw new MacroFailsCheckError(message);
+  }
   if (context.mode === 'validate') {
     throw new Error(message);
   } else {

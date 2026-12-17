@@ -7,6 +7,7 @@ import type { Report } from '@cyberismo/model';
 
 import {
   DHValidationError,
+  MacroFailsCheckError,
   MacroNeedsCardError,
 } from '../../src/shared/exceptions/index.js';
 import { resourceName } from '../../src/shared/utils/resource-utils.js';
@@ -111,6 +112,15 @@ const spec = {
       parameters: { value: { type: 'string' } },
       query: 'exitCode(0).\n',
       content: '{{#report}}"name": "test/reports/children"{{/report}}',
+    },
+    nestedError: {
+      exitCode: 'required',
+      parameters: { value: { type: 'string' } },
+      query: 'exitCode(0).\n',
+      content: '{{#report}}"name": "test/reports/missing"{{/report}}',
+    },
+    nestedErrorNoCheck: {
+      content: '{{#report}}"name": "test/reports/missing"{{/report}}',
     },
     helperNoCard: {
       exitCode: 'required',
@@ -871,6 +881,27 @@ describe('queries.runReport', () => {
     ).rejects.toThrow(
       "Report 'test/reports/children' needs a card, but it runs without one",
     );
+  });
+
+  it('fails a check whose nested macro fails, though its query gives 0', async () => {
+    const { ws } = await open(spec);
+
+    const run = ws.queries.runReport('test/reports/nestedError', {});
+
+    await expect(run).rejects.toBeInstanceOf(MacroFailsCheckError);
+    await expect(run).rejects.toThrow('A macro failed in the check report');
+  });
+
+  it('shows a nested macro error in a report that is not a check', async () => {
+    const { ws } = await open(spec);
+
+    const result = await ws.queries.runReport(
+      'test/reports/nestedErrorNoCheck',
+      {},
+    );
+
+    expect(result.content).toContain('Macro Error');
+    expect(result).not.toHaveProperty('exitCode');
   });
 
   it('converts string parameters to the types of the schema', async () => {

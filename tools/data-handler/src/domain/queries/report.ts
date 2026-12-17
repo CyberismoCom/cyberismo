@@ -131,9 +131,10 @@ function strictCardKey(
 }
 
 /**
- * Parses a query template so that each `{{x}}` escapes for Clingo, not for
- * HTML: a parameter value cannot end a string and add logic. `{{{x}}}` stays
- * raw, as before.
+ * Parses a query template so that each `{{x}}` escapes for a Clingo string,
+ * not for HTML. Inside quotes, as in `"{{x}}"`, a parameter value cannot end
+ * the string. The escaping adds no quotes, so outside quotes the value is
+ * logic. `{{{x}}}` stays raw, as before.
  * @param handlebars the instance that renders the query; gets the escaping
  *   helper.
  * @param template the query template.

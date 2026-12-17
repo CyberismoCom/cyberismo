@@ -104,7 +104,9 @@ A check report tells a CI/CD pipeline whether a check passed. Its query emits on
 To make a report a check report, set `"exitCode": "required"` in its metadata. The following rules apply:
 
 * A check report must have a parameter schema. `cyberismo validate` reports a check report without one.
+* The parameters of a check report can come from a CI job, for example a branch name. The schema limits a string parameter only when it gives a `pattern` or an `enum`, so give one to each string parameter.
 * A run of a check report that emits no `exitCode` fact is a tool error.
+* An error in a macro of the output of a check report, such as a nested report that fails, is a tool error. In a card, the same error shows as a warning in the content.
 * A report without `"exitCode": "required"` cannot emit `exitCode`. If it does, the run is a tool error.
 * The allowed codes are 0, and 10 to 99. Any other code is a tool error.
 * A tool error exits with code 1.
@@ -174,7 +176,7 @@ For example, the following parameters schema file defines the parameters for a r
 
 The query (`index.lp.hbs` file) is a https://handlebarsjs.com/[Handlebars] template of a Cyberismo query; see {{#xref}}"cardKey":"docs_33"{{/xref}}. Handlebars is a templating engine that applies a context object to a template to produce its output. In the case of a query of a Cyberismo report, the parameters of the `report` macro are the context object.
 
-Using a Handlebars template as the query is Cyberismo's way of parameterising queries. In the query, a double-stash expression such as {{#raw}}`"{{tableCaption}}"`{{/raw}} escapes the value for a string of the logic program, so the value cannot end the string and add logic. A triple-stash expression such as {{#raw}}`{{{tableCaption}}}`{{/raw}} puts the value into the program unchanged. Do not use the triple-stash form for string parameters.
+Using a Handlebars template as the query is Cyberismo's way of parameterising queries. In the query, a double-stash expression such as {{#raw}}`"{{tableCaption}}"`{{/raw}} escapes the quotes, backslashes, and line breaks in the value. Inside quotes, the value then cannot end the string. The expression adds no quotes, so outside quotes the value becomes part of the logic program. Put each double-stash expression of a string parameter inside quotes. A triple-stash expression such as {{#raw}}`{{{tableCaption}}}`{{/raw}} puts the value into the program unchanged. Do not use the triple-stash form for string parameters.
 
 For example, the default query of a newly created report is as follows:
 

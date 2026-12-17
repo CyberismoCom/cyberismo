@@ -84,7 +84,8 @@ export class ReportResource extends FolderResource<
 
   /**
    * A check report, with `"exitCode": "required"`, must have a parameter
-   * schema, so that its parameters cannot add logic.
+   * schema, so that its parameters have types. The schema limits a string
+   * parameter only when it gives a pattern or an enum.
    * @param metadata The metadata to check: the current metadata by default,
    *   or the metadata of an update before it is saved.
    * @returns the errors, if any.

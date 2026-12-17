@@ -39,6 +39,19 @@ export class MacroNeedsCardError extends DomainError {
   }
 }
 
+/**
+ * Thrown when a macro fails in a check report. A check report must not pass
+ * with an error in its output, so the error fails the run as a whole, and
+ * does not become an error message in the content.
+ */
+export class MacroFailsCheckError extends DomainError {
+  readonly code = 'validation';
+  constructor(message: string) {
+    super(`A macro failed in the check report: ${message}`);
+    this.name = 'MacroFailsCheckError';
+  }
+}
+
 export class SchemaNotFound extends DomainError {
   readonly code = 'schema-not-found';
   constructor(message: string) {

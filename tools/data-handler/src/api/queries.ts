@@ -298,6 +298,8 @@ export class Queries {
       cardKey: cardKey ?? '',
       mode: 'static' as const,
       context,
+      // A check report must not pass with a macro error in its output.
+      failOnMacroError: required === 'required',
     };
     // The schema checks the card key too, as the report macro does.
     const generated = await new ReportMacro(new TaskQueue()).run(macroContext, {
