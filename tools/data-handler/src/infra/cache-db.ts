@@ -15,6 +15,7 @@ import {
   mkdirSync,
   openSync,
   realpathSync,
+  statSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type * as NodeSqlite from 'node:sqlite';
@@ -38,9 +39,14 @@ export interface CacheDatabase {
   /**
    * Runs `work` in one read transaction. Work runs one at a time on the
    * connection, since drizzle's driver is asynchronous: nothing else may
-   * use the connection inside a transaction.
+   * use the connection inside a transaction. Statements stay prepared for
+   * the next call; with `cacheStatements: false` they are prepared for
+   * this call only, for SQL whose text varies with the request.
    */
-  read<T>(work: (db: CacheDb) => Promise<T>): Promise<T>;
+  read<T>(
+    work: (db: CacheDb) => Promise<T>,
+    options?: { cacheStatements?: boolean },
+  ): Promise<T>;
   /** Runs `work` in one write transaction (BEGIN IMMEDIATE). */
   write<T>(work: (db: CacheDb) => Promise<T>): Promise<T>;
   /** Closes the connection once the running work has ended; closing again does nothing. */
@@ -152,13 +158,22 @@ function open(DatabaseSync: typeof NodeSqlite.DatabaseSync, file: string) {
 
 // Only the user may read the cache: it holds card text. The folder is
 // made owner-only when it is created, and the default folder always; a
-// folder given in CYBERISMO_CACHE_DIR may be shared, such as a temporary
-// folder. Only the file's own name is opened, and never through a link
+// folder given in CYBERISMO_CACHE_DIR is refused unless it is the user's
+// and only the user may write to it. Only the file's own name is opened, and never through a link
 // (O_NOFOLLOW; Windows has no such flag). SQLite gives the -wal and -shm
 // files the file's mode.
 function prepareFile(folder: string, file: string) {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   if (folder === defaultFolder()) chmodSync(folder, 0o700);
+  // SQLite makes the -wal and -shm files without such care, so the folder
+  // must be the user's alone. Windows has no such modes.
+  if (process.platform !== 'win32') {
+    const { uid, mode } = statSync(folder);
+    if (uid !== process.getuid?.() || (mode & 0o022) !== 0)
+      throw new Error(
+        'the folder is not owned by the user or others may write to it',
+      );
+  }
   const { O_APPEND, O_CREAT, O_NOFOLLOW = 0, O_WRONLY } = constants;
   const fd = openSync(file, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0o600);
   try {
@@ -171,6 +186,7 @@ function prepareFile(folder: string, file: string) {
 // A handle on one connection; work runs one transaction at a time.
 function handle(connection: SqliteConnection, location: string): CacheDatabase {
   const db = drizzleOver(connection);
+  const uncached = drizzleOver(connection, false);
   let queue: Promise<unknown> = Promise.resolve();
   let closed = false;
   const alone = <T>(work: () => Promise<T>): Promise<T> => {
@@ -180,11 +196,16 @@ function handle(connection: SqliteConnection, location: string): CacheDatabase {
   };
   const transaction =
     (begin: string) =>
-    <T>(work: (db: CacheDb) => Promise<T>) =>
+    <T>(
+      work: (db: CacheDb) => Promise<T>,
+      options: { cacheStatements?: boolean } = {},
+    ) =>
       alone(async () => {
         connection.exec(begin);
         try {
-          const result = await work(db);
+          const result = await work(
+            options.cacheStatements === false ? uncached : db,
+          );
           connection.exec('COMMIT');
           return result;
         } catch (error) {

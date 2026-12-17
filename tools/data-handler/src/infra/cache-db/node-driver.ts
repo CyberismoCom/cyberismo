@@ -11,12 +11,16 @@ import type { SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy';
 /** The cache database, through drizzle. */
 export type CacheDb = SqliteRemoteDatabase;
 
-/** A synchronous SQLite connection with a statement cache. */
+/**
+ * A synchronous SQLite connection. Statements are kept prepared unless
+ * `cache` is false: pass false for SQL whose text varies with a request,
+ * such as a search's filters, so the cache stays a fixed set.
+ */
 export interface SqliteConnection {
   exec(sql: string): void;
   /** Rows as arrays of column values, in select order. */
-  values(sql: string, params: unknown[]): unknown[][];
-  run(sql: string, params: unknown[]): void;
+  values(sql: string, params: unknown[], cache?: boolean): unknown[][];
+  run(sql: string, params: unknown[], cache?: boolean): void;
   close(): void;
 }
 
@@ -28,35 +32,39 @@ export function nodeSqlite(
   file: string,
 ): SqliteConnection {
   const database = new Database(file);
-  // The code's statements are a fixed set: no SQL text depends on data.
+  // Only the fixed statements: their text never depends on data.
   const statements = new Map<string, StatementSync>();
-  const prepare = (sql: string) => {
+  const prepare = (sql: string, cache = true) => {
     let statement = statements.get(sql);
     if (!statement) {
       statement = database.prepare(sql);
       // drizzle's proxy maps columns by position.
       statement.setReturnArrays(true);
-      statements.set(sql, statement);
+      if (cache) statements.set(sql, statement);
     }
     return statement;
   };
   return {
     exec: (sql) => database.exec(sql),
-    run: (sql, params) => void prepare(sql).run(...(params as Bound)),
-    values: (sql, params) =>
-      prepare(sql).all(...(params as Bound)) as unknown as unknown[][],
+    run: (sql, params, cache) =>
+      void prepare(sql, cache).run(...(params as Bound)),
+    values: (sql, params, cache) =>
+      prepare(sql, cache).all(...(params as Bound)) as unknown as unknown[][],
     close: () => database.close(),
   };
 }
 
-/** drizzle over a connection. */
-export function drizzleOver(connection: SqliteConnection): CacheDb {
+/** drizzle over a connection; `cache` as in SqliteConnection. */
+export function drizzleOver(
+  connection: SqliteConnection,
+  cache = true,
+): CacheDb {
   return drizzle(async (sql, params, method) => {
     if (method === 'run') {
-      connection.run(sql, params);
+      connection.run(sql, params, cache);
       return { rows: [] };
     }
-    const rows = connection.values(sql, params);
+    const rows = connection.values(sql, params, cache);
     // 'get' wants one row; 'all' and 'values' every row.
     return { rows: method === 'get' ? rows[0] : rows };
   });

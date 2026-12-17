@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   SearchBackend,
@@ -170,6 +170,26 @@ describe('SQLite search backend', () => {
     ]);
     await backend.upsert([doc('alpha', 'alpha_3', { content: 'overlap' })]);
     expect((await backend.knownHashes('alpha')).size).toBe(3);
+  });
+
+  it('keeps the fixed statements prepared, and prepares a search for each call', async () => {
+    const { backend } = await open('memory');
+    const prepare = vi.spyOn(DatabaseSync.prototype, 'prepare');
+    try {
+      const prepared = () =>
+        prepare.mock.calls.filter(([sql]) => /\bfts\b/.test(sql)).length;
+      await backend.upsert([doc('alpha', 'alpha_1', { content: 'word' })]);
+      const writes = prepared();
+      await backend.upsert([doc('alpha', 'alpha_2', { content: 'word' })]);
+      expect(prepared()).toBe(writes);
+      await backend.search(query('word'));
+      const once = prepared();
+      await backend.search(query('word'));
+      expect(prepared() - once).toBe(once - writes);
+      expect(once).toBeGreaterThan(writes);
+    } finally {
+      prepare.mockRestore();
+    }
   });
 
   it('keeps the cache in memory without a writable folder', async () => {

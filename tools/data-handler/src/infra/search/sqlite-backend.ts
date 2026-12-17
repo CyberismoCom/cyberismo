@@ -42,6 +42,8 @@ export function sqliteSearchBackend(cache: CacheDatabase): SearchBackend {
       cache.write((db) => keepProjects(db, projects)),
     knownHashes: (project: string) =>
       cache.read((db) => documentHashes(db, project)),
-    search: (query: SearchQuery) => cache.read((db) => search(db, query)),
+    // The search's SQL varies with its filters: not kept prepared.
+    search: (query: SearchQuery) =>
+      cache.read((db) => search(db, query), { cacheStatements: false }),
   };
 }

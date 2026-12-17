@@ -3,6 +3,9 @@
 
 import { execFile } from 'node:child_process';
 import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -156,6 +159,19 @@ describe('cache database', () => {
       symlinkSync(target, file);
       expect((await open()).location).toBe(':memory:');
       expect(readFileSync(target).length).toBe(0);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps the cache in memory when others may write to the folder',
+    async () => {
+      const shared = join(dir, 'shared');
+      mkdirSync(shared);
+      chmodSync(shared, 0o777);
+      const cache = await openCacheDb({ root: ROOT, folder: shared });
+      opened.push(cache);
+      expect(cache.location).toBe(':memory:');
+      expect(existsSync(cacheFile(shared, ROOT))).toBe(false);
     },
   );
 

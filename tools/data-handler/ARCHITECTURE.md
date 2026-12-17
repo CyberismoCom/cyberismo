@@ -243,9 +243,12 @@ only data rebuilt from the card files; deleting it is safe.
   use the connection inside one.
 - Two Cyberismo processes on one project directory at once are not
   supported yet; an application-level lock comes later.
-- The folder it creates is owner-only (0700), and the file is 0600.
-- No SQL text depends on data: lists go in as one JSON parameter
-  (`json_each`), so the prepared statements are a fixed set.
+- The folder it creates is owner-only (0700), and the file is 0600. A
+  folder not owned by the user, or that others may write to, is refused
+  (not on Windows), since SQLite makes the -wal and -shm files there.
+- Lists go in as one JSON parameter (`json_each`). Only statements whose
+  text is fixed are kept prepared; a search's text varies with its
+  filters, so it runs with `read(work, { cacheStatements: false })`.
 - Search (`infra/search/`) implements the `SearchBackend` port from
   `@cyberismo/model`. Search input is validated and made canonical in
   front of the port (model's `searchRequestSchema`, which also bounds the
