@@ -5,8 +5,8 @@
 // share in WAL mode. It holds only data that can be rebuilt from the card
 // files, which stay the truth; deleting the file is safe. Each user of it
 // (search, renders) owns its own tables and SQL.
-import { existsSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import type * as NodeSqlite from 'node:sqlite';
 import envPaths from 'env-paths';
 
@@ -49,12 +49,12 @@ export const CACHE_DB_ENV = 'CYBERISMO_CACHE_DB';
 
 const MEMORY = ':memory:';
 
+const defaultLocation = () =>
+  join(envPaths('cyberismo', { suffix: '' }).cache, 'cache.sqlite');
+
 /** Where the cache database lives, unless a location is given. */
 export function cacheDbLocation(): string {
-  return (
-    process.env[CACHE_DB_ENV] ||
-    join(envPaths('cyberismo', { suffix: '' }).cache, 'cache.sqlite')
-  );
+  return process.env[CACHE_DB_ENV] || defaultLocation();
 }
 
 let sqlite: Promise<typeof NodeSqlite> | undefined;
@@ -82,13 +82,27 @@ function loadSqlite() {
   return sqlite;
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const isBusy = (error: unknown) =>
+  error instanceof Error && /database is (locked|busy)/i.test(error.message);
+
 // busy_timeout comes first: switching to WAL needs a lock, and without a
-// timeout a second process fails at once with "database is locked".
-function configure(connection: SqliteConnection) {
-  connection.exec(
-    'PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; ' +
-      'PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;',
-  );
+// timeout a second process fails at once with "database is locked". The
+// switch can still report the database busy, so it is tried again for a
+// few seconds before the caller gives up on the file.
+async function configure(connection: SqliteConnection) {
+  connection.exec('PRAGMA busy_timeout = 5000');
+  for (let attempt = 0; ; attempt++) {
+    try {
+      connection.exec('PRAGMA journal_mode = WAL');
+      break;
+    } catch (error) {
+      if (!isBusy(error) || attempt === 8) throw error;
+      await sleep(Math.min(25 * 2 ** attempt, 1000));
+    }
+  }
+  connection.exec('PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
 }
 
 const appliedNames = (connection: SqliteConnection) =>
@@ -166,30 +180,50 @@ function prune(connection: SqliteConnection) {
   }
 }
 
-function cacheDatabase(
-  connection: SqliteConnection,
-  location: string,
-): CacheDatabase {
-  const db = drizzleOver(connection);
-  let queue: Promise<unknown> = Promise.resolve();
+// One connection per file in a process: node:sqlite waits for a lock
+// synchronously, so a second connection in the same process could block
+// the event loop behind the first one's transaction.
+interface Shared {
+  connection: SqliteConnection;
+  db: CacheDb;
+  location: string;
+  queue: Promise<unknown>;
+  users: number;
+}
+
+const files = new Map<string, Promise<Shared>>();
+
+function shared(connection: SqliteConnection, location: string): Shared {
+  return {
+    connection,
+    db: drizzleOver(connection),
+    location,
+    queue: Promise.resolve(),
+    users: 0,
+  };
+}
+
+// A handle on a shared connection; closing the last handle closes it.
+function handle(entry: Shared, key?: string): CacheDatabase {
+  entry.users++;
   let closed = false;
   const alone = <T>(work: () => Promise<T>): Promise<T> => {
-    const next = queue.then(work, work);
-    queue = next.catch(() => undefined);
+    const next = entry.queue.then(work, work);
+    entry.queue = next.catch(() => undefined);
     return next;
   };
   const transaction =
     (begin: string) =>
     <T>(work: (db: CacheDb) => Promise<T>) =>
       alone(async () => {
-        connection.exec(begin);
+        entry.connection.exec(begin);
         try {
-          const result = await work(db);
-          connection.exec('COMMIT');
+          const result = await work(entry.db);
+          entry.connection.exec('COMMIT');
           return result;
         } catch (error) {
           try {
-            connection.exec('ROLLBACK');
+            entry.connection.exec('ROLLBACK');
           } catch {
             // SQLite has already rolled the transaction back.
           }
@@ -197,16 +231,74 @@ function cacheDatabase(
         }
       });
   return {
-    db,
-    location,
+    db: entry.db,
+    location: entry.location,
     read: transaction('BEGIN'),
     write: transaction('BEGIN IMMEDIATE'),
     close: () =>
       alone(async () => {
-        if (!closed) connection.close();
+        if (closed) return;
         closed = true;
+        if (--entry.users > 0) return;
+        if (key !== undefined) files.delete(key);
+        entry.connection.close();
       }),
   };
+}
+
+// Only the user may read the cache: it holds card text. The folder is
+// made owner-only when it is created, and the default folder always; a
+// folder given with a location may be shared, such as a temporary folder.
+function prepareFile(location: string) {
+  const folder = dirname(location);
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  if (location === defaultLocation()) chmodSync(folder, 0o700);
+  // SQLite gives the -wal and -shm files the database file's mode.
+  closeSync(openSync(location, 'a', 0o600));
+  chmodSync(location, 0o600);
+}
+
+async function openFile(
+  DatabaseSync: typeof NodeSqlite.DatabaseSync,
+  location: string,
+  migrations: Migration[],
+): Promise<Shared> {
+  const logger = getChildLogger({ module: 'cache-db' });
+  let connection: SqliteConnection | undefined;
+  let reason: string;
+  try {
+    prepareFile(location);
+    connection = nodeSqlite(DatabaseSync, location);
+    await configure(connection);
+    if (migrate(connection, migrations)) {
+      try {
+        prune(connection);
+      } catch (error) {
+        logger.warn(
+          `Cache database ${location}: projects whose folder is gone were not removed (${error instanceof Error ? error.message : String(error)})`,
+        );
+      }
+      return shared(connection, location);
+    }
+    reason = 'a newer version of Cyberismo has changed it';
+  } catch (error) {
+    reason = error instanceof Error ? error.message : String(error);
+  }
+  connection?.close();
+  logger.warn(
+    `Cache database ${location} not used (${reason}); keeping the cache in memory`,
+  );
+  return openMemory(DatabaseSync, migrations);
+}
+
+async function openMemory(
+  DatabaseSync: typeof NodeSqlite.DatabaseSync,
+  migrations: Migration[],
+): Promise<Shared> {
+  const connection = nodeSqlite(DatabaseSync, MEMORY);
+  await configure(connection);
+  migrate(connection, migrations);
+  return shared(connection, MEMORY);
 }
 
 /**
@@ -214,7 +306,8 @@ function cacheDatabase(
  * migrates it and prunes the projects whose folder is gone. If the folder
  * cannot be created, the file cannot be opened, or a newer build has
  * migrated it, the same tables open in memory instead, with one log line,
- * and the file is left untouched.
+ * and the file is left untouched. Handles on one file in a process share
+ * one connection; `:memory:` always opens a database of its own.
  */
 export async function openCacheDb(
   options: { location?: string; migrations?: Migration[] } = {},
@@ -222,28 +315,20 @@ export async function openCacheDb(
   const { DatabaseSync } = await loadSqlite();
   const location = options.location ?? cacheDbLocation();
   const migrations = options.migrations ?? MIGRATIONS;
-  if (location !== MEMORY) {
-    let connection: SqliteConnection | undefined;
-    let reason: string;
-    try {
-      mkdirSync(dirname(location), { recursive: true });
-      connection = nodeSqlite(DatabaseSync, location);
-      configure(connection);
-      if (migrate(connection, migrations)) {
-        prune(connection);
-        return cacheDatabase(connection, location);
-      }
-      reason = 'a newer version of Cyberismo has changed it';
-    } catch (error) {
-      reason = error instanceof Error ? error.message : String(error);
-    }
-    connection?.close();
-    getChildLogger({ module: 'cache-db' }).warn(
-      `Cache database ${location} not used (${reason}); keeping the cache in memory`,
-    );
+  if (location === MEMORY)
+    return handle(await openMemory(DatabaseSync, migrations));
+  const key = resolve(location);
+  let entry = files.get(key);
+  if (!entry) {
+    entry = openFile(DatabaseSync, location, migrations);
+    files.set(key, entry);
   }
-  const connection = nodeSqlite(DatabaseSync, MEMORY);
-  configure(connection);
-  migrate(connection, migrations);
-  return cacheDatabase(connection, MEMORY);
+  const opened = await entry;
+  // A file that fell back to memory is not shared: the next open tries
+  // the file again.
+  if (opened.location === MEMORY) {
+    if (files.get(key) === entry) files.delete(key);
+    return handle(opened);
+  }
+  return handle(opened, key);
 }

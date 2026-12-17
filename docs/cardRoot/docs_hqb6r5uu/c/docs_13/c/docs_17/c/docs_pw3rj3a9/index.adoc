@@ -6,7 +6,7 @@ See {{#xref}}"cardKey":"docs_17"{{/xref}} for information about common prerequis
 
 Install the following:
 
-* Node.js v22 LTS or later, downloadable from https://nodejs.org/.
+* Node.js 22.16 or later, downloadable from https://nodejs.org/.
 * Visual Studio Build Tools 2022 with the "Desktop development with C++" workload (provides MSVC and Windows SDK).
 * CMake 3.x or newer, downloadable from https://cmake.org/.
 * Python 3, downloadable from https://www.python.org/.

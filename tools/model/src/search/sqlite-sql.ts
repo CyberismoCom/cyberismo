@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The search query over the SQLite index, built with drizzle over any
-// sqlite-proxy database, so the same code can run wherever such a database
-// opens. Each query shape (which filters, which kinds) is prepared once.
-import { and, count, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+// sqlite-proxy database. It lives in model, not data-handler, because the
+// static site runs the same query in the browser on an exported index.
+import { and, count, eq, gte, lte, sql } from 'drizzle-orm';
 import type { SQL, SQLWrapper } from 'drizzle-orm';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy';
@@ -39,14 +39,20 @@ const BM25 = sql.raw(`bm25(fts, ${[10, 5, 2, 2, 2, 1, 0.5].join(', ')})`);
 // The data types whose values are numbers in field_values.n.
 const NUMERIC: DataType[] = ['boolean', 'integer', 'number'];
 
+/** A project to search in: its prefix and its real path. */
+export interface SqlSearchProject {
+  prefix: string;
+  path: string;
+}
+
 /** A search over the SQLite index. */
 export interface SqlSearchQuery {
   /** The user's words; may be empty when filters are given. */
   text: string;
   /** The last word also matches as a prefix. */
   prefix?: boolean;
-  /** The project paths to search in. */
-  paths: string[];
+  /** The projects to search in. */
+  projects: SqlSearchProject[];
   filters?: SearchFilter[];
   limit: number;
   offset: number;
@@ -88,216 +94,150 @@ export function matchText(text: string, prefix = false): string | null {
     .join(' AND ');
 }
 
-// What a query needs from the SQL: one shape per distinct combination.
-type FilterShape =
-  | { on: 'cardType' | 'labels' | 'state' }
-  | { on: 'anyOf'; numeric: boolean }
-  | { on: 'isEmpty'; empty: boolean }
-  | { on: 'between'; numeric: boolean; lo: boolean; hi: boolean };
+/**
+ * `column IN (SELECT value FROM json_each(?))`: a list as one parameter,
+ * so the SQL text never depends on the list's length.
+ */
+export const inJson = (column: SQLWrapper, values: unknown[]) =>
+  sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(values)}))`;
 
-interface Plan {
-  key: string;
-  match: boolean;
-  filters: FilterShape[];
-  values: Record<string, string | number>;
+// The (prefix, path) pairs of the projects, as one parameter.
+const inProjects = (projects: SqlSearchProject[]) =>
+  sql`(${docs.prefix}, ${docs.path}) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(${JSON.stringify(
+    projects.map(({ prefix, path }) => [prefix, path]),
+  )}))`;
+
+// A filter's values as stored: numbers in n for the numeric data types
+// (true and 'true' are 1), text in s otherwise. A value that is no number
+// of a numeric type is left out, so it matches nothing.
+function storedValues(dataType: DataType, values: (string | boolean)[]) {
+  if (!NUMERIC.includes(dataType)) return values.map(String);
+  return values
+    .map((value) =>
+      value === true || value === 'true'
+        ? 1
+        : value === false || value === 'false'
+          ? 0
+          : dataType === 'boolean'
+            ? NaN
+            : Number(value),
+    )
+    .filter((value) => Number.isFinite(value));
 }
 
-const json = (values: unknown[]) => JSON.stringify(values);
+const NOTHING = sql`0`;
 
-/** The shape and parameters of a query; null when it can have no hits. */
-function plan(query: SqlSearchQuery): Plan | null {
-  const match = matchText(query.text, query.prefix);
-  const filters = query.filters ?? [];
-  if (match === null && filters.length === 0) return null;
-  if (query.paths.length === 0) return null;
-  const values: Record<string, string | number> = {
-    paths: json(query.paths),
-    limit: query.limit,
-    offset: query.offset,
-  };
-  if (match !== null) {
-    values.match = match;
-    values.keys = json(parseQuery(query.text).words);
+function condition(db: SearchDatabase, filter: SearchFilter): SQL {
+  if (filter.on === 'state') {
+    const names = filter.anyOf.flatMap((item) =>
+      'name' in item ? [item.name] : [],
+    );
+    const categories = filter.anyOf.flatMap((item) =>
+      'category' in item ? [item.category] : [],
+    );
+    return sql`(${inJson(docs.state, names)} OR ${inJson(docs.category, categories)})`;
   }
-  const shapes = filters.map((filter, i): FilterShape => {
-    const name = (part: string) => `f${i}_${part}`;
-    if (filter.on === 'state') {
-      values[name('names')] = json(
-        filter.anyOf.flatMap((item) => ('name' in item ? [item.name] : [])),
-      );
-      values[name('categories')] = json(
-        filter.anyOf.flatMap((item) =>
-          'category' in item ? [item.category] : [],
+  if (filter.on !== 'field')
+    return filter.on === 'cardType'
+      ? inJson(docs.cardType, filter.anyOf)
+      : sql`${docs.id} IN ${db
+          .select({ doc: labels.doc })
+          .from(labels)
+          .where(inJson(labels.label, filter.anyOf))}`;
+  const numeric = NUMERIC.includes(filter.dataType);
+  const column = numeric ? fieldValues.n : fieldValues.s;
+  const docsWhere = (...more: SQL[]) =>
+    db
+      .select({ doc: fieldValues.doc })
+      .from(fieldValues)
+      .where(
+        and(
+          eq(fieldValues.name, filter.name),
+          eq(fieldValues.type, filter.dataType),
+          ...more,
         ),
       );
-      return { on: 'state' };
-    }
-    if (filter.on !== 'field') {
-      values[name('values')] = json(filter.anyOf);
-      return { on: filter.on };
-    }
-    const numeric = NUMERIC.includes(filter.dataType);
-    values[name('name')] = filter.name;
-    values[name('type')] = filter.dataType;
-    if ('anyOf' in filter) {
-      values[name('values')] = json(
-        filter.anyOf.map((value) => (numeric ? Number(value) : String(value))),
-      );
-      return { on: 'anyOf', numeric };
-    }
-    if ('between' in filter) {
-      const [lo, hi] = filter.between;
-      if (lo !== null) values[name('lo')] = lo;
-      if (hi !== null) values[name('hi')] = hi;
-      return { on: 'between', numeric, lo: lo !== null, hi: hi !== null };
-    }
-    return { on: 'isEmpty', empty: filter.isEmpty };
-  });
-  const key = [
-    match !== null ? 'match' : 'all',
-    ...shapes.map((shape) => JSON.stringify(shape)),
-  ].join('|');
-  return { key, match: match !== null, filters: shapes, values };
-}
-
-const p = (name: string) => sql.placeholder(name);
-// `column IN (SELECT value FROM json_each(?))`: one parameter for a list.
-const inJson = (column: SQLWrapper, name: string) =>
-  sql`${column} IN (SELECT value FROM json_each(${p(name)}))`;
-
-function conditions(db: SearchDatabase, filters: FilterShape[]): SQL[] {
-  const where: SQL[] = [inJson(docs.path, 'paths')];
-  filters.forEach((filter, i) => {
-    const name = (part: string) => `f${i}_${part}`;
-    switch (filter.on) {
-      case 'cardType':
-        where.push(inJson(docs.cardType, name('values')));
-        return;
-      case 'labels':
-        where.push(
-          inArray(
-            docs.id,
-            db
-              .select({ doc: labels.doc })
-              .from(labels)
-              .where(inJson(labels.label, name('values'))),
-          ),
-        );
-        return;
-      case 'state':
-        where.push(
-          sql`(${inJson(docs.state, name('names'))} OR ${inJson(docs.category, name('categories'))})`,
-        );
-        return;
-    }
-    const field = [
-      eq(fieldValues.name, p(name('name'))),
-      eq(fieldValues.type, p(name('type'))),
-    ];
-    const docsWhere = (...more: SQL[]) =>
-      db
-        .select({ doc: fieldValues.doc })
-        .from(fieldValues)
-        .where(and(...field, ...more));
-    if (filter.on === 'anyOf' || filter.on === 'between') {
-      const column = filter.numeric ? fieldValues.n : fieldValues.s;
-      if (filter.on === 'anyOf') {
-        where.push(inArray(docs.id, docsWhere(inJson(column, name('values')))));
-        return;
-      }
-      const bounds = [sql`${column} IS NOT NULL`];
-      if (filter.lo) bounds.push(gte(column, p(name('lo'))));
-      if (filter.hi) bounds.push(lte(column, p(name('hi'))));
-      where.push(inArray(docs.id, docsWhere(...bounds)));
-      return;
-    }
-    // A card whose type has the field has a row for it, even when empty.
-    const filled = sql`count(${fieldValues.s}) + count(${fieldValues.n})`;
-    where.push(
-      inArray(
-        docs.id,
-        docsWhere()
-          .groupBy(fieldValues.doc)
-          .having(filter.empty ? sql`${filled} = 0` : sql`${filled} > 0`),
-      ),
-    );
-  });
-  return where;
-}
-
-function build(db: SearchDatabase, shape: Plan) {
-  const where = conditions(db, shape.filters);
-  if (shape.match) {
-    // Aliases differ from the docs columns: drizzle names a subquery's
-    // fields without the subquery's alias outside it.
-    const t = db
-      .select({
-        ftsId: sql<number>`${fts.rowid}`.as('fts_id'),
-        rank: sql<number>`${BM25}`.as('fts_rank'),
-      })
-      .from(fts)
-      .where(sql`${fts} MATCH ${p('match')}`)
-      .as('t');
-    const hits = db
-      .select({
-        project: docs.prefix,
-        key: docs.key,
-        score: sql<number>`-${t.rank}`,
-      })
-      .from(t)
-      .innerJoin(docs, eq(docs.id, t.ftsId))
-      .where(and(...where))
-      .orderBy(
-        sql`(lower(${docs.key}) IN (SELECT value FROM json_each(${p('keys')}))) DESC`,
-        sql`${t.rank}`,
-        docs.prefix,
-        docs.key,
-      )
-      .limit(p('limit'))
-      .offset(p('offset'));
-    const total = db
-      .select({ total: count() })
-      .from(t)
-      .innerJoin(docs, eq(docs.id, t.ftsId))
-      .where(and(...where));
-    return { hits: hits.prepare(), total: total.prepare() };
+  if ('anyOf' in filter)
+    return sql`${docs.id} IN ${docsWhere(
+      inJson(column, storedValues(filter.dataType, filter.anyOf)),
+    )}`;
+  if ('between' in filter) {
+    // Ranges over dateTime come later; until then such a filter has the
+    // wrong type for every field, and matches nothing.
+    if (filter.dataType === 'dateTime') return NOTHING;
+    const [lo, hi] = filter.between;
+    const bounds = [sql`${column} IS NOT NULL`];
+    if (lo !== null) bounds.push(gte(column, lo));
+    if (hi !== null) bounds.push(lte(column, hi));
+    return sql`${docs.id} IN ${docsWhere(...bounds)}`;
   }
-  const hits = db
-    .select({ project: docs.prefix, key: docs.key, score: sql<number>`0` })
-    .from(docs)
-    .where(and(...where))
-    .orderBy(docs.title, docs.prefix, docs.key)
-    .limit(p('limit'))
-    .offset(p('offset'));
-  const total = db
-    .select({ total: count() })
-    .from(docs)
-    .where(and(...where));
-  return { hits: hits.prepare(), total: total.prepare() };
+  // A card whose type has the field has a row for it, even when empty.
+  const filled = sql`count(${fieldValues.s}) + count(${fieldValues.n})`;
+  return sql`${docs.id} IN ${docsWhere()
+    .groupBy(fieldValues.doc)
+    .having(filter.isEmpty ? sql`${filled} = 0` : sql`${filled} > 0`)}`;
 }
-
-type Prepared = ReturnType<typeof build>;
-const prepared = new WeakMap<SearchDatabase, Map<string, Prepared>>();
 
 /**
  * The matching cards and their total. Key matches come first, then by
- * score, project and key; with no words, by title, project and key. Run it
- * in one read transaction, so the page and the total agree.
+ * score, project and key; with no words, by title (ignoring case),
+ * project and key. Run it in one read transaction, so the page and the
+ * total agree.
  */
 export async function search(
   db: SearchDatabase,
   query: SqlSearchQuery,
 ): Promise<{ hits: SqlSearchHit[]; total: number }> {
-  const shape = plan(query);
-  if (!shape) return { hits: [], total: 0 };
-  let byShape = prepared.get(db);
-  if (!byShape) prepared.set(db, (byShape = new Map()));
-  let statements = byShape.get(shape.key);
-  if (!statements) byShape.set(shape.key, (statements = build(db, shape)));
-  const hits = await statements.hits.all(shape.values);
-  const [row] = await statements.total.all(shape.values);
-  return {
-    hits: hits.map(({ project, key, score }) => ({ project, key, score })),
-    total: row?.total ?? 0,
-  };
+  const match = matchText(query.text, query.prefix);
+  const filters = query.filters ?? [];
+  if ((match === null && filters.length === 0) || query.projects.length === 0)
+    return { hits: [], total: 0 };
+  const where = and(
+    inProjects(query.projects),
+    ...filters.map((filter) => condition(db, filter)),
+  );
+  if (match === null) {
+    const hits = await db
+      .select({ project: docs.prefix, key: docs.key, score: sql<number>`0` })
+      .from(docs)
+      .where(where)
+      .orderBy(sql`${docs.title} COLLATE NOCASE`, docs.prefix, docs.key)
+      .limit(query.limit)
+      .offset(query.offset);
+    const [row] = await db.select({ total: count() }).from(docs).where(where);
+    return { hits, total: row?.total ?? 0 };
+  }
+  // Aliases differ from the docs columns: drizzle names a subquery's
+  // fields without the subquery's alias outside it.
+  const t = db
+    .select({
+      ftsId: sql<number>`${fts.rowid}`.as('fts_id'),
+      rank: sql<number>`${BM25}`.as('fts_rank'),
+    })
+    .from(fts)
+    .where(sql`${fts} MATCH ${match}`)
+    .as('t');
+  const hits = await db
+    .select({
+      project: docs.prefix,
+      key: docs.key,
+      score: sql<number>`-${t.rank}`,
+    })
+    .from(t)
+    .innerJoin(docs, eq(docs.id, t.ftsId))
+    .where(where)
+    .orderBy(
+      sql`${inJson(sql`lower(${docs.key})`, parseQuery(query.text).words)} DESC`,
+      sql`${t.rank}`,
+      docs.prefix,
+      docs.key,
+    )
+    .limit(query.limit)
+    .offset(query.offset);
+  const [row] = await db
+    .select({ total: count() })
+    .from(t)
+    .innerJoin(docs, eq(docs.id, t.ftsId))
+    .where(where);
+  return { hits, total: row?.total ?? 0 };
 }

@@ -5,7 +5,7 @@ If you would rather look at a finished project than build an empty one, start wi
 
 == Install Cyberismo
 
-Cyberismo requires https://nodejs.org/[Node.js] v22 LTS or later. The Clingo reasoning engine ships as a prebuilt binary, so there is nothing else to install.
+Cyberismo requires https://nodejs.org/[Node.js] 22.16 or later. The Clingo reasoning engine ships as a prebuilt binary, so there is nothing else to install.
 
 [source,console]
 ----

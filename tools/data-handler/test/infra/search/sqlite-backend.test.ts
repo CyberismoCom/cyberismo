@@ -19,7 +19,8 @@ import {
   SEARCH_VERSION,
   sqliteSearchBackend,
 } from '../../../src/infra/search/sqlite-backend.js';
-import { doc, query } from '../../search-contract/fixtures.js';
+import type { SearchFilter } from '@cyberismo/model';
+import { doc, field, query } from '../../search-contract/fixtures.js';
 
 describe('SQLite search backend', () => {
   let dir: string;
@@ -82,7 +83,7 @@ describe('SQLite search backend', () => {
     expect(await keys(second.backend, 'kept')).toEqual(['alpha/alpha_1']);
   });
 
-  it('shares the file between two connections in WAL mode', async () => {
+  it('shares the file between two handles in WAL mode', async () => {
     const paths = { alpha: project('alpha') };
     const writer = await open(paths);
     const reader = await open(paths);
@@ -143,6 +144,148 @@ describe('SQLite search backend', () => {
     expect(await keys(two.backend, 'clone')).toEqual(['alpha/alpha_2']);
   });
 
+  it('keeps a removal in one folder from touching the same key in another', async () => {
+    const one = await open({ alpha: project('one/alpha') });
+    const two = await open({ alpha: project('two/alpha') });
+    await one.backend.upsert([doc('alpha', 'alpha_1', { content: 'shared' })]);
+    await two.backend.upsert([doc('alpha', 'alpha_1', { content: 'shared' })]);
+    await one.backend.remove([{ project: 'alpha', key: 'alpha_1' }]);
+    expect(await keys(one.backend, 'shared')).toEqual([]);
+    expect(await keys(two.backend, 'shared')).toEqual(['alpha/alpha_1']);
+  });
+
+  it('never shows the rows of an earlier prefix at a path, nor of another path with that prefix', async () => {
+    const first = project('first');
+    const second = project('second');
+    const paths = new Map([['alpha', first]]);
+    const cache = await openCacheDb({ location: file });
+    opened.push(cache);
+    const backend = await sqliteSearchBackend(cache, () => paths);
+    await backend.upsert([doc('alpha', 'alpha_1', { content: 'old words' })]);
+    // alpha is renamed to beta at the same path; another clone takes alpha.
+    paths.clear();
+    paths.set('beta', first).set('alpha', second);
+    await backend.upsert([
+      doc('beta', 'beta_1', { content: 'new words' }),
+      doc('alpha', 'alpha_2', { content: 'clone words' }),
+    ]);
+    const found = async (project: string) =>
+      (await backend.search(query('words', { projects: [project] }))).hits.map(
+        (hit) => `${hit.project}/${hit.key}`,
+      );
+    expect(await found('beta')).toEqual(['beta/beta_1']);
+    expect(await found('alpha')).toEqual(['alpha/alpha_2']);
+    expect([...(await backend.knownHashes('alpha')).keys()]).toEqual([
+      'alpha_2',
+    ]);
+    await backend.reconcile(['alpha', 'beta']);
+    expect(
+      inFile((database) =>
+        database.prepare('SELECT prefix, key FROM docs ORDER BY key').all(),
+      ),
+    ).toEqual([
+      { prefix: 'alpha', key: 'alpha_2' },
+      { prefix: 'beta', key: 'beta_1' },
+    ]);
+  });
+
+  it('drops the rows of a project that left the directory at reconcile', async () => {
+    const paths = new Map([
+      ['alpha', project('alpha')],
+      ['beta', project('beta')],
+    ]);
+    const cache = await openCacheDb({ location: file });
+    opened.push(cache);
+    const backend = await sqliteSearchBackend(cache, () => paths);
+    await backend.upsert([
+      doc('alpha', 'alpha_1', { content: 'word' }),
+      doc('beta', 'beta_1', { content: 'word' }),
+    ]);
+    paths.delete('beta');
+    await backend.reconcile(['alpha']);
+    expect(
+      inFile((database) => ({
+        projects: database.prepare('SELECT prefix FROM projects').all(),
+        docs: database.prepare('SELECT key FROM docs').all(),
+        words: database.prepare('SELECT rowid FROM fts').all().length,
+      })),
+    ).toEqual({
+      projects: [{ prefix: 'alpha' }],
+      docs: [{ key: 'alpha_1' }],
+      words: 1,
+    });
+  });
+
+  it('stores a list field with more values than SQLite takes parameters', async () => {
+    const { backend } = await open({ alpha: project('alpha') }, ':memory:');
+    const values = Array.from({ length: 7_000 }, (_, i) => `v${i}`);
+    await backend.upsert([
+      doc('alpha', 'alpha_1', {
+        labels: values,
+        fields: [field('alpha/fieldTypes/tags', 'list', values, 'tags')],
+      }),
+    ]);
+    const filtered = async (filter: SearchFilter) =>
+      (await backend.search(query('', { filters: [filter] }))).hits.map(
+        (hit) => hit.key,
+      );
+    expect(
+      await filtered({
+        on: 'field',
+        name: 'alpha/fieldTypes/tags',
+        dataType: 'list',
+        anyOf: ['v6999'],
+      }),
+    ).toEqual(['alpha_1']);
+    expect(await filtered({ on: 'labels', anyOf: ['v6999'] })).toEqual([
+      'alpha_1',
+    ]);
+  });
+
+  it('keeps every write and the connection working when writes and searches overlap and one fails', async () => {
+    const { backend } = await open({ alpha: project('alpha') });
+    const failing = {
+      ...doc('alpha', 'alpha_9'),
+      title: null as unknown as string,
+    };
+    const results = await Promise.allSettled([
+      backend.upsert([doc('alpha', 'alpha_1', { content: 'overlap' })]),
+      backend.search(query('overlap')),
+      backend.upsert([failing]),
+      backend.upsert([doc('alpha', 'alpha_2', { content: 'overlap' })]),
+      backend.search(query('overlap')),
+    ]);
+    expect(results.map((result) => result.status)).toEqual([
+      'fulfilled',
+      'fulfilled',
+      'rejected',
+      'fulfilled',
+      'fulfilled',
+    ]);
+    expect(await keys(backend, 'overlap')).toEqual([
+      'alpha/alpha_1',
+      'alpha/alpha_2',
+    ]);
+    await backend.upsert([doc('alpha', 'alpha_3', { content: 'overlap' })]);
+    expect((await backend.knownHashes('alpha')).size).toBe(3);
+  });
+
+  it('moves the index to memory when a newer build changes the file while it runs', async () => {
+    const paths = { alpha: project('alpha') };
+    const { backend } = await open(paths);
+    await backend.upsert([doc('alpha', 'alpha_1', { content: 'before' })]);
+    inFile((database) =>
+      database.exec(
+        `UPDATE meta SET version = ${SEARCH_VERSION + 1} WHERE name = 'search'`,
+      ),
+    );
+    await backend.upsert([doc('alpha', 'alpha_2', { content: 'after' })]);
+    expect(await keys(backend, 'after')).toEqual(['alpha/alpha_2']);
+    expect(
+      inFile((database) => database.prepare('SELECT key FROM docs').all()),
+    ).toEqual([{ key: 'alpha_1' }]);
+  });
+
   it('keeps the cache in memory without a writable folder, and leaves the file alone', async () => {
     writeFileSync(join(dir, 'not-a-folder'), '');
     const { cache, backend } = await open(
@@ -199,11 +342,20 @@ describe('SQLite search backend', () => {
     ).toEqual([{ key: 'alpha_1' }]);
   });
 
-  it('refuses a limit above 100 as a malformed query', async () => {
+  it('refuses a limit or offset that is not a whole number in range as a malformed query', async () => {
     const { backend } = await open({ alpha: project('alpha') }, ':memory:');
-    await expect(
-      backend.search(query('word', { limit: 101 })),
-    ).rejects.toMatchObject({ code: 'validation' });
+    for (const page of [
+      { limit: 101 },
+      { limit: -1 },
+      { limit: 1.5 },
+      { limit: NaN },
+      { offset: -1 },
+      { offset: 1.5 },
+      { offset: NaN },
+    ])
+      await expect(backend.search(query('word', page))).rejects.toMatchObject({
+        code: 'validation',
+      });
     await expect(
       backend.search(query('word', { limit: 100 })),
     ).resolves.toEqual({ hits: [], total: 0 });

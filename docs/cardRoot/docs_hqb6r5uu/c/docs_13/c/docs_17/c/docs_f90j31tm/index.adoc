@@ -6,7 +6,7 @@ See {{#xref}}"cardKey":"docs_17"{{/xref}} for information about common prerequis
 
 Install the following:
 
-* Node.js v22 LTS or later, downloadable from https://nodejs.org/.
+* Node.js 22.16 or later, downloadable from https://nodejs.org/.
 * The Xcode Command Line Tools, which provide a C++20 toolchain and GNU Make:
 
   $ xcode-select --install

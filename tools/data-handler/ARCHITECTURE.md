@@ -225,11 +225,16 @@ safe.
   the cache opens in memory; so does a file that cannot be opened.
 - At open it drops the projects whose folder is gone, with every row
   keyed by their path.
-- Work runs one transaction at a time on the connection (`read`,
+- One connection per file in a process: every `openCacheDb` of a file
+  shares it, and work runs one transaction at a time on it (`read`,
   `write`); nothing else may use it inside one.
+- The folder it creates is owner-only (0700), and the file is 0600.
+- No SQL text depends on the length of a list: lists go in as one JSON
+  parameter (`json_each`), so the prepared statements stay a fixed set.
 - Each user owns its own tables and SQL. Search (`infra/search/`) keeps
-  its tables at a search version in `meta`: a lower version drops and
-  recreates them, and a newer one keeps them in memory. The SQLite
+  its tables at a search version in `meta`, checked again in each write:
+  a lower version drops and recreates them, and a newer one keeps them in
+  memory. Rows are keyed by (prefix, real path): a project is that pair. The SQLite
   backend's query is in `@cyberismo/model/search/sqlite-sql`; the
   contract every search backend must pass is the suite in
   `test/search-contract/contract.ts`.

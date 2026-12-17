@@ -6,11 +6,19 @@
   },
   "dialect": "sqlite",
   "enums": {},
-  "id": "1be5fdd3-9fbc-4d44-8575-1b0fadfdf26f",
+  "id": "31f998fd-891f-4421-850a-fa08a2c04d8d",
   "internal": {
-    "indexes": {}
+    "indexes": {
+      "docs_title": {
+        "columns": {
+          "\"title\" COLLATE NOCASE": {
+            "isExpression": true
+          }
+        }
+      }
+    }
   },
-  "prevId": "31dc8fcb-d04a-4899-9714-78762d30631e",
+  "prevId": "a8abee9d-81b7-4ab1-99b3-b5b138af0431",
   "tables": {
     "docs": {
       "name": "docs",
@@ -87,7 +95,7 @@
         },
         "docs_title": {
           "name": "docs_title",
-          "columns": ["path", "title", "prefix", "key"],
+          "columns": ["path", "\"title\" COLLATE NOCASE", "prefix", "key"],
           "isUnique": false
         }
       },

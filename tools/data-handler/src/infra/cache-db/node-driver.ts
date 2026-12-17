@@ -22,6 +22,10 @@ export interface SqliteConnection {
 
 type Bound = Parameters<StatementSync['run']>;
 
+// The prepared statements kept per connection. The code's statements are
+// a fixed set; the bound keeps any other SQL from growing it without end.
+const STATEMENT_CACHE_SIZE = 200;
+
 /** Opens `file` (or ':memory:') with node:sqlite's DatabaseSync. */
 export function nodeSqlite(
   Database: typeof DatabaseSync,
@@ -31,12 +35,17 @@ export function nodeSqlite(
   const statements = new Map<string, StatementSync>();
   const prepare = (sql: string) => {
     let statement = statements.get(sql);
-    if (!statement) {
+    if (statement) {
+      // Most recently used last, so the oldest is the first to go.
+      statements.delete(sql);
+    } else {
       statement = database.prepare(sql);
       // drizzle's proxy maps columns by position.
       statement.setReturnArrays(true);
-      statements.set(sql, statement);
+      if (statements.size >= STATEMENT_CACHE_SIZE)
+        statements.delete(statements.keys().next().value!);
     }
+    statements.set(sql, statement);
     return statement;
   };
   return {

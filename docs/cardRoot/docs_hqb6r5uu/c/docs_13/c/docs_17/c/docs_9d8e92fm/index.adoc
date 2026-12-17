@@ -6,7 +6,7 @@ See {{#xref}}"cardKey":"docs_17"{{/xref}} for information about common prerequis
 
 Install the following:
 
-* Node.js v22 LTS or later, downloadable from https://nodejs.org/.
+* Node.js 22.16 or later, downloadable from https://nodejs.org/.
 * A C++20 toolchain (GCC 13 or newer, or a recent Clang), CMake 3.x or newer, GNU Make, and Python 3. These are used to build the bundled Clingo answer set programming runtime from source.
 
 Install the build tools using your distribution's package manager:

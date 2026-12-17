@@ -8,7 +8,7 @@ export const SEARCH_TABLES: { name: string; sql: string[] }[] = [
     sql: [
       'CREATE TABLE `docs` (\n\t`id` integer PRIMARY KEY NOT NULL,\n\t`path` text NOT NULL,\n\t`prefix` text NOT NULL,\n\t`key` text NOT NULL,\n\t`hash` text NOT NULL,\n\t`title` text NOT NULL,\n\t`card_type` text NOT NULL,\n\t`state` text NOT NULL,\n\t`category` text NOT NULL,\n\tFOREIGN KEY (`path`) REFERENCES `projects`(`path`) ON UPDATE no action ON DELETE cascade\n);',
       'CREATE UNIQUE INDEX `docs_path_key` ON `docs` (`path`,`key`);',
-      'CREATE INDEX `docs_title` ON `docs` (`path`,`title`,`prefix`,`key`);',
+      'CREATE INDEX `docs_title` ON `docs` (`path`,"title" COLLATE NOCASE,`prefix`,`key`);',
       'CREATE TABLE `field_values` (\n\t`doc` integer NOT NULL,\n\t`name` text NOT NULL,\n\t`type` text NOT NULL,\n\t`s` text,\n\t`n` real,\n\tFOREIGN KEY (`doc`) REFERENCES `docs`(`id`) ON UPDATE no action ON DELETE cascade\n);',
       'CREATE INDEX `field_values_s` ON `field_values` (`name`,`type`,`s`,`doc`);',
       'CREATE INDEX `field_values_n` ON `field_values` (`name`,`type`,`n`,`doc`);',

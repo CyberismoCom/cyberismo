@@ -191,12 +191,12 @@ export function backendCases(
         });
       });
 
-      it('orders empty text by title, then project and key', async () => {
+      it('orders empty text by title in any case, then project and key', async () => {
         const backend = await holding([
           doc('beta', 'beta_1', { title: 'B' }),
           doc('alpha', 'alpha_2', { title: 'B' }),
           doc('alpha', 'alpha_1', { title: 'B' }),
-          doc('beta', 'beta_2', { title: 'A' }),
+          doc('beta', 'beta_2', { title: 'a' }),
         ]);
         const all = await backend.search(
           query('', {
@@ -419,6 +419,59 @@ export function backendCases(
             }),
           ),
         ).toEqual(['alpha_1']);
+      });
+
+      it('takes true and false, as booleans or as text, for a boolean field', async () => {
+        const backend = await holding([
+          doc('alpha', 'alpha_1', {
+            fields: [field('alpha/fieldTypes/done', 'boolean', true, 'Yes')],
+          }),
+          doc('alpha', 'alpha_2', {
+            fields: [field('alpha/fieldTypes/done', 'boolean', false, 'No')],
+          }),
+        ]);
+        const done = (anyOf: (string | boolean)[]) =>
+          keys(
+            backend,
+            query('', {
+              filters: [
+                {
+                  on: 'field',
+                  name: 'alpha/fieldTypes/done',
+                  dataType: 'boolean',
+                  anyOf,
+                },
+              ],
+            }),
+          );
+        expect(await done(['true'])).toEqual(['alpha_1']);
+        expect(await done(['false'])).toEqual(['alpha_2']);
+        expect(await done(['yes', 'NaN'])).toEqual([]);
+      });
+
+      it('matches nothing with a range over a dateTime field, which comes later', async () => {
+        const backend = await holding([
+          doc('alpha', 'alpha_1', {
+            fields: [
+              field('alpha/fieldTypes/at', 'dateTime', '2026-01-02T10:00:00Z'),
+            ],
+          }),
+        ]);
+        expect(
+          await keys(
+            backend,
+            query('', {
+              filters: [
+                {
+                  on: 'field',
+                  name: 'alpha/fieldTypes/at',
+                  dataType: 'dateTime',
+                  between: ['2026-01-01', null],
+                },
+              ],
+            }),
+          ),
+        ).toEqual([]);
       });
 
       it('takes both ends of a range, and an open end', async () => {

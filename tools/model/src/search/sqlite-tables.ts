@@ -6,6 +6,7 @@
 // drizzle-search.config.ts): it holds only tables drizzle-kit should create.
 // The FTS5 table is declared for typing in sqlite-sql.ts and created by
 // hand-written SQL.
+import { sql } from 'drizzle-orm';
 import {
   index,
   integer,
@@ -42,7 +43,12 @@ export const docs = sqliteTable(
   },
   (t) => [
     uniqueIndex('docs_path_key').on(t.path, t.key),
-    index('docs_title').on(t.path, t.title, t.prefix, t.key),
+    index('docs_title').on(
+      t.path,
+      sql`${t.title} COLLATE NOCASE`,
+      t.prefix,
+      t.key,
+    ),
   ],
 );
 

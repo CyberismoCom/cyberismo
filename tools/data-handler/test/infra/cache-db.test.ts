@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -114,19 +115,97 @@ describe('cache database', () => {
     expect(tables()).toContain('newer');
   });
 
-  it('ends migrated when several processes open one new file at once', async () => {
-    const results = await Promise.all(
-      Array.from({ length: 4 }, () => openInProcess(file)),
+  it('opens the file when another process holds it locked for a moment while it switches to WAL', async () => {
+    // A new file in rollback-journal mode, locked exclusively: the switch
+    // to WAL cannot take its lock until the lock is released.
+    const holder = new DatabaseSync(file);
+    holder.exec(
+      'CREATE TABLE held (a); BEGIN EXCLUSIVE; INSERT INTO held VALUES (1);',
     );
-    expect(results.map((result) => result.location)).toEqual(
-      Array(4).fill(file),
+    const release = setTimeout(() => {
+      holder.exec('COMMIT');
+      holder.close();
+    }, 300);
+    try {
+      const result = await openInProcess(file);
+      expect(result.location).toBe(file);
+    } finally {
+      clearTimeout(release);
+      if (holder.isOpen) {
+        holder.exec('COMMIT');
+        holder.close();
+      }
+    }
+    expect(tables()).toContain('migrations');
+  }, 30_000);
+
+  it('keeps the cache in memory, and the file as it was, when a migration fails on the file', async () => {
+    inFile((database) => database.exec('CREATE TABLE clash (a)'));
+    const cache = await open([
+      {
+        name: '0000_fails',
+        sql: ['CREATE TABLE created (a)', 'CREATE TABLE clash (a)'],
+      },
+    ]);
+    expect(cache.location).toBe(':memory:');
+    expect(tables()).toEqual(['clash']);
+  });
+
+  it('opens the file, without the prune, when the prune fails', async () => {
+    await (await open()).close();
+    inFile((database) =>
+      database.exec(`
+        INSERT INTO projects (path, prefix) VALUES ('${join(dir, 'gone')}', 'gone');
+        CREATE TRIGGER keep BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT, 'kept'); END;`),
     );
+    const cache = await open();
+    expect(cache.location).toBe(file);
     expect(
       inFile((database) =>
-        database.prepare('SELECT name FROM migrations').all(),
+        database.prepare('SELECT prefix FROM projects').all(),
       ),
-    ).toEqual(MIGRATIONS.map(({ name }) => ({ name })));
-  }, 30_000);
+    ).toEqual([{ prefix: 'gone' }]);
+  });
+
+  it('shares one connection between handles on one file, so one never waits for the other', async () => {
+    const first = await open();
+    const second = await open();
+    const started = performance.now();
+    await Promise.all([
+      first.write(async (db) => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await db.run(sql`INSERT INTO meta (name, version) VALUES ('first', 1)`);
+      }),
+      second.write((db) =>
+        db.run(sql`INSERT INTO meta (name, version) VALUES ('second', 1)`),
+      ),
+    ]);
+    expect(performance.now() - started).toBeLessThan(2_500);
+    expect(
+      inFile((database) =>
+        database.prepare('SELECT name FROM meta ORDER BY name').all(),
+      ),
+    ).toEqual([{ name: 'first' }, { name: 'second' }]);
+    // Closing one handle leaves the other working.
+    await first.close();
+    await second.read((db) => db.run(sql`SELECT 1`));
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'makes the folder and the files readable by the user only',
+    async () => {
+      const nested = join(dir, 'new', 'cache.sqlite');
+      const cache = await openCacheDb({ location: nested });
+      opened.push(cache);
+      await cache.write((db) =>
+        db.run(sql`INSERT INTO meta (name, version) VALUES ('x', 1)`),
+      );
+      const mode = (path: string) => statSync(path).mode & 0o777;
+      expect(mode(join(dir, 'new'))).toBe(0o700);
+      expect(mode(nested)).toBe(0o600);
+      expect(mode(`${nested}-wal`)).toBe(0o600);
+    },
+  );
 
   it('opens without waiting for another process that is writing, when there is nothing to migrate', async () => {
     await (await open()).close();

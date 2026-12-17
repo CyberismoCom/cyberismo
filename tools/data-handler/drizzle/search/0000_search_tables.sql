@@ -12,7 +12,7 @@ CREATE TABLE `docs` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `docs_path_key` ON `docs` (`path`,`key`);--> statement-breakpoint
-CREATE INDEX `docs_title` ON `docs` (`path`,`title`,`prefix`,`key`);--> statement-breakpoint
+CREATE INDEX `docs_title` ON `docs` (`path`,"title" COLLATE NOCASE,`prefix`,`key`);--> statement-breakpoint
 CREATE TABLE `field_values` (
 	`doc` integer NOT NULL,
 	`name` text NOT NULL,
