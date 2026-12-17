@@ -147,13 +147,16 @@ const plain = (value: string, label = value) => ({ value, label, text: label });
 function FieldPanel({
   field,
   filter,
-  onChange,
+  onChange: setFilter,
 }: {
   field: FieldOption;
   filter?: FieldFilter;
   onChange: (filter: FieldFilter | null) => void;
 }) {
   const { t } = useTranslation();
+  // The panel offers only the filters the field's data type takes.
+  const onChange = (filter: object | null) =>
+    setFilter(filter as FieldFilter | null);
   const base = {
     on: 'field',
     name: field.value,

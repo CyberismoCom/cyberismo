@@ -35,9 +35,13 @@ describe('filter labels', () => {
     expect(
       fieldFilterLabel(t, { ...field, between: ['2026-12-01', null] }),
     ).toBe('due: from 2026-12-01');
-    expect(fieldFilterLabel(t, { ...field, between: [null, 5] })).toBe(
-      'due: up to 5',
-    );
+    expect(
+      fieldFilterLabel(t, {
+        ...field,
+        dataType: 'integer',
+        between: [null, 5],
+      }),
+    ).toBe('due: up to 5');
   });
 
   it('reads yes, no and empty', () => {

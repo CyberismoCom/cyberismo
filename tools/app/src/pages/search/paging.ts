@@ -1,24 +1,22 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { CardSearchHit } from '@cyberismo/model';
+import { MAX_SEARCH_LIMIT, type CardSearchHit } from '@cyberismo/model';
 import type { PageRange } from '@/lib/api/search';
 
 /** Hits that "Show more" adds, and that a new search loads. */
 export const PAGE_SIZE = 50;
-/** The most hits one request may ask for. */
-export const MAX_LIMIT = 100;
 
 /**
  * The requests that load the first `n` hits. The first `base` hits, those the
  * list opened with (from a link, a reload or Back), come in requests of up to
- * MAX_LIMIT; each "Show more" after that adds a page of PAGE_SIZE.
+ * MAX_SEARCH_LIMIT; each "Show more" after that adds a page of PAGE_SIZE.
  */
 export function pageRanges(base: number, n: number): PageRange[] {
   const ranges: PageRange[] = [];
   let offset = 0;
   while (offset < base) {
-    const limit = Math.min(MAX_LIMIT, base - offset);
+    const limit = Math.min(MAX_SEARCH_LIMIT, base - offset);
     ranges.push({ offset, limit });
     offset += limit;
   }
