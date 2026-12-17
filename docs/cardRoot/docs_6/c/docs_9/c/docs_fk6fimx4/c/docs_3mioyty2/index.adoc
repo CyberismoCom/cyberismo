@@ -1,0 +1,41 @@
+== Parameters
+
+* `Value`: A string, or any other value
+
+== Return value
+
+The string without the whitespace at its start and end. A value that is not a string is returned unchanged.
+
+== Description
+
+The `@trim(Value)` function removes the whitespace at the start and the end of a string. It keeps the whitespace inside the string. A string of only whitespace becomes the empty string `""`.
+
+The function removes the same characters as `String.prototype.trim` in JavaScript: spaces, tabs, line breaks, no-break spaces, and the other Unicode space characters.
+
+Cyberismo stores the value of a field as it is, with its whitespace. A rule or a policy check that must not accept a blank value, such as an explanation of only spaces, can use `@trim` to find one:
+
+[source]
+----
+blankExplanation(Card) :-
+    field(Card, "example/fieldTypes/explanation", Explanation),
+    @trim(Explanation) = "".
+----
+
+The following table shows some examples of the results of the `@trim` function.
+
+|===
+| Parameter | Result
+
+| `"  A reason  "`
+| `"A reason"`
+
+| `"  "`
+| `""`
+
+| `"A  reason"`
+| `"A  reason"`
+
+| `5`
+| `5`
+
+|===

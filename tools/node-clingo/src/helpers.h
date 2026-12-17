@@ -70,6 +70,18 @@ namespace node_clingo
     std::vector<std::string> text_wrap(const std::string& text, size_t line_width);
 
     /**
+     * Removes the whitespace at the start and the end of a UTF-8 string.
+     * Used for the @trim function implementation. Removes the same
+     * characters as String.prototype.trim in JavaScript: the ASCII
+     * whitespace, the no-break spaces, the other Unicode space separators,
+     * and the line and paragraph separators. Keeps the whitespace inside
+     * the string.
+     * @param input The input string, in UTF-8.
+     * @returns The string without its leading and trailing whitespace.
+     */
+    std::string trim_whitespace(const std::string& input);
+
+    /**
      * Parses an ISO 8601 date string into a time_point. Returns epoch on
      * failure.
      * @param iso_date The date string in ISO 8601 format (YYYY-MM-DD).
