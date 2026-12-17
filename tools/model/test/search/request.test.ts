@@ -43,21 +43,6 @@ describe('search request', () => {
     });
   });
 
-  it('makes true and false as text booleans for a boolean field', () => {
-    expect(
-      parseSearchRequest(
-        field({ dataType: 'boolean', anyOf: ['true', 'false', true] }),
-      ).filters,
-    ).toEqual([
-      {
-        on: 'field',
-        name: 'p/fieldTypes/f',
-        dataType: 'boolean',
-        anyOf: [true, false, true],
-      },
-    ]);
-  });
-
   it('takes the filters each data type has', () => {
     for (const filter of [
       { dataType: 'enum', anyOf: ['a'] },
@@ -83,6 +68,7 @@ describe('search request', () => {
   it('refuses a filter its data type does not take', () => {
     for (const filter of [
       { dataType: 'boolean', anyOf: ['yes'] },
+      { dataType: 'boolean', anyOf: ['true'] },
       { dataType: 'enum', anyOf: [] },
       { dataType: 'number', anyOf: ['1'] },
       { dataType: 'dateTime', between: ['2026-01-01', null] },
@@ -105,22 +91,6 @@ describe('search request', () => {
       expect(() =>
         parseSearchRequest({ text: '', filters: [filter] }),
       ).toThrow();
-  });
-
-  it('gives the same request when its output is parsed again', () => {
-    const once = parseSearchRequest({
-      text: 'risk',
-      filters: [
-        { on: 'field', name: 'p/f', dataType: 'boolean', anyOf: ['true'] },
-        {
-          on: 'field',
-          name: 'p/d',
-          dataType: 'date',
-          between: ['2024-02-29', null],
-        },
-      ],
-    });
-    expect(parseSearchRequest(once)).toEqual(once);
   });
 
   it('bounds the work one search asks for', () => {

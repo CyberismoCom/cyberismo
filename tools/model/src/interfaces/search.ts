@@ -102,17 +102,18 @@ export interface SearchBackend {
   upsert(documents: SearchDocument[]): Promise<void>;
   /** The documents cannot be found once this resolves. */
   remove(ids: SearchDocumentId[]): Promise<void>;
-  /** Drops every document of one project, among the projects this directory owns (other folders may share the OSS file). */
-  removeProject(project: string): Promise<void>;
-  /** Drops every project not in `projects`, among the projects this directory owns; run at start. */
+  /** Drops every document of the projects not in `projects`; run at start, and when a project leaves. */
   reconcile(projects: string[]): Promise<void>;
-  /** The hash of each document held in `project`, among the projects this directory owns; empty when the index was lost. */
+  /** The hash of each document held in `project`; empty when the index was lost. */
   knownHashes(project: string): Promise<Map<string, string>>;
   /**
-   * Matching cards and their scores. Key matches first, then by score,
-   * project and key; with empty text, by title, project and key.
+   * The matching cards in order, and their total. Key matches first, then
+   * by relevance, project and key; with empty text, by title, project and
+   * key.
    */
-  search(query: SearchQuery): Promise<{ hits: SearchHit[]; total: number }>;
+  search(
+    query: SearchQuery,
+  ): Promise<{ hits: SearchDocumentId[]; total: number }>;
 }
 
 /** The most hits one search returns. */
@@ -123,12 +124,6 @@ export interface SearchDocumentId {
   project: string;
   /** The card key. */
   key: string;
-}
-
-/** A backend's hit; the score orders hits and is not shown to callers. */
-export interface SearchHit extends SearchDocumentId {
-  /** Higher is better; only the order matters. */
-  score: number;
 }
 
 /** One project card, as the index holds it. */

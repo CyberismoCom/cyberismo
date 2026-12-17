@@ -3,8 +3,7 @@
 
 // The check in front of the search port: a request that passes is
 // canonical and bounded, so every backend can trust it. It runs on the
-// server and, for the static site, in the browser. Parsing its output again
-// gives the same output.
+// server and, for the static site, in the browser.
 import { z } from 'zod';
 
 import { WorkflowCategory } from '../interfaces/resource-interfaces.js';
@@ -25,15 +24,6 @@ const name = z.string().min(1);
 const values = <T extends z.ZodType>(value: T) =>
   z.array(value).min(1).max(MAX_FILTER_VALUES);
 const field = { on: z.literal('field'), name };
-
-// A calendar date, YYYY-MM-DD, that exists.
-const day = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine((value) => {
-    const date = new Date(`${value}T00:00:00Z`);
-    return !isNaN(date.getTime()) && date.toISOString().startsWith(value);
-  }, 'not a calendar date');
 
 // Which data types take which filter. Ranges over dateTime come later.
 const DATA_TYPES = [
@@ -67,13 +57,7 @@ export const searchFilterSchema = z.union([
   z.strictObject({
     ...field,
     dataType: z.literal('boolean'),
-    // 'true' and 'false' as text, as a query string sends them.
-    anyOf: values(
-      z.union([
-        z.boolean(),
-        z.enum(['true', 'false']).transform((value) => value === 'true'),
-      ]),
-    ),
+    anyOf: values(z.boolean()),
   }),
   z.strictObject({
     ...field,
@@ -89,7 +73,7 @@ export const searchFilterSchema = z.union([
   z.strictObject({
     ...field,
     dataType: z.literal('date'),
-    between: z.tuple([day.nullable(), day.nullable()]),
+    between: z.tuple([z.iso.date().nullable(), z.iso.date().nullable()]),
   }),
   z.strictObject({
     ...field,

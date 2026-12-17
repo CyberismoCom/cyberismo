@@ -210,9 +210,9 @@ from then on the checkout refuses every read and write.
 ## Cache database
 
 `infra/cache-db.ts` opens the cache database of a project directory: one
-SQLite file per directory and version, through `node:sqlite` (Node 22.16
-or later, and Bun) and drizzle's sqlite-proxy driver. It holds only data
-rebuilt from the card files; deleting it is safe.
+SQLite file per directory and version, in WAL mode, through `node:sqlite`
+(Node 22.16 or later, and Bun) and drizzle's sqlite-proxy driver. It holds
+only data rebuilt from the card files; deleting it is safe.
 
 - The database itself (the drizzle tables, the hand-written FTS5 table,
   `INDEX_VERSION`, the generated `TABLES_SQL`/`SCHEMA_SQL`, the rows a
@@ -229,8 +229,7 @@ rebuilt from the card files; deleting it is safe.
   directory part is a hash of the directory root's real path. Nothing is
   migrated: a new version starts empty. Only that exact file name is ever
   opened, and never through a symbolic link. Bump `INDEX_VERSION` on any
-  change to how a card becomes index rows; a test holds the rows of a
-  fixed card to it.
+  change to what a card writes; a test holds a fixed card to it.
 - A new file gets the tables once, under the write lock, with
   `user_version` 1; an existing one is only read at open, and any other
   `user_version` makes the file unusable.
@@ -239,25 +238,20 @@ rebuilt from the card files; deleting it is safe.
 - When the folder or the file cannot be opened, or the file is damaged
   or not ours, the same tables open in memory, with one log line, and
   the file is left alone.
-- At open it drops the projects whose folder is gone, with every row
-  keyed by their path.
-- One connection per file in a process: every `openCacheDb` of it shares
-  it, counting its handle before the open is awaited, and work runs one
-  transaction at a time on it (`read`, `write`); nothing else may use it
-  inside one.
+- Open it once per project directory and pass the handle on; work runs
+  one transaction at a time on it (`read`, `write`), and nothing else may
+  use the connection inside one.
 - Two Cyberismo processes on one project directory at once are not
-  supported yet. WAL mode, `busy_timeout` and the retried switch to WAL
-  keep a second process from failing at once, but nothing coordinates
-  their writes; an application-level lock comes later.
+  supported yet; an application-level lock comes later.
 - The folder it creates is owner-only (0700), and the file is 0600.
-- No SQL text depends on the length of a list: lists go in as one JSON
-  parameter (`json_each`), so the prepared statements stay a fixed set.
+- No SQL text depends on data: lists go in as one JSON parameter
+  (`json_each`), so the prepared statements are a fixed set.
 - Search (`infra/search/`) implements the `SearchBackend` port from
   `@cyberismo/model`. Search input is validated and made canonical in
   front of the port (model's `searchRequestSchema`, which also bounds the
   text, words, filters and values of one search); backends trust it.
-  Rows are keyed by (prefix, real path): a project is that pair. The
-  contract every search backend must pass is the suite in
+  Rows are keyed by (prefix, key): prefixes are unique in a directory.
+  The contract every search backend must pass is the suite in
   `test/search-contract/contract.ts`.
 
 ## Known debt

@@ -7,7 +7,6 @@
 // drizzle cannot express, is FTS_SQL below, and is declared for typing in
 // sqlite-sql.ts. Any change to the SQL gives a new cache file; nothing is
 // migrated.
-import { sql } from 'drizzle-orm';
 import {
   index,
   integer,
@@ -17,24 +16,12 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
-/** The projects whose rows the cache holds, by real path. */
-export const projects = sqliteTable('projects', {
-  /** The project's real path: rows survive a moved working directory. */
-  path: text('path').primaryKey(),
-  /** What hits and filters name; two paths may share one. */
-  prefix: text('prefix').notNull(),
-});
-
 /** One row per indexed card; its id is also the FTS5 rowid. */
 export const docs = sqliteTable(
   'docs',
   {
     id: integer('id').primaryKey(),
-    /** The project's real path: rows survive a moved working directory. */
-    path: text('path')
-      .notNull()
-      .references(() => projects.path, { onDelete: 'cascade' }),
-    /** Copied for the order rule (score, project, key). */
+    /** The project's prefix: unique in a project directory. */
     prefix: text('prefix').notNull(),
     key: text('key').notNull(),
     hash: text('hash').notNull(),
@@ -43,15 +30,7 @@ export const docs = sqliteTable(
     state: text('state').notNull(),
     category: text('category').notNull(),
   },
-  (t) => [
-    uniqueIndex('docs_path_key').on(t.path, t.key),
-    index('docs_title').on(
-      t.path,
-      sql`${t.title} COLLATE NOCASE`,
-      t.prefix,
-      t.key,
-    ),
-  ],
+  (t) => [uniqueIndex('docs_prefix_key').on(t.prefix, t.key)],
 );
 
 export const labels = sqliteTable(
@@ -97,8 +76,8 @@ export const fieldValues = sqliteTable(
 /**
  * The FTS5 table. An ordinary table, not contentless: it keeps its own
  * copy of the words, so deleting a row removes them exactly and bm25()
- * stays right on every SQLite version. A docs row deleted by a cascade (a
- * pruned project) takes its words along.
+ * stays right on every SQLite version. Deleting a docs row deletes its
+ * words (the trigger), labels and field values (foreign keys).
  */
 export const FTS_SQL = `
 CREATE VIRTUAL TABLE fts USING fts5(
@@ -112,7 +91,7 @@ END;
 `;
 
 /**
- * The version of how a card becomes index rows (indexRows in
+ * The version of how a card becomes index rows (indexDocument in
  * sqlite-sql.ts): its words, their stems and the rows built from them.
  * Bump it on any such change; it is part of the cache file's name, so the
  * next start builds a new index. A test holds the rows of a fixed card to

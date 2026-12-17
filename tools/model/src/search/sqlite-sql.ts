@@ -6,36 +6,24 @@
 // It lives in model, with the tables, because the static site runs the same
 // query in the browser on an exported index; data-handler only runs it on
 // its connection.
-import { and, count, eq, gte, lte, ne, sql } from 'drizzle-orm';
+import { and, count, eq, gte, lte, sql } from 'drizzle-orm';
 import type { SQL, SQLWrapper } from 'drizzle-orm';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy';
 import type { DataType } from '../interfaces/resource-interfaces.js';
 import type {
   SearchDocument,
+  SearchDocumentId,
   SearchField,
   SearchFilter,
-  SearchHit,
   SearchQuery,
 } from '../interfaces/search.js';
 import { parseQuery } from './query.js';
-import {
-  docs,
-  FTS_SQL,
-  fieldValues,
-  labels,
-  projects,
-} from './sqlite-tables.js';
+import { docs, FTS_SQL, fieldValues, labels } from './sqlite-tables.js';
 import { TABLES_SQL } from './sqlite-tables.gen.js';
 import { stem, stems, words } from './text.js';
 
-export {
-  docs,
-  fieldValues,
-  INDEX_VERSION,
-  labels,
-  projects,
-} from './sqlite-tables.js';
+export { docs, fieldValues, INDEX_VERSION, labels } from './sqlite-tables.js';
 
 /** Every table of the cache database, as SQL. */
 export const SCHEMA_SQL = TABLES_SQL + FTS_SQL;
@@ -43,7 +31,7 @@ export const SCHEMA_SQL = TABLES_SQL + FTS_SQL;
 /**
  * The FTS5 table, declared as an ordinary table only so code gets typed
  * columns; drizzle cannot model a virtual table. The real one is created by
- * hand-written SQL, and the statement check test holds the two together.
+ * hand-written SQL, and a test holds the two together.
  */
 export const fts = sqliteTable('fts', {
   rowid: integer('rowid').notNull(),
@@ -63,12 +51,6 @@ const BM25 = sql.raw(`bm25(fts, ${[10, 5, 2, 2, 2, 1, 0.5].join(', ')})`);
 // The data types whose values are numbers in field_values.n.
 const NUMERIC: DataType[] = ['boolean', 'integer', 'number'];
 
-/** A project to search in: its prefix and its real path. */
-export interface SqlSearchProject {
-  prefix: string;
-  path: string;
-}
-
 // Database is the only thing read from it; any schema will do.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type SearchDatabase = SqliteRemoteDatabase<any>;
@@ -78,13 +60,11 @@ const quote = (word: string) => `"${word.replaceAll('"', '""')}"`;
 // unstemmed, and raw.
 const STEMMED = '{title content fields links rendered}';
 
-/**
- * The FTS5 MATCH text. Every word must match: its stem in a stemmed
- * column, or the word itself as the whole key; the last word with prefix
- * also as a prefix of the raw words. Each word is quoted, so quotes, '-'
- * and 'OR' are plain text. null: no words.
- */
-export function matchText(text: string, prefix = false): string | null {
+// The FTS5 MATCH text. Every word must match: its stem in a stemmed
+// column, or the word itself as the whole key; the last word with prefix
+// also as a prefix of the raw words. Each word is quoted, so quotes, '-'
+// and 'OR' are plain text. null: no words.
+function matchText(text: string, prefix = false): string | null {
   const query = parseQuery(text, prefix);
   if (query.words.length === 0) return null;
   return query.words
@@ -97,18 +77,10 @@ export function matchText(text: string, prefix = false): string | null {
     .join(' AND ');
 }
 
-/**
- * `column IN (SELECT value FROM json_each(?))`: a list as one parameter,
- * so the SQL text never depends on the list's length.
- */
-export const inJson = (column: SQLWrapper, values: unknown[]) =>
+// `column IN (SELECT value FROM json_each(?))`: a list as one parameter,
+// so the SQL text never depends on the list's length.
+const inJson = (column: SQLWrapper, values: unknown[]) =>
   sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(values)}))`;
-
-// The (prefix, path) pairs of the projects, as one parameter.
-const inProjects = (projects: SqlSearchProject[]) =>
-  sql`(${docs.prefix}, ${docs.path}) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(${JSON.stringify(
-    projects.map(({ prefix, path }) => [prefix, path]),
-  )}))`;
 
 // A filter's values as stored: booleans as 1 and 0 in n, the rest as
 // text in s.
@@ -163,72 +135,60 @@ function condition(db: SearchDatabase, filter: SearchFilter): SQL {
     .having(filter.isEmpty ? sql`${filled} = 0` : sql`${filled} > 0`)}`;
 }
 
-/** A search over the SQLite index: its projects as (prefix, path) pairs. */
-export type SqlSearchQuery = Omit<SearchQuery, 'projects'> & {
-  projects: SqlSearchProject[];
-};
-
 /**
- * The matching cards and their total, both in `query.projects`. Key
- * matches come first, then by score, project and key; with no words, by
- * title (ignoring case), project and key. Run it in one read transaction,
- * so the page and the total agree.
+ * The matching cards, in order, and their total. Key matches come first,
+ * then by score, project and key; with no words, by title (ignoring
+ * case), project and key. Run it in one read transaction, so the page and
+ * the total agree.
  */
 export async function search(
   db: SearchDatabase,
-  query: SqlSearchQuery,
-): Promise<{ hits: SearchHit[]; total: number }> {
+  query: SearchQuery,
+): Promise<{ hits: SearchDocumentId[]; total: number }> {
   const match = matchText(query.text, query.prefix);
   const filters = query.filters ?? [];
   if ((match === null && filters.length === 0) || query.projects.length === 0)
     return { hits: [], total: 0 };
-  const where = and(
-    inProjects(query.projects),
-    ...filters.map((filter) => condition(db, filter)),
-  );
-  if (match === null) {
-    const hits = await db
-      .select({ project: docs.prefix, key: docs.key, score: sql<number>`0` })
-      .from(docs)
-      .where(where)
-      .orderBy(sql`${docs.title} COLLATE NOCASE`, docs.prefix, docs.key)
-      .limit(query.limit)
-      .offset(query.offset);
-    const [row] = await db.select({ total: count() }).from(docs).where(where);
-    return { hits, total: row?.total ?? 0 };
-  }
-  // Aliases differ from the docs columns: drizzle names a subquery's
-  // fields without the subquery's alias outside it.
+  // The words' FTS5 rows and their rank. Aliases differ from the docs
+  // columns: drizzle names a subquery's fields without its alias outside it.
   const t = db
     .select({
       ftsId: sql<number>`${fts.rowid}`.as('fts_id'),
       rank: sql<number>`${BM25}`.as('fts_rank'),
     })
     .from(fts)
-    .where(sql`${fts} MATCH ${match}`)
+    .where(sql`${fts} MATCH ${match ?? ''}`)
     .as('t');
-  const hits = await db
-    .select({
-      project: docs.prefix,
-      key: docs.key,
-      score: sql<number>`-${t.rank}`,
-    })
-    .from(t)
-    .innerJoin(docs, eq(docs.id, t.ftsId))
-    .where(where)
-    .orderBy(
-      sql`${inJson(sql`lower(${docs.key})`, parseQuery(query.text).words)} DESC`,
-      sql`${t.rank}`,
-      docs.prefix,
-      docs.key,
-    )
+  // The cards that match, for both the page and the total. drizzle cannot
+  // type a join added to a dynamic query, so the rows are typed below.
+  const matching = (fields: Record<string, SQLWrapper>) => {
+    const from = db
+      .select(fields as never)
+      .from(docs)
+      .$dynamic();
+    return (
+      match === null ? from : from.innerJoin(t, eq(t.ftsId, docs.id))
+    ).where(
+      and(
+        inJson(docs.prefix, query.projects),
+        ...filters.map((filter) => condition(db, filter)),
+      ),
+    );
+  };
+  const order =
+    match === null
+      ? [sql`${docs.title} COLLATE NOCASE`, docs.prefix, docs.key]
+      : [
+          sql`${inJson(sql`lower(${docs.key})`, parseQuery(query.text).words)} DESC`,
+          sql`${t.rank}`,
+          docs.prefix,
+          docs.key,
+        ];
+  const hits = (await matching({ project: docs.prefix, key: docs.key })
+    .orderBy(...order)
     .limit(query.limit)
-    .offset(query.offset);
-  const [row] = await db
-    .select({ total: count() })
-    .from(t)
-    .innerJoin(docs, eq(docs.id, t.ftsId))
-    .where(where);
+    .offset(query.offset)) as SearchDocumentId[];
+  const [row] = (await matching({ total: count() })) as { total: number }[];
   return { hits, total: row?.total ?? 0 };
 }
 
@@ -270,28 +230,16 @@ function ftsRow(document: SearchDocument) {
   };
 }
 
-/**
- * The rows a document becomes, apart from its docs row: its words, labels
- * and field values. A change to what this gives needs a new INDEX_VERSION.
- */
-export const indexRows = (document: SearchDocument) => ({
-  words: ftsRow(document),
-  labels: document.labels,
-  fields: document.fields.flatMap(fieldRows),
-});
-
 /** A document ready to write: made outside the write transaction. */
 export type IndexedDocument = ReturnType<typeof indexDocument>;
 
 /**
- * Builds everything `document` writes. Words take time, so build them
- * before the write lock is taken: other processes wait for it.
+ * The rows `document` becomes. A change to what this gives needs a new
+ * INDEX_VERSION. Words take time: build them before the write lock.
  */
-export function indexDocument(document: SearchDocument, path: string) {
-  const { words, labels, fields } = indexRows(document);
+export function indexDocument(document: SearchDocument) {
   return {
     doc: {
-      path,
       prefix: document.project,
       key: document.key,
       hash: document.hash,
@@ -300,10 +248,10 @@ export function indexDocument(document: SearchDocument, path: string) {
       state: document.workflowState,
       category: document.stateCategory,
     },
-    words,
+    words: ftsRow(document),
     // Lists go in as one JSON parameter, however long they are.
-    labels: JSON.stringify(labels),
-    fields: JSON.stringify(fields),
+    labels: JSON.stringify(document.labels),
+    fields: JSON.stringify(document.fields.flatMap(fieldRows)),
   };
 }
 
@@ -312,19 +260,11 @@ export async function writeDocuments(
   db: SearchDatabase,
   documents: IndexedDocument[],
 ) {
-  for (const { doc } of documents)
-    await db
-      .insert(projects)
-      .values({ path: doc.path, prefix: doc.prefix })
-      .onConflictDoUpdate({
-        target: projects.path,
-        set: { prefix: doc.prefix },
-      });
   for (const row of documents) {
     const [{ id }] = await db
       .insert(docs)
       .values(row.doc)
-      .onConflictDoUpdate({ target: [docs.path, docs.key], set: row.doc })
+      .onConflictDoUpdate({ target: [docs.prefix, docs.key], set: row.doc })
       .returning({ id: docs.id });
     await db.delete(fts).where(eq(fts.rowid, id));
     await db.delete(labels).where(eq(labels.doc, id));
@@ -342,59 +282,30 @@ export async function writeDocuments(
 // Deleting a docs row deletes its FTS5 row (a trigger), its labels and its
 // field values (foreign keys).
 
-/** Deletes the documents `keys` of one project. */
+/** Deletes the documents `ids`. */
 export async function deleteDocuments(
   db: SearchDatabase,
-  project: SqlSearchProject,
-  keys: string[],
+  ids: SearchDocumentId[],
 ) {
   await db
     .delete(docs)
     .where(
-      and(
-        eq(docs.prefix, project.prefix),
-        eq(docs.path, project.path),
-        inJson(docs.key, keys),
-      ),
+      sql`(${docs.prefix}, ${docs.key}) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(${JSON.stringify(
+        ids.map(({ project, key }) => [project, key]),
+      )}))`,
     );
 }
 
-/** Deletes every document of the prefix at any of `paths`. */
-export async function deletePrefix(
-  db: SearchDatabase,
-  prefix: string,
-  paths: string[],
-) {
-  await db
-    .delete(docs)
-    .where(and(eq(docs.prefix, prefix), inJson(docs.path, paths)));
+/** Deletes every document of the projects not in `keep`. */
+export async function keepProjects(db: SearchDatabase, keep: string[]) {
+  await db.delete(docs).where(sql`NOT ${inJson(docs.prefix, keep)}`);
 }
 
-/**
- * Keeps only the kept projects: a kept project's path drops the rows of
- * its earlier prefixes, and each path in `gone` left the directory, with
- * all its rows.
- */
-export async function keepProjects(
-  db: SearchDatabase,
-  kept: SqlSearchProject[],
-  gone: string[],
-) {
-  for (const { prefix, path } of kept)
-    await db
-      .delete(docs)
-      .where(and(eq(docs.path, path), ne(docs.prefix, prefix)));
-  await db.delete(projects).where(inJson(projects.path, gone));
-}
-
-/** The hash of each document of one project, by key. */
-export async function documentHashes(
-  db: SearchDatabase,
-  project: SqlSearchProject,
-) {
+/** The hash of each document of `project`, by key. */
+export async function documentHashes(db: SearchDatabase, project: string) {
   const rows = await db
     .select({ key: docs.key, hash: docs.hash })
     .from(docs)
-    .where(and(eq(docs.prefix, project.prefix), eq(docs.path, project.path)));
+    .where(eq(docs.prefix, project));
   return new Map(rows.map((row) => [row.key, row.hash]));
 }

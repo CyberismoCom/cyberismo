@@ -636,14 +636,11 @@ export function backendCases(
         );
       });
 
-      it('removes one project, and every project not listed', async () => {
+      it('removes every project not listed', async () => {
         const backend = await holding([
           doc('alpha', 'alpha_1', { content: 'kept' }),
           doc('beta', 'beta_1', { content: 'kept' }),
         ]);
-        await backend.removeProject('alpha');
-        expect(await keys(backend, query('kept'))).toEqual(['beta_1']);
-        await backend.upsert([doc('alpha', 'alpha_1', { content: 'kept' })]);
         await backend.reconcile(['alpha']);
         expect(await keys(backend, query('kept'))).toEqual(['alpha_1']);
         expect((await backend.knownHashes('beta')).size).toBe(0);

@@ -4,11 +4,7 @@
 import { openCacheDb } from '../../src/infra/cache-db.js';
 import { sqliteSearchBackend } from '../../src/infra/search/sqlite-backend.js';
 import { backendCases } from './contract.js';
-import { PROJECTS } from './fixtures.js';
 
 backendCases('sqlite', async () =>
-  sqliteSearchBackend(
-    await openCacheDb({ memory: true }),
-    () => new Map(PROJECTS.map((prefix) => [prefix, `/projects/${prefix}`])),
-  ),
+  sqliteSearchBackend(await openCacheDb({ memory: true })),
 );
