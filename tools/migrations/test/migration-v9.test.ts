@@ -3,12 +3,11 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { migration, SCHEMA_VERSION } from '../src/index.js';
+import { migration } from '../src/index.js';
 
 describe('migration v9 (button variant)', () => {
-  it('is registered and is the current schema version', () => {
+  it('is registered', () => {
     expect(migration(9)).toBeTypeOf('function');
-    expect(SCHEMA_VERSION).toBe(9);
   });
 
   it('runs without changing anything', async () => {

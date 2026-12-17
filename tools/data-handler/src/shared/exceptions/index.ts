@@ -23,6 +23,35 @@ export class DHValidationError extends DomainError {
   }
 }
 
+/**
+ * Thrown when a macro needs a card, and the content is rendered without one,
+ * as when a report runs without a card. It fails the render as a whole, and
+ * does not become an error message in the content.
+ */
+export class MacroNeedsCardError extends DomainError {
+  readonly code = 'validation';
+  constructor(
+    public readonly macroName: string,
+    message = `The ${macroName} macro needs a card, but it runs without one. Give the card in the macro, or run the report for a card.`,
+  ) {
+    super(message);
+    this.name = 'MacroNeedsCardError';
+  }
+}
+
+/**
+ * Thrown when a macro fails in a check report. A check report must not pass
+ * with an error in its output, so the error fails the run as a whole, and
+ * does not become an error message in the content.
+ */
+export class MacroFailsCheckError extends DomainError {
+  readonly code = 'validation';
+  constructor(message: string) {
+    super(`A macro failed in the check report: ${message}`);
+    this.name = 'MacroFailsCheckError';
+  }
+}
+
 export class SchemaNotFound extends DomainError {
   readonly code = 'schema-not-found';
   constructor(message: string) {

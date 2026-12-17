@@ -125,7 +125,14 @@ export type ReportContentPropertyName =
   'contentTemplate' | 'queryTemplate' | 'schema';
 
 // Metadata for report
-export type ReportMetadata = ResourceBaseMetadata;
+export interface ReportMetadata extends ResourceBaseMetadata {
+  /**
+   * `required`: the report is a check. Its query must emit one or more
+   * `exitCode(Code)` facts, and `cyberismo report` exits with the highest
+   * code. Without the property, the report cannot emit `exitCode`.
+   */
+  exitCode?: 'required';
+}
 
 // Skill resource.
 export interface Skill extends SkillMetadata {

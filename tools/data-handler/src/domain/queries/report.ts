@@ -24,6 +24,186 @@ import {
 } from './handlebars-helpers.js';
 import { DHValidationError } from '../../shared/exceptions/index.js';
 import { LogicInvalidError } from '../../infra/logic/logic-backend.js';
+import { encodeClingoValue } from '../../infra/engine/clingo-fact-builder.js';
+
+/** The rendered report and the exit codes that its query emitted. */
+export interface GeneratedReport {
+  content: string;
+  /** The values of the `exitCode(Code)` facts; empty when there are none. */
+  exitCodes: number[];
+}
+
+/** The lowest exit code that a check report can emit, other than 0. */
+export const REPORT_EXIT_CODE_MIN = 10;
+/** The highest exit code that a check report can emit. */
+export const REPORT_EXIT_CODE_MAX = 99;
+
+/**
+ * The exit code of a report run: the highest of its codes for a check report,
+ * and none for another report.
+ * @param reportName The name of the report, for the errors.
+ * @param check Whether the report is a check (`"exitCode": "required"`).
+ * @param codes The exit codes that the query emitted.
+ * @throws DHValidationError if a check emits no code or a code outside 0 and
+ *   10 to 99, or if another report emits a code.
+ */
+export function reportExitCode(
+  reportName: string,
+  check: boolean,
+  codes: number[],
+): number | undefined {
+  if (!check) {
+    if (codes.length > 0) {
+      throw new DHValidationError(
+        `Report '${reportName}' emitted an exitCode fact, but its metadata does not have "exitCode": "required"`,
+      );
+    }
+    return undefined;
+  }
+  if (codes.length === 0) {
+    throw new DHValidationError(
+      `Report '${reportName}' has "exitCode": "required" but its query emitted no exitCode fact`,
+    );
+  }
+  const invalid = codes.filter(
+    (code) =>
+      code !== 0 &&
+      !(
+        Number.isInteger(code) &&
+        code >= REPORT_EXIT_CODE_MIN &&
+        code <= REPORT_EXIT_CODE_MAX
+      ),
+  );
+  if (invalid.length > 0) {
+    throw new DHValidationError(
+      `Report '${reportName}' emitted an exit code outside the allowed values (0, or ${REPORT_EXIT_CODE_MIN} to ${REPORT_EXIT_CODE_MAX}): ${invalid.join(', ')}`,
+    );
+  }
+  return Math.max(...codes);
+}
+
+// The helper that escapes a value for Clingo in a query template.
+const CLINGO_ESCAPE = '__clingoEscape';
+
+// Helpers whose output is already safe in Clingo, so that it is not escaped
+// twice.
+const CLINGO_SAFE_HELPERS = new Set(['logicEscape']);
+
+/**
+ * Tells whether a path names the card key: `cardKey`, `this.cardKey`, or
+ * `@root.cardKey`.
+ * @param path the path.
+ */
+function isCardKeyPath(path: hbs.AST.PathExpression): boolean {
+  const parts = path.parts;
+  if (path.data) {
+    return parts.length === 2 && parts[0] === 'root' && parts[1] === 'cardKey';
+  }
+  return path.depth === 0 && parts.length === 1 && parts[0] === 'cardKey';
+}
+
+/**
+ * Marks each card key among the arguments of a helper, also in nested
+ * helper calls, for a strict lookup.
+ * @param params the arguments of the helper.
+ * @param hash the named arguments of the helper.
+ * @param bare whether a card key that is itself an argument is marked too.
+ *   A block helper such as `{{#if cardKey}}` tests whether there is a card,
+ *   so there it is not.
+ */
+function strictCardKey(
+  params: hbs.AST.Expression[],
+  hash?: hbs.AST.Hash,
+  bare = true,
+) {
+  const values = [...params, ...(hash?.pairs ?? []).map((pair) => pair.value)];
+  for (const value of values) {
+    if (value.type === 'PathExpression') {
+      const path = value as hbs.AST.PathExpression & { strict?: boolean };
+      if (bare && isCardKeyPath(path)) {
+        path.strict = true;
+      }
+    } else if (value.type === 'SubExpression') {
+      const sub = value as hbs.AST.SubExpression;
+      strictCardKey(sub.params, sub.hash);
+    }
+  }
+}
+
+/**
+ * Parses a query template so that each `{{x}}` escapes for a Clingo string,
+ * not for HTML. Inside quotes, as in `"{{x}}"`, a parameter value cannot end
+ * the string. The escaping adds no quotes, so outside quotes the value is
+ * logic. `{{{x}}}` stays raw, as before.
+ * @param handlebars the instance that renders the query; gets the escaping
+ *   helper.
+ * @param template the query template.
+ */
+function clingoEscapedQuery(
+  handlebars: typeof Handlebars,
+  template: string,
+): hbs.AST.Program {
+  handlebars.registerHelper(CLINGO_ESCAPE, (value: unknown) => {
+    if (value === undefined || value === null) return '';
+    if (value instanceof handlebars.SafeString) return value.toHTML();
+    return encodeClingoValue(String(value));
+  });
+  const ast = handlebars.parse(template);
+  const visitor = new Handlebars.Visitor();
+  visitor.MustacheStatement = function (node: hbs.AST.MustacheStatement) {
+    const path = node.path as hbs.AST.PathExpression;
+    // A helper accepts a missing value, so `{{logicEscape cardKey}}` would
+    // render an empty string without a card. Look up `cardKey` strictly in
+    // the arguments too, so that the query fails as needing a card.
+    strictCardKey(node.params, node.hash);
+    if (!node.escaped) {
+      return;
+    }
+    // The output of a safe helper is already escaped for Clingo.
+    if (
+      path.type === 'PathExpression' &&
+      CLINGO_SAFE_HELPERS.has(path.original)
+    ) {
+      node.escaped = false;
+      return;
+    }
+    const plain = node.params.length === 0 && !node.hash;
+    // A parameter is looked up leniently; keep the strict lookup of `{{x}}`.
+    if (plain && node.path.type === 'PathExpression') {
+      (node.path as hbs.AST.PathExpression & { strict?: boolean }).strict =
+        true;
+    }
+    // `{{x}}` passes its value; `{{helper x}}` passes the helper call.
+    const argument: hbs.AST.Expression = plain
+      ? node.path
+      : ({
+          type: 'SubExpression',
+          path: node.path,
+          params: node.params,
+          hash: node.hash,
+          loc: node.loc,
+        } as hbs.AST.SubExpression);
+    node.path = {
+      type: 'PathExpression',
+      data: false,
+      depth: 0,
+      parts: [CLINGO_ESCAPE],
+      original: CLINGO_ESCAPE,
+      loc: node.loc,
+    } as hbs.AST.PathExpression;
+    node.params = [argument];
+    node.hash = undefined as unknown as hbs.AST.Hash;
+    node.escaped = false;
+  };
+  // In a block, `{{#if cardKey}}` is how a query handles a missing card, so
+  // only the card key in a helper call is strict: `{{#if (eq cardKey "x")}}`.
+  visitor.BlockStatement = function (node: hbs.AST.BlockStatement) {
+    strictCardKey(node.params, node.hash, false);
+    Handlebars.Visitor.prototype.BlockStatement.call(this, node);
+  };
+  visitor.accept(ast);
+  return ast;
+}
 
 /**
  * Parameters for the core generation function
@@ -66,6 +246,17 @@ interface GenerateReportContentParams {
 export async function generateReportContent(
   params: GenerateReportContentParams,
 ): Promise<string> {
+  return (await generateReport(params)).content;
+}
+
+/**
+ * Generates report content, as generateReportContent does, and returns the
+ * exit codes that the query emitted too.
+ * @param params - The parameters for report generation.
+ */
+export async function generateReport(
+  params: GenerateReportContentParams,
+): Promise<GeneratedReport> {
   const {
     calculate,
     contentTemplate,
@@ -84,13 +275,14 @@ export async function generateReportContent(
   registerClingoHelpers(handlebars);
 
   const render = (
-    template: string,
+    template: string | (() => hbs.AST.Program),
     data: object,
     fromRequest: boolean | undefined,
     strict = false,
   ) => {
     try {
-      return handlebars.compile(template, { strict })(data);
+      const input = typeof template === 'string' ? template : template();
+      return handlebars.compile(input, { strict })(data);
     } catch (error) {
       if (fromRequest && error instanceof Error) {
         throw new DHValidationError(error.message);
@@ -105,7 +297,12 @@ export async function generateReportContent(
     (queryTemplate ?? '').trim() === ''
       ? { results: [], error: null }
       : await calculate.runLogicProgram(
-          render(queryTemplate, options, requested, true),
+          render(
+            () => clingoEscapedQuery(handlebars, queryTemplate),
+            options,
+            requested,
+            true,
+          ),
           context,
           requested,
         );
@@ -173,5 +370,9 @@ export async function generateReportContent(
     },
   );
 
-  return render(contentTemplate, { ...options, ...result }, contentRequested);
+  const { exitCodes = [], ...data } = result;
+  return {
+    content: render(contentTemplate, { ...options, ...data }, contentRequested),
+    exitCodes,
+  };
 }

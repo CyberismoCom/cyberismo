@@ -310,8 +310,7 @@ describe('show', () => {
       parameters.name,
       parameters.parameters,
     );
-    expect(results).not.toBeUndefined();
-    expect(results).to.include('xref');
+    expect(results.content).to.include('xref');
   });
   it('try show report results - report does not exist', async () => {
     const parameters = {
@@ -321,9 +320,9 @@ describe('show', () => {
       },
     };
     await checkoutOf(ws).calculationEngine.generate();
-    await expect(
-      ws.queries.runReport(parameters.name, { cardKey: 'wrong' }),
-    ).rejects.toThrow(`Report 'decision/reports/wrongReport' does not exist`);
+    await expect(ws.queries.runReport(parameters.name, {})).rejects.toThrow(
+      `Report 'decision/reports/wrongReport' does not exist`,
+    );
   });
 
   it('show content template (success)', async () => {

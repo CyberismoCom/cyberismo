@@ -6,7 +6,7 @@
 export { graphViewSchema, renderGraph, validateGraphOptions } from './graph.js';
 export { registerClingoHelpers } from './handlebars-helpers.js';
 export { toLinkCandidates } from './link-candidates.js';
-export { generateReportContent } from './report.js';
+export { generateReportContent, reportExitCode } from './report.js';
 export {
   groupShownAtoms,
   type ShownAtoms,

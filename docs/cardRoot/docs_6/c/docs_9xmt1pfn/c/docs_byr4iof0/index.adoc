@@ -74,6 +74,47 @@ Cyberismo will create the following files:
 
 If the card prefix of your Cyberismo project is `example`, then the full name of the new report will be `example/reports/myReport`.
 
+== Running a report on the command line
+
+To run a report, give its name. Give each report parameter with `--param`, and the card with `--card`:
+
+  $ cyberismo report example/reports/myReport --card example_abcd1234 --param tableCaption=Children
+
+The report writes its output to stdout. To write it to a file, give the file name as the last argument.
+
+The values of `--param` are strings. If the parameter schema gives a parameter the type `number`, `integer`, or `boolean`, Cyberismo converts the value to that type. The schema then validates the parameters.
+
+Without `--card`, the report runs without a card. Then the report context has no `cardKey` property, and a query that uses `cardKey` fails with an error, also as an argument of a helper. To make the card optional, test for it with a block helper, as in {{#raw}}`{{#if cardKey}}`{{/raw}}. A nested macro that needs a card, such as `image` without a `cardKey`, also fails with an error.
+
+The older form with a parameters file still works. The file names the report and its parameters, and its `cardKey` parameter sets the card:
+
+----
+{
+  "name": "example/reports/myReport",
+  "parameters": { "cardKey": "example_abcd1234" }
+}
+----
+
+  $ cyberismo report parameters.json
+
+=== Check reports and exit codes
+
+A check report tells a CI/CD pipeline whether a check passed. Its query emits one or more `exitCode(Code)` facts, and `cyberismo report` exits with the highest code; see {{#xref}}"cardKey":"docs_e9xq4c2m"{{/xref}}.
+
+To make a report a check report, set `"exitCode": "required"` in its metadata. The following rules apply:
+
+* A check report must have a parameter schema. `cyberismo validate` reports a check report without one.
+* The parameters of a check report can come from a CI job, for example a branch name. The schema limits a string parameter only when it gives a `pattern` or an `enum`, so give one to each string parameter.
+* A run of a check report that emits no `exitCode` fact is a tool error.
+* An error in a macro of the output of a check report, such as a nested report that fails, is a tool error. In a card, the same error shows as a warning in the content.
+* A report without `"exitCode": "required"` cannot emit `exitCode`. If it does, the run is a tool error.
+* The allowed codes are 0, and 10 to 99. Any other code is a tool error.
+* A tool error exits with code 1.
+
+The app and the report macro in cards ignore the `exitCode` facts.
+
+On the command line, the output of a report can be in any format, such as JUnit XML. Use the `xmlEscape` helper for values in XML output, and the `shellEscape` helper for values in a shell command that the report shows.
+
 == Report macro parameter schema
 
 The parameter schema file `parameterSchema.json` defines a https://json-schema.org/[JSON schema] for the report macro parameters.
@@ -135,7 +176,9 @@ For example, the following parameters schema file defines the parameters for a r
 
 The query (`index.lp.hbs` file) is a https://handlebarsjs.com/[Handlebars] template of a Cyberismo query; see {{#xref}}"cardKey":"docs_33"{{/xref}}. Handlebars is a templating engine that applies a context object to a template to produce its output. In the case of a query of a Cyberismo report, the parameters of the `report` macro are the context object.
 
-Using a Handlebars template as the query is Cyberismo's way of parameterising queries. For example, the default query of a newly created report is as follows:
+Using a Handlebars template as the query is Cyberismo's way of parameterising queries. In the query, a double-stash expression such as {{#raw}}`"{{tableCaption}}"`{{/raw}} escapes the quotes, backslashes, and line breaks in the value. Inside quotes, the value then cannot end the string. The expression adds no quotes, so outside quotes the value becomes part of the logic program. Put each double-stash expression of a string parameter inside quotes. A triple-stash expression such as {{#raw}}`{{{tableCaption}}}`{{/raw}} puts the value into the program unchanged. Do not use the triple-stash form for string parameters.
+
+For example, the default query of a newly created report is as follows:
 
 ```
 {{#raw}}
@@ -174,6 +217,8 @@ In addition to the built-in Handlebars helpers (such as `each`, `if`, and `log`)
 
 * `formatValue` -- formats a value from a logic program for use in templates. Arrays are rendered as comma-separated lists of formatted values. For objects, a string `displayValue` property is used if present; otherwise a string `value` property is used; otherwise the object is rendered as formatted JSON. Boolean values are rendered as `Yes` or `No`. Other values are converted using their string representation.
 * `jsonEscape` -- escapes a string for safe inclusion inside a JSON string value. Escapes double quotes, backslashes, newlines, and other control characters. For example, `{{#raw}}{{jsonEscape this.description}}{{/raw}}` produces a string that can be safely placed inside JSON double quotes.
+* `xmlEscape` -- escapes a value for XML text and attribute values, such as in a JUnit report. Removes characters that XML 1.0 does not allow, such as most control characters, and then escapes the value as `{{#raw}}{{x}}{{/raw}}` does. For example, `{{#raw}}{{xmlEscape this.title}}{{/raw}}`.
+* `shellEscape` -- quotes a value as one literal argument of a POSIX shell command, such as a command that a report shows for a CI pipeline. Puts the value in single quotes, so that the shell expands nothing in it, and writes each single quote in the value as `'\''`. Macros run on the output of a report after its content template, so the helper writes two braces in a row as `{''{` or `}''}`. The value then cannot start a macro, and the shell reads it back unchanged. For example, `{{#raw}}--param instance={{shellEscape this.version}}{{/raw}}`.
 * `csvEscape` -- escapes a string for safe inclusion as a CSV field. Doubles any double quote characters in the string. The caller is responsible for wrapping the result in quotes if needed. For example, `{{#raw}}{{csvEscape this.title}}{{/raw}}` produces a string suitable for use in a CSV field.
 
 == Report JSON file format
@@ -205,6 +250,11 @@ NOTE: Do not edit the JSON files directly. The configuration editor provides a g
 |`string`
 | The category of the report. For example, 'General'.
 | &#10003; Yes
+
+|**exitCode**
+|`string`
+|Set to `required` when the report is a check report. Its query must then emit one or more `exitCode(Code)` facts, and the report must have a parameter schema.
+| No
 
 |===
 

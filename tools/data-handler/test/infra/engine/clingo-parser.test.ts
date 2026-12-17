@@ -395,4 +395,57 @@ describe('ClingoParser', () => {
       expect(Object.getPrototypeOf(result.results[0])).toBe(Object.prototype);
     });
   });
+
+  describe('exitCode', () => {
+    it('reads the exit codes of the program', async () => {
+      const result = await new ClingoParser().parseInput(
+        'exitCode(0) result(r) exitCode(12)',
+      );
+      expect(result.exitCodes).toEqual([0, 12]);
+    });
+
+    it('does not read a longer name that ends with exitCode', async () => {
+      const result = await new ClingoParser().parseInput(
+        'otherexitCode(0) my_exitCode(10)',
+      );
+      expect(result.exitCodes).toBeUndefined();
+    });
+
+    it('reads a quoted value as no integer', async () => {
+      const result = await new ClingoParser().parseInput('exitCode("0")');
+      expect(result.exitCodes).toEqual([NaN]);
+    });
+
+    it.each([
+      ['inside a string', 'diagnostic("exitCode(0)")'],
+      ['inside a string after a space', 'diagnostic("see exitCode(0)")'],
+      ['inside another atom', 'wrapper(exitCode(0))'],
+      ['as a nested term', 'wrapper(a, exitCode(10))'],
+      ['negated', '-exitCode(0)'],
+    ])('does not read exitCode %s', async (_case, input) => {
+      const result = await new ClingoParser().parseInput(input);
+      expect(result.exitCodes).toBeUndefined();
+    });
+
+    it('reads a string that ends with an escaped backslash', async () => {
+      const result = await new ClingoParser().parseInput(
+        'exitCode("bad\\\\") exitCode(0)',
+      );
+      expect(result.exitCodes).toEqual([NaN, 0]);
+    });
+
+    it('reads an exit code after an atom with exitCode in a string', async () => {
+      const result = await new ClingoParser().parseInput(
+        'diagnostic("exitCode(0) \\"quoted\\"") exitCode(11)',
+      );
+      expect(result.exitCodes).toEqual([11]);
+    });
+
+    it('still reads the other keywords at the start of an atom only', async () => {
+      const result = await new ClingoParser().parseInput(
+        'myresult(a) result(b)',
+      );
+      expect(result.results.map((r) => r.key)).toEqual(['b']);
+    });
+  });
 });

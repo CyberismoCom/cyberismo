@@ -1,0 +1,12 @@
+{
+    "title": "exitCode(Code)",
+    "cardType": "base/cardTypes/predicate",
+    "workflowState": "Ready",
+    "rank": "0|aoi",
+    "lastUpdated": "2026-12-15T09:00:00.000Z",
+    "base/fieldTypes/briefDescription": "The exit code of a check report",
+    "base/fieldTypes/category": "Query language",
+    "links": [],
+    "templateCardKey": "base_weu9g7lz",
+    "lastTransitioned": "2026-12-15T09:00:00.000Z"
+}

@@ -32,6 +32,7 @@ class ClingoParser {
     'field',
     'childResultCollection',
     'order',
+    'exitCode',
   ];
 
   private result: ParseResult<BaseResult> = {
@@ -60,6 +61,7 @@ class ClingoParser {
     direction: 'ASC' | 'DESC';
   }[] = [];
   private collections: Set<string> = new Set();
+  private exitCodes: number[] = [];
   private reset() {
     this.result = {
       results: [],
@@ -71,6 +73,7 @@ class ClingoParser {
     this.tempResults = new Map();
     this.orderQueue = [];
     this.collections = new Set();
+    this.exitCodes = [];
   }
 
   /**
@@ -80,6 +83,13 @@ class ClingoParser {
    */
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
   private commandHandlers: Record<string, Function> = {
+    // Gets the raw argument, quotes included: a string such as "0" is not an
+    // integer, and stays NaN, which is out of range.
+    exitCode: (code: string) => {
+      this.exitCodes.push(
+        /^-?[0-9]+$/.test(code.trim()) ? parseInt(code, 10) : NaN,
+      );
+    },
     queryError: (message: string, ...params: string[]) => {
       this.result.error = `${message}${params.length > 1 ? ` ${params.join(', ')}` : ''}`;
     },
@@ -289,14 +299,21 @@ class ClingoParser {
 
       const parsed = this.parseArguments(input, position);
       if (parsed) {
-        // Apply the command handler with sanitized arguments
-        await this.commandHandlers[keyword](...parsed.args);
+        // Apply the command handler with sanitized arguments. The exit code
+        // handler checks the raw argument, as sanitizing drops the quotes.
+        const args =
+          keyword === 'exitCode'
+            ? [input.slice(position, parsed.endPosition - 1)]
+            : parsed.args;
+        await this.commandHandlers[keyword](...args);
         position = parsed.endPosition; // move position after the argument closing parenthesis
       }
     }
 
     this.applyResultProcessing();
-    const result = this.result;
+    const result: ParseResult<BaseResult> = this.exitCodes.length
+      ? { ...this.result, exitCodes: this.exitCodes }
+      : this.result;
 
     // Reset the parser state
     this.reset();
@@ -305,30 +322,49 @@ class ClingoParser {
   }
 
   /**
-   * This method finds the next keyword in a string after a specified point
-   * @param input The string which it being searched
-   * @param start The position from which to start the search from
-   * @returns
+   * Finds the next keyword that starts a top-level atom of the output, from a
+   * position at the top level. A keyword inside a string, inside the
+   * arguments of another atom, or after a minus sign (classical negation) is
+   * not an atom of its own, so it does not match.
+   * @param input The output of the logic program
+   * @param start A position at the top level, between atoms
+   * @returns the keyword, its start, and the position after its "(", or null
    */
   private findKeyword(
     input: string,
     start: number,
   ): { keyword: string; startIndex: number; endIndex: number } | null {
-    // Create a regex dynamically from the keywords list
-    const regex = new RegExp(`(${this.keywords.join('|')})\\(`, 'g');
-
-    // Apply the regex starting from the current position
-    regex.lastIndex = start;
-    const match = regex.exec(input);
-
-    if (match) {
-      return {
-        keyword: match[1], // The matched keyword (first capture group)
-        startIndex: match.index, // Position of the matched keyword
-        endIndex: match.index + match[0].length, // Position after the keyword and opening parenthesis
-      };
+    let insideQuote = false;
+    let depth = 0;
+    for (let i = start; i < input.length; i++) {
+      const char = input[i];
+      if (insideQuote) {
+        if (char === '\\') {
+          i++;
+        } else if (char === '"') {
+          insideQuote = false;
+        }
+        continue;
+      }
+      if (char === '"') {
+        insideQuote = true;
+      } else if (char === '(') {
+        depth++;
+      } else if (char === ')') {
+        depth = Math.max(0, depth - 1);
+      } else if (depth === 0 && (i === 0 || /\s/.test(input[i - 1]))) {
+        const keyword = this.keywords.find((name) =>
+          input.startsWith(`${name}(`, i),
+        );
+        if (keyword) {
+          return {
+            keyword,
+            startIndex: i,
+            endIndex: i + keyword.length + 1,
+          };
+        }
+      }
     }
-
     return null;
   }
 
@@ -355,7 +391,11 @@ class ClingoParser {
       const char = input[i];
 
       if (char === '"') {
-        if (i !== 0 && input[i - 1] === '\\') {
+        // A quote is escaped after an odd number of backslashes: in "a\\",
+        // the backslash is escaped and the quote ends the string.
+        let backslashes = 0;
+        while (input[i - 1 - backslashes] === '\\') backslashes++;
+        if (backslashes % 2 === 1) {
           currentArg += '"';
           continue;
         }

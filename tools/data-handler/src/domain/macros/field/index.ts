@@ -131,11 +131,12 @@ export default class FieldMacro extends BaseMacro {
     input: unknown,
   ): ResolvedField {
     const {
-      cardKey = context.cardKey,
+      cardKey: optionCard,
       field,
       display = FIELD_MACRO_DEFAULT_DISPLAY,
       showLabel = fieldMacroDefaultShowLabel(display),
     } = validateMacroContent<FieldMacroOptions>(this.metadata, input);
+    const cardKey = this.cardOrContext(optionCard, context);
     const { checkout } = context;
     const card = existingCard(checkout, cardKey);
     // Instantiation does not rewrite the key, so it would keep pointing at the template.

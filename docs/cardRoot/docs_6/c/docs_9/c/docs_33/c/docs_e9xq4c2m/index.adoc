@@ -1,0 +1,29 @@
+== Parameters
+
+* `Code`: An integer: 0, or a value from 10 to 99.
+
+== Description
+
+The `exitCode(Code)` predicate gives the exit code of a check report. A CI/CD pipeline can read the exit code to see whether a check passed.
+
+When you run the report with `cyberismo report`, the command exits with the highest `Code` of all `exitCode` facts. So, several rules can each add a code, and the most severe code wins.
+
+Only a report with `"exitCode": "required"` in its metadata can emit `exitCode`. Such a report must emit at least one `exitCode` fact. See {{#xref}}"cardKey":"docs_byr4iof0"{{/xref}} for the rules.
+
+The app and the report macro in cards ignore `exitCode`.
+
+== Example
+
+The following query exits with 10 if a card under the given card is not closed, and with 0 otherwise:
+
+```
+{{#raw}}
+
+exitCode(0).
+exitCode(10) :-
+    parent(Card, {{cardKey}}),
+    field(Card, "workflowStateCategory", Category),
+    Category != "closed".
+
+{{/raw}}
+```

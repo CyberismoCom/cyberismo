@@ -7,7 +7,8 @@ import type { RenderedParts } from './parts.js';
 
 // Parameters of a report run; the card is the report's context.
 export interface ReportParameters {
-  cardKey: string;
+  /** The card the report runs for. Without it, the report has no card. */
+  cardKey?: string;
   [key: string]: unknown;
 }
 

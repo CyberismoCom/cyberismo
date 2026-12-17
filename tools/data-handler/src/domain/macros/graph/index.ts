@@ -25,7 +25,7 @@ class GraphMacro extends BaseMacro {
     const result = await renderGraph(
       context.checkout,
       options,
-      context.cardKey,
+      context.cardKey || undefined,
       context.context,
     );
     return createImage(svgBase64(result), context.mode);

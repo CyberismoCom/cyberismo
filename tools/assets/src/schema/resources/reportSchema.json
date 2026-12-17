@@ -20,6 +20,10 @@
     "category": {
       "description": "The category of the report. For example, 'KeyPerformanceIndicator'.",
       "type": "string"
+    },
+    "exitCode": {
+      "description": "Set to 'required' when the report is a check: its query must emit one or more exitCode(Code) facts, and 'cyberismo report' exits with the highest code. The report must then have a parameter schema. Without this property, the report cannot emit exitCode.",
+      "enum": ["required"]
     }
   },
   "required": ["name", "displayName"],

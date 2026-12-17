@@ -358,9 +358,111 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
       await parameters({ name: 'test/reports/children', parameters: {} });
       expect(await cli('report', 'report.json')).toEqual(
         fail(
-          'The parameters file must include a "cardKey" field included in the "parameters".\n',
+          "Report 'test/reports/children' needs a card, but it runs without one\n",
         ),
       );
+
+      // The new form: the report name, --card, and --param.
+      const named = await cli(
+        'report',
+        'test/reports/children',
+        '--card',
+        '<card1>',
+      );
+      expect(named.stdout.replaceAll('\r\n', '\n')).toBe('* Child\n\n');
+      expect(await cli('report', 'test/reports/children')).toEqual(
+        fail(
+          "Report 'test/reports/children' needs a card, but it runs without one\n",
+        ),
+      );
+      expect(await cli('report', 'report.json', '--card', '<card1>')).toEqual(
+        fail('--param and --card cannot be used with a parameters file\n'),
+      );
+      expect(
+        await cli('report', 'test/reports/children', '--param', 'bogus'),
+      ).toEqual(fail("Invalid parameter 'bogus': use the form key=value\n"));
+      expect(
+        await cli('report', 'test/reports/children', '--param', 'cardKey=x'),
+      ).toEqual(fail("Invalid parameter 'cardKey': use --card\n"));
+    });
+
+    it('report with an exit code', async () => {
+      expect(await cli('create', 'report', 'gate')).toEqual(ok('Done\n'));
+      const folder = join(project.path, '.cards', 'local', 'reports');
+      await writeFile(
+        join(folder, 'gate.json'),
+        JSON.stringify({
+          name: 'test/reports/gate',
+          displayName: 'Gate',
+          exitCode: 'required',
+        }),
+      );
+      await writeFile(
+        join(folder, 'gate', 'parameterSchema.json'),
+        JSON.stringify({
+          title: 'Gate',
+          $id: 'gateSchema',
+          type: 'object',
+          properties: {
+            name: { type: 'string' },
+            code: { type: 'integer' },
+            label: { type: 'string', pattern: '^[0-9A-Za-z.+_-]+$' },
+          },
+          required: ['name', 'code', 'label'],
+        }),
+      );
+      await writeFile(
+        join(folder, 'gate', 'query.lp.hbs'),
+        'exitCode({{code}}).\nresult("r").\nresultField("r", "label", "{{label}}").\n',
+      );
+      await writeFile(
+        join(folder, 'gate', 'index.adoc.hbs'),
+        '{{#each results}}gate {{this.label}}{{/each}}',
+      );
+      const run = (code: string) =>
+        cli(
+          'report',
+          'test/reports/gate',
+          '--param',
+          `code=${code}`,
+          '--param',
+          'label=1.4.0',
+        );
+
+      expect(await run('0')).toEqual(ok('gate 1.4.0\n'));
+      expect(await run('10')).toEqual({
+        code: 10,
+        stdout: 'gate 1.4.0\n',
+        stderr: '',
+      });
+      expect(
+        await cli(
+          'report',
+          'test/reports/gate',
+          '--param',
+          'code=12',
+          '--param',
+          'label=1.4.0',
+          'out.txt',
+        ),
+      ).toEqual({ code: 12, stdout: 'Done\n', stderr: '' });
+      expect(await run('5')).toEqual(
+        fail(
+          "Report 'test/reports/gate' emitted an exit code outside the allowed values (0, or 10 to 99): 5\n",
+        ),
+      );
+      expect(
+        (
+          await cli(
+            'report',
+            'test/reports/gate',
+            '--param',
+            'code=10',
+            '--param',
+            'label=x"). evil(1',
+          )
+        ).code,
+      ).toBe(1);
     });
 
     it('validate an invalid project', async () => {

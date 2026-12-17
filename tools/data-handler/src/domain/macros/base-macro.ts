@@ -8,12 +8,13 @@ import type {
 } from '../../shared/interfaces/macros.js';
 import type { MacroMetadata } from '@cyberismo/model';
 import { generateRandomString } from '../../shared/utils/random.js';
-import { MacroError } from '../../shared/exceptions/index.js';
-import type TaskQueue from './task-queue.js';
 import {
-  LogicError,
-  LogicUnavailableError,
-} from '../../infra/logic/logic-backend.js';
+  MacroError,
+  MacroNeedsCardError,
+} from '../../shared/exceptions/index.js';
+import type TaskQueue from './task-queue.js';
+import { failsWholeRender } from './render-errors.js';
+import { LogicError } from '../../infra/logic/logic-backend.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 
 abstract class BaseMacro {
@@ -34,6 +35,21 @@ abstract class BaseMacro {
   ) {
     // Set a unique global id for each instance of the macro
     this.globalId = `${generateRandomString(36, 10)}`;
+  }
+
+  /**
+   * The card key of the macro options, or else the card of the context.
+   * @throws when there is neither, as when a report runs without a card.
+   */
+  protected cardOrContext(
+    cardKey: string | undefined,
+    context: MacroGenerationContext,
+  ): string {
+    const key = cardKey || context.cardKey;
+    if (!key) {
+      throw new MacroNeedsCardError(this.macroMetadata.name);
+    }
+    return key;
   }
 
   // Default: exportSite uses inject output unless overridden by subclass
@@ -144,7 +160,7 @@ abstract class BaseMacro {
         for (const dependency of dependencies) {
           if (dependency.error) {
             const task = this.findTask(this.globalId, localId);
-            if (dependency.error instanceof LogicUnavailableError) {
+            if (failsWholeRender(dependency.error)) {
               if (task) task.error = dependency.error;
             } else if (task) {
               // There could be a better way, but multi-nested macros are rare
@@ -218,7 +234,7 @@ abstract class BaseMacro {
         const message =
           err instanceof LogicError ? err.errors.join('\n') : err.message;
         const error =
-          err instanceof MacroError || err instanceof LogicUnavailableError
+          err instanceof MacroError || failsWholeRender(err)
             ? err
             : new MacroError(
                 message,

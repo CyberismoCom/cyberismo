@@ -69,7 +69,10 @@ export interface RenameCommandOptions extends BaseCommandOptions {
 }
 
 // Options for 'report' command
-export type ReportCommandOptions = ContextualCommandOptions;
+export interface ReportCommandOptions extends ContextualCommandOptions {
+  param?: Record<string, string>;
+  card?: string;
+}
 
 // Options for 'show' command
 export interface ShowCommandOptions extends BaseCommandOptions {

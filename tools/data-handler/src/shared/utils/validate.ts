@@ -14,29 +14,70 @@ const addFormats =
 let validator: Ajv | null = null;
 
 /**
- * The shared validator, with every asset schema registered under its own
- * `$id` so that cross-schema `$ref`s resolve.
+ * A validator with every asset schema registered under its own `$id` so that
+ * cross-schema `$ref`s resolve.
  *
  * Non-strict: `parameterSchema.json` files and macro schemas are authored by
  * users, and unknown keywords there must be ignored rather than rejected.
+ * @param coerceTypes Whether the validator converts values to the types of
+ *   the schema, as `coerceToSchema` needs.
  */
-export function schemaValidator(): Ajv {
-  if (!validator) {
-    // The code optimizer doubles compile time on the large generated schemas
-    // without making validation any faster.
-    validator = new Ajv({
-      allErrors: true,
-      strict: false,
-      code: { optimize: false },
-    });
-    addFormats(validator);
-    // Not a standard format; declared so that it is not reported as unknown.
-    validator.addFormat('color-hex', () => true);
-    for (const schema of schemas) {
-      validator.addSchema(schema as SchemaObject, schema.$id);
-    }
+function createValidator(coerceTypes: boolean): Ajv {
+  // The code optimizer doubles compile time on the large generated schemas
+  // without making validation any faster.
+  const ajv = new Ajv({
+    allErrors: true,
+    strict: false,
+    coerceTypes,
+    code: { optimize: false },
+  });
+  addFormats(ajv);
+  // Not a standard format; declared so that it is not reported as unknown.
+  ajv.addFormat('color-hex', () => true);
+  for (const schema of schemas) {
+    ajv.addSchema(schema as SchemaObject, schema.$id);
   }
+  return ajv;
+}
+
+/** The shared validator (see createValidator). */
+export function schemaValidator(): Ajv {
+  validator ??= createValidator(false);
   return validator;
+}
+
+let coercer: Ajv | null = null;
+const compiledCoercing = new Map<string, ValidateFunction>();
+
+/**
+ * Converts the values of an object to the types that a schema gives them,
+ * as Ajv does with `coerceTypes`: for example the string "5" to the number 5
+ * for an integer property, or "true" to true for a boolean. Values that do
+ * not convert stay as they are, so that a later validation reports them.
+ * @param object The object; it is not changed.
+ * @param schema The schema, if there is one.
+ * @returns A copy of the object with the converted values.
+ */
+export function coerceToSchema(
+  object: Record<string, unknown>,
+  schema: SchemaObject | undefined,
+): Record<string, unknown> {
+  const copy = structuredClone(object);
+  if (!schema) return copy;
+  // The same asset schemas as the shared validator, so that a parameter
+  // schema can refer to them.
+  coercer ??= createValidator(true);
+  const withoutId = { ...schema };
+  delete withoutId.$id;
+  const key = JSON.stringify(withoutId);
+  let coerce = compiledCoercing.get(key);
+  if (!coerce) {
+    coerce = coercer.compile(withoutId);
+    compiledCoercing.set(key, coerce);
+  }
+  // Only the conversion is wanted here; the report macro validates.
+  coerce(copy);
+  return copy;
 }
 
 /** Schema ids are stored without the leading slash that callers may pass. */

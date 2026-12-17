@@ -8,12 +8,13 @@ import macroMetadata from '@cyberismo/model/macros/report/metadata';
 import BaseMacro from '../base-macro.js';
 import { validateJson } from '../../../shared/utils/validate.js';
 import type TaskQueue from '../task-queue.js';
-import { generateReportContent } from '../../queries/report.js';
+import { generateReport, type GeneratedReport } from '../../queries/report.js';
 import {
   LogicError,
   LogicUnavailableError,
 } from '../../../infra/logic/logic-backend.js';
 import type { ReportOptions } from '@cyberismo/model';
+import { MacroNeedsCardError } from '../../../shared/exceptions/index.js';
 
 class ReportMacro extends BaseMacro {
   constructor(tasks: TaskQueue) {
@@ -23,7 +24,18 @@ class ReportMacro extends BaseMacro {
     this.validate(input);
   };
 
-  handleStatic = async (context: MacroGenerationContext, data: unknown) => {
+  handleStatic = async (context: MacroGenerationContext, data: unknown) =>
+    (await this.run(context, data)).content;
+
+  /**
+   * Renders the report, and returns the exit codes that its query emitted
+   * too. An empty card key in the context means that there is no card: the
+   * options then have no `cardKey`, so a query that uses it fails.
+   */
+  run = async (
+    context: MacroGenerationContext,
+    data: unknown,
+  ): Promise<GeneratedReport> => {
     const options = this.validate(data);
     const report = context.checkout.resources
       .byType(options.name, 'reports')
@@ -35,12 +47,12 @@ class ReportMacro extends BaseMacro {
       });
     }
     try {
-      return await generateReportContent({
+      return await generateReport({
         calculate: context.checkout.calculationEngine,
         contentTemplate: report.content.contentTemplate,
         queryTemplate: report.content.queryTemplate,
         options: {
-          cardKey: context.cardKey,
+          ...(context.cardKey && { cardKey: context.cardKey }),
           ...options,
         },
         context: context.context,
@@ -51,6 +63,19 @@ class ReportMacro extends BaseMacro {
             : undefined,
       });
     } catch (error) {
+      // The query is rendered in strict mode, so it fails on a missing card.
+      if (
+        !context.cardKey &&
+        error instanceof Error &&
+        /"cardKey" not defined/.test(error.message)
+      ) {
+        // As for the field and image macros, this fails the whole render,
+        // also when the report is nested in the content of another report.
+        throw new MacroNeedsCardError(
+          'report',
+          `Report '${options.name}' needs a card, but it runs without one`,
+        );
+      }
       // A backend that cannot answer now fails the whole render.
       if (
         error instanceof LogicError &&

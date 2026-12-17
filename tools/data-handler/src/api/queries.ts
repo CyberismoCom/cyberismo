@@ -27,6 +27,7 @@ import {
   groupShownAtoms,
   registerClingoHelpers,
   renderGraph,
+  reportExitCode,
   type ShownAtoms,
   toLinkCandidates,
   validateGraphOptions,
@@ -35,10 +36,22 @@ import { read } from '../infra/tx/rw-lock.js';
 import { requires, type Permits } from './authorization.js';
 import { svgBase64 } from '../shared/utils/sanitize-svg.js';
 import { resourceName } from '../shared/utils/resource-utils.js';
+import { coerceToSchema } from '../shared/utils/validate.js';
 import {
   parseQueryOptions,
   type QueryOptions,
 } from '../state/engine/query-options.js';
+
+/** The result of a report run. */
+export interface ReportRun {
+  /** The rendered report. */
+  content: string;
+  /**
+   * The exit code of a check report: 0, or a value from 10 to 99. Only check
+   * reports have one.
+   */
+  exitCode?: number;
+}
 
 /** In which type of context an operation runs; 'localApp' by default. */
 export interface ContextOption {
@@ -240,63 +253,68 @@ export class Queries {
   }
 
   /**
-   * Runs a report for the card named in its parameters.
+   * Runs a report, for a card or without one.
+   * @param reportName Name of the report.
+   * @param parameters The parameters of the report macro. `cardKey`, when
+   *   given, is the card the report runs for; without it, the report has no
+   *   card. A string parameter is converted first to the type that the
+   *   report schema gives it, such as a number or a boolean.
    * @param options.context 'localApp' by default.
-   * @throws if the report does not exist, or the name, the parameters or
-   *   their card key is missing.
+   * @returns The rendered report, and the exit code when the report is a
+   *   check (its metadata has `"exitCode": "required"`): the highest value
+   *   of the `exitCode` facts of its query.
+   * @throws DHValidationError if the report does not exist, the parameters
+   *   do not fit its schema, or a check report breaks the exit code rules.
+   * @throws CardNotFoundError if the card does not exist.
    */
   @requires('project.read')
   @read
   public async runReport(
     reportName: string,
-    parameters: ReportParameters,
+    parameters: ReportParameters = {},
     { context = 'localApp' }: ContextOption = {},
-  ): Promise<string> {
-    // Validate the parameters file.
+  ): Promise<ReportRun> {
     if (!reportName) {
-      throw new DHValidationError(
-        'The parameters file must include a "name" field (report name).',
-      );
+      throw new DHValidationError('A report name is required.');
     }
-    if (!parameters) {
-      throw new DHValidationError(
-        'The parameters file must include a "parameters" field (report parameters).',
-      );
+    const { cardKey, ...options } = parameters;
+    if (cardKey) {
+      this.assertCardExists(cardKey);
     }
-    if (!parameters.cardKey) {
-      throw new DHValidationError(
-        'The parameters file must include a "cardKey" field included in the "parameters".',
-      );
+    const report = this.checkout.resources
+      .reports()
+      .find((resource) => resource.data?.name === reportName);
+    if (!report) {
+      throw new DHValidationError(`Report '${reportName}' does not exist`);
     }
-    const cardKey = parameters.cardKey;
+    const [schemaError] = report.exitCodeErrors();
+    if (schemaError) {
+      throw new DHValidationError(schemaError);
+    }
+    const { exitCode: required, content: reportContent } = report.show();
 
-    if (
-      !this.checkout.resources
-        .reports()
-        .some((report) => report.data?.name === reportName)
-    ) {
-      throw new Error(`Report '${reportName}' does not exist`);
-    }
-
-    const reportMacro = new ReportMacro(new TaskQueue());
-    let result = await reportMacro.handleStatic(
-      {
-        checkout: this.checkout,
-        cardKey: cardKey,
-        mode: 'static',
-        context,
-      },
-      { name: reportName, ...parameters },
-    );
-
-    result = await evaluateMacros(result, {
+    const macroContext = {
       checkout: this.checkout,
-      cardKey: cardKey,
-      mode: 'static',
+      cardKey: cardKey ?? '',
+      mode: 'static' as const,
       context,
+      // A check report must not pass with a macro error in its output.
+      failOnMacroError: required === 'required',
+    };
+    // The schema checks the card key too, as the report macro does.
+    const generated = await new ReportMacro(new TaskQueue()).run(macroContext, {
+      ...coerceToSchema(options, reportContent.schema),
+      ...(cardKey && { cardKey }),
+      name: reportName,
     });
-
-    return result ?? '';
+    const exitCode = reportExitCode(
+      reportName,
+      required === 'required',
+      generated.exitCodes,
+    );
+    const content =
+      (await evaluateMacros(generated.content, macroContext)) ?? '';
+    return exitCode === undefined ? { content } : { content, exitCode };
   }
 
   // The card key is pasted into the logic program unquoted, so only a key

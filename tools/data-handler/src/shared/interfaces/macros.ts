@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Checkout } from '../../state/checkout/checkout.js';
-import type { MacroError } from '../exceptions/index.js';
+import type {
+  MacroError,
+  MacroFailsCheckError,
+  MacroNeedsCardError,
+} from '../exceptions/index.js';
 import type { LogicUnavailableError } from '../../infra/logic/logic-backend.js';
 import type { Context, QueryResult, RenderedPart } from '@cyberismo/model';
 
@@ -18,6 +22,8 @@ export interface MacroGenerationContext {
   cardQueries?: Map<string, Promise<QueryResult<'card'>[]>>;
   // Where interactive macros are placed, shared by one evaluation and its nested ones
   parts?: PartSink;
+  // A check report: a macro error fails the run instead of showing in the content
+  failOnMacroError?: boolean;
 }
 
 /** Records the parts of one render and hands out references to them. */
@@ -40,7 +46,12 @@ export interface MacroTaskState {
   macro: string;
   parameters: string;
   // A logic backend that cannot answer now is kept as it is.
-  error: MacroError | LogicUnavailableError | null;
+  error:
+    | MacroError
+    | LogicUnavailableError
+    | MacroNeedsCardError
+    | MacroFailsCheckError
+    | null;
 }
 
 // Handlebars options is not documented

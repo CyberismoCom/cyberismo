@@ -22,6 +22,7 @@ import { validateJson } from '../../shared/utils/validate.js';
 import {
   DHValidationError,
   MacroError,
+  MacroFailsCheckError,
 } from '../../shared/exceptions/index.js';
 import type { AdmonitionType } from '../../shared/interfaces/adoc.js';
 import type {
@@ -32,11 +33,9 @@ import type { MacroMetadata, MacroName } from '@cyberismo/model';
 import type BaseMacro from './base-macro.js';
 import { RenderParts } from './parts.js';
 import TaskQueue from './task-queue.js';
+import { failsWholeRender } from './render-errors.js';
 import { registerQuotedHelper } from '../queries/handlebars-helpers.js';
-import {
-  LogicError,
-  LogicUnavailableError,
-} from '../../infra/logic/logic-backend.js';
+import { LogicError } from '../../infra/logic/logic-backend.js';
 import type { SchemaObject } from 'ajv';
 const CURLY_LEFT = '&#123;';
 const CURLY_RIGHT = '&#125;';
@@ -366,7 +365,7 @@ export function handleMacroError(
   context: MacroGenerationContext,
 ): string {
   // Not the macro's failure: the render fails as a whole.
-  if (error instanceof LogicUnavailableError) {
+  if (failsWholeRender(error)) {
     throw error;
   }
   let message = `Error: ${error instanceof Error ? error.message : 'Unknown error'}`;
@@ -394,6 +393,9 @@ export function handleMacroError(
   // The message can repeat a macro's input, with the references placed in it;
   // a failed macro leaves no part.
   message = context.parts?.plain(message) ?? message;
+  if (context.failOnMacroError) {
+    throw new MacroFailsCheckError(message);
+  }
   if (context.mode === 'validate') {
     throw new Error(message);
   } else {
