@@ -34,6 +34,13 @@ import type {
 } from '@cyberismo/model';
 import { FilterButton } from '@/components/search/FilterButton';
 import { StateDot } from '@/components/search/Highlighted';
+import {
+  COARSE,
+  TAP,
+  TAP_ROWS,
+  TOUCH_INPUT,
+  useCoarsePointer,
+} from '@/components/search/touch';
 import { categoryOf, categoryValue, type FieldFilter } from './url';
 import type { SearchState } from './url';
 import { stateMenu } from './state-menu';
@@ -52,6 +59,11 @@ const CONTROLLED: DataType[] = [
 
 const categoryName = (t: TFunction, category: WorkflowCategory) =>
   t(`search.category.${category}`);
+
+/** Radios 44px tall on a touch screen. */
+const RADIOS = {
+  [COARSE]: { '& .MuiRadio-root': { minHeight: 44, alignItems: 'center' } },
+};
 
 function CheckList({
   items,
@@ -74,6 +86,8 @@ function CheckList({
   emptyText: string;
 }) {
   const [text, setText] = useState('');
+  // On a touch screen the keyboard would cover the list.
+  const coarse = useCoarsePointer();
   const shown = items.filter((item) =>
     item.text.toLowerCase().includes(text.toLowerCase()),
   );
@@ -83,8 +97,9 @@ function CheckList({
       {find && (
         <Input
           size="sm"
-          autoFocus
+          autoFocus={!coarse}
           placeholder={find}
+          sx={TOUCH_INPUT}
           startDecorator={<SearchIcon />}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -95,11 +110,11 @@ function CheckList({
           {emptyText}
         </Typography>
       )}
-      <List size="sm">
+      <List size="sm" sx={TAP_ROWS}>
         {groups.map((group) => (
           <ListItem nested key={group}>
             {group && <ListSubheader>{group}</ListSubheader>}
-            <List size="sm">
+            <List size="sm" sx={TAP_ROWS}>
               {shown
                 .filter((item) => (item.group ?? '') === group)
                 .map((item) => (
@@ -159,6 +174,7 @@ function FieldPanel({
       size="sm"
       label={t('search.noValue')}
       checked={isEmpty}
+      sx={{ [COARSE]: { minHeight: 44, alignItems: 'center' } }}
       onChange={(e) =>
         onChange(e.target.checked ? { ...base, isEmpty: true } : null)
       }
@@ -172,6 +188,7 @@ function FieldPanel({
       <RadioGroup
         size="sm"
         value={current}
+        sx={RADIOS}
         onChange={(e) =>
           onChange(
             e.target.value === 'empty'
@@ -180,8 +197,8 @@ function FieldPanel({
           )
         }
       >
-        <Radio value="true" label={t('search.yes')} />
-        <Radio value="false" label={t('search.no')} />
+        <Radio value="true" label={t('yes')} />
+        <Radio value="false" label={t('no')} />
         <Radio value="empty" label={t('search.noValue')} />
       </RadioGroup>
     );
@@ -226,10 +243,14 @@ function FieldPanel({
           setEnds(next);
         }}
         onBlur={() => commit(ends)}
+        sx={TOUCH_INPUT}
         onKeyDown={(e) => e.key === 'Enter' && commit(ends)}
         slotProps={{
           input: {
-            'aria-label': `${field.label} ${t(i ? 'search.to' : 'search.from')}`,
+            'aria-label': t('search.rangeInput', {
+              field: field.label,
+              end: t(i ? 'search.to' : 'search.from'),
+            }),
             // Integers step by one; numbers take any decimals.
             step: field.dataType === 'integer' ? 1 : 'any',
           },
@@ -255,6 +276,7 @@ function FieldPanel({
         variant="plain"
         color="neutral"
         onClick={() => onChange(null)}
+        sx={TAP}
       >
         {t('search.remove')}
       </Button>
@@ -317,14 +339,11 @@ export function FilterBar({
 
   const menu = stateMenu(options?.states ?? [], several);
   const stateLabel = summary(
+    t,
     t('search.state'),
     state.states.map((value) => {
       const category = categoryOf(value);
-      return category
-        ? t('search.anyCategoryLabel', {
-            category: categoryName(t, category).toLowerCase(),
-          })
-        : value;
+      return category ? t(`search.anyCategoryLabel.${category}`) : value;
     }),
     2,
   );
@@ -364,264 +383,303 @@ export function FilterBar({
       state.fields.length >
       0;
 
+  const hint = t('search.moreFiltersHint');
   return (
-    // On a phone, one row that scrolls sideways; panels open as sheets.
-    <Stack
-      direction="row"
-      spacing={1}
-      useFlexGap
-      sx={{
-        flexWrap: { xs: 'nowrap', sm: 'wrap' },
-        overflowX: { xs: 'auto', sm: 'visible' },
-        scrollbarWidth: 'none',
-        // Bleeds to the screen edges; '&&' beats the parent Stack's margin reset.
-        '&&': { mx: { xs: -2, sm: 0 } },
-        px: { xs: 2, sm: 0 },
-        '& > *': { flexShrink: 0 },
-      }}
-    >
-      <FilterButton label={scopeLabel} active={scope !== 'this'} width={300}>
-        <Stack spacing={1}>
-          <RadioGroup
-            size="sm"
-            value={
-              scope === 'this' && !choosing
-                ? 'this'
-                : scope === 'all'
-                  ? 'all'
-                  : 'some'
-            }
-            onChange={(e) => {
-              setChoosing(e.target.value === 'some');
-              if (e.target.value === 'this') onChange({ projects: 'this' });
-              if (e.target.value === 'all') onChange({ projects: 'all' });
-            }}
+    <Stack spacing={1} sx={{ '&&': { mx: { xs: -2, sm: 0 } } }}>
+      <Stack direction="row" alignItems="flex-start">
+        {/* On a phone, one row of chips that scrolls sideways and fades at
+            its edge; Clear filters stays in view beside it. */}
+        <Stack
+          direction="row"
+          spacing={1}
+          useFlexGap
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            flexWrap: { xs: 'nowrap', sm: 'wrap' },
+            overflowX: { xs: 'auto', sm: 'visible' },
+            scrollbarWidth: 'none',
+            px: { xs: 2, sm: 0 },
+            maskImage: {
+              xs: 'linear-gradient(to right, #000 calc(100% - 24px), transparent)',
+              sm: 'none',
+            },
+            '& > *': { flexShrink: 0 },
+          }}
+        >
+          <FilterButton
+            label={scopeLabel}
+            active={scope !== 'this'}
+            width={300}
           >
-            <Radio value="this" label={t('search.scopeThis')} />
-            <Radio value="all" label={t('search.scopeAll')} />
-            <Radio value="some" label={t('search.scopeChoose')} />
-          </RadioGroup>
-          {(choosing || Array.isArray(scope)) && (
-            <>
-              <Divider />
-              <CheckList
-                find={t('search.findProject')}
-                items={projects.map((p) => plain(p.prefix, p.name))}
-                selected={
-                  scope === 'this'
-                    ? [prefix]
-                    : scope === 'all'
-                      ? projects.map((p) => p.prefix)
-                      : scope
-                }
-                onChange={(chosen) => {
-                  if (!chosen.length) return;
-                  onChange({
-                    projects:
-                      chosen.length === 1 && chosen[0] === prefix
-                        ? 'this'
-                        : chosen,
-                  });
-                }}
-                emptyText={t('search.noProjects')}
-              />
-            </>
-          )}
-        </Stack>
-      </FilterButton>
-      <FilterButton
-        label={summary(t('search.cardType'), state.types.map(typeLabel), 1)}
-        active={state.types.length > 0}
-      >
-        <CheckList
-          find={t('search.findCardType')}
-          items={cardTypes}
-          selected={state.types}
-          onChange={setTypes}
-          emptyText={t('search.noCardTypes')}
-        />
-      </FilterButton>
-      <FilterButton label={stateLabel} active={state.states.length > 0}>
-        <List size="sm">
-          {menu.anyOf.map((category) => (
-            <ListItem key={category}>
-              <Checkbox
+            <Stack spacing={1}>
+              <RadioGroup
                 size="sm"
-                label={
+                sx={RADIOS}
+                value={
+                  scope === 'this' && !choosing
+                    ? 'this'
+                    : scope === 'all'
+                      ? 'all'
+                      : 'some'
+                }
+                onChange={(e) => {
+                  setChoosing(e.target.value === 'some');
+                  if (e.target.value === 'this') onChange({ projects: 'this' });
+                  if (e.target.value === 'all') onChange({ projects: 'all' });
+                }}
+              >
+                <Radio value="this" label={t('search.scopeThis')} />
+                <Radio value="all" label={t('search.scopeAll')} />
+                <Radio value="some" label={t('search.scopeChoose')} />
+              </RadioGroup>
+              {(choosing || Array.isArray(scope)) && (
+                <>
+                  <Divider />
+                  <CheckList
+                    find={t('search.findProject')}
+                    items={projects.map((p) => plain(p.prefix, p.name))}
+                    selected={
+                      scope === 'this'
+                        ? [prefix]
+                        : scope === 'all'
+                          ? projects.map((p) => p.prefix)
+                          : scope
+                    }
+                    onChange={(chosen) => {
+                      if (!chosen.length) return;
+                      onChange({
+                        projects:
+                          chosen.length === 1 && chosen[0] === prefix
+                            ? 'this'
+                            : chosen,
+                      });
+                    }}
+                    emptyText={t('search.noProjects')}
+                  />
+                </>
+              )}
+            </Stack>
+          </FilterButton>
+          <FilterButton
+            label={summary(
+              t,
+              t('search.cardType'),
+              state.types.map(typeLabel),
+              1,
+            )}
+            active={state.types.length > 0}
+          >
+            <CheckList
+              find={t('search.findCardType')}
+              items={cardTypes}
+              selected={state.types}
+              onChange={setTypes}
+              emptyText={t('search.noCardTypes')}
+            />
+          </FilterButton>
+          <FilterButton label={stateLabel} active={state.states.length > 0}>
+            <List size="sm" sx={TAP_ROWS}>
+              {menu.anyOf.map((category) => (
+                <ListItem key={category}>
+                  <Checkbox
+                    size="sm"
+                    label={
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <StateDot category={category} />
+                        <span>{t(`search.anyCategory.${category}`)}</span>
+                      </Stack>
+                    }
+                    checked={state.states.includes(categoryValue(category))}
+                    onChange={(e) =>
+                      toggle([categoryValue(category)], e.target.checked)
+                    }
+                  />
+                </ListItem>
+              ))}
+              {menu.anyOf.length > 0 && <ListDivider />}
+              {menu.groups.map(({ category, names }) => {
+                const ticked = names.filter((n) =>
+                  state.states.includes(n),
+                ).length;
+                const heading = (
                   <Stack direction="row" spacing={1} alignItems="center">
                     <StateDot category={category} />
-                    <span>
-                      {t('search.anyCategory', {
-                        category: categoryName(t, category).toLowerCase(),
-                      })}
-                    </span>
+                    <span>{categoryName(t, category)}</span>
                   </Stack>
-                }
-                checked={state.states.includes(categoryValue(category))}
-                onChange={(e) =>
-                  toggle([categoryValue(category)], e.target.checked)
-                }
-              />
-            </ListItem>
-          ))}
-          {menu.anyOf.length > 0 && <ListDivider />}
-          {menu.groups.map(({ category, names }) => {
-            const ticked = names.filter((n) => state.states.includes(n)).length;
-            const heading = (
-              <Stack direction="row" spacing={1} alignItems="center">
-                <StateDot category={category} />
-                <span>{categoryName(t, category)}</span>
-              </Stack>
-            );
-            return (
-              <ListItem nested key={category}>
-                {several ? (
-                  <ListSubheader>{heading}</ListSubheader>
-                ) : (
-                  // One project: the heading ticks every state under it.
-                  <Box
-                    sx={{
-                      px: 'var(--ListItem-paddingX)',
-                      minHeight: 'var(--ListItem-minHeight)',
-                      display: 'flex',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <Checkbox
+                );
+                return (
+                  <ListItem nested key={category}>
+                    {several ? (
+                      <ListSubheader>{heading}</ListSubheader>
+                    ) : (
+                      // One project: the heading ticks every state under it.
+                      <Box
+                        sx={{
+                          px: 'var(--ListItem-paddingX)',
+                          minHeight: 'var(--ListItem-minHeight)',
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Checkbox
+                          size="sm"
+                          label={heading}
+                          checked={ticked === names.length}
+                          indeterminate={ticked > 0 && ticked < names.length}
+                          onChange={(e) => toggle(names, e.target.checked)}
+                          sx={{ fontWeight: 'lg' }}
+                        />
+                      </Box>
+                    )}
+                    <List
                       size="sm"
-                      label={heading}
-                      checked={ticked === names.length}
-                      indeterminate={ticked > 0 && ticked < names.length}
-                      onChange={(e) => toggle(names, e.target.checked)}
-                      sx={{ fontWeight: 'lg' }}
-                    />
-                  </Box>
-                )}
-                <List size="sm" sx={several ? undefined : { pl: 3.5 }}>
-                  {names.map((name) => (
-                    <ListItem key={name}>
-                      <Checkbox
-                        size="sm"
-                        label={name}
-                        checked={state.states.includes(name)}
-                        onChange={(e) => toggle([name], e.target.checked)}
-                      />
-                    </ListItem>
-                  ))}
-                </List>
-              </ListItem>
-            );
-          })}
-        </List>
-      </FilterButton>
-      <FilterButton
-        label={summary(t('search.labels'), state.labels, 2)}
-        active={state.labels.length > 0}
-      >
-        <CheckList
-          items={[...(options?.labels ?? [])]
-            .sort((a, b) => a.label.localeCompare(b.label))
-            .map((o) => plain(o.value, o.label))}
-          selected={state.labels}
-          onChange={(labels) => onChange({ labels })}
-          emptyText={t('search.noLabels')}
-        />
-      </FilterButton>
-      <FilterButton
-        label={t('search.moreFilters')}
-        disabled={!oneType}
-        width={300}
-      >
-        {(close) =>
-          fields.length ? (
-            <List size="sm">
-              {fields
-                .filter((f) => !state.fields.some((x) => x.name === f.value))
-                .map((field) => (
-                  <ListItem key={field.value}>
-                    <ListItemButton
-                      onClick={() => {
-                        close();
-                        setDraft({ type: oneType!, field });
-                      }}
+                      sx={several ? TAP_ROWS : { ...TAP_ROWS, pl: 3.5 }}
                     >
-                      <Typography level="body-sm" sx={{ flex: 1 }}>
-                        {field.label}
-                      </Typography>
-                      <Typography level="body-xs">
-                        {t(`dataTypes.${field.dataType}`)}
-                      </Typography>
-                    </ListItemButton>
+                      {names.map((name) => (
+                        <ListItem key={name}>
+                          <Checkbox
+                            size="sm"
+                            label={name}
+                            checked={state.states.includes(name)}
+                            onChange={(e) => toggle([name], e.target.checked)}
+                          />
+                        </ListItem>
+                      ))}
+                    </List>
                   </ListItem>
-                ))}
+                );
+              })}
             </List>
-          ) : (
-            <Typography level="body-sm" sx={{ p: 1, color: 'text.tertiary' }}>
-              {t('search.noFields')}
-            </Typography>
-          )
-        }
-      </FilterButton>
-      {[
-        ...state.fields.map((filter) => ({ filter, field: fieldOf(filter) })),
-        ...(shownDraft ? [{ filter: undefined, field: shownDraft }] : []),
-      ].map(({ filter, field }) => (
-        // A draft keeps its key once it has a value, so its panel stays open.
-        <FilterButton
-          key={
-            filter
-              ? `${filter.name}|${filter.dataType}`
-              : `${field!.value}|${field!.dataType}`
-          }
-          label={filter ? fieldFilterLabel(t, filter, field) : field!.label}
-          active
-          defaultOpen={!filter}
-        >
-          {field ? (
-            <FieldPanel
-              field={field}
-              filter={filter}
-              onChange={(next) => setField(filter, next)}
+          </FilterButton>
+          <FilterButton
+            label={summary(t, t('search.labels'), state.labels, 2)}
+            active={state.labels.length > 0}
+          >
+            <CheckList
+              items={[...(options?.labels ?? [])]
+                .sort((a, b) => a.label.localeCompare(b.label))
+                .map((o) => plain(o.value, o.label))}
+              selected={state.labels}
+              onChange={(labels) => onChange({ labels })}
+              emptyText={t('search.noLabels')}
             />
-          ) : (
-            <Button
-              size="sm"
-              variant="plain"
-              color="neutral"
-              onClick={() => setField(filter, null)}
+          </FilterButton>
+          <FilterButton
+            label={t('search.moreFilters')}
+            disabled={!oneType}
+            width={300}
+          >
+            {(close) =>
+              fields.length ? (
+                <List size="sm" sx={TAP_ROWS}>
+                  {fields
+                    .filter(
+                      (f) => !state.fields.some((x) => x.name === f.value),
+                    )
+                    .map((field) => (
+                      <ListItem key={field.value}>
+                        <ListItemButton
+                          onClick={() => {
+                            close();
+                            setDraft({ type: oneType!, field });
+                          }}
+                        >
+                          <Typography level="body-sm" sx={{ flex: 1 }}>
+                            {field.label}
+                          </Typography>
+                          <Typography level="body-xs">
+                            {t(`dataTypes.${field.dataType}`)}
+                          </Typography>
+                        </ListItemButton>
+                      </ListItem>
+                    ))}
+                </List>
+              ) : (
+                <Typography
+                  level="body-sm"
+                  sx={{ p: 1, color: 'text.tertiary' }}
+                >
+                  {t('search.noFields')}
+                </Typography>
+              )
+            }
+          </FilterButton>
+          {[
+            ...state.fields.map((filter) => ({
+              filter,
+              field: fieldOf(filter),
+            })),
+            ...(shownDraft ? [{ filter: undefined, field: shownDraft }] : []),
+          ].map(({ filter, field }) => (
+            // A draft keeps its key once it has a value, so its panel stays open.
+            <FilterButton
+              key={
+                filter
+                  ? `${filter.name}|${filter.dataType}`
+                  : `${field!.value}|${field!.dataType}`
+              }
+              label={filter ? fieldFilterLabel(t, filter, field) : field!.label}
+              active
+              defaultOpen={!filter}
             >
-              {t('search.remove')}
-            </Button>
+              {field ? (
+                <FieldPanel
+                  field={field}
+                  filter={filter}
+                  onChange={(next) => setField(filter, next)}
+                />
+              ) : (
+                <Button
+                  size="sm"
+                  variant="plain"
+                  color="neutral"
+                  onClick={() => setField(filter, null)}
+                  sx={TAP}
+                >
+                  {t('search.remove')}
+                </Button>
+              )}
+            </FilterButton>
+          ))}
+          {!oneType && (
+            <Typography
+              level="body-xs"
+              sx={{ alignSelf: 'center', display: { xs: 'none', sm: 'block' } }}
+            >
+              {hint}
+            </Typography>
           )}
-        </FilterButton>
-      ))}
+        </Stack>
+        {anySet && (
+          <Button
+            size="sm"
+            variant="plain"
+            color="neutral"
+            onClick={() => {
+              setDraft(undefined);
+              setChoosing(false);
+              onChange({
+                projects: 'this',
+                types: [],
+                states: [],
+                labels: [],
+                fields: [],
+              });
+            }}
+            sx={{ ...TAP, flexShrink: 0, mr: { xs: 1, sm: 0 } }}
+          >
+            {t('search.clearFilters')}
+          </Button>
+        )}
+      </Stack>
       {!oneType && (
         <Typography
           level="body-xs"
-          sx={{ alignSelf: 'center', display: { xs: 'none', sm: 'block' } }}
+          sx={{ px: 2, display: { xs: 'block', sm: 'none' } }}
         >
-          {t('search.moreFiltersHint')}
+          {hint}
         </Typography>
-      )}
-      {anySet && (
-        <Button
-          size="sm"
-          variant="plain"
-          color="neutral"
-          onClick={() => {
-            setDraft(undefined);
-            setChoosing(false);
-            onChange({
-              projects: 'this',
-              types: [],
-              states: [],
-              labels: [],
-              fields: [],
-            });
-          }}
-        >
-          {t('search.clearFilters')}
-        </Button>
       )}
     </Stack>
   );

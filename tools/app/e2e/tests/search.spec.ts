@@ -49,7 +49,7 @@ test.describe('Search', () => {
       page.getByRole('heading', { level: 1, name: 'Untitled page content' }),
     ).toBeVisible();
     await page.keyboard.press('ControlOrMeta+k');
-    const box = page.getByRole('dialog').getByLabel(t.search.box);
+    const box = page.getByRole('dialog').getByLabel(t.searchCards);
     await expect(box).toBeFocused();
     await box.fill('untitled pag');
     await expect(
@@ -98,5 +98,44 @@ test.describe('Search', () => {
     await expect(
       page.getByRole('button', { name: t.search.cardType, exact: true }),
     ).toBeVisible();
+  });
+
+  test.describe('on a phone', () => {
+    test.use({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    test.skip(
+      ({ browserName }) => browserName === 'firefox',
+      'Firefox has no mobile emulation',
+    );
+
+    test('a filter opens as a sheet, and Done closes it', async ({ page }) => {
+      await fakeSearch(page, 3);
+      await page.goto('/projects/bat/search?q=hit');
+      await expect(page.locator('[data-row]')).toHaveCount(3);
+      const chip = page.getByRole('button', {
+        name: t.search.cardType,
+        exact: true,
+      });
+      await chip.tap();
+      const sheet = page.getByRole('dialog', { name: t.search.cardType });
+      await expect(sheet).toHaveAttribute('aria-modal', 'true');
+      // The page behind the sheet is hidden from the accessibility tree.
+      await expect(
+        page.locator('button[aria-haspopup="dialog"][aria-expanded="true"]'),
+      ).toHaveCount(1);
+      await sheet.getByLabel('test/cardTypes/page', { exact: true }).tap();
+      await expect(page).toHaveURL(/[?&]type=/);
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: t.search.done })
+        .tap();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(
+        page.getByRole('button', { name: /^Card type: / }),
+      ).toHaveAttribute('aria-expanded', 'false');
+    });
   });
 });

@@ -191,9 +191,9 @@ function PageSearchBox({
       size="md"
       autoFocus={!q}
       startDecorator={<SearchIcon />}
-      placeholder={t('search.placeholder')}
+      placeholder={t('searchCards')}
       value={text}
-      slotProps={{ input: { 'aria-label': t('search.box') } }}
+      slotProps={{ input: { 'aria-label': t('searchCards') } }}
       onChange={(e) => {
         const value = e.target.value;
         setText(value);
@@ -365,8 +365,14 @@ export default function SearchPage() {
       next: { fields: state.fields.filter((f) => f !== filter) },
     })),
   ];
-  const clearFilters = () =>
-    set({ projects: 'this', types: [], states: [], labels: [], fields: [] });
+  const cleared: Partial<SearchState> = {
+    projects: 'this',
+    types: [],
+    states: [],
+    labels: [],
+    fields: [],
+  };
+  const clearFilters = () => set(cleared);
 
   let body: React.ReactNode;
   if (state.malformed || (failed && !fresh && status(pages.error) === 400))
@@ -395,11 +401,16 @@ export default function SearchPage() {
     body = (
       <Stack spacing={1.5} sx={{ p: 2, maxWidth: 560 }}>
         <Typography level="title-lg">{t('search.noMatch')}</Typography>
-        {drops.length > 0 && (
+        {(drops.length > 0 || state.projects !== 'this') && (
           <Typography level="body-sm">{t('search.dropHint')}</Typography>
         )}
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-          {drops.map((drop) => (
+          {[
+            ...drops,
+            ...(drops.length > 1 || state.projects !== 'this'
+              ? [{ label: t('search.clearFilters'), next: cleared }]
+              : []),
+          ].map((drop) => (
             <Button
               key={drop.label}
               size="sm"

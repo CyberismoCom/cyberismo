@@ -17,6 +17,7 @@ import {
   Typography,
 } from '@mui/joy';
 import { useMediaQuery } from '@mui/material';
+import { useCoarsePointer, useVisualViewport } from './touch';
 import SearchIcon from '@mui/icons-material/Search';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { useLocation, useMatch, useNavigate, useParams } from 'react-router';
@@ -68,23 +69,6 @@ function useSearchShortcut(onOpen: () => void) {
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 }
-
-/** The height not covered by the on-screen keyboard. */
-function useVisualViewportHeight() {
-  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
-  const [h, setH] = useState(() => vv?.height ?? window.innerHeight);
-  useEffect(() => {
-    if (!vv) return;
-    const on = () => setH(vv.height);
-    vv.addEventListener('resize', on);
-    return () => vv.removeEventListener('resize', on);
-  }, [vv]);
-  return h;
-}
-
-/** A touch screen: no keyboard hints, and rows big enough to tap. */
-const useCoarsePointer = () =>
-  useMediaQuery('(pointer: coarse)', { noSsr: true });
 
 /** A key name in a small outlined box, for shortcut hints. */
 export function Kbd({
@@ -215,6 +199,14 @@ function HitRow({
             <HitKey hit={hit} />
           </Box>
         </Stack>
+        {/* On a phone the card type goes under the title, so it keeps room. */}
+        <Typography
+          level="body-xs"
+          noWrap
+          sx={{ color: 'text.tertiary', display: { xs: 'block', sm: 'none' } }}
+        >
+          {hit.cardTypeLabel}
+        </Typography>
         {snippet && hit.snippet && (
           <Typography level="body-xs" noWrap sx={{ color: 'text.tertiary' }}>
             {hit.snippet.label}:{' '}
@@ -228,7 +220,11 @@ function HitRow({
       <Typography
         level="body-xs"
         noWrap
-        sx={{ color: 'text.tertiary', flexShrink: 0 }}
+        sx={{
+          color: 'text.tertiary',
+          flexShrink: 0,
+          display: { xs: 'none', sm: 'block' },
+        }}
       >
         {hit.cardTypeLabel}
       </Typography>
@@ -381,6 +377,9 @@ function SearchDialogBody({
   const { t } = useTranslation();
   const { projectPrefix = '' } = useParams();
   const navigate = useNavigate();
+  // A touch screen has no Esc key: it gets a Cancel button.
+  const coarse = useCoarsePointer();
+  const cancel = fullscreen || coarse;
   const input = useRef<HTMLInputElement>(null);
   // What is typed, and what was sent once typing paused.
   const [text, setText] = useState('');
@@ -568,7 +567,7 @@ function SearchDialogBody({
         ))}
       </Box>
     );
-  } else if (fresh) list = <Note>{t('search.noHits')}</Note>;
+  } else if (fresh) list = <Note>{t('search.noMatch')}</Note>;
 
   return (
     <>
@@ -589,7 +588,7 @@ function SearchDialogBody({
           placeholder={t('search.modalPlaceholder')}
           startDecorator={<SearchIcon />}
           endDecorator={
-            fullscreen ? undefined : (
+            cancel ? undefined : (
               <Box
                 component="button"
                 type="button"
@@ -601,7 +600,7 @@ function SearchDialogBody({
               </Box>
             )
           }
-          slotProps={{ input: { ref: input, 'aria-label': t('search.box') } }}
+          slotProps={{ input: { ref: input, 'aria-label': t('searchCards') } }}
           value={text}
           onChange={(e) => type(e.target.value)}
           onKeyDown={onKeyDown}
@@ -613,12 +612,12 @@ function SearchDialogBody({
             bgcolor: 'transparent',
           }}
         />
-        {fullscreen && (
+        {cancel && (
           <Button
             variant="plain"
             color="neutral"
             onClick={onClose}
-            sx={{ minHeight: 40 }}
+            sx={{ minHeight: 44 }}
           >
             {t('cancel')}
           </Button>
@@ -641,9 +640,12 @@ function SearchModal({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  // Only a phone-sized screen gets the whole screen.
-  const tiny = useMediaQuery('(max-width: 599.95px)', { noSsr: true });
-  const viewportHeight = useVisualViewportHeight();
+  // A phone-sized or a low screen, such as a phone on its side, gets the
+  // whole screen.
+  const tiny = useMediaQuery('(max-width: 599.95px), (max-height: 499.95px)', {
+    noSsr: true,
+  });
+  const viewportHeight = useVisualViewport().height;
   return (
     // The input takes the focus, not the dialog.
     <Modal
@@ -658,7 +660,7 @@ function SearchModal({
     >
       <ModalDialog
         layout={tiny ? 'fullscreen' : 'center'}
-        aria-label={t('search.box')}
+        aria-label={t('searchCards')}
         sx={{
           p: 0,
           gap: 0,
@@ -720,7 +722,7 @@ export default function ToolbarSearch() {
           component="button"
           type="button"
           data-cy="toolbarSearch"
-          aria-label={t('search.box')}
+          aria-label={t('searchCards')}
           onClick={() => setOpen(true)}
           sx={{
             display: 'flex',
@@ -748,7 +750,7 @@ export default function ToolbarSearch() {
             level="body-sm"
             sx={{ flex: 1, textAlign: 'left', color: 'inherit' }}
           >
-            {t('search.placeholder')}
+            {t('searchCards')}
           </Typography>
           <Kbd dark>{modKey} K</Kbd>
         </Box>
@@ -757,7 +759,7 @@ export default function ToolbarSearch() {
         variant="plain"
         color="neutral"
         size="sm"
-        aria-label={t('search.box')}
+        aria-label={t('searchCards')}
         onClick={() => setOpen(true)}
         // A touch target: at least 40px square.
         sx={{

@@ -6,12 +6,22 @@ import type { FieldOption } from '@cyberismo/model';
 import type { FieldFilter } from './url';
 
 /** A label with the first values, and how many more there are. */
-export const summary = (name: string, values: string[], shown: number) =>
-  values.length
-    ? `${name}: ${values.slice(0, shown).join(', ')}${
-        values.length > shown ? ` +${values.length - shown}` : ''
-      }`
-    : name;
+export function summary(
+  t: TFunction,
+  name: string,
+  values: string[],
+  shown: number,
+) {
+  if (!values.length) return name;
+  const first = values.slice(0, shown).join(', ');
+  return values.length > shown
+    ? t('search.summaryMore', {
+        name,
+        values: first,
+        count: values.length - shown,
+      })
+    : t('search.summary', { name, values: first });
+}
 
 /** How a field filter reads on its chip and in the no-match view. */
 export function fieldFilterLabel(
@@ -23,14 +33,17 @@ export function fieldFilterLabel(
   if ('isEmpty' in filter) return t('search.isEmpty', { field: name });
   if ('anyOf' in filter)
     return summary(
+      t,
       name,
       filter.anyOf.map((value) =>
         typeof value === 'boolean'
-          ? t(value ? 'search.yes' : 'search.no')
+          ? t(value ? 'yes' : 'no')
           : (field?.values?.find((v) => v.value === value)?.label ?? value),
       ),
       2,
     );
   const [from, to] = filter.between;
-  return `${name}: ${from ?? '…'} – ${to ?? '…'}`;
+  if (to === null) return t('search.rangeFrom', { name, from });
+  if (from === null) return t('search.rangeTo', { name, to });
+  return t('search.range', { name, from, to });
 }
