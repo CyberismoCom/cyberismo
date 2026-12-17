@@ -10,7 +10,7 @@ import type TaskQueue from '../task-queue.js';
  * buttons are rendered only from report templates, by the report's own
  * `action` helper. Validation fails; a rendered card shows the refusal as a
  * macro error (handleMacroError) in every mode
- * but text, where a button has no text.
+ * but text, which shows no buttons.
  */
 class ActionMacro extends BaseMacro {
   constructor(tasksQueue: TaskQueue) {
@@ -20,9 +20,6 @@ class ActionMacro extends BaseMacro {
   handleValidate = () => {
     throw refusal();
   };
-
-  // A button: no text, and no refusal in the text of the page.
-  protected override handleText = async () => '';
 
   handleStatic = async (): Promise<string> => {
     throw refusal();

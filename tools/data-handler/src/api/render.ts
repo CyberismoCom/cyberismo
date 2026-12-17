@@ -18,10 +18,7 @@ import { requires, type Permits } from './authorization.js';
 /** How a card's content is rendered for a view; see Render.card. */
 export type CardRenderOptions = Omit<CardContentOptions, 'context' | 'mode'> &
   ContextOption & {
-    /**
-     * 'inject' for the app (the default), 'staticSite' for a site export,
-     * 'text' for the plain text a reader sees.
-     */
+    /** 'inject' (the default); see renderCardContent for the others. */
     mode?: CardContentOptions['mode'];
   };
 
@@ -39,10 +36,9 @@ export class Render {
    * A card's content as AsciiDoc for a view: its macros evaluated, its
    * mermaid blocks made HTML passthrough if asked, and its xrefs to other
    * cards rewritten into links. A failing macro gives its error text
-   * followed by the fallback instead, and the error message. Mode 'text'
-   * gives the plain text a reader sees, without markup, pictures or
-   * buttons, rendered in the 'exportedDocument' context.
-   * @param options.context 'localApp' by default; ignored in mode 'text'.
+   * followed by the fallback instead, and the error message. For mode
+   * 'text', see renderCardContent.
+   * @param options.context 'localApp' by default.
    * @throws CardNotFoundError if the project does not hold the card.
    */
   @requires('project.read')

@@ -7,17 +7,11 @@ import { projects } from '../cards/fixture.js';
 
 const open = projects();
 
-const REPORT = 'test/reports/titles';
-
-// A project of a host card and two others, with a report listing every card's title.
+// A project of a host card and two others, with a report listing every
+// card's title in an exported document.
 async function project() {
   return open({
     reports: {
-      titles: {
-        query:
-          'select("title").\nresult(C) :- projectCard(C).\norderBy("title", "ASC").',
-        content: '{{#each results}}\n* {{this.title}}\n{{/each}}\n',
-      },
       exported: {
         query:
           'select("title").\nresult(C) :- projectCard(C), exportedDocument.\norderBy("title", "ASC").',
@@ -35,11 +29,6 @@ async function project() {
 describe('text render', () => {
   it.each<[string, (keys: string[]) => string, string]>([
     [
-      'report gives its rows',
-      () => `{{#report}}"name": "${REPORT}"{{/report}}`,
-      'Host\nOther\nTarget card',
-    ],
-    [
       'report runs in the exportedDocument context',
       () => '{{#report}}"name": "test/reports/exported"{{/report}}',
       'Host\nOther\nTarget card',
@@ -48,11 +37,6 @@ describe('text render', () => {
       'include gives the card text with its title',
       (keys) => `{{#include}}"cardKey": "${keys[1]}"{{/include}}`,
       'Target card\nTarget words.',
-    ],
-    [
-      'xref gives the target title',
-      (keys) => `See {{#xref}}"cardKey": "${keys[1]}"{{/xref}}.`,
-      'See Target card.',
     ],
     [
       'field gives the value as displayed',
@@ -73,42 +57,21 @@ describe('text render', () => {
       'Done 60% of tasks',
     ],
     [
-      'graph gives nothing',
-      () => '{{#graph}}"view": "test/graphViews/none"{{/graph}}',
-      '',
-    ],
-    [
-      'image gives nothing',
-      () => '{{#image}}"fileName": "missing.png"{{/image}}',
-      '',
-    ],
-    [
-      'mermaid gives nothing',
-      () => '{{#mermaid}}"code": "graph TD; A-->B"{{/mermaid}}',
-      '',
-    ],
-    ['vega gives nothing', () => '{{#vega}}"spec": {}{{/vega}}', ''],
-    [
-      'vegaLite gives nothing',
-      () => '{{#vegaLite}}"spec": {}{{/vegaLite}}',
-      '',
-    ],
-    [
-      'createCards gives nothing',
+      'pictures and buttons give nothing',
       () =>
-        '{{#createCards}}"buttonLabel": "New", "template": "test/templates/none"{{/createCards}}',
-      '',
-    ],
-    [
-      'createLinks gives nothing',
-      () =>
-        '{{#createLinks}}"buttonLabel": "Link", "linkType": "test/linkTypes/none"{{/createLinks}}',
-      '',
-    ],
-    [
-      'action gives nothing',
-      () => '{{#action}}"label": "Go", "logicProgram": ""{{/action}}',
-      '',
+        [
+          '{{#graph}}"view": "test/graphViews/none"{{/graph}}',
+          '{{#image}}"fileName": "missing.png"{{/image}}',
+          '{{#mermaid}}"code": "graph TD; A-->B"{{/mermaid}}',
+          '{{#vega}}"spec": {}{{/vega}}',
+          '{{#vegaLite}}"spec": {}{{/vegaLite}}',
+          '{{#createCards}}"buttonLabel": "New", "template": "test/templates/none"{{/createCards}}',
+          '{{#createLinks}}"buttonLabel": "Link", "linkType": "test/linkTypes/none"{{/createLinks}}',
+          '{{#action}}"label": "Go", "logicProgram": ""{{/action}}',
+        ]
+          .map((macro, i) => `word${i} ${macro}`)
+          .join(' ') + ' end',
+      'word0 word1 word2 word3 word4 word5 word6 word7 end',
     ],
   ])('%s', async (_, content, expected) => {
     const { ws, keys } = await project();

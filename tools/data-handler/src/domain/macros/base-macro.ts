@@ -68,13 +68,16 @@ abstract class BaseMacro {
     return this.handleStatic(context, input);
   }
 
-  // Default: text uses static output unless overridden by subclass
+  // Default: no text, as for pictures and buttons; a macro that shows
+  // words overrides this
+  /* eslint-disable @typescript-eslint/no-unused-vars -- signature only; subclasses use the parameters */
   protected handleText(
-    context: MacroGenerationContext,
-    input: unknown,
+    _context: MacroGenerationContext,
+    _input: unknown,
   ): Promise<string> {
-    return this.handleStatic(context, input);
+    return Promise.resolve('');
   }
+  /* eslint-enable @typescript-eslint/no-unused-vars */
 
   protected abstract handleStatic(
     context: MacroGenerationContext,

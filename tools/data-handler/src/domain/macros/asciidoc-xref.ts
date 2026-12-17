@@ -21,19 +21,17 @@ export function notExportedWarning(cardKey: string): string {
 }
 
 // What stands for a link to a card as text: its label, else the card's
-// title, else its key.
+// title, else its key; with `literal`, a title is shown as written, not
+// read as AsciiDoc.
 const shownText = (
   label: string | undefined,
   title: string | undefined,
   cardKey: string,
-) => (label ? label : (title ?? cardKey));
-
-// As shownText, with the title shown literally: a title is no AsciiDoc.
-const plainText = (
-  label: string | undefined,
-  title: string | undefined,
-  cardKey: string,
-) => (label ? label : asciidocLiteral(title ?? cardKey));
+  literal = false,
+) => {
+  if (label) return label;
+  return literal ? asciidocLiteral(title ?? cardKey) : (title ?? cardKey);
+};
 
 type RewriteMode = 'inject' | 'staticSite' | 'static' | 'text';
 
@@ -122,7 +120,7 @@ export function rewriteAsciidocCardXrefs(
         }
 
         if (mode === 'text') {
-          return plainText(label, card.metadata?.title, cardKey);
+          return shownText(label, card.metadata?.title, cardKey, true);
         }
 
         if (mode !== 'inject' && exported && !exported.has(cardKey)) {
@@ -158,27 +156,21 @@ export function rewriteAsciidocCardXrefs(
       },
     );
 
-    if (mode === 'text') {
-      return rewritten.replace(
-        CARD_ANCHOR_REF,
-        (match, cardKey: string, label: string | undefined) => {
-          const card = findCard(cardKey);
-          if (!card) return match;
-          return plainText(label, card.metadata?.title, cardKey);
-        },
-      );
-    }
-    if (mode !== 'static' || !exported) {
+    // In a text render every reference to a card is text; in a PDF only
+    // one to a card left out of the export.
+    const exportedOnly = mode === 'static' && exported;
+    if (mode !== 'text' && !exportedOnly) {
       return rewritten;
     }
     return rewritten.replace(
       CARD_ANCHOR_REF,
       (match, cardKey: string, label: string | undefined) => {
-        if (exported.has(cardKey)) return match;
+        if (exportedOnly && exported.has(cardKey)) return match;
         const card = findCard(cardKey);
-        return card
-          ? notExported(cardKey, label ?? '', card.metadata?.title)
-          : match;
+        if (!card) return match;
+        return mode === 'text'
+          ? shownText(label, card.metadata?.title, cardKey, true)
+          : notExported(cardKey, label ?? '', card.metadata?.title);
       },
     );
   };

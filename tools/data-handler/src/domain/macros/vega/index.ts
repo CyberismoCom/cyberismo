@@ -20,9 +20,6 @@ class VegaMacro extends BaseMacro {
     this.validate(input);
   };
 
-  // A picture: no text.
-  protected override handleText = async () => '';
-
   handleStatic = async (context: MacroGenerationContext, input: unknown) => {
     const options = this.validate(input) as VegaMacroInput;
     const [vega, { expressionInterpreter }] = await Promise.all([

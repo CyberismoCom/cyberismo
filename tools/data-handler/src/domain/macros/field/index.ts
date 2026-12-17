@@ -110,6 +110,8 @@ export default class FieldMacro extends BaseMacro {
   // Without this the static site would fall back to the inject placeholder
   handleStaticSite = this.handleStatic;
 
+  protected override handleText = this.handleStatic;
+
   // Checks the target card exists before its key reaches any logic program.
   private resolve(
     context: MacroGenerationContext,

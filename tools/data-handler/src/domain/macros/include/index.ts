@@ -36,7 +36,8 @@ export default class IncludeMacro extends BaseMacro {
     context: MacroGenerationContext,
     input: unknown,
   ): Promise<string> => {
-    const { cardKey, title, escape } = this.validate(input);
+    const options = this.validate(input);
+    const { cardKey, title, escape } = options;
     const included = context.included!;
     const includeDepth = (context.includeDepth ?? 0) + 1;
     if (included.has(cardKey) || includeDepth > MAX_TEXT_INCLUDE_DEPTH) {
@@ -46,18 +47,20 @@ export default class IncludeMacro extends BaseMacro {
     const showsText = title !== 'only' && !escape;
     if (showsText) included.add(cardKey);
     try {
-      return await this.handleStatic({ ...context, includeDepth }, input);
+      return await this.include({ ...context, includeDepth }, options);
     } catch (error) {
       if (showsText) included.delete(cardKey);
       throw error;
     }
   };
 
-  handleStatic = async (
+  handleStatic = async (context: MacroGenerationContext, input: unknown) =>
+    this.include(context, this.validate(input));
+
+  private async include(
     context: MacroGenerationContext,
-    input: unknown,
-  ): Promise<string> => {
-    const options = this.validate(input);
+    options: IncludeMacroOptions,
+  ): Promise<string> {
     if (!options.title) {
       options.title = 'include';
     }
@@ -108,7 +111,7 @@ export default class IncludeMacro extends BaseMacro {
     return options.whitespace === 'trim'
       ? adjustedContent.trim()
       : adjustedContent;
-  };
+  }
 
   private validate(input: unknown): IncludeMacroOptions {
     return validateMacroContent<IncludeMacroOptions>(this.metadata, input);

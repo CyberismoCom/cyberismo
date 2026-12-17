@@ -252,7 +252,9 @@ export async function evaluateMacros(
     ...context,
     cardQueries: context.cardQueries ?? new Map(),
     parts: context.parts ?? new RenderParts(),
-    included: context.included ?? new Set([context.cardKey]),
+    included:
+      context.included ??
+      (context.mode === 'text' ? new Set([context.cardKey]) : undefined),
   };
   const handlebars = Handlebars.create();
   const tasks = new TaskQueue();

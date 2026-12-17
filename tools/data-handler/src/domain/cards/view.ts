@@ -26,12 +26,9 @@ import { transitionsFrom } from './transition.js';
 
 /** How a card's content is rendered for a view. */
 export interface CardContentOptions {
-  /** The context the macros run in; 'exportedDocument' in mode 'text'. */
+  /** The context the macros run in, except in mode 'text'. */
   context: Context;
-  /**
-   * 'inject' for the app, 'staticSite' for a site export, 'text' for the
-   * plain text a reader sees.
-   */
+  /** 'inject' for the app, 'staticSite' for a site export, or 'text'. */
   mode: 'inject' | 'staticSite' | 'text';
   /** Content to render instead of the stored one, e.g. an unsaved edit. */
   content?: string;
@@ -46,8 +43,8 @@ export interface CardContentOptions {
   onWarning?: (message: string) => void;
   /**
    * 'html' turns mermaid blocks into HTML passthrough blocks that the app
-   * draws; 'source' (the default) leaves them as they are. Mode 'text'
-   * leaves them out.
+   * draws; 'source' (the default) leaves them as they are. Not used in
+   * mode 'text'.
    */
   mermaid?: 'html' | 'source';
 }
@@ -55,10 +52,13 @@ export interface CardContentOptions {
 /**
  * The card's content as AsciiDoc for a view: its macros evaluated, then
  * (with mermaid 'html') its mermaid blocks made passthrough, then its xrefs
- * to other cards outside mermaid blocks rewritten into links. Mode 'text'
- * runs the macros in the 'exportedDocument' context, leaves mermaid blocks
- * out, and makes the result plain text, links to cards being their label or
- * title. Throws if the checkout does not hold the card.
+ * to other cards outside mermaid blocks rewritten into links. Throws if the
+ * checkout does not hold the card.
+ *
+ * Mode 'text' gives the plain text a reader sees on the card page, with no
+ * markup, pictures or buttons: the macros run in the 'exportedDocument'
+ * context, mermaid blocks are left out, links to cards become their label or
+ * title, and the AsciiDoc is converted to text.
  */
 export async function renderCardContent(
   checkout: Checkout,

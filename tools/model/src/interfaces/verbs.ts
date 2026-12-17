@@ -36,7 +36,7 @@ export interface PublishResult {
 export interface RenderOptions {
   cardKey: string;
   context: Context;
-  mode: 'static' | 'inject' | 'staticSite' | 'text';
+  mode: 'static' | 'inject' | 'staticSite';
   fallback?: string;
 }
 

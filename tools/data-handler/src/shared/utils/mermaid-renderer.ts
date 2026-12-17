@@ -12,12 +12,19 @@ import { tmpdir } from 'node:os';
  * Matches both literal blocks (....) and listing blocks (----).
  * Supports both LF and CRLF line endings.
  */
-const MERMAID_BLOCK_REGEX =
-  /\[mermaid[^\]]*\]\r?\n(\.{4,}|-{4,})\r?\n([\s\S]*?)\r?\n\1/g;
+// The rest of a block after its attribute list's `mermaid`: delimiter, code
+// (group 2), the same delimiter.
+const MERMAID_BLOCK_BODY = String.raw`mermaid[^\]]*\]\r?\n(\.{4,}|-{4,})\r?\n([\s\S]*?)\r?\n\1`;
+const MERMAID_BLOCK_REGEX = new RegExp(
+  String.raw`\[` + MERMAID_BLOCK_BODY,
+  'g',
+);
 
 // Mermaid blocks, and listings of mermaid source ([source,mermaid]).
-const MERMAID_OR_SOURCE_BLOCK_REGEX =
-  /\[(?:source,\s*)?mermaid[^\]]*\]\r?\n(\.{4,}|-{4,})\r?\n([\s\S]*?)\r?\n\1/g;
+const MERMAID_OR_SOURCE_BLOCK_REGEX = new RegExp(
+  String.raw`\[(?:source,\s*)?` + MERMAID_BLOCK_BODY,
+  'g',
+);
 
 /**
  * AsciiDoc content without its mermaid blocks and mermaid source listings.
