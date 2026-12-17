@@ -11,6 +11,9 @@ import { WorkflowCategory } from '../interfaces/resource-interfaces.js';
 import { MAX_SEARCH_LIMIT } from '../interfaces/search.js';
 import { words } from './text.js';
 
+/** The hits one search returns unless it asks for another limit. */
+export const SEARCH_LIMIT = 20;
+
 // Bounds on the work one search may ask for.
 export const MAX_SEARCH_TEXT = 500;
 export const MAX_SEARCH_TERMS = 32;
@@ -109,8 +112,8 @@ export const searchRequestSchema = z.strictObject({
   projects,
   filters: z.array(searchFilterSchema).max(MAX_SEARCH_FILTERS).optional(),
   prefix: z.boolean().optional(),
-  limit: z.number().int().min(0).max(MAX_SEARCH_LIMIT).optional(),
-  offset: z.number().int().min(0).optional(),
+  limit: z.number().int().min(0).max(MAX_SEARCH_LIMIT).default(SEARCH_LIMIT),
+  offset: z.number().int().min(0).default(0),
 });
 
 /** The body of a request for the filter menus. */

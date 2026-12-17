@@ -35,6 +35,14 @@ describe('search request', () => {
       expect(() => parseSearchRequest({ text: 'a', ...page })).toThrow();
   });
 
+  it('gives a page of 20 from the start unless asked for another', () => {
+    expect(parseSearchRequest({ text: 'a' })).toEqual({
+      text: 'a',
+      limit: 20,
+      offset: 0,
+    });
+  });
+
   it('makes true and false as text booleans for a boolean field', () => {
     expect(
       parseSearchRequest(
