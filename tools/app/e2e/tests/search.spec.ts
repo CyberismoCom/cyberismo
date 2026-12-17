@@ -223,7 +223,6 @@ test.describe('Search', () => {
           name: t.search.filtersCount.replace('{{count}}', '2'),
         }),
       ).toBeFocused();
-      await expect(page.getByText('Colour: Red')).toBeVisible();
     });
   });
 });

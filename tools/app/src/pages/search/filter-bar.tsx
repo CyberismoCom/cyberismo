@@ -3,7 +3,7 @@
 
 // The results page's filter bar: This project, Card type, State, Labels,
 // More filters, one chip per field filter, then Clear filters. On a phone, a
-// Filters button and a summary instead, and one sheet with every filter.
+// Filters button instead, which opens one sheet with every filter.
 // Every menu lists what `search/filters` offers for the projects in scope.
 
 import { useState } from 'react';
@@ -459,18 +459,6 @@ function StateSection({
 const valueOr = (t: TFunction, values: string[]) =>
   values.length ? values.join(', ') : t('search.any');
 
-/** A focus ring for a button drawn as text. */
-const TEXT_BUTTON = {
-  all: 'unset',
-  boxSizing: 'border-box',
-  cursor: 'pointer',
-  '&:focus-visible': {
-    outline: '2px solid',
-    outlineColor: 'var(--joy-palette-focusVisible)',
-    outlineOffset: 2,
-  },
-} as const;
-
 export function FilterBar({
   state,
   onChange,
@@ -625,24 +613,6 @@ export function FilterBar({
   const hint = t('search.moreFiltersHint');
 
   if (sheets) {
-    const fieldName = (filter: FieldFilter) =>
-      fieldOf(filter)?.label ?? filter.name;
-    const parts = [
-      ...(scope !== 'this' ? [[t('search.projects'), scopeLabel]] : []),
-      ...(typeLabels.length
-        ? [[t('search.cardType'), typeLabels.join(', ')]]
-        : []),
-      ...(stateLabels.length
-        ? [[t('search.state'), stateLabels.join(', ')]]
-        : []),
-      ...(state.labels.length
-        ? [[t('search.labels'), state.labels.join(', ')]]
-        : []),
-      ...state.fields.map((filter) => [
-        fieldName(filter),
-        fieldFilterValue(t, filter, fieldOf(filter)),
-      ]),
-    ].map(([name, values]) => t('search.summary', { name, values }));
     // Field filters of another card type, as from a link, can only be removed.
     const orphans = state.fields.filter((filter) => !fieldOf(filter));
     const rows: (SheetRow | SheetNote)[] = [
@@ -707,7 +677,6 @@ export function FilterBar({
         content: <RemoveButton onClick={() => setField(filter, null)} />,
       })),
     ];
-    const openSheet = () => setSheetOpen(true);
     return (
       <Stack spacing={1}>
         <Stack direction="row" alignItems="center" spacing={1}>
@@ -718,7 +687,7 @@ export function FilterBar({
             startDecorator={<FilterListIcon />}
             aria-haspopup="dialog"
             aria-expanded={sheetOpen}
-            onClick={openSheet}
+            onClick={() => setSheetOpen(true)}
             sx={TAP}
           >
             {count ? t('search.filtersCount', { count }) : t('search.filters')}
@@ -741,18 +710,6 @@ export function FilterBar({
             </Typography>
           )}
         </Stack>
-        {parts.length > 0 && (
-          <Typography
-            component="button"
-            type="button"
-            level="body-sm"
-            aria-haspopup="dialog"
-            onClick={openSheet}
-            sx={{ ...TEXT_BUTTON, color: 'text.secondary' }}
-          >
-            {parts.join(' · ')}
-          </Typography>
-        )}
         <FilterSheet
           open={sheetOpen}
           onClose={() => setSheetOpen(false)}
