@@ -93,6 +93,11 @@ beforeAll(async () => {
           'doc/fieldTypes/due': '2026-01-15T00:00:00Z',
         },
       },
+      {
+        title: 'Macros',
+        content:
+          'Before.\n\n{{#report}}\n"name": "doc/reports/r"\n{{/report}}\n\nAfter {{percentage "value": 5}}.',
+      },
     ],
   });
   keys = project.keys;
@@ -169,6 +174,11 @@ describe('cardDocument', () => {
     });
     expect(card.cardTypeLabel).toBe('page');
     expect(card.fieldLabels.get('doc/fieldTypes/level')).toBe('level');
+  });
+
+  it('leaves macro source out of the content', async () => {
+    const { document } = await documentOf(keys[2]);
+    expect(document.content).toBe('Before.\nAfter .');
   });
 
   it('gives an unchanged card the same hash, and a changed one another', async () => {

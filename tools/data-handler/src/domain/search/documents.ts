@@ -86,13 +86,23 @@ export function visibleFields(
   });
 }
 
+// Handlebars macro blocks, {{#name ...}}...{{/name}}, but not a raw block,
+// whose content is text; and every other tag, {{name ...}} or {{{...}}}.
+// A tag escaped with a backslash is text.
+const MACRO_BLOCK =
+  /(?<!\\)\{\{#(?!raw\}\})([\w-]+)[^{}]*\}\}[\s\S]*?\{\{\/\1\}\}/g;
+const MACRO_TAG = /(?<!\\)\{\{\{?[^{}]*\}?\}\}/g;
+
 // The card's own text as plain text: links to cards as their label or
-// title, mermaid diagrams left out. Macros are not run: what they put on
-// the page is the rendered text, not the content.
+// title, mermaid diagrams left out. Macros are not run, and give no text:
+// what they put on the page is the rendered text, not the content.
 function contentText(checkout: Checkout, asciidoc: string): Promise<string> {
+  const withoutMacros = asciidoc
+    .replace(MACRO_BLOCK, '')
+    .replace(MACRO_TAG, '');
   return asciidocToText(
     withoutMermaidBlocks(
-      rewriteAsciidocCardXrefs(asciidoc, checkout, 'text', () => {}),
+      rewriteAsciidocCardXrefs(withoutMacros, checkout, 'text', () => {}),
     ),
   );
 }
