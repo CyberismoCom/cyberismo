@@ -7,29 +7,30 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import {
-  type CacheDatabase,
-  openCacheDb,
-} from '../../../src/infra/cache-db.js';
 import type {
   SearchBackend,
   SearchDocument,
-} from '../../../src/infra/search/search-backend.js';
+  SearchFilter,
+} from '@cyberismo/model';
+
 import {
-  SEARCH_VERSION,
-  sqliteSearchBackend,
-} from '../../../src/infra/search/sqlite-backend.js';
-import type { SearchFilter } from '@cyberismo/model';
+  type CacheDatabase,
+  cacheFile,
+  openCacheDb,
+} from '../../../src/infra/cache-db.js';
+import { sqliteSearchBackend } from '../../../src/infra/search/sqlite-backend.js';
 import { doc, field, query } from '../../search-contract/fixtures.js';
 
 describe('SQLite search backend', () => {
   let dir: string;
+  let folder: string;
   let file: string;
   const opened: CacheDatabase[] = [];
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'search-backend-'));
-    file = join(dir, 'cache', 'cache.sqlite');
+    folder = join(dir, 'cache');
+    file = cacheFile(folder);
   });
 
   afterEach(async () => {
@@ -44,10 +45,16 @@ describe('SQLite search backend', () => {
     return path;
   }
 
-  async function open(paths: Record<string, string>, location = file) {
-    const cache = await openCacheDb({ location });
+  // Opens the backend over the file in `folder`, or in memory.
+  async function open(
+    paths: Record<string, string>,
+    where: string | 'memory' = folder,
+  ) {
+    const cache = await openCacheDb(
+      where === 'memory' ? { memory: true } : { folder: where },
+    );
     opened.push(cache);
-    const backend = await sqliteSearchBackend(
+    const backend = sqliteSearchBackend(
       cache,
       () => new Map(Object.entries(paths)),
     );
@@ -158,9 +165,9 @@ describe('SQLite search backend', () => {
     const first = project('first');
     const second = project('second');
     const paths = new Map([['alpha', first]]);
-    const cache = await openCacheDb({ location: file });
+    const cache = await openCacheDb({ folder });
     opened.push(cache);
-    const backend = await sqliteSearchBackend(cache, () => paths);
+    const backend = sqliteSearchBackend(cache, () => paths);
     await backend.upsert([doc('alpha', 'alpha_1', { content: 'old words' })]);
     // alpha is renamed to beta at the same path; another clone takes alpha.
     paths.clear();
@@ -194,9 +201,9 @@ describe('SQLite search backend', () => {
       ['alpha', project('alpha')],
       ['beta', project('beta')],
     ]);
-    const cache = await openCacheDb({ location: file });
+    const cache = await openCacheDb({ folder });
     opened.push(cache);
-    const backend = await sqliteSearchBackend(cache, () => paths);
+    const backend = sqliteSearchBackend(cache, () => paths);
     await backend.upsert([
       doc('alpha', 'alpha_1', { content: 'word' }),
       doc('beta', 'beta_1', { content: 'word' }),
@@ -217,7 +224,7 @@ describe('SQLite search backend', () => {
   });
 
   it('stores a list field with more values than SQLite takes parameters', async () => {
-    const { backend } = await open({ alpha: project('alpha') }, ':memory:');
+    const { backend } = await open({ alpha: project('alpha') }, 'memory');
     const values = Array.from({ length: 7_000 }, (_, i) => `v${i}`);
     await backend.upsert([
       doc('alpha', 'alpha_1', {
@@ -270,95 +277,15 @@ describe('SQLite search backend', () => {
     expect((await backend.knownHashes('alpha')).size).toBe(3);
   });
 
-  it('moves the index to memory when a newer build changes the file while it runs', async () => {
-    const paths = { alpha: project('alpha') };
-    const { backend } = await open(paths);
-    await backend.upsert([doc('alpha', 'alpha_1', { content: 'before' })]);
-    inFile((database) =>
-      database.exec(
-        `UPDATE meta SET version = ${SEARCH_VERSION + 1} WHERE name = 'search'`,
-      ),
-    );
-    await backend.upsert([doc('alpha', 'alpha_2', { content: 'after' })]);
-    expect(await keys(backend, 'after')).toEqual(['alpha/alpha_2']);
-    expect(
-      inFile((database) => database.prepare('SELECT key FROM docs').all()),
-    ).toEqual([{ key: 'alpha_1' }]);
-  });
-
   it('keeps the cache in memory without a writable folder, and leaves the file alone', async () => {
     writeFileSync(join(dir, 'not-a-folder'), '');
     const { cache, backend } = await open(
       { alpha: project('alpha') },
-      join(dir, 'not-a-folder', 'cache.sqlite'),
+      join(dir, 'not-a-folder', 'cache'),
     );
     expect(cache.location).toBe(':memory:');
     await backend.upsert([doc('alpha', 'alpha_1', { content: 'memory' })]);
     expect(await keys(backend, 'memory')).toEqual(['alpha/alpha_1']);
-  });
-
-  it('creates the search tables again for a lower search version', async () => {
-    const paths = { alpha: project('alpha') };
-    const first = await open(paths);
-    await first.backend.upsert([doc('alpha', 'alpha_1', { content: 'old' })]);
-    await first.cache.close();
-    inFile((database) =>
-      database.exec(`UPDATE meta SET version = 0 WHERE name = 'search'`),
-    );
-
-    const second = await open(paths);
-    expect((await second.backend.knownHashes('alpha')).size).toBe(0);
-    expect(
-      inFile((database) => ({
-        version: database
-          .prepare(`SELECT version FROM meta WHERE name = 'search'`)
-          .get(),
-        words: database.prepare('SELECT rowid FROM fts').all().length,
-        projects: database.prepare('SELECT path FROM projects').all().length,
-      })),
-    ).toEqual({ version: { version: SEARCH_VERSION }, words: 0, projects: 1 });
-  });
-
-  it('keeps the search tables in memory for a newer search version, and leaves the file alone', async () => {
-    const paths = { alpha: project('alpha') };
-    const first = await open(paths);
-    await first.backend.upsert([doc('alpha', 'alpha_1', { content: 'newer' })]);
-    await first.cache.close();
-    inFile((database) =>
-      database.exec(
-        `UPDATE meta SET version = ${SEARCH_VERSION + 1} WHERE name = 'search'`,
-      ),
-    );
-
-    const second = await open(paths);
-    expect(second.cache.location).toBe(file);
-    expect((await second.backend.knownHashes('alpha')).size).toBe(0);
-    await second.backend.upsert([
-      doc('alpha', 'alpha_2', { content: 'newer' }),
-    ]);
-    expect(await keys(second.backend, 'newer')).toEqual(['alpha/alpha_2']);
-    expect(
-      inFile((database) => database.prepare('SELECT key FROM docs').all()),
-    ).toEqual([{ key: 'alpha_1' }]);
-  });
-
-  it('refuses a limit or offset that is not a whole number in range as a malformed query', async () => {
-    const { backend } = await open({ alpha: project('alpha') }, ':memory:');
-    for (const page of [
-      { limit: 101 },
-      { limit: -1 },
-      { limit: 1.5 },
-      { limit: NaN },
-      { offset: -1 },
-      { offset: 1.5 },
-      { offset: NaN },
-    ])
-      await expect(backend.search(query('word', page))).rejects.toMatchObject({
-        code: 'validation',
-      });
-    await expect(
-      backend.search(query('word', { limit: 100 })),
-    ).resolves.toEqual({ hits: [], total: 0 });
   });
 
   // An FTS5 table whose deletes do not take a row's words out exactly (a
@@ -367,7 +294,7 @@ describe('SQLite search backend', () => {
   it('ranks the same after every card is edited several times as after a fresh build', async () => {
     const documents = corpus(200);
     const paths = { alpha: '/projects/alpha' };
-    const edited = await open(paths, ':memory:');
+    const edited = await open(paths, 'memory');
     await edited.backend.upsert(documents);
     for (let round = 0; round < 3; round++) {
       // Each round changes every card, then puts it back.
@@ -380,7 +307,7 @@ describe('SQLite search backend', () => {
       );
       await edited.backend.upsert(documents);
     }
-    const fresh = await open(paths, ':memory:');
+    const fresh = await open(paths, 'memory');
     await fresh.backend.upsert(documents);
 
     const queries = queriesOf(documents);

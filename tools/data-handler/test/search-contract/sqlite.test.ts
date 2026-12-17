@@ -8,7 +8,7 @@ import { PROJECTS } from './fixtures.js';
 
 backendCases('sqlite', async () =>
   sqliteSearchBackend(
-    await openCacheDb({ location: ':memory:' }),
+    await openCacheDb({ memory: true }),
     () => new Map(PROJECTS.map((prefix) => [prefix, `/projects/${prefix}`])),
   ),
 );

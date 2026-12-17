@@ -9,7 +9,11 @@ import type { SQL, SQLWrapper } from 'drizzle-orm';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import type { SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy';
 import type { DataType } from '../interfaces/resource-interfaces.js';
-import type { SearchFilter } from '../interfaces/search.js';
+import type {
+  SearchFilter,
+  SearchHit,
+  SearchQuery,
+} from '../interfaces/search.js';
 import { parseQuery } from './query.js';
 import { docs, fieldValues, labels } from './sqlite-tables.js';
 import { stem } from './text.js';
@@ -43,27 +47,6 @@ const NUMERIC: DataType[] = ['boolean', 'integer', 'number'];
 export interface SqlSearchProject {
   prefix: string;
   path: string;
-}
-
-/** A search over the SQLite index. */
-export interface SqlSearchQuery {
-  /** The user's words; may be empty when filters are given. */
-  text: string;
-  /** The last word also matches as a prefix. */
-  prefix?: boolean;
-  /** The projects to search in. */
-  projects: SqlSearchProject[];
-  filters?: SearchFilter[];
-  limit: number;
-  offset: number;
-}
-
-/** A matching card. */
-export interface SqlSearchHit {
-  project: string;
-  key: string;
-  /** Higher is better; only the order matters. */
-  score: number;
 }
 
 // Database is the only thing read from it; any schema will do.
@@ -107,25 +90,10 @@ const inProjects = (projects: SqlSearchProject[]) =>
     projects.map(({ prefix, path }) => [prefix, path]),
   )}))`;
 
-// A filter's values as stored: numbers in n for the numeric data types
-// (true and 'true' are 1), text in s otherwise. A value that is no number
-// of a numeric type is left out, so it matches nothing.
-function storedValues(dataType: DataType, values: (string | boolean)[]) {
-  if (!NUMERIC.includes(dataType)) return values.map(String);
-  return values
-    .map((value) =>
-      value === true || value === 'true'
-        ? 1
-        : value === false || value === 'false'
-          ? 0
-          : dataType === 'boolean'
-            ? NaN
-            : Number(value),
-    )
-    .filter((value) => Number.isFinite(value));
-}
-
-const NOTHING = sql`0`;
+// A filter's values as stored: booleans as 1 and 0 in n, the rest as
+// text in s.
+const storedValues = (values: (string | boolean)[]) =>
+  values.map((value) => (typeof value === 'boolean' ? +value : value));
 
 function condition(db: SearchDatabase, filter: SearchFilter): SQL {
   if (filter.on === 'state') {
@@ -159,12 +127,9 @@ function condition(db: SearchDatabase, filter: SearchFilter): SQL {
       );
   if ('anyOf' in filter)
     return sql`${docs.id} IN ${docsWhere(
-      inJson(column, storedValues(filter.dataType, filter.anyOf)),
+      inJson(column, storedValues(filter.anyOf)),
     )}`;
   if ('between' in filter) {
-    // Ranges over dateTime come later; until then such a filter has the
-    // wrong type for every field, and matches nothing.
-    if (filter.dataType === 'dateTime') return NOTHING;
     const [lo, hi] = filter.between;
     const bounds = [sql`${column} IS NOT NULL`];
     if (lo !== null) bounds.push(gte(column, lo));
@@ -179,21 +144,23 @@ function condition(db: SearchDatabase, filter: SearchFilter): SQL {
 }
 
 /**
- * The matching cards and their total. Key matches come first, then by
- * score, project and key; with no words, by title (ignoring case),
- * project and key. Run it in one read transaction, so the page and the
- * total agree.
+ * The matching cards and their total, in `projects`: the search's own
+ * project prefixes are not read, since a prefix alone does not name one
+ * project in a shared file. Key matches come first, then by score,
+ * project and key; with no words, by title (ignoring case), project and
+ * key. Run it in one read transaction, so the page and the total agree.
  */
 export async function search(
   db: SearchDatabase,
-  query: SqlSearchQuery,
-): Promise<{ hits: SqlSearchHit[]; total: number }> {
+  query: SearchQuery,
+  projects: SqlSearchProject[],
+): Promise<{ hits: SearchHit[]; total: number }> {
   const match = matchText(query.text, query.prefix);
   const filters = query.filters ?? [];
-  if ((match === null && filters.length === 0) || query.projects.length === 0)
+  if ((match === null && filters.length === 0) || projects.length === 0)
     return { hits: [], total: 0 };
   const where = and(
-    inProjects(query.projects),
+    inProjects(projects),
     ...filters.map((filter) => condition(db, filter)),
   );
   if (match === null) {

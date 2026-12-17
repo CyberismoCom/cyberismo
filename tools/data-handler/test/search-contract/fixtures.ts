@@ -5,8 +5,8 @@ import type {
   SearchDocument,
   SearchField,
   SearchQuery,
-} from '../../src/infra/search/search-backend.js';
-import type { WorkflowCategory } from '@cyberismo/model';
+  WorkflowCategory,
+} from '@cyberismo/model';
 
 /** The projects the suite's documents belong to. */
 export const PROJECTS = ['alpha', 'beta'] as const;

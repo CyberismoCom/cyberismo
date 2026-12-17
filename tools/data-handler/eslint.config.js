@@ -109,11 +109,7 @@ const NO_RELATIVE_DYNAMIC_IMPORT = {
 export default [
   ...nodeConfig,
   {
-    ignores: [
-      'vitest.config.ts',
-      'drizzle.config.ts',
-      'drizzle-search.config.ts',
-    ],
+    ignores: ['vitest.config.ts', 'drizzle.config.ts'],
   },
   {
     languageOptions: {

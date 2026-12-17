@@ -3,7 +3,7 @@
 
 // The statement check: the safety net for the SQL drizzle cannot type-check
 // (the FTS5 table, MATCH, bm25()) and for drizzle's tables drifting from
-// the tables the SQL files create. A workload runs every kind of statement
+// the tables SCHEMA_SQL creates. A workload runs every kind of statement
 // the cache database's users issue; SQLite then prepares each one against
 // the real tables, and the declared tables must equal the real ones.
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -21,8 +21,8 @@ import {
   labels,
 } from '@cyberismo/model/search/sqlite-sql';
 
-import { openCacheDb } from '../../../src/infra/cache-db.js';
-import { meta, projects } from '../../../src/infra/cache-db/schema.js';
+import { cacheFile, openCacheDb } from '../../../src/infra/cache-db.js';
+import { projects } from '../../../src/infra/cache-db/schema.js';
 import { sqliteSearchBackend } from '../../../src/infra/search/sqlite-backend.js';
 import { doc, field, query } from '../../search-contract/fixtures.js';
 
@@ -79,7 +79,7 @@ describe('statement check', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'statements-'));
-    file = join(dir, 'cache.sqlite');
+    file = cacheFile(dir);
     const prepare = vi.spyOn(DatabaseSync.prototype, 'prepare');
     // Wraps a statement method so each call records its SQL and parameters.
     const recorded = (method: 'run' | 'all') => {
@@ -96,8 +96,8 @@ describe('statement check', () => {
     const run = recorded('run');
     const all = recorded('all');
     try {
-      const cache = await openCacheDb({ location: file });
-      const backend = await sqliteSearchBackend(
+      const cache = await openCacheDb({ folder: dir });
+      const backend = sqliteSearchBackend(
         cache,
         () => new Map([['alpha', dir]]),
       );
@@ -135,7 +135,7 @@ describe('statement check', () => {
 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('declares every table as the SQL files create it', () => {
+  it('declares every table as SCHEMA_SQL creates it', () => {
     const database = new DatabaseSync(file);
     try {
       const real = (name: string) =>
@@ -156,7 +156,7 @@ describe('statement check', () => {
           type: column.getSQLType(),
           notNull: column.notNull,
         }));
-      for (const table of [projects, meta, docs, labels, fieldValues])
+      for (const table of [projects, docs, labels, fieldValues])
         expect(declared(table), getTableConfig(table).name).toEqual(
           real(getTableConfig(table).name),
         );
@@ -176,7 +176,7 @@ describe('statement check', () => {
     const database = new DatabaseSync(file);
     try {
       const columns = new Map(
-        [projects, meta, docs, labels, fieldValues, fts].map((table) => {
+        [projects, docs, labels, fieldValues, fts].map((table) => {
           const config = getTableConfig(table);
           return [
             config.name,

@@ -7,7 +7,7 @@ import type {
   SearchBackend,
   SearchDocument,
   SearchQuery,
-} from '../../src/infra/search/search-backend.js';
+} from '@cyberismo/model';
 import { doc, field, query } from './fixtures.js';
 
 /**
@@ -404,33 +404,7 @@ export function backendCases(
             fields: [field('alpha/fieldTypes/done', 'boolean', false, 'No')],
           }),
         ]);
-        expect(
-          await keys(
-            backend,
-            query('', {
-              filters: [
-                {
-                  on: 'field',
-                  name: 'alpha/fieldTypes/done',
-                  dataType: 'boolean',
-                  anyOf: [true],
-                },
-              ],
-            }),
-          ),
-        ).toEqual(['alpha_1']);
-      });
-
-      it('takes true and false, as booleans or as text, for a boolean field', async () => {
-        const backend = await holding([
-          doc('alpha', 'alpha_1', {
-            fields: [field('alpha/fieldTypes/done', 'boolean', true, 'Yes')],
-          }),
-          doc('alpha', 'alpha_2', {
-            fields: [field('alpha/fieldTypes/done', 'boolean', false, 'No')],
-          }),
-        ]);
-        const done = (anyOf: (string | boolean)[]) =>
+        const done = (anyOf: boolean[]) =>
           keys(
             backend,
             query('', {
@@ -444,34 +418,9 @@ export function backendCases(
               ],
             }),
           );
-        expect(await done(['true'])).toEqual(['alpha_1']);
-        expect(await done(['false'])).toEqual(['alpha_2']);
-        expect(await done(['yes', 'NaN'])).toEqual([]);
-      });
-
-      it('matches nothing with a range over a dateTime field, which comes later', async () => {
-        const backend = await holding([
-          doc('alpha', 'alpha_1', {
-            fields: [
-              field('alpha/fieldTypes/at', 'dateTime', '2026-01-02T10:00:00Z'),
-            ],
-          }),
-        ]);
-        expect(
-          await keys(
-            backend,
-            query('', {
-              filters: [
-                {
-                  on: 'field',
-                  name: 'alpha/fieldTypes/at',
-                  dataType: 'dateTime',
-                  between: ['2026-01-01', null],
-                },
-              ],
-            }),
-          ),
-        ).toEqual([]);
+        expect(await done([true])).toEqual(['alpha_1']);
+        expect(await done([false])).toEqual(['alpha_2']);
+        expect(await done([true, false])).toEqual(['alpha_1', 'alpha_2']);
       });
 
       it('takes both ends of a range, and an open end', async () => {

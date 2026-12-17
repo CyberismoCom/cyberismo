@@ -18,30 +18,16 @@ import {
 } from '@cyberismo/model/search/sqlite-sql';
 import { stems, words } from '@cyberismo/model/search/text';
 
-import { DHValidationError } from '../../shared/exceptions/index.js';
-import { getChildLogger } from '../../shared/utils/log-utils.js';
-import { type CacheDatabase, type CacheDb, openCacheDb } from '../cache-db.js';
-import { meta, projects } from '../cache-db/schema.js';
-import {
-  MAX_SEARCH_LIMIT,
-  type SearchBackend,
-  type SearchDocument,
-  type SearchDocumentId,
-  type SearchField,
-  type SearchQuery,
-} from './search-backend.js';
-import { SEARCH_TABLES } from './search-tables.gen.js';
+import type {
+  SearchBackend,
+  SearchDocument,
+  SearchDocumentId,
+  SearchField,
+  SearchQuery,
+} from '@cyberismo/model';
 
-/**
- * The version of the search tables. Any change to them, or to how text
- * becomes words (the tokenizer, the stemmer), needs a new version: a file
- * with a lower one has its search tables dropped and created again, and
- * catch-up fills them.
- */
-export const SEARCH_VERSION = 1;
-
-// Every table the search versions have created, dropped before creating.
-const SEARCH_TABLE_NAMES = ['fts', 'labels', 'field_values', 'docs'];
+import type { CacheDatabase } from '../cache-db.js';
+import { projects } from '../cache-db/schema.js';
 
 /**
  * The project directory's projects, by prefix: each project's real path.
@@ -51,43 +37,15 @@ const SEARCH_TABLE_NAMES = ['fts', 'labels', 'field_values', 'docs'];
  */
 export type ProjectPaths = () => ReadonlyMap<string, string>;
 
-const versionOf = async (db: CacheDb) => {
-  const [row] = await db
-    .select({ version: meta.version })
-    .from(meta)
-    .where(eq(meta.name, 'search'));
-  return row?.version ?? 0;
-};
-
-async function createTables(db: CacheDb) {
-  for (const table of SEARCH_TABLE_NAMES)
-    await db.run(sql.raw(`DROP TABLE IF EXISTS ${table}`));
-  for (const migration of SEARCH_TABLES)
-    for (const statement of migration.sql) await db.run(sql.raw(statement));
-  await db
-    .insert(meta)
-    .values({ name: 'search', version: SEARCH_VERSION })
-    .onConflictDoUpdate({
-      target: meta.name,
-      set: { version: SEARCH_VERSION },
-    });
-}
-
 /**
- * The search backend over `cache`. A file with older search tables has
- * them created again. A file whose search tables a newer build made is
- * left alone: the search tables are then kept in memory, empty at start.
+ * The search backend over `cache`. Its input has passed the model's
+ * searchRequestSchema: it checks nothing.
  */
-export async function sqliteSearchBackend(
+export function sqliteSearchBackend(
   cache: CacheDatabase,
   projectPaths: ProjectPaths,
-): Promise<SearchBackend> {
-  const backend = new SqliteSearchBackend(cache, projectPaths);
-  // Read first: a file that is current never waits for the write lock.
-  const version = await cache.read(versionOf);
-  if (version > SEARCH_VERSION) await backend.toMemory();
-  else if (version < SEARCH_VERSION) await backend.write(async () => {});
-  return backend;
+): SearchBackend {
+  return new SqliteSearchBackend(cache, projectPaths);
 }
 
 // The rows of one field, as [name, type, s, n]: one per value, a list
@@ -128,8 +86,16 @@ function ftsRow(document: SearchDocument) {
   };
 }
 
-const isCount = (value: number, max = Infinity) =>
-  Number.isInteger(value) && value >= 0 && value <= max;
+/**
+ * The index rows a document becomes, apart from its docs row: its words,
+ * labels and field values. A change to what this gives needs a new
+ * INDEX_VERSION.
+ */
+export const indexRows = (document: SearchDocument) => ({
+  words: ftsRow(document),
+  labels: document.labels,
+  fields: document.fields.flatMap(fieldRows),
+});
 
 class SqliteSearchBackend implements SearchBackend {
   // Every path this directory has held while the backend ran: rows there
@@ -137,7 +103,7 @@ class SqliteSearchBackend implements SearchBackend {
   private readonly known = new Set<string>();
 
   constructor(
-    private cache: CacheDatabase,
+    private readonly cache: CacheDatabase,
     private readonly projectPaths: ProjectPaths,
   ) {}
 
@@ -154,52 +120,29 @@ class SqliteSearchBackend implements SearchBackend {
     return path;
   }
 
-  /** Keeps the search tables in memory from now on. */
-  async toMemory() {
-    getChildLogger({ module: 'search' }).warn(
-      `The search index in ${this.cache.location} is from a newer version of Cyberismo; keeping the index in memory`,
-    );
-    this.cache = await openCacheDb({ location: ':memory:' });
-    await this.cache.write(createTables);
-  }
-
-  /**
-   * Runs `work` in one write transaction, after checking the search
-   * version in it: another process may have changed the file since.
-   */
-  async write(work: (db: CacheDb) => Promise<void>) {
-    const done = await this.cache.write(async (db) => {
-      const version = await versionOf(db);
-      if (version > SEARCH_VERSION) return false;
-      if (version < SEARCH_VERSION) await createTables(db);
-      await work(db);
-      return true;
-    });
-    if (done) return;
-    await this.toMemory();
-    await this.cache.write(work);
-  }
-
   async upsert(documents: SearchDocument[]) {
     if (documents.length === 0) return;
     // Words are made before the write lock is taken: other processes wait
     // for it.
-    const rows = documents.map((document) => ({
-      doc: {
-        path: this.pathOf(document.project),
-        prefix: document.project,
-        key: document.key,
-        hash: document.hash,
-        title: document.title,
-        cardType: document.cardType,
-        state: document.workflowState,
-        category: document.stateCategory,
-      },
-      words: ftsRow(document),
-      labels: JSON.stringify(document.labels),
-      fields: JSON.stringify(document.fields.flatMap(fieldRows)),
-    }));
-    await this.write(async (db) => {
+    const rows = documents.map((document) => {
+      const { words, labels, fields } = indexRows(document);
+      return {
+        doc: {
+          path: this.pathOf(document.project),
+          prefix: document.project,
+          key: document.key,
+          hash: document.hash,
+          title: document.title,
+          cardType: document.cardType,
+          state: document.workflowState,
+          category: document.stateCategory,
+        },
+        words,
+        labels: JSON.stringify(labels),
+        fields: JSON.stringify(fields),
+      };
+    });
+    await this.cache.write(async (db) => {
       for (const { doc } of rows)
         await db
           .insert(projects)
@@ -238,7 +181,7 @@ class SqliteSearchBackend implements SearchBackend {
       if (paths.has(project))
         byProject.set(project, [...(byProject.get(project) ?? []), key]);
     if (byProject.size === 0) return;
-    await this.write(async (db) => {
+    await this.cache.write(async (db) => {
       for (const [project, keys] of byProject)
         await db
           .delete(docs)
@@ -255,7 +198,7 @@ class SqliteSearchBackend implements SearchBackend {
   async removeProject(project: string) {
     this.paths();
     const known = [...this.known];
-    await this.write(async (db) => {
+    await this.cache.write(async (db) => {
       await db
         .delete(docs)
         .where(and(eq(docs.prefix, project), inJson(docs.path, known)));
@@ -271,7 +214,7 @@ class SqliteSearchBackend implements SearchBackend {
     const gone = [...this.known].filter(
       (path) => !kept.some((project) => project.path === path),
     );
-    await this.write(async (db) => {
+    await this.cache.write(async (db) => {
       // A kept project's path drops the rows of its earlier prefixes; a
       // path no kept project holds left the directory, with all its rows.
       for (const { prefix, path } of kept)
@@ -295,23 +238,11 @@ class SqliteSearchBackend implements SearchBackend {
   }
 
   async search(query: SearchQuery) {
-    if (!isCount(query.limit, MAX_SEARCH_LIMIT) || !isCount(query.offset))
-      throw new DHValidationError(
-        `A search takes a whole limit from 0 to ${MAX_SEARCH_LIMIT} and a whole offset of 0 or more; they were ${query.limit} and ${query.offset}`,
-      );
     const paths = this.paths();
-    return this.cache.read((db) =>
-      search(db, {
-        text: query.text,
-        prefix: query.prefix,
-        projects: query.projects.flatMap((prefix) => {
-          const path = paths.get(prefix);
-          return path === undefined ? [] : [{ prefix, path }];
-        }),
-        filters: query.filters,
-        limit: query.limit,
-        offset: query.offset,
-      }),
-    );
+    const scope = query.projects.flatMap((prefix) => {
+      const path = paths.get(prefix);
+      return path === undefined ? [] : [{ prefix, path }];
+    });
+    return this.cache.read((db) => search(db, query, scope));
   }
 }

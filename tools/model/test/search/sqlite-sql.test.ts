@@ -4,27 +4,29 @@
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 import { describe, expect, it } from 'vitest';
 
+import type { SearchQuery } from '../../src/interfaces/search.js';
 import {
   matchText,
   search,
-  type SqlSearchQuery,
+  type SqlSearchProject,
 } from '../../src/search/sqlite-sql.js';
 
 // The statements a query sends, from a database that answers
 // every statement with no rows.
-async function sent(query: Partial<SqlSearchQuery>) {
+async function sent(
+  query: Partial<SearchQuery>,
+  projects: SqlSearchProject[] = [{ prefix: 'p', path: '/p' }],
+) {
   const statements: { sql: string; params: unknown[] }[] = [];
   const db = drizzle(async (sql, params) => {
     statements.push({ sql, params });
     return { rows: [] };
   });
-  await search(db, {
-    text: '',
-    projects: [{ prefix: 'p', path: '/p' }],
-    limit: 20,
-    offset: 0,
-    ...query,
-  });
+  await search(
+    db,
+    { text: '', projects: ['p'], limit: 20, offset: 0, ...query },
+    projects,
+  );
   return statements;
 }
 
@@ -50,6 +52,6 @@ describe('SQLite search SQL', () => {
 
   it('sends nothing without words and filters, or without projects', async () => {
     expect(await sent({})).toEqual([]);
-    expect(await sent({ text: 'word', projects: [] })).toEqual([]);
+    expect(await sent({ text: 'word' }, [])).toEqual([]);
   });
 });

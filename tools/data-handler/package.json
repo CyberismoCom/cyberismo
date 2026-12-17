@@ -14,8 +14,8 @@
     "node": ">=22.16"
   },
   "scripts": {
-    "build": "node scripts/embed-migrations.mjs && tsc -p tsconfig.build.json",
-    "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle-search.config.ts && node scripts/embed-migrations.mjs",
+    "build": "tsc -p tsconfig.build.json",
+    "db:generate": "node scripts/embed-schema.mjs",
     "clean": "rm -rf node_modules",
     "lint": "eslint .",
     "pretest": "pnpm build",

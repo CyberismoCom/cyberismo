@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { words } from '@cyberismo/model/search/text';
 
-import { SEARCH_TABLES } from '../../../src/infra/search/search-tables.gen.js';
+import { SCHEMA_SQL } from '../../../src/infra/cache-db.js';
 
 // The words model's tokenizer makes must be the terms SQLite's FTS5 table
 // makes of the same text, or a stored word and a query word could differ.
@@ -21,8 +21,7 @@ describe('tokenizer parity', () => {
     ].join('\n');
     const database = new DatabaseSync(':memory:');
     try {
-      for (const { sql } of SEARCH_TABLES)
-        for (const statement of sql) database.exec(statement);
+      database.exec(SCHEMA_SQL);
       database.prepare('INSERT INTO fts (content) VALUES (?)').run(text);
       database.exec("CREATE VIRTUAL TABLE terms USING fts5vocab(fts, 'row')");
       const terms = database

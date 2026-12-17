@@ -21,7 +21,7 @@ What you need to install before Cyberismo depends on which installation method y
 | not needed (bundled in image)
 | optional
 
-| Node.js 22.16 or later
+| Node.js v22 LTS or later
 | required
 | not needed (bundled in image)
 | required

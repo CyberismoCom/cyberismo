@@ -5,27 +5,33 @@
 // share in WAL mode. It holds only data that can be rebuilt from the card
 // files, which stay the truth; deleting the file is safe. Each user of it
 // (search, renders) owns its own tables and SQL.
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+} from 'node:fs';
+import { join, resolve } from 'node:path';
 import type * as NodeSqlite from 'node:sqlite';
 import envPaths from 'env-paths';
 
 import { getChildLogger } from '../shared/utils/log-utils.js';
-import { MIGRATIONS } from './cache-db/migrations.gen.js';
 import {
   type CacheDb,
   drizzleOver,
   nodeSqlite,
   type SqliteConnection,
 } from './cache-db/node-driver.js';
+import { TABLES_SQL } from './cache-db/schema.gen.js';
+import { FTS_SQL, INDEX_VERSION } from './cache-db/schema.js';
 
 export type { CacheDb } from './cache-db/node-driver.js';
-
-/** One migration of the cache database's own tables, matched by name. */
-export interface Migration {
-  name: string;
-  sql: string[];
-}
 
 /** An open cache database. */
 export interface CacheDatabase {
@@ -44,18 +50,37 @@ export interface CacheDatabase {
   close(): Promise<void>;
 }
 
-/** Overrides the file's location with a path or ':memory:'; for tests and CI. */
-export const CACHE_DB_ENV = 'CYBERISMO_CACHE_DB';
+/** Overrides the cache folder; for tests and CI. */
+export const CACHE_DIR_ENV = 'CYBERISMO_CACHE_DIR';
+
+/** Every table of the cache database. */
+export const SCHEMA_SQL = TABLES_SQL + FTS_SQL;
+
+/** The version of a schema and index: a short hash of both. */
+export const cacheVersion = (sql: string, indexVersion: number) =>
+  createHash('sha256')
+    .update(`${sql}\0${indexVersion}`)
+    .digest('hex')
+    .slice(0, 12);
+
+/**
+ * This build's cache version. Each version has a file of its own, so
+ * builds with different schemas never share one, and nothing is migrated:
+ * a new version starts with an empty cache.
+ */
+export const CACHE_VERSION = cacheVersion(SCHEMA_SQL, INDEX_VERSION);
+
+/** This build's file in `folder`. */
+export const cacheFile = (folder: string) =>
+  join(folder, `cache-${CACHE_VERSION}.sqlite`);
 
 const MEMORY = ':memory:';
+const DAY = 24 * 60 * 60 * 1000;
+// Other versions' files are kept this long after their last use, for a
+// build that still runs.
+const KEEP_OTHERS = 7 * DAY;
 
-const defaultLocation = () =>
-  join(envPaths('cyberismo', { suffix: '' }).cache, 'cache.sqlite');
-
-/** Where the cache database lives, unless a location is given. */
-export function cacheDbLocation(): string {
-  return process.env[CACHE_DB_ENV] || defaultLocation();
-}
+const defaultFolder = () => envPaths('cyberismo', { suffix: '' }).cache;
 
 let sqlite: Promise<typeof NodeSqlite> | undefined;
 
@@ -105,58 +130,53 @@ async function configure(connection: SqliteConnection) {
   connection.exec('PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
 }
 
-const appliedNames = (connection: SqliteConnection) =>
-  connection.values(
-    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'migrations'",
-    [],
-  ).length === 0
-    ? new Set<string>()
-    : new Set(
-        connection
-          .values('SELECT name FROM migrations', [])
-          .map(([name]) => name as string),
-      );
-
-/**
- * Applies the missing migrations, in order, matched by name.
- * @returns false when the file holds a migration this build does not know;
- *   it is then left as it was.
- */
-export function migrate(
-  connection: SqliteConnection,
-  migrations: Migration[],
-): boolean {
-  const known = new Set(migrations.map((migration) => migration.name));
-  const unknown = (applied: Set<string>) =>
-    [...applied].some((name) => !known.has(name));
-  // Read first, without the write lock: a file that is up to date, the
-  // usual case, never waits for another process's write.
-  let applied = appliedNames(connection);
-  if (unknown(applied)) return false;
-  if (migrations.every((migration) => applied.has(migration.name))) return true;
+// Creates the tables in a new file. A file that has them, the usual case,
+// is only read, and never waits for another process's write.
+function createSchema(connection: SqliteConnection) {
+  const version = () =>
+    connection.values('PRAGMA user_version', [])[0][0] as number;
+  if (version() !== 0) return;
   connection.exec('BEGIN IMMEDIATE');
   try {
-    connection.exec(
-      'CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)',
-    );
-    applied = appliedNames(connection);
-    if (unknown(applied)) {
-      connection.exec('ROLLBACK');
-      return false;
-    }
-    for (const migration of migrations) {
-      if (applied.has(migration.name)) continue;
-      for (const statement of migration.sql) connection.exec(statement);
-      connection.run(
-        'INSERT INTO migrations (name, applied_at) VALUES (?, ?)',
-        [migration.name, Date.now()],
-      );
+    if (version() === 0) {
+      connection.exec(SCHEMA_SQL);
+      connection.exec('PRAGMA user_version = 1');
     }
     connection.exec('COMMIT');
-    return true;
   } catch (error) {
     connection.exec('ROLLBACK');
     throw error;
+  }
+}
+
+// Removes the other versions' files that no build has used for a week,
+// with their -wal and -shm files. A file in use is touched every day.
+function removeStaleFiles(folder: string, own: string) {
+  try {
+    for (const name of readdirSync(folder)) {
+      const file = join(folder, name);
+      if (!/^cache-[0-9a-f]+\.sqlite$/.test(name) || file === own) continue;
+      try {
+        if (Date.now() - statSync(file).mtimeMs < KEEP_OTHERS) continue;
+        for (const suffix of ['', '-wal', '-shm'])
+          rmSync(file + suffix, { force: true });
+      } catch {
+        // Another process may be removing it.
+      }
+    }
+  } catch {
+    // The cleanup is only tidying.
+  }
+}
+
+// WAL commits leave the file's time alone, so a file in use is touched
+// at open and every day while open.
+function touch(file: string) {
+  try {
+    const now = new Date();
+    utimesSync(file, now, now);
+  } catch {
+    // Only the cleanup reads the time.
   }
 }
 
@@ -189,6 +209,7 @@ interface Shared {
   location: string;
   queue: Promise<unknown>;
   users: number;
+  timer?: NodeJS.Timeout;
 }
 
 const files = new Map<string, Promise<Shared>>();
@@ -241,6 +262,7 @@ function handle(entry: Shared, key?: string): CacheDatabase {
         closed = true;
         if (--entry.users > 0) return;
         if (key !== undefined) files.delete(key);
+        clearInterval(entry.timer);
         entry.connection.close();
       }),
   };
@@ -248,79 +270,102 @@ function handle(entry: Shared, key?: string): CacheDatabase {
 
 // Only the user may read the cache: it holds card text. The folder is
 // made owner-only when it is created, and the default folder always; a
-// folder given with a location may be shared, such as a temporary folder.
-function prepareFile(location: string) {
-  const folder = dirname(location);
+// folder given in CYBERISMO_CACHE_DIR may be shared, such as a temporary
+// folder. SQLite gives the -wal and -shm files the file's mode.
+function prepareFile(folder: string, file: string) {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  if (location === defaultLocation()) chmodSync(folder, 0o700);
-  // SQLite gives the -wal and -shm files the database file's mode.
-  closeSync(openSync(location, 'a', 0o600));
-  chmodSync(location, 0o600);
+  if (folder === defaultFolder()) chmodSync(folder, 0o700);
+  closeSync(openSync(file, 'a', 0o600));
+  chmodSync(file, 0o600);
+}
+
+const isDamaged = (error: unknown) =>
+  error instanceof Error &&
+  /file is not a database|database disk image is malformed/i.test(
+    error.message,
+  );
+
+async function openConnection(
+  DatabaseSync: typeof NodeSqlite.DatabaseSync,
+  file: string,
+) {
+  const connection = nodeSqlite(DatabaseSync, file);
+  try {
+    await configure(connection);
+    createSchema(connection);
+    return connection;
+  } catch (error) {
+    connection.close();
+    throw error;
+  }
 }
 
 async function openFile(
   DatabaseSync: typeof NodeSqlite.DatabaseSync,
-  location: string,
-  migrations: Migration[],
+  folder: string,
 ): Promise<Shared> {
   const logger = getChildLogger({ module: 'cache-db' });
-  let connection: SqliteConnection | undefined;
-  let reason: string;
+  const file = cacheFile(folder);
+  let connection: SqliteConnection;
   try {
-    prepareFile(location);
-    connection = nodeSqlite(DatabaseSync, location);
-    await configure(connection);
-    if (migrate(connection, migrations)) {
-      try {
-        prune(connection);
-      } catch (error) {
-        logger.warn(
-          `Cache database ${location}: projects whose folder is gone were not removed (${error instanceof Error ? error.message : String(error)})`,
-        );
-      }
-      return shared(connection, location);
+    prepareFile(folder, file);
+    try {
+      connection = await openConnection(DatabaseSync, file);
+    } catch (error) {
+      // A damaged file only holds what can be built again.
+      if (!isDamaged(error)) throw error;
+      for (const suffix of ['', '-wal', '-shm'])
+        rmSync(file + suffix, { force: true });
+      prepareFile(folder, file);
+      connection = await openConnection(DatabaseSync, file);
     }
-    reason = 'a newer version of Cyberismo has changed it';
   } catch (error) {
-    reason = error instanceof Error ? error.message : String(error);
+    logger.warn(
+      `Cache database ${file} not used (${error instanceof Error ? error.message : String(error)}); keeping the cache in memory`,
+    );
+    return openMemory(DatabaseSync);
   }
-  connection?.close();
-  logger.warn(
-    `Cache database ${location} not used (${reason}); keeping the cache in memory`,
-  );
-  return openMemory(DatabaseSync, migrations);
+  try {
+    prune(connection);
+  } catch (error) {
+    logger.warn(
+      `Cache database ${file}: projects whose folder is gone were not removed (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+  removeStaleFiles(folder, file);
+  touch(file);
+  const entry = shared(connection, file);
+  entry.timer = setInterval(() => touch(file), DAY).unref();
+  return entry;
 }
 
 async function openMemory(
   DatabaseSync: typeof NodeSqlite.DatabaseSync,
-  migrations: Migration[],
 ): Promise<Shared> {
-  const connection = nodeSqlite(DatabaseSync, MEMORY);
-  await configure(connection);
-  migrate(connection, migrations);
-  return shared(connection, MEMORY);
+  return shared(await openConnection(DatabaseSync, MEMORY), MEMORY);
 }
 
 /**
- * Opens the cache database at `location` (by default cacheDbLocation()),
- * migrates it and prunes the projects whose folder is gone. If the folder
- * cannot be created, the file cannot be opened, or a newer build has
- * migrated it, the same tables open in memory instead, with one log line,
- * and the file is left untouched. Handles on one file in a process share
- * one connection; `:memory:` always opens a database of its own.
+ * Opens this build's cache file (cacheFile()) in `folder`, by default
+ * CYBERISMO_CACHE_DIR or the user's cache folder, creates its tables if it
+ * is new, prunes the projects whose folder is gone, and removes other
+ * versions' files unused for a week. If the folder or the file cannot be
+ * opened, the same tables open in memory instead, with one log line; a
+ * damaged file is deleted and created again. Handles on one file in a
+ * process share one connection. `{ memory: true }`, for tests, always
+ * opens a database of its own.
  */
 export async function openCacheDb(
-  options: { location?: string; migrations?: Migration[] } = {},
+  options: { folder?: string } | { memory: true } = {},
 ): Promise<CacheDatabase> {
   const { DatabaseSync } = await loadSqlite();
-  const location = options.location ?? cacheDbLocation();
-  const migrations = options.migrations ?? MIGRATIONS;
-  if (location === MEMORY)
-    return handle(await openMemory(DatabaseSync, migrations));
-  const key = resolve(location);
+  if ('memory' in options) return handle(await openMemory(DatabaseSync));
+  const folder =
+    options.folder ?? (process.env[CACHE_DIR_ENV] || defaultFolder());
+  const key = resolve(cacheFile(folder));
   let entry = files.get(key);
   if (!entry) {
-    entry = openFile(DatabaseSync, location, migrations);
+    entry = openFile(DatabaseSync, folder);
     files.set(key, entry);
   }
   const opened = await entry;
