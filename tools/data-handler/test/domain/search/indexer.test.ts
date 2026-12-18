@@ -210,4 +210,23 @@ describe('catching up in the background', () => {
     await vi.waitFor(async () => expect((await search()).stale).toBe(false));
     expect((await search()).hits.map((hit) => hit.key)).toEqual([keys[0]]);
   });
+
+  it('lets a save made during the catch-up return before it ends, and indexes the save after it', async () => {
+    const directory = await open();
+    const ws = await directory.open('idx', SYSTEM_ACTOR, PERMIT_ALL);
+    let release!: () => void;
+    gate = new Promise((resolve) => (release = resolve));
+    // The catch-up has read the old card when it starts writing.
+    const writing = new Promise<void>((resolve) => (beforeUpsert = resolve));
+    directory.search.catchUpInBackground();
+    await writing;
+    await ws.cards.edit(keys[0], 'gamma');
+    release();
+    await vi.waitFor(async () =>
+      expect(
+        await directory.search.query({ text: 'gamma' }, () => PERMIT_ALL),
+      ).toMatchObject({ stale: false, hits: [{ key: keys[0] }] }),
+    );
+    expect(await keysFor(directory, 'alpha')).toEqual([]);
+  });
 });

@@ -30,8 +30,9 @@ function cardsOf(event: ChangeEvent): string[] | undefined {
 /**
  * Keeps the index of one opened checkout up to its cards. Its work runs on
  * one queue, in order: the first catch-up, then each write's cards as the
- * write's event names them, so a write is indexed before it returns and a
- * write during a catch-up is applied after it. An event that changes
+ * write's event names them, so a write is indexed before it returns. A
+ * write made before the first catch-up has ended does not wait: its cards
+ * are indexed after the catch-up. An event that changes
  * anything but cards (a resource, a module, the settings, a reload or a
  * rename) catches the whole project up. Indexing a write never fails it:
  * its cards keep their previous rows, and are indexed again with the
@@ -76,10 +77,12 @@ export class ProjectIndexer {
     await this.queue;
   }
 
-  // Indexes what the event changed; never rejects.
+  // Indexes what the event changed; never rejects. Before the project has
+  // caught up, the write does not wait: the work is queued behind the
+  // catch-up, and searches meanwhile say they are stale or wait for it.
   private onChange(event: ChangeEvent): Promise<void> {
     const keys = cardsOf(event);
-    return this.enqueue(() =>
+    const indexed = this.enqueue(() =>
       keys && this.current ? this.index(keys) : this.catchUp(),
     ).catch((error) =>
       logger.error(
@@ -87,6 +90,7 @@ export class ProjectIndexer {
         'Indexing a write failed',
       ),
     );
+    return this.current ? indexed : Promise.resolve();
   }
 
   private enqueue(job: () => Promise<void>): Promise<void> {
