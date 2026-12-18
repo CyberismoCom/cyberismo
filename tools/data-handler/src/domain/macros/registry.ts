@@ -252,6 +252,9 @@ export async function evaluateMacros(
     ...context,
     cardQueries: context.cardQueries ?? new Map(),
     parts: context.parts ?? new RenderParts(),
+    included:
+      context.included ??
+      (context.mode === 'text' ? new Set([context.cardKey]) : undefined),
   };
   const handlebars = Handlebars.create();
   const tasks = new TaskQueue();
@@ -375,7 +378,8 @@ export function handleMacroError(
     const { cardKey, macroName, dependency } = error.context;
     message = `Macro error in card '${cardKey}' in macro '${macroName}':\n\n${error.message}.`;
 
-    if (dependency) {
+    // The text of a page shows no macro source.
+    if (dependency && context.mode !== 'text') {
       message += `\n\nParameters:\n\n${context.mode === 'validate' ? dependency.parameters : createCodeBlock(dependency.parameters)}.\n\n${dependency.output ? `Output:\n\n${context.mode === 'validate' ? dependency.output : createCodeBlock(dependency.output)}` : ''}`;
     }
   } else if (error instanceof LogicError) {

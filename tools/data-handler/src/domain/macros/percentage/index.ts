@@ -7,6 +7,7 @@ import type { MacroGenerationContext } from '../../../shared/interfaces/macros.j
 import macroMetadata from '@cyberismo/model/macros/percentage/metadata';
 import type { PercentageOptions } from '@cyberismo/model';
 import BaseMacro from '../base-macro.js';
+import { asciidocLiteral } from '../asciidoc-literal.js';
 import type TaskQueue from '../task-queue.js';
 import { percentage } from '../../../shared/svg/index.js';
 import { sanitizeSvgBase64 } from '../../../shared/utils/sanitize-svg.js';
@@ -17,6 +18,15 @@ class PercentageMacro extends BaseMacro {
   }
   handleValidate = (_: MacroGenerationContext, data: string) => {
     this.validate(data);
+  };
+
+  // The words of the picture: title, value with unit, legend.
+  protected override handleText = async (
+    _: MacroGenerationContext,
+    input: unknown,
+  ) => {
+    const { title, value, legend } = this.validate(input);
+    return `${[literal(title), `${value}%`, literal(legend)].filter(Boolean).join(' ')}\n\n`;
   };
 
   handleStatic = async (context: MacroGenerationContext, input: unknown) => {
@@ -34,3 +44,8 @@ class PercentageMacro extends BaseMacro {
 }
 
 export default PercentageMacro;
+
+// Words the macro's author wrote, shown as written; none for no words.
+function literal(text: string | undefined): string {
+  return text ? asciidocLiteral(text) : '';
+}

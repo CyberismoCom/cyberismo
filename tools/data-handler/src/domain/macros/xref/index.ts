@@ -37,6 +37,9 @@ export default class XrefMacro extends BaseMacro {
     return `xref:${options.cardKey}.adoc[]`;
   };
 
+  // `<<cardKey>>`, which the text render shows as the card's title.
+  protected override handleText = this.handleStatic;
+
   private checkCard(cardKey: string, context: MacroGenerationContext) {
     const card = this.getCard(cardKey, context);
     if (!card || !card.metadata) {

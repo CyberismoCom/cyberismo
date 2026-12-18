@@ -17,6 +17,9 @@ import {
 } from '../../../shared/utils/asciidoc-blocks.js';
 import { cardNode, cardContent } from '../../cards/read.js';
 
+// How deep includes go in a text render; an include past it gives nothing.
+const MAX_TEXT_INCLUDE_DEPTH = 10;
+
 export default class IncludeMacro extends BaseMacro {
   constructor(tasksQueue: TaskQueue) {
     super(macroMetadata, tasksQueue);
@@ -26,11 +29,48 @@ export default class IncludeMacro extends BaseMacro {
     this.validate(input);
   };
 
-  handleStatic = async (
+  // The text render shows each card's text once: an include of a card whose
+  // text is already on the page gives nothing. A title-only include shows no
+  // text. An escaped one is data for another macro, not the page: it is
+  // always given, and the cards in it count apart from the page's.
+  protected override handleText = async (
     context: MacroGenerationContext,
     input: unknown,
   ): Promise<string> => {
     const options = this.validate(input);
+    const { cardKey, title, escape } = options;
+    const includeDepth = (context.includeDepth ?? 0) + 1;
+    if (includeDepth > MAX_TEXT_INCLUDE_DEPTH) {
+      return '';
+    }
+    if (escape) {
+      return this.include(
+        { ...context, includeDepth, included: new Set([cardKey]) },
+        options,
+      );
+    }
+    const included = context.included!;
+    if (included.has(cardKey)) {
+      return '';
+    }
+    // Marked before its text renders, so that an include of it there stops.
+    const showsText = title !== 'only';
+    if (showsText) included.add(cardKey);
+    try {
+      return await this.include({ ...context, includeDepth }, options);
+    } catch (error) {
+      if (showsText) included.delete(cardKey);
+      throw error;
+    }
+  };
+
+  handleStatic = async (context: MacroGenerationContext, input: unknown) =>
+    this.include(context, this.validate(input));
+
+  private async include(
+    context: MacroGenerationContext,
+    options: IncludeMacroOptions,
+  ): Promise<string> {
     if (!options.title) {
       options.title = 'include';
     }
@@ -81,7 +121,7 @@ export default class IncludeMacro extends BaseMacro {
     return options.whitespace === 'trim'
       ? adjustedContent.trim()
       : adjustedContent;
-  };
+  }
 
   private validate(input: unknown): IncludeMacroOptions {
     return validateMacroContent<IncludeMacroOptions>(this.metadata, input);
