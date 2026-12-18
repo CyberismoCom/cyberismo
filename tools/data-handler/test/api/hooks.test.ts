@@ -39,6 +39,7 @@ const spec = {
     { name: 'note', dataType: 'shortText' },
     { name: 'calc', dataType: 'shortText' },
     { name: 'other', dataType: 'shortText' },
+    { name: 'tags', dataType: 'list', enumValues: ['a', 'b', 'c'] },
   ],
   cardTypes: [
     {
@@ -51,6 +52,7 @@ const spec = {
         { name: 'who' },
         { name: 'note' },
         { name: 'calc', isCalculated: true },
+        { name: 'tags' },
       ],
     },
   ],
@@ -63,6 +65,7 @@ const spec = {
         [field('at')]: '2026-01-02T01:04:00.000Z',
         [field('who')]: 'a@b.fi',
         [field('note')]: 'x',
+        [field('tags')]: ['a', 'b'],
       },
     },
     { title: 'C' },
@@ -90,6 +93,10 @@ const set = (
   value: string,
 ) =>
   `onTransitionSetField(X, "${transition}", Y, "${field}", ${value}) :- ${on(from, to)}.`;
+
+// A hook that adds a value to the tags of B, or removes one, as A starts.
+const changeTags = (change: 'Add' | 'Remove', value: string) =>
+  `onTransition${change}FieldValue(X, "Start", Y, "${field('tags')}", ${value}) :- ${on('A', 'B')}.`;
 
 async function openWith(...rules: string[]) {
   const project = await open({
@@ -326,6 +333,52 @@ describe('hook field updates', () => {
       1,
       field('due'),
       undefined,
+    ],
+    [
+      'clears a list field with null',
+      [set('A', 'Start', 'B', field('tags'), 'null')],
+      1,
+      field('tags'),
+      undefined,
+    ],
+    [
+      'adds a value to a list field and removes another',
+      [changeTags('Add', '"c"'), changeTags('Remove', '"a"')],
+      1,
+      field('tags'),
+      ['b', 'c'],
+    ],
+    [
+      'removes different values of a list field in different hooks',
+      [changeTags('Remove', '"a"'), changeTags('Remove', '"b"')],
+      1,
+      field('tags'),
+      undefined,
+    ],
+    [
+      'skips a value the list field type lacks and applies the others',
+      [changeTags('Add', '"typo"'), changeTags('Add', '"c"')],
+      1,
+      field('tags'),
+      ['a', 'b', 'c'],
+    ],
+    [
+      'skips both the adding and the removing of one value, and applies the others',
+      [
+        changeTags('Add', '"c"'),
+        changeTags('Remove', '"c"'),
+        changeTags('Remove', '"a"'),
+      ],
+      1,
+      field('tags'),
+      ['b'],
+    ],
+    [
+      'skips both the clearing and the changing of a list field',
+      [set('A', 'Start', 'B', field('tags'), 'null'), changeTags('Add', '"c"')],
+      1,
+      field('tags'),
+      ['a', 'b'],
     ],
     [
       'writes the string "null" to a text field',
@@ -622,6 +675,16 @@ describe('creation hooks', () => {
 
     expect(await state(1)).toBe('Done');
     expect((await metadataOf(ws, keys[2])).title).toBe('Set on creation');
+  });
+
+  it('adds a value to a list field of a created card', async () => {
+    const { ws } = await openWith(
+      `onTransitionAddFieldValue(X, "Create", X, "${field('tags')}", "b") :- field(X, "title", "new").`,
+    );
+
+    const [created] = await ws.cards.create('test/templates/single');
+
+    expect(created.metadata?.[field('tags')]).toEqual(['b']);
   });
 
   it("runs the effects declared for the cards of an action's create", async () => {

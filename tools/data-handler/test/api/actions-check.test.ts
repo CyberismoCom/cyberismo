@@ -67,6 +67,7 @@ const spec = {
         [field('int')]: 1,
         [field('num')]: 1.5,
         [field('flag')]: true,
+        [field('many')]: ['x', 'y'],
       },
     },
     { cardType: 'note' },
@@ -290,7 +291,7 @@ describe('an effect refused in the check', () => {
     [
       'a list field',
       'setField(A,"proj/fieldTypes/many","x")',
-      /list field 'proj\/fieldTypes\/many' cannot be set/,
+      /list field 'proj\/fieldTypes\/many' can only be cleared; use addFieldValue or removeFieldValue/,
     ],
     [
       '"abc" for a number',
@@ -437,6 +438,7 @@ describe('a setField value', () => {
     ['3', 'shortText', 'short', '3'],
     ['null', 'shortText', 'short', undefined],
     ['"null"', 'shortText', 'short', 'null'],
+    ['null', 'list', 'many', undefined],
     [
       '"2026-01-02T03:04:05.678+02:00"',
       'dateTime',

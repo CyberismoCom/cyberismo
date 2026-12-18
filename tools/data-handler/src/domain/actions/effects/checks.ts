@@ -41,3 +41,15 @@ export function cardTypeOf(checkout: Checkout, card: Card) {
   }
   return checkout.resources.byType(name, 'cardTypes').show();
 }
+
+/** A custom field of a card's type with its field type, if both exist. */
+export function customFieldOf(checkout: Checkout, card: Card, name: string) {
+  const customField = cardTypeOf(checkout, card).customFields.find(
+    (field) => field.name === name,
+  );
+  if (!customField || !resourceExists(checkout, name, 'fieldTypes')) {
+    return undefined;
+  }
+  const fieldType = checkout.resources.byType(name, 'fieldTypes').show();
+  return { customField, fieldType };
+}

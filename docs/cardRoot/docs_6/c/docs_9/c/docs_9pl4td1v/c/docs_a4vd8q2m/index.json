@@ -1,0 +1,12 @@
+{
+    "title": "onTransitionAddFieldValue(CardKey, Transition, AffectedCard, Field, Value)",
+    "cardType": "base/cardTypes/predicate",
+    "workflowState": "Ready",
+    "rank": "0|d",
+    "lastUpdated": "2026-12-16T00:00:00.000Z",
+    "base/fieldTypes/briefDescription": "A value shall be added to a list field of a card as a side effect of a workflow state transition",
+    "base/fieldTypes/category": "Side effects",
+    "links": [],
+    "templateCardKey": "base_weu9g7lz",
+    "lastTransitioned": "2026-12-16T00:00:00.000Z"
+}
