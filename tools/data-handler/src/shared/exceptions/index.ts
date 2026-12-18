@@ -11,6 +11,33 @@ import type { ActionRequest, ErrorCode } from '@cyberismo/model';
 export abstract class DomainError extends Error {
   abstract readonly code: ErrorCode;
   public details?: Record<string, unknown>;
+  /**
+   * More text for CLI users, such as git's output. Only the CLI shows it;
+   * the backend sends 'code', 'message' and 'details' alone.
+   */
+  public detail?: string;
+}
+
+/**
+ * A failed write that says what it kept: the project may be partly updated,
+ * until the write's rollback reports it restored the project's files.
+ */
+export abstract class WriteFailedError extends DomainError {
+  constructor(
+    /** What failed, as a sentence. */
+    private readonly summary: string,
+    options?: ErrorOptions,
+  ) {
+    super(`${summary} The project may be partly updated.`, options);
+  }
+
+  /** Called by the write's rollback once it restored the project's files. */
+  markRolledBack(): void {
+    const message = `${this.summary} No changes were kept.`;
+    // A function, so that '$' in the message is not read as a pattern.
+    this.stack = this.stack?.replace(this.message, () => message);
+    this.message = message;
+  }
 }
 
 export class DHValidationError extends DomainError {
@@ -52,34 +79,57 @@ export class MacroFailsCheckError extends DomainError {
   }
 }
 
-export class SchemaNotFound extends DomainError {
-  readonly code = 'schema-not-found';
-  constructor(message: string) {
-    super(message);
-    this.name = 'SchemaNotFound';
-  }
-}
-
-/** A module request that cannot be served. */
+/**
+ * A module request the project cannot carry out: the request is well formed,
+ * but the module or the version asked for cannot be used.
+ */
 export class ModuleRequestError extends DomainError {
   readonly code = 'module-request';
   constructor(
     message: string,
     /** Redacted git text for CLI users; never for API responses. */
-    public readonly detail?: string,
+    detail?: string,
   ) {
     super(message);
+    this.detail = detail;
     this.name = 'ModuleRequestError';
   }
 }
 
-/** The project's modules changed while a module operation was fetching. */
+/** A module source that did not answer; trying again later may work. */
+export class ModuleUnreachableError extends DomainError {
+  readonly code = 'module-unreachable';
+  constructor(
+    message: string,
+    /** Redacted git text for CLI users; never for API responses. */
+    detail?: string,
+  ) {
+    super(message);
+    this.detail = detail;
+    this.name = 'ModuleUnreachableError';
+  }
+}
+
+/** A module named in a request is not declared in the project. */
+export class ModuleNotFoundError extends DomainError {
+  readonly code = 'not-found';
+  constructor(public readonly module: string) {
+    super(`Module '${module}' is not part of the project`);
+    this.name = 'ModuleNotFoundError';
+    this.details = { module };
+  }
+}
+
+/**
+ * A module request conflicts with the project's modules: their declared
+ * ranges or sources, or a change made while the operation was fetching.
+ */
 export class ModuleConflictError extends DomainError {
   readonly code = 'conflict';
-  constructor() {
-    super(
-      "The project's modules changed while this operation was fetching; run it again",
-    );
+  constructor(
+    message = "The project's modules changed while this operation was fetching; run it again",
+  ) {
+    super(message);
     this.name = 'ModuleConflictError';
   }
 }
@@ -94,8 +144,8 @@ export function unreachable(
   name: string,
   cause?: unknown,
   action = 'check for updates',
-): ModuleRequestError {
-  return new ModuleRequestError(
+): ModuleUnreachableError {
+  return new ModuleUnreachableError(
     `Couldn't ${action}: '${name}' is unreachable`,
     cause instanceof Error ? redactUserinfo(cause.message) : undefined,
   );

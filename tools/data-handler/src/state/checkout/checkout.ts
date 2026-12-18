@@ -13,6 +13,7 @@ import {
   CardNotFoundError,
   DuplicateCardKeyError,
   WorkspaceDisposedError,
+  WriteFailedError,
 } from '../../shared/exceptions/index.js';
 import { type CardNode, type ModuleContent } from '@cyberismo/model';
 import { pathExists } from '../../shared/utils/file-utils.js';
@@ -181,8 +182,13 @@ export class Checkout {
       });
 
       // Rollback on failed writes
-      this.lock.onWriteError(async (_error, tx) => {
-        await this.gitManager.rollback();
+      this.lock.onWriteError(async (error, tx) => {
+        if (
+          (await this.gitManager.rollback()) &&
+          error instanceof WriteFailedError
+        ) {
+          error.markRolledBack();
+        }
         for (const undo of [...tx.undo].reverse()) {
           try {
             await undo();

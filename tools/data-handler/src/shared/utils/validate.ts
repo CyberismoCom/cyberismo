@@ -3,7 +3,7 @@
 
 import { Ajv, type SchemaObject, type ValidateFunction } from 'ajv';
 import addFormatsModule from 'ajv-formats';
-import { DHValidationError, SchemaNotFound } from '../exceptions/index.js';
+import { DHValidationError } from '../exceptions/index.js';
 import { schemas } from '@cyberismo/assets';
 
 // ajv-formats is CommonJS: Node hands over the callable, NodeNext types the
@@ -111,7 +111,7 @@ function compileInline(schema: SchemaObject): ValidateFunction {
  * @param schema The schema to validate against. If schema is not provided, the schema with the given id will be used
  * @returns The object casted to the type T if it is valid
  * @throws DHValidationError if the object is not valid
- * @throws SchemaNotFound if the schema with the given id is not found
+ * @throws Error if the schema with the given id is not found
  */
 export function validateJson<T>(
   object: unknown,
@@ -131,7 +131,7 @@ export function validateJson<T>(
     : schemaValidator().getSchema(normalizeSchemaId(schemaId!));
 
   if (!validate) {
-    throw new SchemaNotFound(`Schema with id ${schemaId} not found`);
+    throw new Error(`Schema with id ${schemaId} not found`);
   }
   if (!validate(object)) {
     throw new DHValidationError('Validation failed', validate.errors ?? []);

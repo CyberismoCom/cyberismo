@@ -13,6 +13,9 @@ const LINE_BREAKING = /[\s\p{Cc}]+/gu;
 export class GitManager {
   private git: ReturnType<typeof createGit>;
   private logger = getChildLogger({ module: 'GitManager' });
+  // Set when a commit failed with an index it could not save: the index
+  // then holds the write, so a rollback cannot restore what came before.
+  private indexHoldsWrite = false;
 
   constructor(projectPath: string) {
     this.git = createGit({
@@ -54,6 +57,40 @@ export class GitManager {
     identity?: CommitIdentity,
     trailers: Record<string, string> = {},
   ): Promise<string | undefined> {
+    // A failed commit must leave the index as it found it, so a rollback
+    // restores the files from it. Unmerged entries can't be saved; a commit
+    // that fails then leaves the write staged.
+    const index = await this.git
+      .raw(['write-tree'])
+      .then((tree) => tree.trim())
+      .catch(() => undefined);
+    try {
+      if (!(await this.stageAndCommit(message, identity, trailers))) {
+        return undefined;
+      }
+    } catch (error) {
+      if (!index) this.indexHoldsWrite = true;
+      if (index) {
+        try {
+          await this.git.raw(['read-tree', index]);
+        } catch (restoreError) {
+          // The commit's own error is the one its caller needs.
+          this.logger.error({ error: restoreError }, 'Restoring index failed');
+        }
+      }
+      throw error;
+    }
+    // Outside the restore: the commit holds the write, so the index must too.
+    // simple-git reports an abbreviated SHA.
+    return (await this.git.revparse(['HEAD'])).trim();
+  }
+
+  /** @returns whether a commit was made. */
+  private async stageAndCommit(
+    message: string,
+    identity: CommitIdentity | undefined,
+    trailers: Record<string, string>,
+  ): Promise<boolean> {
     // Stage only the directories we care about
     this.logger.debug('Staging changes');
     await this.git.add(['cardRoot', '.cards']);
@@ -65,7 +102,7 @@ export class GitManager {
       .filter((line) => line !== '');
     if (staged.length === 0) {
       this.logger.debug('Nothing to commit, skipping');
-      return undefined;
+      return false;
     }
 
     this.logger.info(
@@ -84,22 +121,53 @@ export class GitManager {
     // simple-git passes each array item as its own -m (i.e. paragraph)
     const fullMessage = trailerBlock ? [message, trailerBlock] : message;
     await this.git.commit(fullMessage, undefined, commitOpts);
-    // simple-git reports an abbreviated SHA.
-    return (await this.git.revparse(['HEAD'])).trim();
+    return true;
   }
 
-  /** Rollback: restore cardRoot and .cards to last committed state. */
-  async rollback(): Promise<void> {
+  /**
+   * Rollback: restore cardRoot and .cards to the index, which holds what was
+   * committed or staged before the failed write.
+   * @returns whether both were restored; a failure is logged, not thrown.
+   */
+  async rollback(): Promise<boolean> {
     this.logger.info('Rollback starting');
-    // Restore modified tracked files (ignore errors if paths have no tracked content)
     try {
-      await this.git.checkout(['--', 'cardRoot', '.cards']);
-    } catch {
-      this.logger.debug('No tracked files to restore');
+      // A path git tracks nothing under would fail the checkout.
+      const tracked: string[] = [];
+      for (const path of ['cardRoot', '.cards']) {
+        if ((await this.git.raw(['ls-files', '--', path])).trim() !== '') {
+          tracked.push(path);
+        }
+      }
+      if (tracked.length > 0) {
+        await this.git.checkout(['--', ...tracked]);
+      }
+      // With no commit, files that were never staged are the project's own
+      // files, not the write's; cleaning would delete them.
+      if (!(await this.hasCommit())) {
+        this.logger.warn('No commit yet; new files of the write are kept');
+        return false;
+      }
+      // Remove new untracked files created during the failed write
+      await this.git.clean('f', ['-d', 'cardRoot', '.cards']);
+      if (this.indexHoldsWrite) {
+        this.indexHoldsWrite = false;
+        this.logger.warn('The index held the failed write; it was kept');
+        return false;
+      }
+    } catch (error) {
+      this.logger.error({ error }, 'Rollback failed');
+      return false;
     }
-    // Remove new untracked files created during the failed write
-    await this.git.clean('f', ['-d', 'cardRoot', '.cards']);
     this.logger.info('Rollback completed');
+    return true;
+  }
+
+  private async hasCommit(): Promise<boolean> {
+    // With -q, git prints nothing and simple-git doesn't throw when HEAD is
+    // unborn.
+    const head = await this.git.raw(['rev-parse', '--verify', '-q', 'HEAD']);
+    return head.trim() !== '';
   }
 
   /** List all version tags (v*) sorted by version descending. */

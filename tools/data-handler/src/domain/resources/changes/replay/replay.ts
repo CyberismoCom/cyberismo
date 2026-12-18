@@ -7,7 +7,10 @@ import { join } from 'node:path';
 import semver from 'semver';
 
 import { ProjectPaths } from '../../../../infra/paths/project-paths.js';
-import { DomainError } from '../../../../shared/exceptions/index.js';
+import {
+  DomainError,
+  WriteFailedError,
+} from '../../../../shared/exceptions/index.js';
 import { ResourceMutations } from '../resource-mutations.js';
 import {
   checkLinearity,
@@ -82,9 +85,13 @@ export class ModuleReplayConflictError extends DomainError {
 /**
  * Thrown by {@link executeModuleReplays} on the first entry whose
  * conversion or apply fails. By this point module files have already been
- * overwritten and earlier cascades have run, so recovery is via git.
+ * overwritten and earlier cascades have run; with autocommit the write is
+ * rolled back. The message has the cause's text only when the cause is a
+ * DomainError, whose message is meant for users. Where the replay stopped
+ * is in the details and the 'detail' text, and what failed in the cause,
+ * which stays off the wire.
  */
-export class ModuleReplayFailedError extends DomainError {
+export class ModuleReplayFailedError extends WriteFailedError {
   readonly code = 'replay-failed';
   /** What the update did before the replay failed (skipped replays). */
   result?: ModuleUpdateResult;
@@ -97,15 +104,21 @@ export class ModuleReplayFailedError extends DomainError {
     /** The converted mutation; undefined when the conversion itself failed. */
     readonly input?: MutationInput,
   ) {
-    super(
-      `Module replay failed for module '${modulePrefix}', ` +
-        `seal '${sealFileName}', entry ${sequence}` +
-        `${input ? `, mutation: ${JSON.stringify(input)}` : ''}: ` +
-        `${cause instanceof Error ? cause.message : String(cause)}. ` +
-        `The project may be partially migrated; restore the previous state ` +
-        `from git if it was not rolled back automatically.`,
-      { cause },
-    );
+    const reason =
+      cause instanceof DomainError
+        ? `: ${cause.message.replace(/\.$/, '')}`
+        : '';
+    super(`Updating module '${modulePrefix}' failed${reason}.`, { cause });
+    this.detail =
+      `Replaying seal '${sealFileName}', entry ${sequence}` +
+      `${input ? `, mutation: ${JSON.stringify(input)}` : ''}: ` +
+      `${cause instanceof Error ? cause.message : String(cause)}`;
+    this.details = {
+      module: modulePrefix,
+      seal: sealFileName,
+      entry: sequence,
+      ...(input && { mutation: input }),
+    };
     this.name = 'ModuleReplayFailedError';
   }
 }
@@ -113,10 +126,13 @@ export class ModuleReplayFailedError extends DomainError {
 /**
  * Thrown by the module-update transaction when the project fails
  * validation after replays ran. The module update and its replays have
- * already been applied to disk.
+ * been applied to disk; with autocommit the write is rolled back. The
+ * message says how many validation errors there are; the errors and the
+ * replays that ran are in the details and the 'detail' text.
  */
-export class ModuleValidationFailedError extends DomainError {
-  readonly code = 'validation';
+export class ModuleValidationFailedError extends WriteFailedError {
+  // Not the user's input: the update left the project invalid.
+  readonly code = 'replay-failed';
   /** Summary of the replay chains that ran before validation failed. */
   readonly steps: {
     modulePrefix: string;
@@ -130,6 +146,7 @@ export class ModuleValidationFailedError extends DomainError {
     /** What the update did before validation failed. */
     readonly result?: ModuleUpdateResult,
   ) {
+    super('The module update failed. The project fails validation after it.');
     const steps = executedSteps.map(
       ({ modulePrefix, fromVersion, toVersion }) => ({
         modulePrefix,
@@ -140,14 +157,13 @@ export class ModuleValidationFailedError extends DomainError {
     const summary = steps.map(
       (s) => `  replayed ${s.modulePrefix} ${s.fromVersion} → ${s.toVersion}`,
     );
-    super(
-      `The module update was applied, but the project failed validation afterwards:\n` +
-        `${validationErrors}\n` +
-        `${summary.join('\n')}\n` +
-        `Review the errors above, or restore the previous state from git ` +
-        `if it was not rolled back automatically.`,
-    );
+    this.detail = [
+      'The project failed validation after the update:',
+      validationErrors,
+      ...summary,
+    ].join('\n');
     this.steps = steps;
+    this.details = { validationErrors, steps };
     this.name = 'ModuleValidationFailedError';
   }
 }
@@ -358,8 +374,8 @@ export function filterStepsToApplied(
  * Cascades write directly to disk; per the applyCascade contract this
  * orchestrator owns cache refreshing. The refresh runs ONCE after all
  * chains complete (not per module) so repeated repopulation is avoided.
- * On failure the refresh is skipped: the error directs the user to
- * restore via git, after which a fresh Project is constructed anyway.
+ * On failure the refresh is skipped and left to the failed write's error
+ * handling.
  *
  * @throws ModuleReplayFailedError on the first failing entry.
  */

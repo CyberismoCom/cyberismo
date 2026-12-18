@@ -544,6 +544,11 @@
     "none": "None yet",
     "viewMore": "View more"
   },
+  "pageError": {
+    "title": "Something went wrong",
+    "description": "The page could not be loaded. Reload the page to try again.",
+    "reload": "Reload"
+  },
   "passedPolicyChecks": "Passed policy checks",
   "permissions": {
     "notPermitted": "You don't have permission to do this"

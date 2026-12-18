@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import semver from 'semver';
 
 import {
+  ModuleConflictError,
   ModuleRequestError,
   unreachable,
 } from '../../../shared/exceptions/index.js';
@@ -177,7 +178,7 @@ export async function solve(
         existing.source.location !== req.source.location ||
         existingPrivate !== declPrivate
       ) {
-        throw new ModuleRequestError(
+        throw new ModuleConflictError(
           `Conflicting source for module '${req.name}': ` +
             `installed from '${existing.source.location}' ` +
             `(private=${existingPrivate}), but also declared with ` +

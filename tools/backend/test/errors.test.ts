@@ -10,7 +10,13 @@ import {
   LogicInvalidError,
   LogicNonTotalError,
   LogicUnavailableError,
+  MacroError,
+  ModuleConflictError,
+  ModuleNotFoundError,
+  ModuleReplayFailedError,
+  ModuleValidationFailedError,
   ModuleRequestError,
+  ModuleUnreachableError,
   PermissionDeniedError,
   ReadOnlyContainerError,
   ResourceNotFoundError,
@@ -27,6 +33,19 @@ describe('errorResponse', () => {
     [new PermissionDeniedError(['Card is locked']), 403, 'permission-denied'],
     [new CycleError('card_1'), 409, 'cycle'],
     [new WorkspaceDisposedError(), 503, 'workspace-disposed'],
+    [
+      new ModuleRequestError('No modules in the project!'),
+      422,
+      'module-request',
+    ],
+    [new ModuleNotFoundError('mod'), 404, 'not-found'],
+    [new ModuleConflictError('Cannot resolve modules'), 409, 'conflict'],
+    [
+      new ModuleUnreachableError("'mod' is unreachable"),
+      502,
+      'module-unreachable',
+    ],
+    [new MacroError('Bad parameters', 'card_1', 'report', '{}'), 422, 'macro'],
   ])('serves %s as %i %s', (error, status, code) => {
     const response = errorResponse(error);
 
@@ -72,19 +91,59 @@ describe('errorResponse', () => {
     ).toEqual({ diagnostics });
   });
 
-  it("keeps a module request's git detail off the wire", () => {
-    const error = new ModuleRequestError(
+  it.each([
+    new ModuleRequestError(
+      "Cannot read the module configuration of 'mod' at v1.0.0",
+      'fatal: invalid object name',
+    ),
+    new ModuleUnreachableError(
       "Couldn't fetch module: 'mod' is unreachable",
       'fatal: repository not found',
+    ),
+  ])("keeps a module request's git detail off the wire: %s", (error) => {
+    expect(JSON.stringify(errorResponse(error).body)).not.toContain('fatal');
+  });
+
+  it('serves a failed module replay as 500 with its own message', () => {
+    const error = new ModuleReplayFailedError(
+      'mod',
+      'seal.jsonl',
+      2,
+      new Error('cascade exploded'),
     );
 
     expect(errorResponse(error)).toEqual({
       status: 500,
       body: {
         error: error.message,
-        code: 'module-request',
+        code: 'replay-failed',
         message: error.message,
+        details: {
+          module: 'mod',
+          seal: 'seal.jsonl',
+          entry: 2,
+        },
       },
+    });
+  });
+
+  it('keeps the cause of a failed module replay off the wire', () => {
+    const error = new ModuleReplayFailedError(
+      'mod',
+      'seal.jsonl',
+      2,
+      new Error("EACCES: open '/srv/projects/p/index.json'"),
+    );
+
+    expect(JSON.stringify(errorResponse(error).body)).not.toContain('/srv');
+  });
+
+  it('serves a project left invalid by a module update as 500', () => {
+    const error = new ModuleValidationFailedError('bad', []);
+
+    expect(errorResponse(error)).toMatchObject({
+      status: 500,
+      body: { code: 'replay-failed', message: error.message },
     });
   });
 

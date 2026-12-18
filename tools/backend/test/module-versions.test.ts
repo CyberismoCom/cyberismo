@@ -111,10 +111,43 @@ describe('module version endpoints', () => {
   test('an unreachable source names the module and nothing else', async () => {
     await open([{ name: 'modg', location: 'https://127.0.0.1:1/x.git' }]);
     const response = await call('GET', '/modules/versions?module=modg');
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(502);
+    expect(await response.clone().json()).toMatchObject({
+      code: 'module-unreachable',
+    });
     const body = await response.text();
     expect(body).toContain("'modg' is unreachable");
     expect(body).not.toContain('127.0.0.1');
+  });
+
+  // The status says whose problem a refused module request is: 4xx for
+  // the request, 502 for the source (above).
+  test.each([
+    ['GET', '/modules/versions?module=nothing', undefined, 404, 'not-found'],
+    ['GET', '/modules/versions?module=modb', undefined, 422, 'module-request'],
+    [
+      'POST',
+      '/modules/modf/update',
+      { range: '^1.0.0' },
+      422,
+      'module-request',
+    ],
+    ['POST', '/modules/modg/update', { range: 'one' }, 400, 'validation'],
+  ])('%s %s %j is %i %s', async (method, url, body, status, code) => {
+    await open([file, parent, { name: 'modg', location: GIT }], [child]);
+    const response = await call(method, url, body);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ code });
+  });
+
+  test('updating all modules of a project without modules is 422', async () => {
+    await open([]);
+    const response = await call('POST', '/modules/update');
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      code: 'module-request',
+      message: 'No modules in the project!',
+    });
   });
 
   // Mutations: parents read from the wrong side; the source location added to a row.

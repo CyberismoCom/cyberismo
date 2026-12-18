@@ -463,10 +463,13 @@ describe('module replay end to end', () => {
     expect(error.modulePrefix).toBe('mod');
     expect(error.sealFileName).toBe(formatSealFileName('1.0.0', '2.0.0'));
     expect(error.sequence).toBe(2);
-    expect(error.message).toContain("module 'mod'");
-    expect(error.message).toContain(formatSealFileName('1.0.0', '2.0.0'));
-    expect(error.message).toContain('entry 2');
-    expect(error.message).toContain('missing operation.to');
+    // Without autocommit nothing rolls the earlier entries back.
+    expect(error.message).toBe(
+      "Updating module 'mod' failed. The project may be partly updated.",
+    );
+    expect(error.detail).toContain(formatSealFileName('1.0.0', '2.0.0'));
+    expect(error.detail).toContain('entry 2');
+    expect(error.detail).toContain('missing operation.to');
 
     // Everything before the failing entry already landed on disk.
     const adoc = readFileSync(join(cardDir, 'index.adoc'), 'utf8');

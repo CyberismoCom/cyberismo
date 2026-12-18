@@ -3,12 +3,13 @@
 
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ModuleReplayFailedError,
   ModuleValidationFailedError,
 } from '../../../src/domain/resources/changes/replay/replay.js';
+import { GitManager } from '../../../src/infra/git/git-manager.js';
 import { logLine, writeSeals } from '../../helpers/replay-fixtures.js';
 import {
   editConfig,
@@ -21,6 +22,12 @@ import {
 const open = projects();
 const source = sources();
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const workflowOf = async (
   ws: Awaited<ReturnType<typeof seed>>['ws'],
   cardType: string,
@@ -28,7 +35,7 @@ const workflowOf = async (
 
 // A project with module `lib` installed at 1.0.0 and a card type of its own
 // using the module's workflow `flow`; `lib` is the source of the module.
-async function seed() {
+async function seed(...options: Parameters<typeof open>) {
   const lib = await source({
     prefix: 'lib',
     version: '1.0.0',
@@ -36,7 +43,7 @@ async function seed() {
     cardTypes: [{ name: 'page', workflow: 'flow' }],
     templates: [{ name: 'tpl', cards: [{}] }],
   });
-  const project = await open();
+  const project = await open(...options);
   await project.ws.modules.install(lib);
   await project.ws.resources.create('test/cardTypes/consumer', 'cardTypes', {
     workflow: 'lib/workflows/flow',
@@ -85,6 +92,11 @@ const rename = logLine('resource_rename', 'lib/workflows/flow', {
 });
 const deleteFlow = logLine('resource_delete', 'lib/workflows/flow', {
   type: 'workflows',
+});
+// A rename without its new name, which the replay refuses.
+const badRename = logLine('resource_rename', 'lib/workflows/flow', {
+  type: 'workflows',
+  operation: { name: 'change', target: 'lib/workflows/flow' },
 });
 
 describe('modules.update replaying what the release changed', () => {
@@ -174,12 +186,7 @@ describe('modules.update replaying what the release changed', () => {
 
     it('when a seal entry cannot be replayed, saying what ran before it', async () => {
       const { ws, lib } = await seed();
-      release(lib, [
-        logLine('resource_rename', 'lib/workflows/flow', {
-          type: 'workflows',
-          operation: { name: 'change', target: 'lib/workflows/flow' },
-        }),
-      ]);
+      release(lib, [badRename]);
 
       const error = await ws.modules
         .update({ module: 'lib', version: '2.0.0' })
@@ -187,6 +194,55 @@ describe('modules.update replaying what the release changed', () => {
 
       expect(error).toBeInstanceOf(ModuleReplayFailedError);
       expect(error.result).toEqual({ replayed: [], skippedReplays: [] });
+      expect(error.message).toBe(
+        "Updating module 'lib' failed. The project may be partly updated.",
+      );
+    });
+
+    // With autocommit the failed write is rolled back.
+    describe.each([
+      [
+        'a seal entry cannot be replayed',
+        badRename,
+        false,
+        "Updating module 'lib' failed.",
+      ],
+      [
+        'the release leaves the project invalid',
+        deleteFlow,
+        true,
+        'The module update failed. The project fails validation after it.',
+      ],
+    ])('when %s under autocommit', (_, line, breakCard, failed) => {
+      async function seedRelease() {
+        const seeded = await seed({ git: true }, { autocommit: true });
+        if (breakCard) {
+          // A card of the module's own card type, which the replay cannot repair.
+          await seeded.ws.cards.create('lib/templates/tpl');
+          rmSync(local(seeded.lib, 'workflows', 'flow.json'));
+        }
+        release(seeded.lib, [line]);
+        return seeded;
+      }
+
+      it('keeps nothing', async () => {
+        const { ws, path } = await seedRelease();
+
+        await expectRefused(
+          path,
+          () => ws.modules.update({ module: 'lib', version: '2.0.0' }),
+          new RegExp(`^${escape(failed)} No changes were kept\\.$`),
+        );
+      });
+
+      it('does not claim so when the rollback fails', async () => {
+        const { ws } = await seedRelease();
+        vi.spyOn(GitManager.prototype, 'rollback').mockResolvedValueOnce(false);
+
+        await expect(
+          ws.modules.update({ module: 'lib', version: '2.0.0' }),
+        ).rejects.toThrow(`${failed} The project may be partly updated.`);
+      });
     });
 
     // Pins today's behaviour: the new module files stay in place, the error
@@ -204,7 +260,10 @@ describe('modules.update replaying what the release changed', () => {
 
       expect(error).toBeInstanceOf(ModuleValidationFailedError);
       expect(error.result.replayed).toHaveLength(1);
-      expect(error.message).toContain('lib/workflows/flow');
+      expect(error.message).toBe(
+        'The module update failed. The project fails validation after it. The project may be partly updated.',
+      );
+      expect(error.detail).toContain('lib/workflows/flow');
       expect(isInstalled(path, 'lib')).toBe(true);
       expect(
         JSON.parse(

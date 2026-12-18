@@ -6,6 +6,7 @@ import { join, resolve as pathResolve } from 'node:path';
 
 import {
   ModuleConflictError,
+  ModuleNotFoundError,
   ModuleRequestError,
   redactUserinfo,
   unreachable,
@@ -118,7 +119,9 @@ function freshRootStagingName(location: string): string {
  */
 function resolutionConflictError(conflicts: ResolveConflict[]): Error {
   const lines = conflicts.map((c) => `  ${c.module}: ${conflictReason(c)}`);
-  return new ModuleRequestError(`Cannot resolve modules:\n${lines.join('\n')}`);
+  return new ModuleConflictError(
+    `Cannot resolve modules:\n${lines.join('\n')}`,
+  );
 }
 
 /** What phase 2 of a module operation hands to its apply. */
@@ -558,11 +561,11 @@ export class Modules {
         .map((m) => m.name);
       if (parents.length > 0) {
         const parentList = parents.map((n) => `'${n}'`).join(', ');
-        throw new Error(
+        throw new ModuleRequestError(
           `Cannot remove module '${moduleName}' because it is required by ${parentList}. Remove the parent module(s) first.`,
         );
       }
-      throw new Error(`Module '${moduleName}' is not part of the project`);
+      throw new ModuleNotFoundError(moduleName);
     }
 
     // Delete the top-level declaration from cardsConfig.json.
@@ -603,8 +606,9 @@ export class Modules {
    * Lists the versions a declared module's source offers, newest first.
    * @param target A declared module, or a git source not yet in the project.
    * @param credentials Optional credentials for private modules.
-   * @throws {ModuleRequestError} if the module is unknown or transitive, or
-   * the source cannot be listed
+   * @throws {ModuleNotFoundError} if the module is not in the project
+   * @throws {ModuleRequestError} if the module is transitive
+   * @throws {ModuleUnreachableError} if the source cannot be listed
    */
   @requires('configuration.write')
   public async listVersions(
@@ -627,11 +631,10 @@ export class Modules {
         buildRemoteUrl(source, credentials),
       );
     } catch (error) {
-      if (!('source' in target))
-        throw unreachable(target.module, error, 'list versions');
-      throw new ModuleRequestError(
-        `Couldn't list versions of '${redactUserinfo(target.source)}'`,
-        error instanceof Error ? redactUserinfo(error.message) : undefined,
+      throw unreachable(
+        'source' in target ? redactUserinfo(target.source) : target.module,
+        error,
+        'list versions',
       );
     } finally {
       await layer.dispose?.();

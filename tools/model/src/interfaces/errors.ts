@@ -10,8 +10,8 @@ export const ERROR_CODES = [
   'conflict',
   'validation',
   'container-mismatch',
-  'schema-not-found',
   'module-request',
+  'module-unreachable',
   'macro',
   'replay-failed',
   'workspace-disposed',
@@ -43,9 +43,12 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   conflict: 409,
   validation: 400,
   'container-mismatch': 400,
-  'schema-not-found': 500,
-  'module-request': 500,
-  macro: 500,
+  // The module or version asked for cannot be used in this project.
+  'module-request': 422,
+  // A module source did not answer; trying again later may work.
+  'module-unreachable': 502,
+  // A macro in the content cannot be run with its parameters.
+  macro: 422,
   'replay-failed': 500,
   // The project was reopened; a new handle over it answers.
   'workspace-disposed': 503,
