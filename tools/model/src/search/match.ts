@@ -11,7 +11,8 @@ import type {
   SearchMatch,
 } from '../interfaces/search.js';
 import type { ParsedQuery } from './query.js';
-import { stem, tokens } from './text.js';
+import { stem } from './stem.js';
+import { tokens } from './text.js';
 
 /** The longest snippet, in UTF-16 units, before its ellipsis. */
 export const SNIPPET_LENGTH = 200;

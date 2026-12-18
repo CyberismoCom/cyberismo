@@ -21,7 +21,8 @@ import type {
 import { parseQuery } from './query.js';
 import { docs, FTS_SQL, fieldValues, labels } from './sqlite-tables.js';
 import { TABLES_SQL } from './sqlite-tables.gen.js';
-import { stem, stems, words } from './text.js';
+import { stem, stems } from './stem.js';
+import { words } from './text.js';
 
 export { docs, fieldValues, INDEX_VERSION, labels } from './sqlite-tables.js';
 
