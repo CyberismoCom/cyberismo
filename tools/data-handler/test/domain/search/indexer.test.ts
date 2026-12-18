@@ -301,4 +301,25 @@ describe('catching up in the background', () => {
     );
     expect(await keysFor(directory, 'alpha')).toEqual([]);
   });
+
+  it('does not start another scan for a search made while a catch-up runs', async () => {
+    const directory = await open();
+    let release!: () => void;
+    gate = new Promise((resolve) => (release = resolve));
+    const scans = vi.spyOn(backend, 'knownHashes');
+    const writing = new Promise<void>((resolve) => (beforeUpsert = resolve));
+    directory.search.catchUpInBackground();
+    await writing;
+    expect(
+      await directory.search.query({ text: 'alpha' }, () => PERMIT_ALL),
+    ).toMatchObject({ stale: true });
+    release();
+    await vi.waitFor(async () =>
+      expect(
+        (await directory.search.query({ text: 'alpha' }, () => PERMIT_ALL))
+          .stale,
+      ).toBe(false),
+    );
+    expect(scans).toHaveBeenCalledTimes(1);
+  });
 });

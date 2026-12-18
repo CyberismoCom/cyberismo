@@ -49,8 +49,10 @@ export class ProjectIndexer {
   // caught up when they are equal.
   private wanted = 0;
   private reached = -1;
-  // The catch-up queued and not started yet, which callers share.
+  // The catch-up queued and not started yet, which callers share, and the
+  // one running, with the catch-up request it covers.
   private pending?: Promise<void>;
+  private running?: { target: number; done: Promise<void> };
   // The prefix this checkout's rows are under, and their keys.
   private prefix: string;
   private readonly keys = new Set<string>();
@@ -116,19 +118,28 @@ export class ProjectIndexer {
     return run;
   }
 
+  // A catch-up that covers every change asked for so far: the queued one,
+  // or the running one when nothing was asked for since it started.
   private catchUpShared(): Promise<void> {
-    this.pending ??= this.enqueue(async () => {
+    if (this.pending) return this.pending;
+    if (this.running && this.running.target >= this.wanted)
+      return this.running.done;
+    const run = this.enqueue(async () => {
       this.pending = undefined;
       const target = this.wanted;
+      this.running = { target, done: run };
       try {
         await this.catchUp();
       } catch (error) {
         logFailure(error, this.checkout.projectPrefix, 'Catching up failed');
         throw error;
+      } finally {
+        this.running = undefined;
       }
       this.reached = Math.max(this.reached, target);
     });
-    return this.pending;
+    this.pending = run;
+    return run;
   }
 
   private async catchUp() {
