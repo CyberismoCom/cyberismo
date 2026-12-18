@@ -14,7 +14,7 @@ import {
   type Program,
   type QueryResult,
 } from './logic-backend.js';
-import { getChildLogger } from '../../shared/utils/log-utils.js';
+import { getLogger } from '@cyberismo/node-common/log';
 
 // The category every program is stored in; a query solves all of them.
 const ALL = 'all';
@@ -54,10 +54,7 @@ class ClingoBackend implements LogicBackend {
   private readonly texts = new Map<string, string>();
   private open = false;
   private closed = false;
-  // Bound on use, so a backend made before the logger is set up still logs.
-  private get logger() {
-    return getChildLogger({ module: 'clingo' });
-  }
+  private logger = getLogger({ module: 'clingo' });
 
   private available() {
     if (this.closed) {

@@ -3,7 +3,7 @@
 
 import { ClingoFactBuilder } from '../../infra/engine/clingo-fact-builder.js';
 import { errorFunction } from '../../shared/utils/error-utils.js';
-import { getChildLogger } from '../../shared/utils/log-utils.js';
+import { getLogger } from '@cyberismo/node-common/log';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import {
   applyEffects,
@@ -18,7 +18,7 @@ import {
   type Trigger,
 } from '../actions/index.js';
 
-const logger = getChildLogger({ module: 'hooks' });
+const logger = getLogger({ module: 'hooks' });
 
 // A (card, transition) pair as the visited map of a user operation holds it.
 const pair = (card: string, transition: string) => `${card}:${transition}`;
