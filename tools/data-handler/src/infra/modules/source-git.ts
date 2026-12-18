@@ -5,6 +5,8 @@ import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 
+import { getLogger } from '@cyberismo/node-common/log';
+
 import {
   ModuleRequestError,
   redactUserinfo,
@@ -18,6 +20,8 @@ import { versionToTag, type Version } from '../../shared/utils/version.js';
 import type { FetchTarget, SourceLayer } from './source.js';
 import type { Source } from '@cyberismo/model';
 import type { ProjectSettings } from '@cyberismo/model';
+
+const logger = getLogger({ module: 'gitSource' });
 
 function cloneOptions(ref?: string): string[] {
   // A clone's own -c is saved into the clone's config, so later pulls keep
@@ -97,7 +101,12 @@ export class GitSourceLayer implements SourceLayer {
           return dir;
         } catch (e) {
           this.repos.delete(url); // don't cache the failure
-          await rm(dir, { recursive: true, force: true }).catch(() => {});
+          await rm(dir, { recursive: true, force: true }).catch((error) =>
+            logger.warn(
+              { err: error },
+              'Cannot remove a temporary module clone',
+            ),
+          );
           throw e;
         }
       })();
@@ -148,7 +157,18 @@ export class GitSourceLayer implements SourceLayer {
         .filter(Boolean)
         .map((s) => parseSealFileName(basename(s)))
         .filter((s): s is SealFile => s !== undefined);
-    } catch {
+    } catch (error) {
+      // A missing migrations folder lists as empty; this is a git failure.
+      // git's text can quote the remote URL, credentials included.
+      logger.warn(
+        {
+          reason:
+            error instanceof Error
+              ? redactUserinfo(error.message)
+              : String(error),
+        },
+        `Cannot list the migration logs of '${redactUserinfo(source.location)}' at ${ref}; reading it as having none`,
+      );
       seals = [];
     }
     return { config, seals };
@@ -159,10 +179,14 @@ export class GitSourceLayer implements SourceLayer {
     const paths = [...this.repos.values()];
     this.repos.clear();
     for (const p of paths) {
+      // ensureRepo already tried to remove a failed clone and warned if it
+      // could not; its error carries the credentialed clone URL.
+      const dir = await p.catch(() => undefined);
+      if (dir === undefined) continue;
       try {
-        await rm(await p, { recursive: true, force: true });
-      } catch {
-        /* best effort */
+        await rm(dir, { recursive: true, force: true });
+      } catch (error) {
+        logger.warn({ err: error }, 'Cannot remove a temporary module clone');
       }
     }
   }
