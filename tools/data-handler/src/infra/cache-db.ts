@@ -17,6 +17,8 @@ import {
   realpathSync,
   statSync,
 } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type * as NodeSqlite from 'node:sqlite';
 import envPaths from 'env-paths';
@@ -255,5 +257,40 @@ export async function openCacheDb(
       `Cache database ${file} not used (${error instanceof Error ? error.message : String(error)}); keeping the cache in memory`,
     );
     return handle(open(DatabaseSync, MEMORY), MEMORY);
+  }
+}
+
+/**
+ * A new SQLite database with the tables `schema`, filled by `work` in one
+ * transaction, as the file's bytes: for a file written once and then
+ * shipped, such as a static site's search index. It is built in a
+ * temporary folder, which is removed.
+ */
+export async function sqliteFileBytes(
+  schema: string,
+  work: (db: CacheDb) => Promise<void>,
+): Promise<Uint8Array> {
+  const { DatabaseSync } = await loadSqlite();
+  const folder = await mkdtemp(join(tmpdir(), 'cyberismo-sqlite-'));
+  try {
+    const file = join(folder, 'database.sqlite');
+    const connection = nodeSqlite(DatabaseSync, file);
+    try {
+      connection.exec(schema);
+      connection.exec('BEGIN');
+      try {
+        await work(drizzleOver(connection, false));
+        connection.exec('COMMIT');
+      } catch (error) {
+        connection.exec('ROLLBACK');
+        throw error;
+      }
+      connection.exec('VACUUM');
+    } finally {
+      connection.close();
+    }
+    return new Uint8Array(await readFile(file));
+  } finally {
+    await rm(folder, { recursive: true, force: true });
   }
 }

@@ -49,6 +49,11 @@ export default defineConfig({
       'style-mod',
     ],
   },
+  // sqlite-wasm finds its .wasm file next to its own module, which
+  // Vite's dependency bundling in development would move.
+  optimizeDeps: {
+    exclude: ['@sqlite.org/sqlite-wasm'],
+  },
   server: {
     host: process.env.VITE_HOST === 'true' ? true : undefined,
     proxy:

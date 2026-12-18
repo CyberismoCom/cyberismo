@@ -317,6 +317,12 @@ directory no longer holds are dropped (`reconcile`).
   configuration of the projects in scope, merged by resource name: the
   first project by prefix names each and gives a field its data type and
   enum values. Labels and persons come from the cards.
+- A static site's index is `ws.export.searchIndex(keys)`: the documents
+  of only those project cards, the parts their hits show, and the filter
+  options with only their labels and persons, in the shape of model's
+  `search/sqlite-export` (the cache's tables with a contentless FTS5
+  table). `infra/cache-db.ts` builds it in a temporary file and gives its
+  bytes.
 - The contract is `test/search-contract/contract.ts`: `backendCases` for a
   backend alone, `directoryCases` for CardSearch over one.
 

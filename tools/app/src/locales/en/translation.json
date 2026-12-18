@@ -698,6 +698,7 @@
     "labels": "Labels",
     "loadFailed": "Couldn't load more results",
     "loadingMore": "Loading more",
+    "loadingSearch": "Loading search…",
     "loadingOptions": "Loading…",
     "malformed": "This link has a filter that does not work.",
     "modalPlaceholder": "Search cards by title, key, field or content",

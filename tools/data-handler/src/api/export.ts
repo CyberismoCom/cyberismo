@@ -27,6 +27,18 @@ import { sortItems } from '../shared/utils/lexorank.js';
 import { findCard, visibleCardTree } from '../domain/cards/index.js';
 import { LogicUnavailableError } from '../infra/logic/logic-backend.js';
 import { requires, type Permits } from './authorization.js';
+import {
+  EXPORT_SCHEMA_SQL,
+  writeExport,
+  type ExportedCard,
+} from '@cyberismo/model/search/sqlite-export';
+import type { SearchFilterOptions } from '@cyberismo/model';
+import {
+  cardDocument,
+  filterOptions,
+  hitParts,
+} from '../domain/search/index.js';
+import { sqliteFileBytes } from '../infra/cache-db.js';
 
 // The document the PDF is rendered from.
 type PdfDocument = Omit<ExportPdfOptions, 'date'> & { date?: Date };
@@ -447,5 +459,38 @@ export class Export {
     const files: AdocFiles = {};
     await this.toAdocFile(files, cards);
     return files;
+  }
+
+  /**
+   * The search index of a static site that holds the project cards
+   * `keys`: a SQLite file in the shape of @cyberismo/model's
+   * sqlite-export. It holds only those cards, and its filter options only
+   * their labels and persons, so nothing of other cards is published.
+   */
+  @requires('project.read')
+  @read
+  public async searchIndex(keys: ReadonlySet<string>): Promise<Uint8Array> {
+    const cards: ExportedCard[] = [];
+    for (const key of keys) {
+      if (!this.checkout.cardTree.has(key)) continue;
+      const card = await cardDocument(
+        this.checkout,
+        this.checkout.cardTree.card(key),
+      );
+      cards.push({
+        document: card.document,
+        cardTypeLabel: card.cardTypeLabel,
+        parts: hitParts(card),
+      });
+    }
+    const all = await filterOptions([this.checkout], undefined, keys);
+    const byCardType = new Map<string, SearchFilterOptions>();
+    for (const resource of this.checkout.resources.cardTypes()) {
+      const { name } = resource.show();
+      byCardType.set(name, await filterOptions([this.checkout], [name], keys));
+    }
+    return sqliteFileBytes(EXPORT_SCHEMA_SQL, (db) =>
+      writeExport(db, cards, { all, byCardType }),
+    );
   }
 }

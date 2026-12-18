@@ -10,7 +10,10 @@ import type {
   SearchFiltersRequest,
   SearchRequest,
 } from '@cyberismo/model';
+import { useParams } from 'react-router';
 import { callApi, globalApiPaths } from '../swr';
+import { getConfig } from '../utils';
+import { staticSearch, staticSearchFilters } from '../search/static-search';
 
 /** A reply, with the request it answers. */
 export interface SearchReply<Request, Result> {
@@ -33,14 +36,25 @@ const options = {
   shouldRetryOnError: false,
 };
 
-const search = async (request: SearchRequest) => ({
+// A static site answers from the index of the project it shows (the
+// route's), which is part of each key there.
+const search = async (request: SearchRequest, prefix?: string) => ({
   request,
-  result: await callApi<CardSearchResult>(
-    globalApiPaths.search(),
-    'POST',
-    request,
-  ),
+  result:
+    prefix === undefined
+      ? await callApi<CardSearchResult>(
+          globalApiPaths.search(),
+          'POST',
+          request,
+        )
+      : await staticSearch(prefix, request),
 });
+
+// The project a static site's search answers from; none with a server.
+function useStaticPrefix(): string[] {
+  const { projectPrefix = '' } = useParams();
+  return getConfig().staticMode ? [projectPrefix] : [];
+}
 
 // Drops a page's range from its request, for comparing with the search.
 const noRange = { offset: undefined, limit: undefined };
@@ -53,9 +67,11 @@ const STALE_REFRESH_MS = 2000;
  * while the index catches up, is asked for again until it is not.
  */
 export function useSearch(request: SearchRequest | null) {
+  const site = useStaticPrefix();
   return useSWR<SearchReply<SearchRequest, CardSearchResult>>(
-    request && ['search', request],
-    ([, body]: [string, SearchRequest]) => search(body),
+    request && ['search', request, ...site],
+    ([, body, prefix]: [string, SearchRequest, string?]) =>
+      search(body, prefix),
     {
       ...options,
       refreshInterval: (latest) =>
@@ -72,20 +88,23 @@ export function useSearchPages(
   request: SearchRequest | null,
   ranges: PageRange[],
 ) {
+  const site = useStaticPrefix();
   const pages = useSWRInfinite<SearchReply<SearchRequest, CardSearchResult>>(
     (index, previous: SearchReply<SearchRequest, CardSearchResult> | null) => {
       const range = ranges[index];
       if (!request || !range) return null;
-      if (!previous) return ['search', { ...request, ...range }];
+      if (!previous) return ['search', { ...request, ...range }, ...site];
       // Pages load in turn, so each asks only for hits the total still has.
       const left = previous.result.total - range.offset;
       if (left <= 0) return null;
       return [
         'search',
         { ...request, ...range, limit: Math.min(range.limit, left) },
+        ...site,
       ];
     },
-    ([, body]: [string, SearchRequest]) => search(body),
+    ([, body, prefix]: [string, SearchRequest, string?]) =>
+      search(body, prefix),
     {
       ...options,
       // Read when a request is first seen: its pages load together.
@@ -116,20 +135,25 @@ export function useSearchPages(
   return pages;
 }
 
-const filters = async (request: SearchFiltersRequest) => ({
+const filters = async (request: SearchFiltersRequest, prefix?: string) => ({
   request,
-  result: await callApi<SearchFilterOptions>(
-    globalApiPaths.searchFilters(),
-    'POST',
-    request,
-  ),
+  result:
+    prefix === undefined
+      ? await callApi<SearchFilterOptions>(
+          globalApiPaths.searchFilters(),
+          'POST',
+          request,
+        )
+      : await staticSearchFilters(prefix, request),
 });
 
 /** What the filter menus offer for these projects and card types. */
 export function useSearchFilters(request: SearchFiltersRequest) {
+  const site = useStaticPrefix();
   return useSWR<SearchReply<SearchFiltersRequest, SearchFilterOptions>>(
-    ['search/filters', request],
-    ([, body]: [string, SearchFiltersRequest]) => filters(body),
+    ['search/filters', request, ...site],
+    ([, body, prefix]: [string, SearchFiltersRequest, string?]) =>
+      filters(body, prefix),
     options,
   );
 }

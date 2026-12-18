@@ -34,11 +34,13 @@ const byLabel = (a: Option, b: Option) =>
  * of `asked` (of every card type when unset), by category; a name sits
  * under each category it has. Fields are offered only for exactly one card
  * type. An empty `asked` is unset. Labels, and the persons that the
- * card type's person fields show on its cards, come from the cards.
+ * card type's person fields show on its cards, come from the cards: from
+ * the cards `only` names, when given.
  */
 export async function filterOptions(
   checkouts: Checkout[],
   asked?: string[],
+  only?: ReadonlySet<string>,
 ): Promise<SearchFilterOptions> {
   const cardTypes = asked?.length ? asked : undefined;
   const single = cardTypes?.length === 1 ? cardTypes[0] : undefined;
@@ -87,6 +89,7 @@ export async function filterOptions(
         }
       }
       for (const card of checkout.cardTree.nodes()) {
+        if (only && !only.has(card.key)) continue;
         for (const label of card.metadata?.labels ?? []) labels.add(label);
         if (card.metadata?.cardType !== single) continue;
         for (const { name, dataType, value } of fieldsOf(card, shown))

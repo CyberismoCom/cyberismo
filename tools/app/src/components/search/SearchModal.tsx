@@ -34,7 +34,12 @@ import { useSearch } from '@/lib/api/search';
 import { useTree } from '@/lib/api/tree';
 import { useAppSelector, useIsInSearch, useSlow } from '@/lib/hooks';
 import { ApiCallError } from '@/lib/swr';
-import { flattenTree, getConfig } from '@/lib/utils';
+import { flattenTree } from '@/lib/utils';
+import {
+  loadSearchNow,
+  useLoadSearchWhenIdle,
+  useSearchLoading,
+} from '@/lib/search/static-search';
 import { Highlighted, HitKey } from './Highlighted';
 
 /** The modal asks for one page and splits it into two groups. */
@@ -383,6 +388,7 @@ function SearchDialogBody({
 }) {
   const { t } = useTranslation();
   const { projectPrefix = '' } = useParams();
+  const searchLoading = useSearchLoading(projectPrefix);
   const navigate = useNavigate();
   // A touch screen has no Esc key: it gets a Cancel button.
   const coarse = useCoarsePointer();
@@ -647,7 +653,11 @@ function SearchDialogBody({
         <Input
           size="md"
           variant="plain"
-          placeholder={t('search.modalPlaceholder')}
+          placeholder={
+            searchLoading
+              ? t('search.loadingSearch')
+              : t('search.modalPlaceholder')
+          }
           startDecorator={<SearchIcon />}
           endDecorator={
             cancel ? undefined : (
@@ -675,6 +685,7 @@ function SearchDialogBody({
             },
           }}
           value={text}
+          onFocus={() => loadSearchNow(projectPrefix)}
           onChange={(e) => type(e.target.value)}
           onKeyDown={onKeyDown}
           sx={{
@@ -761,18 +772,21 @@ function SearchModal({
 
 /**
  * The toolbar's search field, an icon on a narrow screen, and the dialog
- * they open. None on the results page, which has its own box, nor on a
- * static site, which has no search server.
+ * they open. None on the results page, which has its own box. On a static
+ * site, the project's search index loads once the browser is idle.
  */
 export default function ToolbarSearch() {
   const { t } = useTranslation();
   const { pathname } = useLocation();
+  const { projectPrefix } = useParams();
+  useLoadSearchWhenIdle(projectPrefix);
+  const searchLoading = useSearchLoading(projectPrefix);
   // Open on the page it was opened on: a route change, such as a project
   // switch, closes it.
   const [openOn, setOpenOn] = useState<string | null>(null);
   const open = openOn === pathname;
   const setOpen = (on: boolean) => setOpenOn(on ? pathname : null);
-  const off = useIsInSearch() || getConfig().staticMode;
+  const off = useIsInSearch();
   useSearchShortcut(!off, () => setOpen(true));
   if (off) return null;
   return (
@@ -791,6 +805,7 @@ export default function ToolbarSearch() {
           type="button"
           data-cy="toolbarSearch"
           aria-label={t('searchCards')}
+          onFocus={() => loadSearchNow(projectPrefix)}
           onClick={() => setOpen(true)}
           sx={{
             display: 'flex',
@@ -818,7 +833,7 @@ export default function ToolbarSearch() {
             level="body-sm"
             sx={{ flex: 1, textAlign: 'left', color: 'inherit' }}
           >
-            {t('searchCards')}
+            {searchLoading ? t('search.loadingSearch') : t('searchCards')}
           </Typography>
           <Kbd dark>{modKey} K</Kbd>
         </Box>

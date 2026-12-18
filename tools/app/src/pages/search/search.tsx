@@ -35,6 +35,7 @@ import type { CardSearchHit } from '@cyberismo/model';
 import { ApiCallError } from '@/lib/swr';
 import { useAvailableProjects } from '@/lib/api/projects';
 import { useSearchFilters, useSearchPages } from '@/lib/api/search';
+import { loadSearchNow, useSearchLoading } from '@/lib/search/static-search';
 import { useDocumentTitle, useSlow } from '@/lib/hooks';
 import { Highlighted, HitKey, StateDot } from '@/components/search/Highlighted';
 import { useSheets } from '@/components/search/touch';
@@ -182,11 +183,15 @@ function ResultRow({
 function PageSearchBox({
   q,
   onCommit,
+  prefix,
 }: {
   q: string;
   onCommit: (q: string) => void;
+  /** The project whose index a static site loads. */
+  prefix: string;
 }) {
   const { t } = useTranslation();
+  const loading = useSearchLoading(prefix);
   const [text, setText] = useState(q);
   // Back or forward changes the words in the URL.
   const [shownQ, setShownQ] = useState(q);
@@ -217,8 +222,9 @@ function PageSearchBox({
       size="md"
       autoFocus={!q}
       startDecorator={<SearchIcon />}
-      placeholder={t('searchCards')}
+      placeholder={loading ? t('search.loadingSearch') : t('searchCards')}
       value={text}
+      onFocus={() => loadSearchNow(prefix)}
       slotProps={{
         input: { 'aria-label': t('searchCards'), maxLength: MAX_SEARCH_TEXT },
       }}
@@ -571,7 +577,11 @@ export default function SearchPage() {
       >
         {/* The filter bar ends where the search box does. */}
         <Stack spacing={1.5} sx={{ maxWidth: 960 }}>
-          <PageSearchBox q={state.q} onCommit={(q) => set({ q }, true)} />
+          <PageSearchBox
+            q={state.q}
+            onCommit={(q) => set({ q }, true)}
+            prefix={projectPrefix}
+          />
           <FilterBar
             state={state}
             onChange={(next) => set(next)}

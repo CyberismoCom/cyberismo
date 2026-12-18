@@ -113,6 +113,9 @@ Authorization).
   them, so its project list says so. Routes that prepare a change to the
   configuration or reach the network (hubs, importable modules, module
   versions and update plans) are left out of it with `disableSSG()`.
+  For each project it also writes `search/<prefix>.sqlite.gz`, the search
+  index of the cards the site holds (`writeSearchIndex`), which the
+  site's search reads in the browser.
 
 ## Testing
 
