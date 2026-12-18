@@ -155,6 +155,7 @@ export async function createServer(
     }));
   }
   const projects = directory;
+  projects.search.catchUpInBackground();
   const useOsAssigned = process.env.CYBERISMO_E2E_OSPORT === 'true';
   const port = useOsAssigned
     ? 0
