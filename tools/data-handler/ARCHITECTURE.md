@@ -256,6 +256,11 @@ only data rebuilt from the card files; deleting it is safe.
   Rows are keyed by (prefix, key): prefixes are unique in a directory.
   The contract every search backend must pass is the suite in
   `test/search-contract/contract.ts`.
+- The stored renders (`infra/render/render-store.ts`) are the `renders`
+  table, behind their own port, `RenderStore`, one per project; rows are
+  keyed by (prefix, key) too. A host may inject its own
+  (`DirectoryOptions.renders`). They are not kept under the project's
+  `.cards`, which autocommit stages.
 
 ## Search
 
@@ -306,9 +311,36 @@ directory no longer holds are dropped (`reconcile`).
     whose title changes: an xref without a label is indexed as its
     target's title as it was.
 - A document holds the fields the card type shows, each normalised with
-  the write path's `coerce`; a calculated field holds only its override.
-  Content is the card's AsciiDoc as plain text (`asciidocToText`), its
-  macros not run.
+  the write path's `coerce`; a calculated field holds its override, else
+  its calculated value from the stored render. Content is the card's
+  AsciiDoc as plain text (`asciidocToText`), its macros not run. The text
+  the macros put on the page (`rendered`), the calculated values and the
+  calculated links come from the card's stored render, also when it is
+  stale; a card without one has none.
+- Background rendering (`domain/search/background.ts`) runs only in a
+  host that called `catchUpInBackground()`; the CLI and MCP never render,
+  and search there uses the renders the server stored. Any change to a
+  project makes every render and calculated value of it stale (a report
+  or a calculation may read any card), and so does each midnight, local
+  and UTC. A pass starts once the project has gone a second without
+  changes, and searches say `stale` while one is pending or running.
+  - It starts with one card query for every card's calculated values and
+    links, and a hash of the files under `.cards` and `cardRoot`; then it
+    goes one card at a time, the cards just written first, then by key.
+  - Only cards with macros are rendered (mode `text`, under the read
+    lock, so a save waits for at most one card's render), and only when
+    their stored render was made from other files, by another
+    `RENDERER_VERSION` or before a midnight; after a restart with the
+    same files nothing is rendered. The text is cut at 100 kB, at the end
+    of a word, with a log line.
+  - Before each card it waits while a user's render has macro tasks
+    running (`userRendersDone` in `domain/macros/task-queue.ts`), and it
+    yields to the event loop.
+  - A result is stored and indexed on the project's queue, and dropped
+    if its card was written since it began or is gone. A change during a
+    pass ends it after the card at hand; the next pass starts over.
+  - A logic engine that cannot answer ends the pass and keeps the stored
+    renders; another failing render keeps that card's previous one.
 - The backend returns ordered ids and a total. What a hit shows
   (`matched`, the title's highlights, the snippet) is worked out from the
   card as the project holds it now, by `@cyberismo/model/search/match`; a

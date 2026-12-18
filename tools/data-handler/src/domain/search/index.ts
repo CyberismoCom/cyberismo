@@ -3,6 +3,7 @@
 
 /** The door of this domain: api/ imports it only through here. */
 
+export { onMidnight } from './background.js';
 export { catchUp } from './catch-up.js';
 export { cardDocument, type CardDocument } from './documents.js';
 export { filterOptions } from './filter-options.js';

@@ -29,6 +29,10 @@ import { createAndOpen } from './create-project.js';
 import { DirectorySearch } from './card-search.js';
 import { openCacheDb, type CacheDatabase } from '../../infra/cache-db.js';
 import { sqliteSearchBackend } from '../../infra/search/sqlite-backend.js';
+import {
+  sqliteRenderStores,
+  type RenderStoreFactory,
+} from '../../infra/render/render-store.js';
 import type { ProjectDirectory } from './project-directory.js';
 import { renameProject } from './rename-project.js';
 import {
@@ -43,6 +47,8 @@ import {
 export interface DirectoryOptions extends WorkspaceOptions {
   /** One index for the whole directory; the directory's cache database when unset. */
   search?: SearchBackend;
+  /** Each project's stored renders; a table in the directory's cache database when unset. */
+  renders?: RenderStoreFactory;
 }
 
 /**
@@ -169,9 +175,12 @@ class LocalFolder implements ProjectDirectory {
   readonly search = new DirectorySearch(
     () => this.checkouts,
     async () => {
-      if (this.options?.search) return this.options.search;
-      this.cache ??= openCacheDb({ root: this.root });
-      return sqliteSearchBackend(await this.cache);
+      const { search, renders } = this.options ?? {};
+      const cache = () => (this.cache ??= openCacheDb({ root: this.root }));
+      return {
+        search: search ?? sqliteSearchBackend(await cache()),
+        renders: renders ?? sqliteRenderStores(await cache()),
+      };
     },
   );
 

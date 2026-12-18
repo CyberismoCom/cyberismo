@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The tables of the cache database, which holds the SQLite search index.
+// The tables of the cache database, which holds the SQLite search index
+// and the cards' stored renders.
 // This file is drizzle-kit's schema (drizzle.config.ts): `pnpm db:generate`
 // writes their CREATE SQL into sqlite-tables.gen.ts. The FTS5 table, which
 // drizzle cannot express, is FTS_SQL below, and is declared for typing in
@@ -10,6 +11,7 @@
 import {
   index,
   integer,
+  primaryKey,
   real,
   sqliteTable,
   text,
@@ -74,6 +76,29 @@ export const fieldValues = sqliteTable(
 );
 
 /**
+ * What the background pass made of each card: the text its macros put on
+ * the page, and its calculated field values and links. A cache: losing a
+ * row only costs rendering the card again.
+ */
+export const renders = sqliteTable(
+  'renders',
+  {
+    prefix: text('prefix').notNull(),
+    key: text('key').notNull(),
+    rendered: text('rendered').notNull(),
+    /** The calculated field values and links, as JSON. */
+    calculated: text('calculated').notNull(),
+    /** The hash of the project's files when the render started. */
+    projectHash: text('project_hash').notNull(),
+    /** The version of the renderer that made it. */
+    renderer: integer('renderer').notNull(),
+    /** When it was made, in milliseconds since the epoch. */
+    renderedAt: integer('rendered_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.prefix, t.key] })],
+);
+
+/**
  * The FTS5 table. An ordinary table, not contentless: it keeps its own
  * copy of the words, so deleting a row removes them exactly and bm25()
  * stays right on every SQLite version. Deleting a docs row deletes its
@@ -97,4 +122,4 @@ END;
  * next start builds a new index. A test holds the rows of a fixed card to
  * it.
  */
-export const INDEX_VERSION = 3;
+export const INDEX_VERSION = 4;

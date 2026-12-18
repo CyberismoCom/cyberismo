@@ -184,6 +184,7 @@ const DIRECTORY: Record<string, Record<string, string>> = {
     filters: 'only the projects the permits for each let the caller read',
     close: "the host's own upkeep, through the directory's close",
     catchUpInBackground: "the host's own upkeep, at its start",
+    idle: 'for tests: waits for indexing, reveals nothing',
   },
 };
 

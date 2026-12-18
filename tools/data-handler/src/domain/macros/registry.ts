@@ -257,7 +257,8 @@ export async function evaluateMacros(
       (context.mode === 'text' ? new Set([context.cardKey]) : undefined),
   };
   const handlebars = Handlebars.create();
-  const tasks = new TaskQueue();
+  // Text renders are search's background renders, which no user waits for.
+  const tasks = new TaskQueue(context.mode !== 'text');
   await registerMacros(handlebars, context, tasks);
   let result = content;
   while ((context.maxTries ?? 10) > 0) {
