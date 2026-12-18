@@ -10,7 +10,7 @@ import {
   resourceName,
   resourceNameToString,
 } from '../../../shared/utils/resource-utils.js';
-import type { ChangeOperation, MutationInput } from '@cyberismo/model';
+import type { ChangeOperation, MutationInput, Warning } from '@cyberismo/model';
 
 // Generic edit surfaces (CLI strings, HTTP bodies) encode a rename as a
 // 'change' on the 'name' key. Normalize here so handlers only ever see
@@ -81,13 +81,14 @@ export class ResourceMutations {
   async apply(
     rawInput: MutationInput,
     origin: MutationOrigin = { kind: 'local' },
-  ): Promise<void> {
+  ): Promise<{ warnings: Warning[] }> {
     const input = normalized(rawInput);
     const ctx: MutationContext = {
       checkout: this.checkout,
       input,
       cardTypeRenames:
         origin.kind === 'replay' ? origin.cardTypeRenames : undefined,
+      warnings: [],
     };
     const { handler, classification } = dispatch(ctx);
 
@@ -101,7 +102,7 @@ export class ResourceMutations {
           await handler.applyCascade(ctx);
         }),
       );
-      return;
+      return { warnings: ctx.warnings };
     }
 
     await runWithDefaultCommitMessage(defaultCommitMessage(input), () =>
@@ -113,6 +114,7 @@ export class ResourceMutations {
         }
       }),
     );
+    return { warnings: ctx.warnings };
   }
 
   // Records the resources the change wrote into the running write.

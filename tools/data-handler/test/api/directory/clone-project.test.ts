@@ -25,7 +25,9 @@ const target = commitSymlinkRepo(origin, secret);
 
 describe('cloneProject', () => {
   it('checks a committed symlink out as a plain file holding the link text', async () => {
-    const [project] = await cloneProject(origin, join(root, 'clones'));
+    const {
+      folders: [project],
+    } = await cloneProject(origin, join(root, 'clones'));
 
     expect(readCheckedOut(join(project.path, LINK_PATH))).toEqual({
       content: target,
@@ -35,7 +37,9 @@ describe('cloneProject', () => {
   });
 
   it('keeps checking symlinks out as plain files on a later pull', async () => {
-    const [project] = await cloneProject(origin, join(root, 'pulled'));
+    const {
+      folders: [project],
+    } = await cloneProject(origin, join(root, 'pulled'));
     commitLink(origin, 'cardRoot/later.txt', secret);
 
     git(project.path, 'pull', '-q');

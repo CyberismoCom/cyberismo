@@ -41,6 +41,6 @@ describe('ResourceMutations.apply', () => {
     };
     await expect(
       Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply(input),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ warnings: [] });
   });
 });

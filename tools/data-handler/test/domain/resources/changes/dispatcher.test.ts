@@ -14,6 +14,7 @@ describe('dispatcher', () => {
   it('names the editable keys when an edit has an unregistered key', () => {
     const ctx = {
       checkout: stubProject,
+      warnings: [],
       input: {
         kind: 'edit' as const,
         target: resourceName('test/cardTypes/foo'),
@@ -35,6 +36,7 @@ describe('dispatcher', () => {
       it(`'${op}' routes to the wildcard PlainHandler, classification 'none'`, async () => {
         const ctx = {
           checkout: stubProject,
+          warnings: [],
           input: {
             kind: 'edit' as const,
             target: resourceName('decision/cardTypes/decision'),
