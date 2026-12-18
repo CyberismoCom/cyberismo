@@ -4,7 +4,7 @@
 import { mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SearchBackend } from '@cyberismo/model';
 
 import { PERMIT_ALL } from '../../../src/api/authorization.js';
@@ -23,6 +23,8 @@ let backend: SearchBackend;
 let failUpserts: boolean;
 // Called as an upsert starts, once.
 let beforeUpsert: (() => void) | undefined;
+// While set, upserts wait for it.
+let gate: Promise<void> | undefined;
 const directories: ProjectDirectory[] = [];
 
 // The backend, with upserts that fail while failUpserts is set.
@@ -31,9 +33,8 @@ const flaky = (real: SearchBackend): SearchBackend => ({
     const hook = beforeUpsert;
     beforeUpsert = undefined;
     hook?.();
-    return failUpserts
-      ? Promise.reject(new Error('disk full'))
-      : real.upsert(documents);
+    if (failUpserts) return Promise.reject(new Error('disk full'));
+    return (gate ?? Promise.resolve()).then(() => real.upsert(documents));
   },
   remove: (ids) => real.remove(ids),
   reconcile: (projects) => real.reconcile(projects),
@@ -58,6 +59,7 @@ const indexed = async (project: string) =>
 beforeEach(async () => {
   failUpserts = false;
   beforeUpsert = undefined;
+  gate = undefined;
   root = await mkdtemp(join(tmpdir(), 'cyberismo-indexer-'));
   const built = await buildProject({
     prefix: 'idx',
@@ -192,5 +194,20 @@ describe('indexing writes', () => {
 
     failUpserts = false;
     expect(await keysFor(await open(), 'gamma')).toEqual([keys[0]]);
+  });
+});
+
+describe('catching up in the background', () => {
+  it('answers stale from what is indexed while a project catches up, and fresh after', async () => {
+    const directory = await open();
+    let release!: () => void;
+    gate = new Promise((resolve) => (release = resolve));
+    directory.search.catchUpInBackground();
+    const search = () =>
+      directory.search.query({ text: 'alpha' }, () => PERMIT_ALL);
+    expect(await search()).toEqual({ hits: [], total: 0, stale: true });
+    release();
+    await vi.waitFor(async () => expect((await search()).stale).toBe(false));
+    expect((await search()).hits.map((hit) => hit.key)).toEqual([keys[0]]);
   });
 });

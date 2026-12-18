@@ -54,6 +54,11 @@ export class ProjectIndexer {
     checkout.changeFeed.setAwaited((event) => this.onChange(event));
   }
 
+  /** Whether the first catch-up has ended, and the last one did not fail. */
+  get caughtUp(): boolean {
+    return this.current;
+  }
+
   /**
    * Resolves once the index holds the project's cards and every queued
    * write is indexed.

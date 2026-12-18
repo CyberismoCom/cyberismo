@@ -277,6 +277,11 @@ directory no longer holds are dropped (`reconcile`).
   once, comparing the hashes of the documents
   (`domain/search/documents.ts`) with the backend's. Only project cards
   are indexed; template and module cards never are.
+- A long-running host calls `search.catchUpInBackground()` once (the
+  backend server does at start; the CLI and MCP do not): every project
+  starts catching up, and from then on a search does not wait for a
+  project's catch-up but answers from what is indexed so far, with
+  `stale: true`.
 - From then on the checkout's writes are indexed before they return
   (`domain/search/indexer.ts`): the indexer is the change feed's one
   awaited listener (`ChangeFeed.setAwaited`), and a write resolves once

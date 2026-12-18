@@ -57,6 +57,13 @@ export interface CardSearch {
     request: SearchFiltersRequest,
     permitsFor: (prefix: string) => Permits,
   ): Promise<SearchFilterOptions>;
+  /**
+   * Starts catching up every project, without waiting for it. From then
+   * on a search does not wait for a project's catch-up: it answers from
+   * what is indexed so far, with `stale` set. For a long-running host;
+   * without it, a search waits for the catch-ups it needs.
+   */
+  catchUpInBackground(): void;
 }
 
 const logger = getChildLogger({ module: 'search' });
@@ -129,6 +136,8 @@ export class DirectorySearch implements CardSearch {
   private backend?: Promise<SearchBackend>;
   // The indexer of each checkout a search has covered.
   private readonly indexers = new Map<Checkout, ProjectIndexer>();
+  // Whether searches answer during a catch-up instead of waiting for it.
+  private background = false;
 
   /**
    * @param projects The directory's projects now, by prefix.
@@ -171,14 +180,30 @@ export class DirectorySearch implements CardSearch {
     await backend.reconcile([...this.projects().keys()]);
   }
 
-  // The checkout's project caught up, following its writes from then on.
-  private ready(checkout: Checkout, backend: SearchBackend): Promise<void> {
+  // The checkout's indexer, which follows its writes from then on.
+  private indexerOf(checkout: Checkout, backend: SearchBackend) {
     let indexer = this.indexers.get(checkout);
     if (!indexer) {
       indexer = new ProjectIndexer(checkout, backend);
       this.indexers.set(checkout, indexer);
     }
-    return indexer.ready();
+    return indexer;
+  }
+
+  catchUpInBackground(): void {
+    this.background = true;
+    // The backend logs its failure; the next search tries again.
+    void this.catchUpAll().catch(() => undefined);
+  }
+
+  private async catchUpAll() {
+    const backend = await this.opened();
+    await this.forgetGone(backend);
+    for (const checkout of this.projects().values())
+      // A failed catch-up is logged, and the next search tries again.
+      void this.indexerOf(checkout, backend)
+        .ready()
+        .catch(() => undefined);
   }
 
   // The projects the caller may read, narrowed to `projects` when given.
@@ -204,8 +229,17 @@ export class DirectorySearch implements CardSearch {
     if (scope.size === 0) return { hits: [], total: 0, stale: false };
     const backend = await this.opened();
     await this.forgetGone(backend);
+    // In the background, a project still catching up is searched as far
+    // as it is indexed, and the result is stale.
+    let stale = false;
     await Promise.all(
-      [...scope.values()].map((checkout) => this.ready(checkout, backend)),
+      [...scope.values()].map((checkout) => {
+        const indexer = this.indexerOf(checkout, backend);
+        const ready = indexer.ready();
+        if (!this.background || indexer.caughtUp) return ready;
+        stale = true;
+        ready.catch(() => undefined);
+      }),
     );
     const found = await backend.search({
       ...query,
@@ -220,7 +254,7 @@ export class DirectorySearch implements CardSearch {
       );
       if (hit) hits.push(hit);
     }
-    return { hits, total: found.total, stale: false };
+    return { hits, total: found.total, stale };
   }
 
   async filters(
