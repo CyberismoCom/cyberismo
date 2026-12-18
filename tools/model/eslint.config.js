@@ -6,6 +6,9 @@ import { nodeConfig } from '../../eslint.config.js';
 export default [
   ...nodeConfig,
   {
+    ignores: ['drizzle.config.ts'],
+  },
+  {
     languageOptions: {
       parserOptions: {
         tsconfigRootDir: import.meta.dirname,
