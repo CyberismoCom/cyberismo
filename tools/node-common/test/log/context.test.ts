@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { afterEach, expect, test } from 'vitest';
-import { setLogContext, withLogContext } from '../../src/log/context.js';
+import {
+  addLogBindings,
+  setLogContext,
+  withLogContext,
+} from '../../src/log/context.js';
 import { configureLogging, getLogger } from '../../src/log/logging.js';
 
 // Created at import, as library modules create theirs.
@@ -90,4 +94,26 @@ test('the process bindings are on every record, and a context wins over them', a
     { msg: 'cleared' },
   ]);
   expect(lines[2]).not.toHaveProperty('project');
+});
+
+test('bindings added to a context are on what is logged in it afterwards, not before or outside', async () => {
+  const lines = sink();
+  const given = {};
+  await withLogContext(given, async () => {
+    logger.info('before');
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    addLogBindings({ project: 'decision' });
+    logger.info('after');
+  });
+  addLogBindings({ project: 'outside' });
+  logger.info('outside');
+  expect(lines).toMatchObject([
+    { msg: 'before' },
+    { project: 'decision', msg: 'after' },
+    { msg: 'outside' },
+  ]);
+  expect(lines[0]).not.toHaveProperty('project');
+  expect(lines[2]).not.toHaveProperty('project');
+  // The caller's object is copied, not changed.
+  expect(given).toEqual({});
 });

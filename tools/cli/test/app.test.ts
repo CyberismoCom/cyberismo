@@ -32,6 +32,7 @@ const minimal = join(
 describe('app', () => {
   let root: string;
   let stderr: string;
+  let stdout: string;
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cyberismo-app-'));
@@ -39,7 +40,12 @@ describe('app', () => {
     stderr = '';
     vi.spyOn(console, 'error').mockImplementation((text) => (stderr += text));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    createServer.mockClear();
+    stdout = '';
+    vi.spyOn(console, 'log').mockImplementation(
+      (text) => (stdout += `${text}\n`),
+    );
+    createServer.mockReset();
+    createServer.mockResolvedValue({ port: 3123, failed: [], warnings: [] });
   });
 
   afterEach(() => {
@@ -57,6 +63,14 @@ describe('app', () => {
     expect(createServer).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ policy: mockRolePolicy }),
+    );
+  });
+
+  it('tells where the server listens', async () => {
+    await app(join(root, 'mini'));
+
+    expect(stdout).toBe(
+      'Running Cyberismo app on http://localhost:3123\nPress Control+C to stop.\n',
     );
   });
 

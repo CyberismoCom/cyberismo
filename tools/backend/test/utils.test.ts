@@ -4,6 +4,7 @@
 import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import { logToStream } from '@cyberismo/node-common/log';
 
 import { listen } from '../src/utils.js';
 
@@ -14,7 +15,9 @@ describe('listen', () => {
     holder.close();
   });
 
-  it('skips a port held on the host the server binds', async () => {
+  it('skips a port held on the host the server binds, and logs it', async () => {
+    const lines: string[] = [];
+    logToStream({ stream: { write: (line) => lines.push(line) } });
     holder.listen(0, '127.0.0.1');
     await once(holder, 'listening');
     const held = (holder.address() as AddressInfo).port;
@@ -28,5 +31,8 @@ describe('listen', () => {
     server.close();
 
     expect(port).not.toBe(held);
+    expect(lines.map((line) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({ level: 30, port: held }),
+    );
   });
 });

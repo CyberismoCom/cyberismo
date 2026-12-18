@@ -31,6 +31,39 @@ It holds no project rules; the data-handler owns them.
 - Errors map to status codes in one place (`common/errors.ts`); client-facing errors stay generic.
 - Adapter tests check mapping (status, shape, permits) and do not re-test Workspace behaviour.
 
+## Logging
+
+Entry points own logging; nothing else in the backend sets it up or prints
+(`no-console` in eslint, `main.ts` exempt).
+
+- `createServer` and `previewSite` never configure logging, and print
+  nothing: they log where they listen (`info`, `Listening`, with `host` and
+  `port`) and return the port, which the caller tells the user. `cyberismo app`
+  sets up `logToSystemFolder` and prints the URL; a program that embeds the
+  backend calls `logToStream` (or `logToSystemFolder`) before `createServer`.
+- `main.ts`, the standalone server, calls `logToStream` at `LOG_LEVEL`
+  (`info` when unset) and stops on an unknown level. Serving, its stdout
+  carries only JSON log lines; skipped folders (`warn`) and projects that
+  failed to load (`error`, one each) are records there, not printed, so a
+  host that collects both streams gets each once. Its messages for people
+  (the URL, startup failures) go to stderr. Exporting, it logs to stderr
+  next to its messages (skipped folders, project errors, export warnings),
+  which stay plain text.
+- `app.ts` logs each 5xx once at `error`: the error under `err` (its own
+  fields too, such as an `AsciidoctorPdfError`'s diagnostics, which are never
+  sent), with method, path and status, also in a static site export, which
+  reports each failed route's message besides. A 4xx is answered, not logged.
+- Every request runs in a log context of its own, opened by the first
+  middleware in `app.ts`. What a request learns about itself goes into it
+  with `addLogBindings`: `attachProjectDirectory` adds the project before
+  opening it, and creating a project adds the new prefix. Hono calls
+  `onError` inside that context, so the 5xx record carries them too. It
+  calls `onError` where the error was thrown, inside every middleware that
+  called `next()` before it: a `withLogContext` around a middleware's
+  `next()` covers the errors of the handlers after it, but not the
+  middleware's own. So `attachProjectDirectory` uses `addLogBindings`, and
+  a project that fails to open is logged with its prefix too.
+
 ## Authorization
 
 The backend authenticates; data-handler authorizes (its `ARCHITECTURE.md`,

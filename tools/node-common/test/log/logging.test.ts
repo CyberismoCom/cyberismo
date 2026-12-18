@@ -16,7 +16,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { configureLogging, getLogger } from '../../src/log/logging.js';
+import {
+  configureLogging,
+  getLogger,
+  isLogLevel,
+  LOG_LEVELS,
+} from '../../src/log/logging.js';
 
 const sink = () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -73,6 +78,55 @@ test('an Error under err or error is written with its message and stack', () => 
   expect(lines[0].err).toMatchObject({ message: 'first', type: 'Error' });
   expect(lines[1].error).toMatchObject({ message: 'second', type: 'Error' });
   expect(lines[1].error.stack).toContain('second');
+});
+
+test('an error is written without the userinfo of the URLs it holds, and is left as it was', () => {
+  const { lines, stream } = sink();
+  configureLogging([{ stream }]);
+  const url = 'https://user:token@hub.test/list.json';
+  const error = Object.assign(
+    new TypeError(`cannot fetch ${url}`, {
+      cause: new Error(`getaddrinfo ENOTFOUND ${url}`),
+    }),
+    {
+      code: 'ERR_INVALID_URL',
+      request: { urls: [url] },
+      inner: new AggregateError([new Error(url)], 'all failed'),
+    },
+  );
+  Object.assign(error, { self: error });
+  getLogger().error({ err: error }, 'a');
+  getLogger().error({ error }, 'b');
+
+  expect(JSON.stringify(lines)).not.toContain('token');
+  for (const logged of [lines[0].err, lines[1].error]) {
+    expect(logged).toMatchObject({
+      type: 'TypeError',
+      message: expect.stringContaining('ENOTFOUND https://hub.test/list.json'),
+      code: 'ERR_INVALID_URL',
+      request: { urls: ['https://hub.test/list.json'] },
+      inner: {
+        aggregateErrors: [{ message: 'https://hub.test/list.json' }],
+      },
+    });
+  }
+  expect(error.message).toContain(url);
+  expect(error.request.urls).toEqual([url]);
+});
+
+test('a DOMException, such as a fetch that timed out, is written', () => {
+  const { lines, stream } = sink();
+  configureLogging([{ stream }]);
+  const error = new DOMException(
+    'https://user:token@hub.test/',
+    'TimeoutError',
+  );
+  getLogger().error(error, 'timed out');
+  expect(lines[0].err).toMatchObject({
+    type: 'DOMException',
+    name: 'TimeoutError',
+    message: 'https://hub.test/',
+  });
 });
 
 test('a file that fails to open on a new name is retried after a minute', () => {
@@ -151,3 +205,18 @@ test.runIf(process.platform === 'linux')(
     await vi.waitFor(() => expect(openFdsOn('/dev/full')).toBe(0));
   },
 );
+
+test('LOG_LEVELS lists the levels lowest first, and isLogLevel takes only those', () => {
+  expect(LOG_LEVELS).toEqual([
+    'trace',
+    'debug',
+    'info',
+    'warn',
+    'error',
+    'fatal',
+  ]);
+  for (const level of LOG_LEVELS) expect(isLogLevel(level)).toBe(true);
+  for (const value of ['', 'INFO', 'silent', 'loud', 'toString']) {
+    expect(isLogLevel(value)).toBe(false);
+  }
+});

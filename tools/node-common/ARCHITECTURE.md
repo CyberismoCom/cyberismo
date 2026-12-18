@@ -31,24 +31,38 @@ host; library code calls `getLogger({ module: '...' })`.
   that embeds the backend through `createServer`) call `logToStream`: JSON
   lines to stdout or to a stream they pass, at `info` unless given a level.
   `base` adds fields to every record, such as the name of the service. It
-  never writes files.
+  never writes files. The backend's standalone server (`main.ts`) calls it at
+  its `LOG_LEVEL`.
 
 `withLogContext(bindings, fn)` adds `bindings` to every record logged while
 `fn` runs, through what it awaits (AsyncLocalStorage, read by pino's
 `mixin`), loggers made at import included. Nested contexts merge. An
 operation on a project runs in `{ project: <prefix> }`; other bindings, such
 as a request's id, go in the same way. A key the logger or the log call sets
-wins, so no key is written twice. Outside any context a record carries
-only what `setLogContext` bound. `setLogContext(bindings)` binds them to
-every record of the process, for a host that works on one project for its
-whole run (a CLI command); a context's bindings win over them. Set either
-where work on a project starts: a host's request, tool call or command, or
-library code that starts work no request or command started for that
-project, such as data-handler opening a folder's project or its resource
-watcher.
+wins, so no key is written twice. Outside any context a record carries only
+what `setLogContext` bound. `addLogBindings(bindings)` adds to the current
+context, for a host that learns part of it partway through, such as a
+request's project; outside a context it does nothing.
+`setLogContext(bindings)` binds them to every record of the process, for a
+host that works on one project for its whole run (a CLI command); a
+context's bindings win over them. Set either where work on a project starts:
+a host's request, tool call or command, or library code that starts work no
+request or command started for that project, such as data-handler opening a
+folder's project or its resource watcher (see data-handler's
+`ARCHITECTURE.md`).
 
 The destinations mechanism (`configureLogging`) is internal; add a new host
 kind as another function next to these two.
+
+`LOG_LEVELS` and `isLogLevel` are the level names, for an entry point that
+reads a level from a flag or the environment.
+
+An error logged under `err` or `error` is written as pino's err serializer
+writes it, with the userinfo of URLs (`//user:token@`) removed from every
+string in it: message, stack, causes and own fields. A module source or a
+hub location can carry credentials, and git and fetch quote it in their
+errors. Text the caller puts elsewhere in a record, such as its message,
+is the caller's to redact, with `redactUserinfo`.
 
 The rule for data-handler, backend, mcp and migrations:
 
@@ -59,9 +73,10 @@ The rule for data-handler, backend, mcp and migrations:
 - never choose a log destination and never read logging configuration from env
   or flags. Only process entry points set up logging.
 
-In data-handler, mcp and migrations, eslint's `no-console` enforces the
-second point. The one exception is a report template's `{{log}}`, which
-data-handler writes to stderr for the report's author.
+In data-handler, backend (all but its entry point `main.ts`), mcp and
+migrations, eslint's `no-console` enforces the second point. The one
+exception is a report template's `{{log}}`, which data-handler writes to
+stderr for the report's author.
 
 A logger obtained before `configureLogging` works afterwards: the handle
 resolves the current destinations on every call. Unconfigured, logging is a
