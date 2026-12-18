@@ -138,11 +138,11 @@ describe('change feed', () => {
     },
   ];
 
-  it('resolves a write once its awaited listener has, failing or not', async () => {
+  it('resolves a write once the promises its listeners return have settled, failing or not', async () => {
     await open(false);
     const feed = checkoutOf(ws).changeFeed;
     const order: string[] = [];
-    feed.setAwaited(async (event) => {
+    feed.subscribe(async (event) => {
       order.push(`awaited ${event.revision}`);
       await new Promise((resolve) => setTimeout(resolve, 20));
       order.push(`indexed ${event.revision}`);

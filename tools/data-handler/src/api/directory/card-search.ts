@@ -134,8 +134,13 @@ async function unavailable<T>(call: () => Promise<T>): Promise<T> {
  */
 export class DirectorySearch implements CardSearch {
   private backend?: Promise<SearchBackend>;
+  // Counts the closes: work started before one leaves the indexers alone.
+  private generation = 0;
   // The indexer of each checkout a search has covered.
   private readonly indexers = new Map<Checkout, ProjectIndexer>();
+  // The stops of the indexers of checkouts that left, by prefix: a new
+  // checkout of the prefix starts its work once they have ended.
+  private readonly stopping = new Map<string, Promise<void>>();
   // Whether searches answer during a catch-up instead of waiting for it.
   private background = false;
 
@@ -152,9 +157,13 @@ export class DirectorySearch implements CardSearch {
   /** Stops indexing writes and lets go of the backend; the next search opens it again. */
   async close() {
     const indexers = [...this.indexers.values()];
+    this.generation++;
     this.backend = undefined;
     this.indexers.clear();
-    await Promise.allSettled(indexers.map((indexer) => indexer.stop()));
+    await Promise.allSettled([
+      ...indexers.map((indexer) => indexer.stop()),
+      ...this.stopping.values(),
+    ]);
   }
 
   private opened(): Promise<SearchBackend> {
@@ -169,22 +178,49 @@ export class DirectorySearch implements CardSearch {
     return this.backend;
   }
 
-  // Drops what the index holds of projects that have left the directory,
-  // or were reopened, once their indexers have stopped.
-  private async forgetGone(backend: SearchBackend) {
+  // The backend, with the projects that left forgotten; undefined when
+  // the search was closed meanwhile.
+  private async openedSince(
+    generation: number,
+  ): Promise<SearchBackend | undefined> {
+    const backend = await this.opened();
+    if (generation !== this.generation) return undefined;
+    this.forgetGone(backend);
+    return backend;
+  }
+
+  // Stops the indexers of checkouts the directory no longer holds (gone,
+  // or reopened), then drops the rows of projects that left.
+  private forgetGone(backend: SearchBackend) {
     const held = new Set(this.projects().values());
-    const gone = [...this.indexers].filter(([checkout]) => !held.has(checkout));
-    if (gone.length === 0) return;
-    for (const [checkout] of gone) this.indexers.delete(checkout);
-    await Promise.allSettled(gone.map(([, indexer]) => indexer.stop()));
-    await backend.reconcile([...this.projects().keys()]);
+    for (const [checkout, indexer] of this.indexers) {
+      if (held.has(checkout)) continue;
+      this.indexers.delete(checkout);
+      const prefix = checkout.projectPrefix;
+      const stopped = Promise.all([
+        this.stopping.get(prefix),
+        indexer.stop(),
+      ]).then(() => backend.reconcile([...this.projects().keys()]));
+      const settled = stopped.then(
+        () => undefined,
+        () => undefined,
+      );
+      this.stopping.set(prefix, settled);
+      void settled.then(() => {
+        if (this.stopping.get(prefix) === settled) this.stopping.delete(prefix);
+      });
+    }
   }
 
   // The checkout's indexer, which follows its writes from then on.
   private indexerOf(checkout: Checkout, backend: SearchBackend) {
     let indexer = this.indexers.get(checkout);
     if (!indexer) {
-      indexer = new ProjectIndexer(checkout, backend);
+      indexer = new ProjectIndexer(
+        checkout,
+        backend,
+        this.stopping.get(checkout.projectPrefix),
+      );
       this.indexers.set(checkout, indexer);
     }
     return indexer;
@@ -192,16 +228,15 @@ export class DirectorySearch implements CardSearch {
 
   catchUpInBackground(): void {
     this.background = true;
-    // The backend logs its failure; the next search tries again.
+    // Failures are logged where they happen; the next search tries again.
     void this.catchUpAll().catch(() => undefined);
   }
 
   private async catchUpAll() {
-    const backend = await this.opened();
-    await this.forgetGone(backend);
+    const backend = await this.openedSince(this.generation);
+    if (!backend) return;
     for (const checkout of this.projects().values())
-      // A failed catch-up is logged, and the next search tries again.
-      void this.indexerOf(checkout, backend)
+      this.indexerOf(checkout, backend)
         .ready()
         .catch(() => undefined);
   }
@@ -227,8 +262,8 @@ export class DirectorySearch implements CardSearch {
     const { projects, ...query } = parsed(() => parseSearchRequest(request));
     const scope = this.scope(permitsFor, projects);
     if (scope.size === 0) return { hits: [], total: 0, stale: false };
-    const backend = await this.opened();
-    await this.forgetGone(backend);
+    const backend = await this.openedSince(this.generation);
+    if (!backend) throw new SearchUnavailableError('Search was closed');
     // In the background, a project still catching up is searched as far
     // as it is indexed, and the result is stale.
     let stale = false;

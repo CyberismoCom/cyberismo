@@ -25,11 +25,14 @@ let failUpserts: boolean;
 let beforeUpsert: (() => void) | undefined;
 // While set, upserts wait for it.
 let gate: Promise<void> | undefined;
+// How many upserts the backend was asked for.
+let upserts: number;
 const directories: ProjectDirectory[] = [];
 
 // The backend, with upserts that fail while failUpserts is set.
 const flaky = (real: SearchBackend): SearchBackend => ({
   upsert: (documents) => {
+    upserts++;
     const hook = beforeUpsert;
     beforeUpsert = undefined;
     hook?.();
@@ -60,11 +63,24 @@ beforeEach(async () => {
   failUpserts = false;
   beforeUpsert = undefined;
   gate = undefined;
+  upserts = 0;
   root = await mkdtemp(join(tmpdir(), 'cyberismo-indexer-'));
   const built = await buildProject({
     prefix: 'idx',
+    fieldTypes: [{ name: 'note', dataType: 'shortText' }],
+    cardTypes: [
+      {
+        name: 'page',
+        customFields: [{ name: 'note' }],
+        alwaysVisibleFields: ['note'],
+      },
+    ],
     cards: [
-      { title: 'First', content: 'alpha' },
+      {
+        title: 'First',
+        content: 'alpha',
+        fields: { 'idx/fieldTypes/note': 'zebra' },
+      },
       { title: 'Second', content: 'beta' },
     ],
     templates: [{ name: 't', cards: [{ title: 'Template card' }] }],
@@ -97,16 +113,70 @@ describe('indexing writes', () => {
     expect(await indexed('idx')).toEqual([keys[0], created.key].sort());
   });
 
-  it('keeps the order of two writes to one card made at once', async () => {
+  it('keeps the order of two writes to one card while the first is being indexed', async () => {
     const directory = await open();
     await keysFor(directory, 'alpha');
     const ws = await directory.open('idx', SYSTEM_ACTOR, PERMIT_ALL);
-    await Promise.all([
-      ws.cards.edit(keys[0], 'gamma'),
-      ws.cards.edit(keys[0], 'delta'),
-    ]);
+    let release!: () => void;
+    gate = new Promise((resolve) => (release = resolve));
+    const first = new Promise<void>((resolve) => (beforeUpsert = resolve));
+    const writes = [ws.cards.edit(keys[0], 'gamma')];
+    await first;
+    writes.push(ws.cards.edit(keys[0], 'delta'));
+    release();
+    await Promise.all(writes);
     expect(await keysFor(directory, 'gamma')).toEqual([]);
     expect(await keysFor(directory, 'delta')).toEqual([keys[0]]);
+  });
+
+  it('does not let a save return before its card is indexed', async () => {
+    const directory = await open();
+    await keysFor(directory, 'alpha');
+    const ws = await directory.open('idx', SYSTEM_ACTOR, PERMIT_ALL);
+    let release!: () => void;
+    gate = new Promise((resolve) => (release = resolve));
+    let returned = false;
+    const save = ws.cards.edit(keys[0], 'gamma').then(() => {
+      returned = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(returned).toBe(false);
+    release();
+    await save;
+    expect(await keysFor(directory, 'gamma')).toEqual([keys[0]]);
+  });
+
+  it('indexes a moved card', async () => {
+    const directory = await open();
+    await keysFor(directory, 'alpha');
+    const ws = await directory.open('idx', SYSTEM_ACTOR, PERMIT_ALL);
+    const before = upserts;
+    await ws.cards.move(keys[1], keys[0]);
+    expect(upserts).toBeGreaterThan(before);
+    expect(await keysFor(directory, 'beta')).toEqual([keys[1]]);
+  });
+
+  it('stops indexing writes once closed', async () => {
+    const directory = await open();
+    await keysFor(directory, 'alpha');
+    const ws = await directory.open('idx', SYSTEM_ACTOR, PERMIT_ALL);
+    await directory.close();
+    const before = upserts;
+    await ws.cards.edit(keys[0], 'gamma');
+    expect(upserts).toBe(before);
+  });
+
+  it('reaches the index with a resource change that touches no card file', async () => {
+    const directory = await open();
+    expect(await keysFor(directory, 'zebra')).toEqual([keys[0]]);
+    const ws = await directory.open('idx', SYSTEM_ACTOR, PERMIT_ALL);
+    await ws.changes.apply({
+      kind: 'edit',
+      target: resourceName('idx/cardTypes/page'),
+      updateKey: { key: 'alwaysVisibleFields' },
+      operation: { name: 'remove', target: 'idx/fieldTypes/note' },
+    } as never);
+    expect(await keysFor(directory, 'zebra')).toEqual([]);
   });
 
   it('keeps a write made while the project catches up', async () => {
@@ -157,6 +227,8 @@ describe('indexing writes', () => {
     const directory = await open();
     await keysFor(directory, 'alpha');
     await directory.rename('idx', 'nidx', SYSTEM_ACTOR, PERMIT_ALL);
+    // The rename's catch-up runs in the background; a search waits for it.
+    await keysFor(directory, 'alpha');
     expect(await indexed('idx')).toEqual([]);
     expect(await indexed('nidx')).toHaveLength(keys.length);
     const { hits } = await directory.search.query(

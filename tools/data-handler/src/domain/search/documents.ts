@@ -98,6 +98,10 @@ async function contentText(
       .replace(RAW_BLOCK, (_, raw: string) => keep(raw))
       .replace(MACRO_BLOCK, ''),
   ).replace(ESCAPED_TAG, (_, tag: string) => keep(tag));
+  // Known limitation: an xref without a label becomes its target's title.
+  // Renaming or removing the target does not re-index the cards that link
+  // to it, so their content keeps the old title (and their search results
+  // are not marked stale) until the next full catch-up, at the next start.
   return restore(
     await asciidocToText(
       withoutMermaidBlocks(

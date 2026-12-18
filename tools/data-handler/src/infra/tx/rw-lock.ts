@@ -175,20 +175,20 @@ export class RWLock {
       // here keeps their order the order of the writes; awaiting would not.
       // Outside the writer's commit context, so a hook's own write does not
       // take the writer's message.
-      const awaited: Promise<void>[] = [];
-      const failed = (error: unknown) =>
-        this.logger.error({ error }, 'release hook failed');
-      outsideCommitContext(() => {
-        for (const hook of this.releaseHooks) {
+      const done = outsideCommitContext(() =>
+        this.releaseHooks.map((hook) => {
           try {
-            const done = hook(tx);
-            if (done instanceof Promise) awaited.push(done.catch(failed));
+            return hook(tx);
           } catch (error) {
-            failed(error);
+            return Promise.reject(error);
           }
+        }),
+      );
+      for (const result of await Promise.allSettled(done)) {
+        if (result.status === 'rejected') {
+          this.logger.error({ error: result.reason }, 'release hook failed');
         }
-      });
-      await Promise.all(awaited);
+      }
     }
   }
 

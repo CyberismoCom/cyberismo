@@ -282,18 +282,29 @@ directory no longer holds are dropped (`reconcile`).
   starts catching up, and from then on a search does not wait for a
   project's catch-up but answers from what is indexed so far, with
   `stale: true`.
-- From then on the checkout's writes are indexed before they return
-  (`domain/search/indexer.ts`): the indexer is the change feed's one
-  awaited listener (`ChangeFeed.setAwaited`), and a write resolves once
-  its release hooks have settled. One queue per checkout keeps the
-  catch-up and the writes in order. A write's cards are upserted, or
-  removed when the project no longer holds them; any other change (a
-  resource, a module, the settings, a reload, a rename) catches the whole
-  project up, a rename after removing the rows under the old prefix. A
-  failed index never fails the write: the cards keep their previous rows
-  and are indexed again with the project's next write, or by the next
-  start's catch-up. Edits made outside data-handler raise no event and
-  reach the index at the next start (or reopen).
+- From then on the checkout's writes are indexed
+  (`domain/search/indexer.ts`), one queue per checkout. The indexer
+  subscribes to the change feed, and a write resolves once the promises
+  its listeners return have settled.
+  - A write that changes only cards waits until they are upserted (or
+    removed, when the project no longer holds them), once the project
+    has caught up; before that, it does not wait, and its cards are
+    indexed after the catch-up.
+  - Any other change (a resource, a module, the settings, a reload, a
+    rename) starts a catch-up of the whole project in the background;
+    the write does not wait, and searches wait or say `stale` until it
+    has ended well. A rename removes only the rows this checkout wrote
+    under the old prefix.
+  - Callers share one pending catch-up per project. It reads the cards a
+    few at a time, each step under its own read lock, and yields to the
+    event loop between steps.
+  - A failed index never fails the write: the cards keep their previous
+    rows and are indexed again with the project's next write, or by the
+    next catch-up.
+  - Edits made outside data-handler raise no event and reach the index at
+    the next start (or reopen). Neither do the cards that link to a card
+    whose title changes: an xref without a label is indexed as its
+    target's title as it was.
 - A document holds the fields the card type shows, each normalised with
   the write path's `coerce`; a calculated field holds only its override.
   Content is the card's AsciiDoc as plain text (`asciidocToText`), its
