@@ -14,6 +14,7 @@ import ConfigLayout from './pages/configuration/layout';
 import NotFoundPage from './pages/not-found';
 import ProjectNotFoundPage from './pages/project-not-found';
 import ProjectSelectionPage from './pages/ProjectSelectionPage';
+import SearchPage from './pages/search/search';
 import { store } from './lib/store.js';
 import {
   selectProjectPrefix,
@@ -76,6 +77,13 @@ export function createAppRouter() {
         if (prefix === params.projectPrefix) return null;
         throw new Response('Project not found', { status: 404 });
       },
+      // The search page keeps its words and filters in the query string;
+      // changing them does not check the project again.
+      shouldRevalidate: ({ currentUrl, nextUrl, defaultShouldRevalidate }) =>
+        currentUrl.pathname === nextUrl.pathname &&
+        nextUrl.pathname.endsWith('/search')
+          ? false
+          : defaultShouldRevalidate,
       children: [
         {
           index: true,
@@ -111,6 +119,10 @@ export function createAppRouter() {
               Component: CardPage,
             },
           ],
+        },
+        {
+          path: 'search',
+          Component: SearchPage,
         },
         {
           Component: ConfigLayout,

@@ -344,6 +344,10 @@ export function useIsInCards() {
   );
 }
 
+export function useIsInSearch() {
+  return useMatch({ path: '/projects/:projectPrefix/search' }) !== null;
+}
+
 /**
  * Parses current route to determine template creation context in configuration views.
  * Returns whether template card creation is available, the template resource name, and parent card key (if any).
@@ -423,4 +427,21 @@ export function findTemplateForCard(
     if (result) return result;
   }
   return null;
+}
+
+/** After this long, a search is probably waiting for the index to catch up. */
+const SLOW_MS = 1000;
+
+/** Whether `loading` has lasted `SLOW_MS`. */
+export function useSlow(loading: boolean) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!loading) return;
+    const id = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => {
+      clearTimeout(id);
+      setSlow(false);
+    };
+  }, [loading]);
+  return loading && slow;
 }
