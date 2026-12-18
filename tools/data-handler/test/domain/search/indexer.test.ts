@@ -11,6 +11,10 @@ import { PERMIT_ALL } from '../../../src/api/authorization.js';
 import { localFolder } from '../../../src/api/directory/local-folder.js';
 import type { ProjectDirectory } from '../../../src/api/directory/project-directory.js';
 import { openCacheDb } from '../../../src/infra/cache-db.js';
+import {
+  sqliteRenderStores,
+  type RenderStoreFactory,
+} from '../../../src/infra/render/render-store.js';
 import { sqliteSearchBackend } from '../../../src/infra/search/sqlite-backend.js';
 import { SYSTEM_ACTOR } from '../../../src/infra/tx/tx-record.js';
 import { resourceName } from '../../../src/shared/utils/resource-utils.js';
@@ -19,6 +23,7 @@ import { buildProject } from '../../helpers/project-builder.js';
 let root: string;
 let keys: string[];
 let backend: SearchBackend;
+let renders: RenderStoreFactory;
 // When set, the backend's upsert fails.
 let failUpserts: boolean;
 // Called as an upsert starts, once.
@@ -46,7 +51,10 @@ const flaky = (real: SearchBackend): SearchBackend => ({
 });
 
 const open = async () => {
-  const { directory } = await localFolder(root, { search: flaky(backend) });
+  const { directory } = await localFolder(root, {
+    search: flaky(backend),
+    renders,
+  });
   directories.push(directory);
   return directory;
 };
@@ -87,7 +95,9 @@ beforeEach(async () => {
   });
   await rename(built.path, join(root, 'idx'));
   keys = built.keys;
-  backend = sqliteSearchBackend(await openCacheDb({ memory: true }));
+  const cache = await openCacheDb({ memory: true });
+  backend = sqliteSearchBackend(cache);
+  renders = sqliteRenderStores(cache);
 });
 
 afterEach(async () => {
@@ -279,7 +289,8 @@ describe('catching up in the background', () => {
       directory.search.query({ text: 'alpha' }, () => PERMIT_ALL);
     expect(await search()).toEqual({ hits: [], total: 0, stale: true });
     release();
-    await vi.waitFor(async () => expect((await search()).stale).toBe(false));
+    await directory.search.idle();
+    expect((await search()).stale).toBe(false);
     expect((await search()).hits.map((hit) => hit.key)).toEqual([keys[0]]);
   });
 
@@ -294,11 +305,10 @@ describe('catching up in the background', () => {
     await writing;
     await ws.cards.edit(keys[0], 'gamma');
     release();
-    await vi.waitFor(async () =>
-      expect(
-        await directory.search.query({ text: 'gamma' }, () => PERMIT_ALL),
-      ).toMatchObject({ stale: false, hits: [{ key: keys[0] }] }),
-    );
+    await directory.search.idle();
+    expect(
+      await directory.search.query({ text: 'gamma' }, () => PERMIT_ALL),
+    ).toMatchObject({ stale: false, hits: [{ key: keys[0] }] });
     expect(await keysFor(directory, 'alpha')).toEqual([]);
   });
 
@@ -314,12 +324,11 @@ describe('catching up in the background', () => {
       await directory.search.query({ text: 'alpha' }, () => PERMIT_ALL),
     ).toMatchObject({ stale: true });
     release();
-    await vi.waitFor(async () =>
-      expect(
-        (await directory.search.query({ text: 'alpha' }, () => PERMIT_ALL))
-          .stale,
-      ).toBe(false),
-    );
+    await directory.search.idle();
+    expect(
+      (await directory.search.query({ text: 'alpha' }, () => PERMIT_ALL))
+        .stale,
+    ).toBe(false);
     expect(scans).toHaveBeenCalledTimes(1);
   });
 });

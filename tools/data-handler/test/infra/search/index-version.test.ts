@@ -20,6 +20,9 @@ const WRITTEN_BY_INDEX_VERSION: Record<number, string> = {
   // 3: raw blocks and escaped tags kept in the content, and date-times
   // without a zone read as UTC.
   3: 'b0c8fdfe89a8942be5cb9ce4a649cd9c4064e3f5f300f586ea018d588611194e',
+  // 4: rendered text, calculated field values and calculated links from
+  // the stored renders.
+  4: 'b0c8fdfe89a8942be5cb9ce4a649cd9c4064e3f5f300f586ea018d588611194e',
 };
 
 describe('INDEX_VERSION', () => {

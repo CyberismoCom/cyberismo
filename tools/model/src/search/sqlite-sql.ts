@@ -19,12 +19,24 @@ import type {
   SearchQuery,
 } from '../interfaces/search.js';
 import { parseQuery } from './query.js';
-import { docs, FTS_SQL, fieldValues, labels } from './sqlite-tables.js';
+import {
+  docs,
+  FTS_SQL,
+  fieldValues,
+  labels,
+  renders,
+} from './sqlite-tables.js';
 import { TABLES_SQL } from './sqlite-tables.gen.js';
 import { stem, stems } from './stem.js';
 import { words } from './text.js';
 
-export { docs, fieldValues, INDEX_VERSION, labels } from './sqlite-tables.js';
+export {
+  docs,
+  fieldValues,
+  INDEX_VERSION,
+  labels,
+  renders,
+} from './sqlite-tables.js';
 
 /** Every table of the cache database, as SQL. */
 export const SCHEMA_SQL = TABLES_SQL + FTS_SQL;
@@ -297,9 +309,10 @@ export async function deleteDocuments(
     );
 }
 
-/** Deletes every document of the projects not in `keep`. */
+/** Deletes every document and stored render of the projects not in `keep`. */
 export async function keepProjects(db: SearchDatabase, keep: string[]) {
   await db.delete(docs).where(sql`NOT ${inJson(docs.prefix, keep)}`);
+  await db.delete(renders).where(sql`NOT ${inJson(renders.prefix, keep)}`);
 }
 
 /** The hash of each document of `project`, by key. */

@@ -16,6 +16,10 @@ import {
 } from '@cyberismo/model';
 
 import { asciidocToText } from '../../infra/render/asciidoc-text.js';
+import type {
+  CalculatedLink,
+  StoredRender,
+} from '../../infra/render/render-store.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import { isEmptyFieldValue } from '../../shared/utils/constants.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
@@ -154,17 +158,20 @@ function displayText(
 }
 
 // The fields the card type shows, in its order: a calculated field with
-// the user's override, when it may have one. Calculated values come from
-// the logic program and are not part of the document yet.
+// the user's override, when it may have one and has, else the value the
+// logic program calculated (`calculated`, from the stored render).
 export function fieldsOf(
   card: Pick<Card, 'key' | 'metadata'>,
   shown: VisibleField[],
+  calculated: Record<string, MetadataContent> = {},
 ): SearchField[] {
   return shown.map(({ field, fieldType }) => {
-    const stored =
+    let stored =
       field.isCalculated && !field.enableOverride
         ? undefined
         : card.metadata?.[field.name];
+    if (field.isCalculated && isEmptyFieldValue(stored))
+      stored = calculated[field.name];
     let value = normaliseValue(stored, fieldType.dataType);
     if (value === undefined) {
       logger.warn(
@@ -181,10 +188,14 @@ export function fieldsOf(
   });
 }
 
-// Each outgoing link as a line: its type's display name, the target key
-// and the description.
-function linksOf(checkout: Checkout, card: Card): string {
-  return (card.metadata?.links ?? [])
+// Each outgoing link, the card's own then the calculated ones, as a line:
+// its type's display name, the target key and the description.
+function linksOf(
+  checkout: Checkout,
+  card: Card,
+  calculated: CalculatedLink[] = [],
+): string {
+  return [...(card.metadata?.links ?? []), ...calculated]
     .map((link) =>
       [
         resourceOf(checkout, link.linkType, 'linkTypes')?.outboundDisplayName ??
@@ -200,12 +211,15 @@ function linksOf(checkout: Checkout, card: Card): string {
 }
 
 /**
- * A project card's search document. Hidden fields are left out; the text
- * the card's macros put on the page comes later, and is empty here.
+ * A project card's search document. Hidden fields are left out. The text
+ * the card's macros put on the page, its calculated field values and its
+ * calculated links come from `render`, its stored render, also when that
+ * is stale; without one they are empty.
  */
 export async function cardDocument(
   checkout: Checkout,
   card: Card,
+  render?: StoredRender,
 ): Promise<CardDocument> {
   const metadata = card.metadata;
   const cardTypeName = metadata?.cardType ?? '';
@@ -226,9 +240,9 @@ export async function cardDocument(
       workflow?.states.find((state) => state.name === workflowState)
         ?.category ?? WorkflowCategory.none,
     labels: metadata?.labels ?? [],
-    fields: fieldsOf(card, shown),
-    links: linksOf(checkout, card),
-    rendered: '',
+    fields: fieldsOf(card, shown, render?.fields),
+    links: linksOf(checkout, card, render?.links),
+    rendered: (render?.rendered ?? '').normalize('NFC'),
   };
   const hash = createHash('sha256').update(JSON.stringify(parts)).digest('hex');
   return {

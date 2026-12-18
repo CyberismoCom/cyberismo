@@ -21,9 +21,15 @@ import { z } from 'zod';
 import {
   cardDocument,
   filterOptions,
+  onMidnight,
   ProjectIndexer,
   type CardDocument,
 } from '../../domain/search/index.js';
+import type {
+  RenderStore,
+  RenderStoreFactory,
+  StoredRender,
+} from '../../infra/render/render-store.js';
 import {
   DHValidationError,
   SearchUnavailableError,
@@ -60,10 +66,20 @@ export interface CardSearch {
   /**
    * Starts catching up every project, without waiting for it. From then
    * on a search does not wait for a project's catch-up: it answers from
-   * what is indexed so far, with `stale` set. For a long-running host;
-   * without it, a search waits for the catch-ups it needs.
+   * what is indexed so far, with `stale` set. The text the cards' macros
+   * put on the page, and their calculated values and links, are made in
+   * the background after every change and at midnight, and `stale` is set
+   * until they are. For a long-running host; without it, a search waits
+   * for the catch-ups it needs, and takes the rendered text and calculated
+   * values from what a host that renders has stored.
    */
   catchUpInBackground(): void;
+  /**
+   * Resolves once every queued indexing, catch-up and background pass has
+   * ended; a pass waiting for the project to go quiet starts at once. For
+   * tests.
+   */
+  idle(): Promise<void>;
 }
 
 const logger = getChildLogger({ module: 'search' });
@@ -98,6 +114,12 @@ function partsOf({ document, fieldLabels }: CardDocument): HitPart[] {
   ];
 }
 
+/** What a directory searches with: the index, and the stored renders. */
+interface SearchStores {
+  search: SearchBackend;
+  renders: RenderStoreFactory;
+}
+
 // A backend whose every failure is a SearchUnavailableError.
 function guarded(backend: SearchBackend): SearchBackend {
   const guard =
@@ -110,6 +132,24 @@ function guarded(backend: SearchBackend): SearchBackend {
     reconcile: guard(backend.reconcile.bind(backend)),
     knownHashes: guard(backend.knownHashes.bind(backend)),
     search: guard(backend.search.bind(backend)),
+  };
+}
+
+// Render stores whose every failure is a SearchUnavailableError.
+function guardedRenders(renders: RenderStoreFactory): RenderStoreFactory {
+  return (project) => {
+    const store = renders(project);
+    const guard =
+      <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+      (...args: A) =>
+        unavailable(() => call(...args));
+    return {
+      get: guard(store.get.bind(store)),
+      all: guard(store.all.bind(store)),
+      put: guard(store.put.bind(store)),
+      remove: guard(store.remove.bind(store)),
+      clear: guard(store.clear.bind(store)),
+    } satisfies RenderStore;
   };
 }
 
@@ -133,7 +173,7 @@ async function unavailable<T>(call: () => Promise<T>): Promise<T> {
  * they return (ProjectIndexer).
  */
 export class DirectorySearch implements CardSearch {
-  private backend?: Promise<SearchBackend>;
+  private backend?: Promise<SearchStores>;
   // Counts the closes: work started before one leaves the indexers alone.
   private generation = 0;
   // The indexer of each checkout a search has covered.
@@ -141,17 +181,22 @@ export class DirectorySearch implements CardSearch {
   // The stops of the indexers of checkouts that left, by prefix: a new
   // checkout of the prefix starts its work once they have ended.
   private readonly stopping = new Map<string, Promise<void>>();
-  // Whether searches answer during a catch-up instead of waiting for it.
+  // Whether searches answer during a catch-up instead of waiting for it,
+  // and renders are made in the background.
   private background = false;
+  // Stops the midnight timer of background rendering.
+  private stopMidnight?: () => void;
+  // The start of the background catch-ups.
+  private starting?: Promise<void>;
 
   /**
    * @param projects The directory's projects now, by prefix.
-   * @param makeBackend Opens the backend; called on first use, and again
-   *   after close().
+   * @param makeBackend Opens the backend and the render stores; called on
+   *   first use, and again after close().
    */
   constructor(
     private readonly projects: () => ReadonlyMap<string, Checkout>,
-    private readonly makeBackend: () => Promise<SearchBackend>,
+    private readonly makeBackend: () => Promise<SearchStores>,
   ) {}
 
   /** Stops indexing writes and lets go of the backend; the next search opens it again. */
@@ -160,17 +205,20 @@ export class DirectorySearch implements CardSearch {
     this.generation++;
     this.backend = undefined;
     this.indexers.clear();
+    this.stopMidnight?.();
+    this.stopMidnight = undefined;
     await Promise.allSettled([
       ...indexers.map((indexer) => indexer.stop()),
       ...this.stopping.values(),
     ]);
   }
 
-  private opened(): Promise<SearchBackend> {
+  private opened(): Promise<SearchStores> {
     this.backend ??= (async () => {
-      const backend = guarded(await unavailable(this.makeBackend));
-      await backend.reconcile([...this.projects().keys()]);
-      return backend;
+      const made = await unavailable(this.makeBackend);
+      const search = guarded(made.search);
+      await search.reconcile([...this.projects().keys()]);
+      return { search, renders: guardedRenders(made.renders) };
     })().catch((error) => {
       this.backend = undefined;
       throw error;
@@ -182,11 +230,11 @@ export class DirectorySearch implements CardSearch {
   // the search was closed meanwhile.
   private async openedSince(
     generation: number,
-  ): Promise<SearchBackend | undefined> {
-    const backend = await this.opened();
+  ): Promise<SearchStores | undefined> {
+    const stores = await this.opened();
     if (generation !== this.generation) return undefined;
-    this.forgetGone(backend);
-    return backend;
+    this.forgetGone(stores.search);
+    return stores;
   }
 
   // Stops the indexers of checkouts the directory no longer holds (gone,
@@ -213,15 +261,22 @@ export class DirectorySearch implements CardSearch {
   }
 
   // The checkout's indexer, which follows its writes from then on.
-  private indexerOf(checkout: Checkout, backend: SearchBackend) {
+  private indexerOf(checkout: Checkout, stores: SearchStores) {
     let indexer = this.indexers.get(checkout);
     if (!indexer) {
       indexer = new ProjectIndexer(
         checkout,
-        backend,
+        stores.search,
+        stores.renders,
         this.stopping.get(checkout.projectPrefix),
       );
       this.indexers.set(checkout, indexer);
+    }
+    if (this.background) {
+      indexer.renderInBackground();
+      this.stopMidnight ??= onMidnight(() => {
+        for (const each of this.indexers.values()) each.midnight();
+      });
     }
     return indexer;
   }
@@ -229,14 +284,21 @@ export class DirectorySearch implements CardSearch {
   catchUpInBackground(): void {
     this.background = true;
     // Failures are logged where they happen; the next search tries again.
-    void this.catchUpAll().catch(() => undefined);
+    this.starting = this.catchUpAll().catch(() => undefined);
+  }
+
+  async idle() {
+    await this.starting;
+    await Promise.all(
+      [...this.indexers.values()].map((indexer) => indexer.idle()),
+    );
   }
 
   private async catchUpAll() {
-    const backend = await this.openedSince(this.generation);
-    if (!backend) return;
+    const stores = await this.openedSince(this.generation);
+    if (!stores) return;
     for (const checkout of this.projects().values())
-      this.indexerOf(checkout, backend)
+      this.indexerOf(checkout, stores)
         .ready()
         .catch(() => undefined);
   }
@@ -262,21 +324,25 @@ export class DirectorySearch implements CardSearch {
     const { projects, ...query } = parsed(() => parseSearchRequest(request));
     const scope = this.scope(permitsFor, projects);
     if (scope.size === 0) return { hits: [], total: 0, stale: false };
-    const backend = await this.openedSince(this.generation);
-    if (!backend) throw new SearchUnavailableError('Search was closed');
+    const stores = await this.openedSince(this.generation);
+    if (!stores) throw new SearchUnavailableError('Search was closed');
     // In the background, a project still catching up is searched as far
-    // as it is indexed, and the result is stale.
+    // as it is indexed, and the result is stale; so is one whose
+    // background pass is pending or running.
     let stale = false;
+    const indexers = new Map<string, ProjectIndexer>();
     await Promise.all(
-      [...scope.values()].map((checkout) => {
-        const indexer = this.indexerOf(checkout, backend);
+      [...scope].map(([prefix, checkout]) => {
+        const indexer = this.indexerOf(checkout, stores);
+        indexers.set(prefix, indexer);
+        if (indexer.rendering) stale = true;
         const ready = indexer.ready();
         if (!this.background || indexer.caughtUp) return ready;
         stale = true;
         ready.catch(() => undefined);
       }),
     );
-    const found = await backend.search({
+    const found = await stores.search.search({
       ...query,
       projects: [...scope.keys()],
     });
@@ -284,8 +350,9 @@ export class DirectorySearch implements CardSearch {
     const hits: CardSearchHit[] = [];
     for (const id of found.hits) {
       const checkout = scope.get(id.project)!;
+      const render = await indexers.get(id.project)!.store.get(id.key);
       const hit = await checkout.lock.read(() =>
-        this.hitOf(checkout, id, words),
+        this.hitOf(checkout, id, words, render),
       );
       if (hit) hits.push(hit);
     }
@@ -309,9 +376,14 @@ export class DirectorySearch implements CardSearch {
     checkout: Checkout,
     { project, key }: SearchDocumentId,
     query: ParsedQuery,
+    render: StoredRender | undefined,
   ): Promise<CardSearchHit | undefined> {
     if (!checkout.cardTree.has(key)) return undefined;
-    const card = await cardDocument(checkout, checkout.cardTree.card(key));
+    const card = await cardDocument(
+      checkout,
+      checkout.cardTree.card(key),
+      render,
+    );
     const { document } = card;
     return {
       project,

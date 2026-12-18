@@ -3,8 +3,35 @@
 
 import type { MacroTaskState } from '../../shared/interfaces/macros.js';
 
+// The macro tasks of renders a user waits for that are still running, and
+// who waits for them to end.
+let userTasks = 0;
+let whenNoUserTasks: (() => void)[] = [];
+
+const userTaskEnded = () => {
+  if (--userTasks > 0) return;
+  const waiting = whenNoUserTasks;
+  whenNoUserTasks = [];
+  for (const resolve of waiting) resolve();
+};
+
+/**
+ * Resolves once no render a user waits for has a macro task running, at
+ * once when none has: background work waits for it before each card.
+ */
+export function userRendersDone(): Promise<void> {
+  if (userTasks === 0) return Promise.resolve();
+  return new Promise((resolve) => whenNoUserTasks.push(resolve));
+}
+
 export default class TaskQueue {
   private tasks: MacroTaskState[] = [];
+
+  /**
+   * @param forUser Whether a user waits for the render; its running tasks
+   *   make userRendersDone() wait. Search's background renders are not.
+   */
+  constructor(private readonly forUser = true) {}
 
   /**
    * Pushes a task to the task queue
@@ -12,6 +39,10 @@ export default class TaskQueue {
    */
   public push(task: MacroTaskState) {
     this.tasks.push(task);
+    if (this.forUser) {
+      userTasks++;
+      void task.promise.then(userTaskEnded, userTaskEnded);
+    }
   }
 
   /**

@@ -12,6 +12,12 @@ export {
   type DirectoryOptions,
 } from './api/directory/local-folder.js';
 export type { CardSearch } from './api/directory/card-search.js';
+export type {
+  CalculatedLink,
+  RenderStore,
+  RenderStoreFactory,
+  StoredRender,
+} from './infra/render/render-store.js';
 export { renameProject } from './api/directory/rename-project.js';
 export { migrateProject } from './api/directory/migrate-project.js';
 export type { ProjectDirectory } from './api/directory/project-directory.js';

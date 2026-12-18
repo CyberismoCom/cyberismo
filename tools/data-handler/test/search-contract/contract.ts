@@ -21,6 +21,7 @@ import {
   PERMIT_READ,
   type Permits,
 } from '../../src/api/authorization.js';
+import type { RenderStoreFactory } from '../../src/infra/render/render-store.js';
 import { DHValidationError } from '../../src/shared/exceptions/index.js';
 import { SYSTEM_ACTOR } from '../../src/infra/tx/tx-record.js';
 import { buildProject, type ProjectSpec } from '../helpers/project-builder.js';
@@ -747,12 +748,14 @@ const BETA_CARDS: ProjectSpec['cards'] = [
 /**
  * The directory layer of the search contract as a vitest suite: what
  * CardSearch promises over a backend. `makeBackend` gives a fresh, empty
- * backend.
+ * backend, and `makeRenders` fresh, empty render stores.
  */
 export function directoryCases(
   name: string,
   makeBackend: () => Promise<SearchBackend>,
+  makeRenders: () => Promise<RenderStoreFactory>,
 ) {
+  renderedCases(name, makeBackend, makeRenders);
   describe(`search directory contract: ${name}`, () => {
     let root: string;
     let directory: ProjectDirectory;
@@ -776,7 +779,10 @@ export function directoryCases(
       alpha = keys.alpha;
       beta = keys.beta;
       const backend = await makeBackend();
-      const opened = await localFolder(root, { search: backend });
+      const opened = await localFolder(root, {
+        search: backend,
+        renders: await makeRenders(),
+      });
       expect(opened.failed).toEqual([]);
       directory = opened.directory;
       // A row whose card the project does not hold, as one removed between
@@ -947,6 +953,79 @@ export function directoryCases(
       await expect(search('risk', { limit: 101 })).rejects.toThrow(
         DHValidationError,
       );
+    });
+  });
+}
+
+// The cases of rendered text and calculated links, which need the
+// background pass: a project with a card that includes another, and a
+// calculation that links two cards.
+function renderedCases(
+  name: string,
+  makeBackend: () => Promise<SearchBackend>,
+  makeRenders: () => Promise<RenderStoreFactory>,
+) {
+  describe(`search directory contract, rendered: ${name}`, () => {
+    let root: string;
+    let directory: ProjectDirectory;
+    let keys: string[];
+
+    beforeAll(async () => {
+      root = await mkdtemp(join(tmpdir(), 'cyberismo-search-'));
+      const built = await buildProject({
+        prefix: 'gamma',
+        linkTypes: [{ name: 'mentors' }],
+        calculations: {
+          mentoring:
+            'link(Source, Target, "gamma/linkTypes/mentors") :- ' +
+            'field(Source, "title", "Coach"), field(Target, "title", "Trainee").\n',
+        },
+        cards: [
+          { title: 'Included', content: 'Marmalade recipe.' },
+          { title: 'Includer', content: 'See below.' },
+          { title: 'Coach' },
+          { title: 'Trainee' },
+        ],
+      });
+      keys = built.keys;
+      await writeFile(
+        join(built.path, 'cardRoot', keys[1], 'index.adoc'),
+        `See below.\n\n{{#include}}"cardKey": "${keys[0]}"{{/include}}\n`,
+      );
+      await rename(built.path, join(root, 'gamma'));
+      const opened = await localFolder(root, {
+        search: await makeBackend(),
+        renders: await makeRenders(),
+      });
+      directory = opened.directory;
+    });
+
+    afterAll(async () => {
+      await directory.close();
+      await rm(root, { recursive: true, force: true, maxRetries: 5 });
+    });
+
+    const search = (text: string) =>
+      directory.search.query({ text }, () => PERMIT_ALL);
+
+    it('finds a calculated link after the background pass, and is stale until then', async () => {
+      directory.search.catchUpInBackground();
+      expect(await search('mentors')).toMatchObject({ hits: [], stale: true });
+      await directory.search.idle();
+      expect(await search('mentors')).toMatchObject({
+        hits: [{ key: keys[2], matched: ['links'] }],
+        stale: false,
+      });
+    });
+
+    it('ranks a hit on rendered text only below a content hit, and labels it "On the page"', async () => {
+      await directory.search.idle();
+      const { hits } = await search('marmalade');
+      expect(hits.map((hit) => hit.key)).toEqual([keys[0], keys[1]]);
+      expect(hits[1]).toMatchObject({
+        matched: ['rendered'],
+        snippet: { from: 'rendered', label: 'On the page' },
+      });
     });
   });
 }
