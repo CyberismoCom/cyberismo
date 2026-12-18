@@ -31,6 +31,7 @@ browser-safe types and code from `@cyberismo/model`. `@/*` maps to `src/*`.
 - User-visible strings live in `locales/`; e2e reads them from there.
 - Content parts render only from the `parts` sent with the content (the reference extension from `@cyberismo/model/parts/references`, used in `lib/asciidoc.ts`; `components/card/renderCardContent.tsx`); there is no generic HTML part.
 - Large libraries that reading a card does not need load on demand: CodeMirror and the AsciiDoc toolbar through `components/code-editor`, Mermaid and Vega through `components/macros/lazy.tsx`. A static import of one of them from elsewhere puts it back in the entry chunk.
+- A static site has no search server: `lib/search/` answers search and its filter menus in the browser from the project's exported index, with sqlite-wasm and model's query and hit code. `static-search.ts` is all the entry chunk holds; it loads `static-engine.ts` (sqlite-wasm, drizzle, the stemmer) and the index when the browser is idle, or when a search field is focused. The fields say "Loading search…" until then.
 - e2e (Playwright, `e2e/tests/`) covers user journeys; `__tests__/` (Vitest) covers units and non-trivial component logic.
 
 ## Design system

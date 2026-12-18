@@ -270,14 +270,39 @@ export async function writeDocuments(
     await db.delete(fts).where(eq(fts.rowid, id));
     await db.delete(labels).where(eq(labels.doc, id));
     await db.delete(fieldValues).where(eq(fieldValues.doc, id));
-    await db.insert(fts).values({ rowid: id, ...row.words });
-    await db.run(
-      sql`INSERT INTO ${labels} (doc, label) SELECT ${id}, value FROM json_each(${row.labels})`,
-    );
-    await db.run(
-      sql`INSERT INTO ${fieldValues} (doc, name, type, s, n) SELECT ${id}, json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]') FROM json_each(${row.fields})`,
-    );
+    await insertWords(db, id, row);
   }
+}
+
+// The words, labels and field values of the docs row `id`.
+async function insertWords(
+  db: SearchDatabase,
+  id: number,
+  row: IndexedDocument,
+) {
+  await db.insert(fts).values({ rowid: id, ...row.words });
+  await db.run(
+    sql`INSERT INTO ${labels} (doc, label) SELECT ${id}, value FROM json_each(${row.labels})`,
+  );
+  await db.run(
+    sql`INSERT INTO ${fieldValues} (doc, name, type, s, n) SELECT ${id}, json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]') FROM json_each(${row.fields})`,
+  );
+}
+
+/**
+ * Adds a document to an index that does not hold it, deleting nothing, as
+ * a contentless FTS5 table needs; gives its docs row's id.
+ */
+export async function insertDocument(
+  db: SearchDatabase,
+  row: IndexedDocument,
+): Promise<number> {
+  const [{ id }] = await db
+    .insert(docs)
+    .values(row.doc)
+    .returning({ id: docs.id });
+  await insertWords(db, id, row);
+  return id;
 }
 
 // Deleting a docs row deletes its FTS5 row (a trigger), its labels and its

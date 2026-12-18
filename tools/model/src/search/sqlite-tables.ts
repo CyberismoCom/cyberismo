@@ -73,18 +73,27 @@ export const fieldValues = sqliteTable(
   ],
 );
 
+// The FTS5 table's SQL, with `options` added to its options.
+const ftsTable = (options = '') => `
+CREATE VIRTUAL TABLE fts USING fts5(
+  key, title, content, fields, links, rendered, raw,
+  detail = full, prefix = '2 3',${options}
+  tokenize = "unicode61 remove_diacritics 0 tokenchars '_'"
+);`;
+
+/**
+ * The FTS5 table of a static site's index: contentless, since that file is
+ * written once and never deletes, so it needs no copy of the words.
+ */
+export const EXPORT_FTS_SQL = `${ftsTable(" content = '',")}\n`;
+
 /**
  * The FTS5 table. An ordinary table, not contentless: it keeps its own
  * copy of the words, so deleting a row removes them exactly and bm25()
  * stays right on every SQLite version. Deleting a docs row deletes its
  * words (the trigger), labels and field values (foreign keys).
  */
-export const FTS_SQL = `
-CREATE VIRTUAL TABLE fts USING fts5(
-  key, title, content, fields, links, rendered, raw,
-  detail = full, prefix = '2 3',
-  tokenize = "unicode61 remove_diacritics 0 tokenchars '_'"
-);
+export const FTS_SQL = `${ftsTable()}
 CREATE TRIGGER docs_fts_delete AFTER DELETE ON docs BEGIN
   DELETE FROM fts WHERE rowid = old.id;
 END;

@@ -11,6 +11,8 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
+import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import {
   getCardQueryResult,
@@ -636,6 +638,107 @@ describe('export module', () => {
       expect(content.parts).toEqual({
         [id!]: { kind: 'macro', macro: 'vega', options: { spec } },
       });
+    });
+  });
+
+  describe('exportSite search index', () => {
+    let tempDir: string;
+    let folder: string;
+
+    beforeEach(async () => {
+      tempDir = await mkdtemp(join(tmpdir(), 'cyberismo-export-test-'));
+      folder = await createTempTestFolder('decision-records');
+      // decision_5 gets a word and a label no other card has.
+      const card = join(folder, 'decision-records', 'cardRoot', 'decision_5');
+      await writeFile(join(card, 'index.adoc'), 'The zanzibar plan.\n');
+      const metadata = JSON.parse(
+        await readFile(join(card, 'index.json'), 'utf8'),
+      );
+      metadata.labels = ['excludedlabel'];
+      await writeFile(join(card, 'index.json'), JSON.stringify(metadata));
+    });
+
+    afterEach(async () => {
+      await rm(tempDir, { recursive: true, force: true });
+      await rm(folder, { recursive: true, force: true });
+    });
+
+    // The exported index, unpacked, and opened read-only.
+    async function openIndex() {
+      const bytes = gunzipSync(
+        await readFile(join(tempDir, 'search', 'decision.sqlite.gz')),
+      );
+      const file = join(tempDir, 'index.sqlite');
+      await writeFile(file, bytes);
+      return { bytes, db: new DatabaseSync(file, { readOnly: true }) };
+    }
+
+    test('writes a contentless index whose words find the cards', async () => {
+      const { directory: registry } = await localFolder(folder);
+
+      const { errors } = await exportSite(registry, tempDir, {
+        recursive: true,
+      });
+
+      expect(errors).toEqual([]);
+      const { db } = await openIndex();
+      try {
+        const keys = (match: string) =>
+          db
+            .prepare(
+              'SELECT docs.key FROM fts JOIN docs ON docs.id = fts.rowid WHERE fts MATCH ? ORDER BY docs.key',
+            )
+            .all(match)
+            .map((row) => row.key);
+        expect(keys('zanzibar')).toEqual(['decision_5']);
+        expect(keys('raw: decis*')).toEqual(['decision_5', 'decision_6']);
+        const { sql } = db
+          .prepare("SELECT sql FROM sqlite_master WHERE name = 'fts'")
+          .get() as { sql: string };
+        expect(sql).toContain("content = ''");
+        const text = db
+          .prepare(
+            "SELECT hit_texts.parts FROM hit_texts JOIN docs ON docs.id = hit_texts.doc WHERE docs.key = 'decision_5'",
+          )
+          .get() as { parts: string };
+        expect(JSON.parse(text.parts)).toContainEqual({
+          from: 'content',
+          label: 'Content',
+          text: 'The zanzibar plan.',
+        });
+      } finally {
+        db.close();
+      }
+    });
+
+    test('publishes nothing of the cards the site does not hold', async () => {
+      const { directory: registry } = await localFolder(folder);
+
+      const { errors } = await exportSite(registry, tempDir, {
+        cardKey: 'decision_6',
+      });
+
+      expect(errors).toEqual([]);
+      const { bytes, db } = await openIndex();
+      try {
+        expect(
+          db
+            .prepare('SELECT key FROM docs')
+            .all()
+            .map((row) => row.key),
+        ).toEqual(['decision_6']);
+        const options = db
+          .prepare('SELECT options FROM filter_options')
+          .all()
+          .map((row) => JSON.parse(row.options as string));
+        expect(options.length).toBeGreaterThan(1);
+        for (const option of options) expect(option.labels).toEqual([]);
+      } finally {
+        db.close();
+      }
+      const text = Buffer.from(bytes).toString('latin1');
+      for (const excluded of ['zanzibar', 'excludedlabel', 'decision_5'])
+        expect(text).not.toContain(excluded);
     });
   });
 });

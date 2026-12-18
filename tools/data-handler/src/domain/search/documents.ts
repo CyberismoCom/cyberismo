@@ -14,6 +14,7 @@ import {
   type SearchDocument,
   type SearchField,
 } from '@cyberismo/model';
+import type { HitPart } from '@cyberismo/model/search/match';
 
 import { asciidocToText } from '../../infra/render/asciidoc-text.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
@@ -236,4 +237,23 @@ export async function cardDocument(
     fieldLabels: new Map(shown.map(({ field, label }) => [field.name, label])),
     cardTypeLabel: cardType?.displayName || cardTypeName,
   };
+}
+
+/**
+ * A card's parts in the snippet rule's order: the fields shown (in the
+ * card type's order), content, link text, rendered text.
+ */
+export function hitParts({ document, fieldLabels }: CardDocument): HitPart[] {
+  return [
+    ...document.fields
+      .filter((field) => field.text)
+      .map((field) => ({
+        from: { field: field.name },
+        label: fieldLabels.get(field.name) ?? field.name,
+        text: field.text,
+      })),
+    { from: 'content', label: 'Content', text: document.content },
+    { from: 'links', label: 'Links', text: document.links },
+    { from: 'rendered', label: 'On the page', text: document.rendered },
+  ];
 }

@@ -253,4 +253,46 @@ test.describe('Static site export', () => {
     await expect(treeNode(page, 'Export start')).toBeVisible();
     await expect(treeNode(page, 'Hidden note')).toHaveCount(0);
   });
+
+  test('searches the exported site in the browser', async ({
+    page,
+    backend,
+  }) => {
+    await exportSite(backend.projectPath);
+
+    await page.goto(cardUrl(keys.exportStartKey));
+    await expect(heading(page, 'Export start')).toBeVisible();
+    // The site needs no cross-origin isolation for its search.
+    expect(await page.evaluate(() => crossOriginIsolated)).toBe(false);
+    // The index loads once the browser is idle; the field says so until then.
+    const field = page.getByTestId('toolbarSearch');
+    await expect(field).toHaveText(new RegExp(`^${t.searchCards}`));
+
+    await field.click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('combobox').fill('outsid');
+    await expect(
+      dialog.getByRole('option', { name: /^Outside card/ }),
+    ).toBeVisible();
+    await dialog.getByRole('combobox').press('Escape');
+
+    // The results page: a hit's snippet, and a filter menu from the index.
+    await page.goto(`${site!.url}/projects/${PREFIX}/search?q=outside`);
+    const rows = page.locator('[data-row]');
+    // The title match ranks first.
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText('Outside card');
+    await expect(rows.nth(1)).toContainText('Export start');
+    await expect(rows.nth(1)).toContainText('Content: See the outside card.');
+    await page
+      .getByRole('button', { name: t.search.cardType, exact: true })
+      .click();
+    await expect(
+      page.getByLabel('test/cardTypes/page', { exact: true }),
+    ).toBeVisible();
+
+    // A card the site does not hold is not found.
+    await page.goto(`${site!.url}/projects/${PREFIX}/search?q=hidden`);
+    await expect(page.getByText(t.search.noMatch)).toBeVisible();
+  });
 });

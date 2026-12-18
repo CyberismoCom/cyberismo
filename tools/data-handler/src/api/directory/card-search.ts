@@ -10,7 +10,7 @@ import type {
   SearchFiltersRequest,
   SearchRequest,
 } from '@cyberismo/model';
-import { buildHit, type HitPart } from '@cyberismo/model/search/match';
+import { buildHit } from '@cyberismo/model/search/match';
 import { parseQuery, type ParsedQuery } from '@cyberismo/model/search/query';
 import {
   parseSearchRequest,
@@ -21,8 +21,8 @@ import { z } from 'zod';
 import {
   cardDocument,
   filterOptions,
+  hitParts,
   ProjectIndexer,
-  type CardDocument,
 } from '../../domain/search/index.js';
 import {
   DHValidationError,
@@ -79,23 +79,6 @@ function parsed<T>(parse: () => T): T {
       );
     throw error;
   }
-}
-
-// A card's parts in the snippet rule's order: the fields shown (in the
-// card type's order), content, link text, rendered text.
-function partsOf({ document, fieldLabels }: CardDocument): HitPart[] {
-  return [
-    ...document.fields
-      .filter((field) => field.text)
-      .map((field) => ({
-        from: { field: field.name },
-        label: fieldLabels.get(field.name) ?? field.name,
-        text: field.text,
-      })),
-    { from: 'content', label: 'Content', text: document.content },
-    { from: 'links', label: 'Links', text: document.links },
-    { from: 'rendered', label: 'On the page', text: document.rendered },
-  ];
 }
 
 // A backend whose every failure is a SearchUnavailableError.
@@ -321,7 +304,7 @@ export class DirectorySearch implements CardSearch {
       cardTypeLabel: card.cardTypeLabel,
       workflowState: document.workflowState,
       stateCategory: document.stateCategory,
-      ...buildHit(query, key, document.title, partsOf(card)),
+      ...buildHit(query, key, document.title, hitParts(card)),
     };
   }
 }

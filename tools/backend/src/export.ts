@@ -3,6 +3,8 @@
 
 import fs from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 
 import {
   notExportedWarning,
@@ -116,6 +118,22 @@ async function treeKeys(
     }),
   );
   return keys;
+}
+
+/**
+ * Writes the search index of the project's exported cards to
+ * `search/<prefix>.sqlite.gz`, the file the site's search opens. It is
+ * gzipped, since many hosts do not compress .sqlite files.
+ */
+export async function writeSearchIndex(
+  ws: Workspace,
+  options: TreeOptions,
+  exportDir: string,
+) {
+  const index = await ws.export.searchIndex(await exportedKeys(ws, options));
+  const target = join(exportDir, 'search', `${ws.settings.prefix}.sqlite.gz`);
+  await fs.mkdir(dirname(target), { recursive: true });
+  await fs.writeFile(target, await promisify(gzip)(index));
 }
 
 /** Keeps a warning of the running site export; each one is kept once. */
@@ -331,6 +349,13 @@ export async function exportSite(
             `${key}/${fileName}: ${error instanceof Error ? error.message : String(error)}`,
           );
         }
+      }
+      try {
+        await writeSearchIndex(project.ws, opts, exportDir);
+      } catch (error) {
+        scopeErrors.push(
+          `Search index: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
     }
     if (scopeErrors.length > 0) {
