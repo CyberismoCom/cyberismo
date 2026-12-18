@@ -93,6 +93,7 @@ describe('search URL', () => {
     ['{"on":"field","name":"x","dataType":"integer","between":["a",null]}'],
     ['{"on":"field","name":"x","dataType":"enum","anyOf":[]}'],
     ['{"on":"labels","anyOf":["a"]}'],
+    ['{"on":"field","name":"x","dataType":"enum","isEmpty":false}'],
   ])('marks a field filter the search does not take as malformed: %s', (f) => {
     const parsed = parseSearchParams(new URLSearchParams({ q: 'x', f }));
     expect(parsed.fields).toEqual([]);

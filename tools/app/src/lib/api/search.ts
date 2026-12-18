@@ -45,12 +45,22 @@ const search = async (request: SearchRequest) => ({
 // Drops a page's range from its request, for comparing with the search.
 const noRange = { offset: undefined, limit: undefined };
 
-/** One page of hits; no request while `request` is null. */
+/** How often a reply that may miss matches is asked for again. */
+const STALE_REFRESH_MS = 2000;
+
+/**
+ * One page of hits; no request while `request` is null. A stale reply, as
+ * while the index catches up, is asked for again until it is not.
+ */
 export function useSearch(request: SearchRequest | null) {
   return useSWR<SearchReply<SearchRequest, CardSearchResult>>(
     request && ['search', request],
     ([, body]: [string, SearchRequest]) => search(body),
-    options,
+    {
+      ...options,
+      refreshInterval: (latest) =>
+        latest?.result.stale ? STALE_REFRESH_MS : 0,
+    },
   );
 }
 

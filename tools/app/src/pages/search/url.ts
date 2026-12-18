@@ -56,7 +56,13 @@ function parseField(raw: string): FieldFilter | undefined {
     return undefined;
   }
   const parsed = searchFilterSchema.safeParse(json);
-  return parsed.success && parsed.data.on === 'field' ? parsed.data : undefined;
+  // The filter bar only sets isEmpty: true; a link's isEmpty: false is not
+  // one of its filters.
+  return parsed.success &&
+    parsed.data.on === 'field' &&
+    !('isEmpty' in parsed.data && !parsed.data.isEmpty)
+    ? parsed.data
+    : undefined;
 }
 
 /** How many hits to load: a page at least, and at most MAX_LOADED. */

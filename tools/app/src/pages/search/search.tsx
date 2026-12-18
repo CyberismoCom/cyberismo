@@ -49,6 +49,7 @@ import { PAGE_SIZE, mergePages, pageRanges } from './paging';
 import { categoriesToNames, hasCategory } from './state-menu';
 import {
   CLEARED,
+  MAX_LOADED,
   parseSearchParams,
   scopeProjects,
   severalProjects,
@@ -205,6 +206,12 @@ function PageSearchBox({
     clearTimeout(timer.current);
     if (value !== q) onCommit(value);
   };
+  // The typing pause ends with the latest render's commit, which writes into
+  // the URL as it is then, not as it was when the typing started.
+  const latestCommit = useRef(commit);
+  useEffect(() => {
+    latestCommit.current = commit;
+  });
   return (
     <Input
       size="md"
@@ -219,7 +226,10 @@ function PageSearchBox({
         const value = e.target.value;
         setText(value);
         clearTimeout(timer.current);
-        timer.current = setTimeout(() => commit(value), TYPING_PAUSE_MS);
+        timer.current = setTimeout(
+          () => latestCommit.current(value),
+          TYPING_PAUSE_MS,
+        );
       }}
       onKeyDown={(e) => e.key === 'Enter' && commit(text)}
       endDecorator={
@@ -374,6 +384,7 @@ export default function SearchPage() {
   const last = ranges[replies.length - 1];
   const loadedEnd = last ? last.offset + last.limit : 0;
   const done = loadedEnd >= total;
+  const capped = state.n >= MAX_LOADED;
   const failed = !!pages.error;
   const loading = !!request && !fresh && !failed;
   const slow = useSlow(loading);
@@ -508,20 +519,29 @@ export default function SearchPage() {
               aria-busy={loadingMore}
             >
               <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Button
-                  size="sm"
-                  variant="outlined"
-                  color="neutral"
-                  fullWidth
-                  loading={loadingMore}
-                  loadingPosition="start"
-                  onClick={() =>
-                    set({ n: loadedEnd + PAGE_SIZE }, /* replace */ true)
-                  }
-                  sx={{ minHeight: { xs: 40, sm: 32 } }}
-                >
-                  {loadingMore ? t('search.loadingMore') : t('search.showMore')}
-                </Button>
+                {capped ? (
+                  // A link may load at most MAX_LOADED hits.
+                  <Typography level="body-sm">
+                    {t('search.capped', { count: MAX_LOADED })}
+                  </Typography>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outlined"
+                    color="neutral"
+                    fullWidth
+                    loading={loadingMore}
+                    loadingPosition="start"
+                    onClick={() =>
+                      set({ n: loadedEnd + PAGE_SIZE }, /* replace */ true)
+                    }
+                    sx={{ minHeight: { xs: 40, sm: 32 } }}
+                  >
+                    {loadingMore
+                      ? t('search.loadingMore')
+                      : t('search.showMore')}
+                  </Button>
+                )}
               </Box>
               <Typography
                 level="body-sm"

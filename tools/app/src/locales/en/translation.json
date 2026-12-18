@@ -665,6 +665,7 @@
       "closed": "any closed",
       "initial": "any initial"
     },
+    "capped": "Only the first {{count}} cards are listed. Narrow the search to see the rest.",
     "cardCount_one": "{{count}} card",
     "cardCount_other": "{{count}} cards",
     "cardType": "Card type",

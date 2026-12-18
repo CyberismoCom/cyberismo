@@ -693,6 +693,11 @@ function SearchDialogBody({
       </Stack>
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         {slow && <Note>{t('search.preparing')}</Note>}
+        {/* While the index catches up, a reply may miss cards; it is asked
+            for again until it does not. */}
+        {fresh && !error && data?.result.stale && (
+          <Note>{t('search.stale')}</Note>
+        )}
         {list}
       </Box>
       <Footer text={text} onSeeAll={seeAll} />
