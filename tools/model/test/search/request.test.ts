@@ -65,6 +65,20 @@ describe('search request', () => {
       ).not.toThrow();
   });
 
+  it('lower-cases the emails of a person filter', () => {
+    expect(
+      parseSearchRequest(field({ dataType: 'person', anyOf: ['Ann@B.C'] }))
+        .filters,
+    ).toEqual([
+      {
+        on: 'field',
+        name: 'p/fieldTypes/f',
+        dataType: 'person',
+        anyOf: ['ann@b.c'],
+      },
+    ]);
+  });
+
   it('refuses a filter its data type does not take', () => {
     for (const filter of [
       { dataType: 'boolean', anyOf: ['yes'] },

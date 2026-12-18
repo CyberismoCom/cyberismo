@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { stem, stems, words } from '../../src/search/text.js';
+import { stem, stems } from '../../src/search/stem.js';
+import { words } from '../../src/search/text.js';
 
 describe('search text', () => {
   it('makes lower-case words of runs of letters, digits and _', () => {

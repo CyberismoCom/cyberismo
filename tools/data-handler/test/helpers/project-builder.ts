@@ -22,11 +22,14 @@ export interface WorkflowSpec {
 
 export interface CardTypeSpec {
   name: string;
+  /** The name by default. */
+  displayName?: string;
   /** Workflow short name or full resource name; defaults to the first workflow. */
   workflow?: string;
   /** Field type short names or full names; a calculated field may allow override. */
   customFields?: {
     name: string;
+    displayName?: string;
     isCalculated?: boolean;
     enableOverride?: boolean;
   }[];
@@ -38,6 +41,8 @@ export interface CardTypeSpec {
 
 export interface FieldTypeSpec {
   name: string;
+  /** The name by default. */
+  displayName?: string;
   dataType: string;
   /** Enum values of an enum or list field type, optionally with display names. */
   enumValues?: (string | { enumValue: string; enumDisplayValue?: string })[];
@@ -257,7 +262,7 @@ class Builder {
       this.cardTypeWorkflows.set(name, workflow);
       await writeJson(join(folder, 'cardTypes', `${cardType.name}.json`), {
         name,
-        displayName: cardType.name,
+        displayName: cardType.displayName ?? cardType.name,
         workflow,
         customFields: cardType.customFields?.map((field) => ({
           ...field,
@@ -275,7 +280,7 @@ class Builder {
     for (const fieldType of spec.fieldTypes ?? []) {
       await writeJson(join(folder, 'fieldTypes', `${fieldType.name}.json`), {
         name: fullName(prefix, 'fieldTypes', fieldType.name),
-        displayName: fieldType.name,
+        displayName: fieldType.displayName ?? fieldType.name,
         dataType: fieldType.dataType,
         enumValues: fieldType.enumValues?.map((enumValue) =>
           typeof enumValue === 'string' ? { enumValue } : enumValue,

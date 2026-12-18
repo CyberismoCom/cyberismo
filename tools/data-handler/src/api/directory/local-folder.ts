@@ -9,6 +9,7 @@ import type {
   CreateProjectResult,
   ProjectErrors,
   ProjectSummary,
+  SearchBackend,
 } from '@cyberismo/model';
 import { cloneProject } from './clone-project.js';
 import { Checkout } from '../../state/checkout/checkout.js';
@@ -25,6 +26,9 @@ import {
 import { SYSTEM_ACTOR, type CommitIdentity } from '../../infra/tx/tx-record.js';
 import { Workspace, type WorkspaceOptions } from '../workspace.js';
 import { createAndOpen } from './create-project.js';
+import { DirectorySearch } from './card-search.js';
+import { openCacheDb, type CacheDatabase } from '../../infra/cache-db.js';
+import { sqliteSearchBackend } from '../../infra/search/sqlite-backend.js';
 import type { ProjectDirectory } from './project-directory.js';
 import { renameProject } from './rename-project.js';
 import {
@@ -34,6 +38,12 @@ import {
   permitsAnything,
   type Permits,
 } from '../authorization.js';
+
+/** How a directory opens its projects, and what it searches them with. */
+export interface DirectoryOptions extends WorkspaceOptions {
+  /** One index for the whole directory; the directory's cache database when unset. */
+  search?: SearchBackend;
+}
 
 /**
  * The actor's handle over the project at `path`, on a checkout of its own
@@ -72,7 +82,7 @@ export async function openProjectAt(
  */
 export async function localFolder(
   root: string,
-  options?: WorkspaceOptions,
+  options?: DirectoryOptions,
 ): Promise<{ directory: ProjectDirectory; failed: ProjectErrors[] }> {
   const directory = new LocalFolder(root, options);
   const failed: ProjectErrors[] = [];
@@ -154,11 +164,28 @@ class LocalFolder implements ProjectDirectory {
   // Projects whose reopen failed: their folder, and why.
   private readonly failed = new Map<string, { path: string; error: unknown }>();
   private queue: Promise<unknown> = Promise.resolve();
+  // The directory's cache database, once search has opened it.
+  private cache?: Promise<CacheDatabase>;
+  readonly search = new DirectorySearch(
+    () => this.checkouts,
+    async () => {
+      if (this.options?.search) return this.options.search;
+      this.cache ??= openCacheDb({ root: this.root });
+      return sqliteSearchBackend(await this.cache);
+    },
+  );
 
   constructor(
     private readonly root: string,
-    private readonly options: WorkspaceOptions | undefined,
+    private readonly options: DirectoryOptions | undefined,
   ) {}
+
+  async close() {
+    const cache = this.cache;
+    this.cache = undefined;
+    await this.search.close();
+    await (await cache?.catch(() => undefined))?.close();
+  }
 
   add(prefix: string, checkout: Checkout) {
     if (this.checkouts.has(prefix)) {

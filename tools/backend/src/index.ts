@@ -120,7 +120,10 @@ export interface Server {
   port: number;
   /** The projects that failed to open, when the server opened them. */
   failed: ProjectErrors[];
-  /** Stops listening; the projects stay open. */
+  /**
+   * Stops listening; the projects stay open. When the server opened the
+   * projects itself, it also releases the directory's search cache.
+   */
   close(): Promise<void>;
 }
 
@@ -173,6 +176,7 @@ export async function createServer(
       await new Promise<void>((resolve, reject) =>
         bound.server.close((error) => (error ? reject(error) : resolve())),
       );
+      if (!parts.directory) await projects.close();
     },
   };
 }

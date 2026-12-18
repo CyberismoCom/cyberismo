@@ -11,6 +11,7 @@ import type {
 import type { CommitIdentity } from '../../infra/tx/tx-record.js';
 import type { Workspace } from '../workspace.js';
 import type { Permits } from '../authorization.js';
+import type { CardSearch } from './card-search.js';
 
 /**
  * A set of projects, each opened by its prefix. Handles it gives are the
@@ -18,6 +19,9 @@ import type { Permits } from '../authorization.js';
  * holds what they work on and disposes it.
  */
 export interface ProjectDirectory {
+  /** Card search across the projects the caller may read. */
+  readonly search: CardSearch;
+
   /**
    * The projects in the directory that the caller may read.
    * @param permitsFor The host's policy for the caller per project; only
@@ -102,4 +106,10 @@ export interface ProjectDirectory {
    * @throws the reopen's error if the project fails to reopen.
    */
   replace(prefix: string): Promise<void>;
+
+  /**
+   * Releases what the directory holds open besides its projects: its search
+   * cache. A later search opens it again.
+   */
+  close(): Promise<void>;
 }

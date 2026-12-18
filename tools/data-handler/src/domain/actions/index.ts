@@ -8,6 +8,7 @@
 
 export type { CheckedEffect, Trigger } from './effects/define.js';
 export { setField } from './effects/setField.js';
+export { coerce } from './effects/value.js';
 export { transition } from './effects/transition.js';
 export { runAction } from './execute.js';
 export { quoted } from './facts.js';
