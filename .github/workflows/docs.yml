@@ -53,8 +53,9 @@ env:
   # The open modules: module-base, module-isms-essentials,
   # module-secure-development-essentials, and module-eu-cra.
   # module-base hides its test content from 1.9.0, module-isms-essentials
-  # from 1.16.0, and module-secure-development-essentials from 1.17.0.
-  MODULES: 'module-base module-isms-essentials module-secure-development-essentials'
+  # from 1.16.0, module-secure-development-essentials from 1.17.0, and
+  # module-eu-cra from 1.4.0.
+  MODULES: 'module-base module-isms-essentials module-secure-development-essentials module-eu-cra'
 
 jobs:
   build:
