@@ -13,7 +13,7 @@ import type {
   ProjectFile,
   Warning,
 } from '@cyberismo/model';
-import { getLogger } from '@cyberismo/node-common/log';
+import { getLogger, withLogContext } from '@cyberismo/node-common/log';
 import { Validate } from '../../domain/validation/index.js';
 import {
   Checkout,
@@ -101,7 +101,20 @@ export async function createProject(
  * As `createProject`, leaving the new project's checkout to the caller, who
  * has checked that the actor may create it.
  */
-export async function createAndOpen(
+export function createAndOpen(
+  projectPath: string,
+  params: CreateProjectParams,
+  actor: ActorRef,
+  identity?: CommitIdentity,
+  options?: CheckoutOptions,
+): Promise<{ checkout: Checkout; result: CreateProjectResult }> {
+  // What creating logs belongs to the new project, as in openFolder.
+  return withLogContext({ project: params.prefix }, () =>
+    createAndOpenProject(projectPath, params, actor, identity, options),
+  );
+}
+
+async function createAndOpenProject(
   projectPath: string,
   params: CreateProjectParams,
   actor: ActorRef,

@@ -136,9 +136,9 @@ export function configureLogging(
       ? pino({ level: 'silent' })
       : pino(
           {
+            mixin: contextMixin,
             // data-handler logs errors under `error` as well as pino's `err`;
             // without a serializer an Error there is written as `{}`.
-            mixin: contextMixin,
             serializers: {
               err: pino.stdSerializers.err,
               error: pino.stdSerializers.err,
