@@ -20,9 +20,9 @@ import {
   resourceName,
 } from '../../shared/utils/resource-utils.js';
 import { moduleNameFromCardKey } from '../../shared/utils/card-utils.js';
-import { getChildLogger } from '../../shared/utils/log-utils.js';
+import { getLogger } from '@cyberismo/node-common/log';
 
-const logger = getChildLogger({ module: 'resourceTree' });
+const logger = getLogger({ module: 'resourceTree' });
 
 // The resource types in the order the tree lists them.
 const RESOURCE_TYPES: ResourceType[] = [
