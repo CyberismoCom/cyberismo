@@ -28,3 +28,13 @@ separate browser profiles, reloading the app after a change. In one profile,
 open the app as Alice and drive Bob from the console with `?as=bob`: his SSE
 stream yields a `connectionId`, and `PUT .../events/presence?as=bob` or
 `PATCH .../cards/:key/fields?as=bob` then shows up in Alice's tab.
+
+## Logging
+
+The standalone server (`pnpm start`, `pnpm dev`) writes its logs to stdout
+as JSON lines, one record each, from `LOG_LEVEL` up: `trace`, `debug`,
+`info` (the default), `warn`, `error` or `fatal`, in any case; `silent`
+turns logging off. Another value stops it at startup. Folders it skipped and
+projects that failed to load are log records too. Its messages for people, such as the URL it serves, go to stderr.
+With `--export` it logs to stderr instead, next to its messages.
+`cyberismo app` logs to the daily files that `cyberismo logs` finds instead.

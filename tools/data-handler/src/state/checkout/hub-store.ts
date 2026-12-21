@@ -13,6 +13,7 @@ import {
   MODULE_LIST_FILE,
 } from '../../infra/modules/hub-utils.js';
 import { egressFetch } from '../../shared/utils/egress.js';
+import { redactUserinfo } from '../../shared/exceptions/index.js';
 import { getLogger } from '@cyberismo/node-common/log';
 import { readJsonFile, writeJsonFile } from '../../shared/utils/json.js';
 import { validateJson } from '../../shared/utils/validate.js';
@@ -101,7 +102,10 @@ export class Fetch {
       const json = hubVersionSchema.safeParse(await response.json());
       return json.success ? json.data.version : undefined;
     } catch (error) {
-      this.logger.error(error, `Could not check hub version for ${location} }`);
+      this.logger.error(
+        error,
+        `Could not check hub version for ${redactUserinfo(location)}`,
+      );
       return undefined;
     }
   }
@@ -119,7 +123,9 @@ export class Fetch {
         );
       }
 
-      this.logger.info(`Fetching module list from hub: ${url.toString()}`);
+      this.logger.info(
+        `Fetching module list from hub: ${redactUserinfo(url.toString())}`,
+      );
       const response = await egressFetch(url.toString(), {
         method: 'GET',
         headers: {
@@ -162,7 +168,7 @@ export class Fetch {
     } catch (error) {
       this.logger.error(
         error,
-        `Failed to fetch module list from hub ${location}`,
+        `Failed to fetch module list from hub ${redactUserinfo(location)}`,
       );
       throw error;
     }
@@ -194,7 +200,7 @@ export class Fetch {
 
         if (!localHub) {
           this.logger.info(
-            `New hub detected: ${configHub.location}, fetching module list`,
+            `New hub detected: ${redactUserinfo(configHub.location)}, fetching module list`,
           );
           return true;
         }
@@ -202,7 +208,7 @@ export class Fetch {
         // Cache written by an older version lacks per-hub module data.
         if (!Array.isArray(localHub.modules)) {
           this.logger.info(
-            `Cached data for hub ${configHub.location} is in an outdated format, fetching module list`,
+            `Cached data for hub ${redactUserinfo(configHub.location)} is in an outdated format, fetching module list`,
           );
           return true;
         }
@@ -210,13 +216,15 @@ export class Fetch {
         const remoteVersion = await this.checkRemoteVersion(configHub.location);
         if (remoteVersion === undefined) {
           const hubName = configHub.displayName || configHub.location;
-          this.logger.info(`Hub ${hubName} has no version data, skipped.`);
+          this.logger.info(
+            `Hub ${redactUserinfo(hubName)} has no version data, skipped.`,
+          );
           continue;
         }
 
         if (remoteVersion > localHub.version) {
           this.logger.info(
-            `Hub ${configHub.location} has newer version (remote: ${remoteVersion}, local: ${localHub.version}), fetching module list`,
+            `Hub ${redactUserinfo(configHub.location)} has newer version (remote: ${remoteVersion}, local: ${localHub.version}), fetching module list`,
           );
           return true;
         }

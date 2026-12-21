@@ -29,7 +29,20 @@ export function setLogContext(bindings: Bindings): void {
  */
 export function withLogContext<T>(bindings: Bindings, fn: () => T): T {
   const outer = context.getStore();
-  return context.run(outer ? { ...outer, ...bindings } : bindings, fn);
+  // A copy, which addLogBindings may change.
+  return context.run({ ...outer, ...bindings }, fn);
+}
+
+/**
+ * Adds `bindings` to the current context, for the rest of it: to what is
+ * logged in it from now on, also by code that awaited before the call. For
+ * a host that learns part of its context partway through, such as the
+ * project of a request. Contexts opened inside it before the call do not
+ * get them. Outside any context it does nothing.
+ */
+export function addLogBindings(bindings: Bindings): void {
+  const store = context.getStore();
+  if (store) Object.assign(store, bindings);
 }
 
 // The keys a logger binds; a logger's bindings do not change.

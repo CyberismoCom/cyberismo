@@ -7,6 +7,7 @@ import { Option } from 'commander';
 import { SCHEMA_VERSION } from '@cyberismo/data-handler';
 import {
   getLogger,
+  LOG_LEVELS,
   logToSystemFolder,
   setLogContext,
 } from '@cyberismo/node-common/log';
@@ -69,7 +70,7 @@ program
     new Option(
       '-L, --log-level <level>',
       'Also print log records at this level and above on stderr',
-    ).choices(['trace', 'debug', 'info', 'warn', 'error', 'fatal']),
+    ).choices(LOG_LEVELS),
   )
   .option('--autocommit', 'Enable git-backed transactional writes')
   .option('--autopush', 'Push autocommitted changes to the remote')

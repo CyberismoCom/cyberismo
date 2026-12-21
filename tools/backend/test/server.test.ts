@@ -19,6 +19,7 @@ import {
 
 import { allowAll, createServer, type Server } from '../src/index.js';
 import * as utils from '../src/utils.js';
+import { logToStream } from '@cyberismo/node-common/log';
 import {
   MockAuthProvider,
   MOCK_ROLE_COOKIE,
@@ -93,7 +94,6 @@ describe('createServer', () => {
 
   beforeEach(() => {
     vi.stubEnv('CYBERISMO_E2E_OSPORT', 'true');
-    vi.spyOn(console, 'log').mockImplementation(() => {});
     labels.length = 0;
     localFolder.mockClear();
   });
@@ -143,6 +143,33 @@ describe('createServer', () => {
       ),
     ).rejects.toThrow(/apply only when the server opens the projects/);
     expect(localFolder).not.toHaveBeenCalled();
+  });
+
+  it('logs where it listens, and prints nothing', async () => {
+    vi.stubEnv('HOST', '127.0.0.1');
+    const records: Record<string, unknown>[] = [];
+    logToStream({
+      stream: { write: (line) => records.push(JSON.parse(line)) },
+    });
+    const write = vi.spyOn(process.stdout, 'write');
+    const log = vi.spyOn(console, 'log');
+
+    const server = await start(
+      { projectPath },
+      { auth, directory: empty, policy: allowAll },
+    );
+
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        level: 30,
+        module: 'server',
+        msg: 'Listening',
+        host: '127.0.0.1',
+        port: server.port,
+      }),
+    );
+    expect(write).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('stops listening when closed', async () => {

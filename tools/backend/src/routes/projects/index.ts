@@ -12,6 +12,7 @@ import {
 import type { AccessPolicy } from '../../auth/policy.js';
 import { errorBody } from '../../common/errors.js';
 import { actorOf } from '../../middleware/commandManager.js';
+import { addLogBindings } from '@cyberismo/node-common/log';
 import { createProjectSchema, cloneProjectSchema } from './schema.js';
 
 export function createProjectsRouter(
@@ -88,6 +89,8 @@ export function createProjectsRouter(
     const params = c.req.valid('json');
 
     const user = c.get('user');
+    // What creating the project logs carries its prefix.
+    addLogBindings({ project: params.prefix });
     const { prefix, failures, warnings } = await directory.create(
       params,
       actorOf(user),

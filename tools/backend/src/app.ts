@@ -29,7 +29,6 @@ import path, { join } from 'node:path';
 import resourcesRouter from './routes/resources/index.js';
 import logicProgramsRouter from './routes/logicPrograms/index.js';
 import { concurrencyLimit } from './middleware/concurrency.js';
-import { isSSGContext } from 'hono/ssg';
 import type { AppVars, TreeOptions } from './types.js';
 import treeMiddleware from './middleware/tree.js';
 import projectRouter from './routes/project/index.js';
@@ -44,7 +43,6 @@ import { createAuthMiddleware } from './middleware/auth.js';
 import type { AuthProvider } from './auth/types.js';
 import { MockAuthProvider } from './auth/mock.js';
 import {
-  AsciidoctorPdfError,
   PERMIT_READ,
   type NoticeProvider,
   type ProjectDirectory,
@@ -53,6 +51,9 @@ import type { AppConfig } from '@cyberismo/model';
 import { EventsByProject } from './routes/events/events-by-project.js';
 import { createProjectsRouter } from './routes/projects/index.js';
 import { simpleMcpAuthRouter } from '@hono/mcp';
+import { getLogger, withLogContext } from '@cyberismo/node-common/log';
+
+const logger = getLogger({ module: 'server' });
 
 /**
  * Create a Hono sub-app with all project-scoped routes.
@@ -122,7 +123,12 @@ export function createApp(
   // Where notices come from; none on a static site.
   const notices = exportMode ? undefined : host.notices;
 
-  // First, so that every route of the export waits here.
+  // Each request runs in a log context of its own, which the routes add to
+  // (the project, for one). Errors are caught inside it, so onError's
+  // record carries what was added too.
+  app.use((_, next) => withLogContext({}, next));
+
+  // First after it, so that every route of the export waits here.
   if (exportMode) {
     app.use(concurrencyLimit(EXPORT_CONCURRENCY));
   }
@@ -279,16 +285,17 @@ export function createApp(
     }
     return frontendFallback(c, path.join(staticFrontendDir, 'index.html'));
   });
-  // Error handling
   // Only server faults are logged; client errors are answered, not logged.
+  // The record's `err` carries the error's own fields, such as an
+  // AsciidoctorPdfError's diagnostics, which can hold server paths and so
+  // are never sent.
   app.onError((err, c) => {
     const { status, body, headers } = errorResponse(err);
-    if (status >= 500 && !isSSGContext(c) && process.env.NODE_ENV !== 'test') {
-      console.error(err.stack);
-    }
-    // Diagnostics can carry server paths: always logged, never sent.
-    if (err instanceof AsciidoctorPdfError) {
-      console.error(err.message, err.diagnostics.join('\n'));
+    if (status >= 500) {
+      logger.error(
+        { err, method: c.req.method, path: c.req.path, status },
+        'Request failed',
+      );
     }
     return c.json(body, status, headers);
   });

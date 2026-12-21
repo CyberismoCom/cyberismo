@@ -15,6 +15,7 @@ import {
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 import type { ProjectErrors, Warning } from '@cyberismo/model';
+import { getLogger } from '@cyberismo/node-common/log';
 export {
   MockAuthProvider,
   MockRole,
@@ -33,6 +34,8 @@ export {
   type ExportSiteOptions,
   type ProjectWarnings,
 } from './export.js';
+
+const logger = getLogger({ module: 'server' });
 
 const DEFAULT_PORT = 3000;
 const MAX_PORT_ATTEMPTS = 100;
@@ -84,11 +87,15 @@ export function createPreviewApp(dir: string) {
  * Preview the exported site
  * @param dir - Directory to preview
  * @param findPort - If true, find a free port
+ * @returns The port it listens on.
  */
-export async function previewSite(dir: string, findPort: boolean = true) {
+export async function previewSite(
+  dir: string,
+  findPort: boolean = true,
+): Promise<number> {
   const app = createPreviewApp(dir);
   const port = parseInt(process.env.PORT || DEFAULT_PORT.toString(), 10);
-  await startApp(app, port, findPort);
+  return (await startApp(app, port, findPort)).port;
 }
 
 /** Where the server finds its projects. */
@@ -129,6 +136,8 @@ export interface Server {
 /**
  * Starts the server. It listens on PORT (or the next free port after it)
  * and HOST, or on a port the system assigns with CYBERISMO_E2E_OSPORT=true.
+ * It prints nothing: it logs where it listens, and the caller says so to
+ * the user from `port`. Logging is the caller's to set up, before this.
  * @throws if a directory is given with git options or a logic backend, if
  *   the projects cannot be scanned, or if the server cannot listen.
  */
@@ -187,14 +196,14 @@ async function startApp<E extends Env, S extends Schema, P extends string>(
   port: number,
   findPort: boolean,
 ) {
+  const host = process.env.HOST || '127.0.0.1';
   const bound = await listen(
     app.fetch,
     port,
-    process.env.HOST || '127.0.0.1',
+    host,
     findPort ? port + MAX_PORT_ATTEMPTS : port,
   );
-  console.log(`Running Cyberismo app on http://localhost:${bound.port}`);
-  console.log('Press Control+C to stop.');
+  logger.info({ host, port: bound.port }, 'Listening');
   // When spawned with stdio: [..., 'ipc'], publish the bound port to the parent.
   // No-op in normal startup (process.send is undefined without an IPC channel).
   process.send?.({ type: 'listening', port: bound.port });

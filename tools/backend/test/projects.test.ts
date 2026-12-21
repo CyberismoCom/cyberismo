@@ -15,6 +15,7 @@ import {
   type ProjectDirectory,
 } from '@cyberismo/data-handler';
 import type { ProjectList } from '@cyberismo/model';
+import { logToStream } from '@cyberismo/node-common/log';
 import {
   openTestWorkspace,
   directoryOf,
@@ -220,6 +221,11 @@ describe('POST /api/projects', () => {
       multiRoot,
     );
 
+    const records: Record<string, unknown>[] = [];
+    logToStream({
+      stream: { write: (line) => records.push(JSON.parse(line)) },
+      level: 'trace',
+    });
     const response = await app.request('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -230,8 +236,14 @@ describe('POST /api/projects', () => {
         description: 'A test project',
       }),
     });
+    logToStream({ stream: { write: () => {} } });
 
     expect(response.status).toBe(201);
+    // What creating it logged carries the new project.
+    expect(records.length).toBeGreaterThan(0);
+    for (const record of records) {
+      expect(record).toMatchObject({ project: 'newproj' });
+    }
     const result = (await response.json()) as {
       prefix: string;
       name: string;
