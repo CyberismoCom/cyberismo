@@ -117,7 +117,7 @@ When the Cyberismo project is in the same repository as the code, leave out `rep
 
 === Advisory security project check
 
-This workflow runs on each push to the main branch and on each pull request. It runs the security project check in advisory mode, so the check does not stop the pipeline. The Markdown report goes to the job summary. On a pull request, the report also goes to a comment. The comment starts with a hidden marker, so the next run finds the comment and updates it, also when other workflows comment on the pull request.
+This workflow runs on each push to the main branch and on each pull request. It runs the security project check in advisory mode, so the check does not stop the pipeline. The Markdown report goes to the job summary. On a pull request, the report also goes to a comment. The comment starts with a hidden marker, so the next run finds the comment and updates it, also when other workflows comment on the pull request. A new run on the same pull request or branch cancels the run before it, so only the latest report reaches the comment.
 
 {{#raw}}
 [source,yaml]
@@ -128,6 +128,10 @@ on:
   push:
     branches: [main]
   pull_request:
+
+concurrency:
+  group: security-project-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
