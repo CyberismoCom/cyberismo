@@ -90,12 +90,11 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           printf 'Cyberismo project at commit %s\n\n' "$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
-          set +e
+          code=0
           cyberismo report base/reports/gateCheck --param gate=secdeva_gate_release \
-            --param instance="${TAG#v}" --param format=junit release-check.xml
-          code=$?
+            --param instance="${TAG#v}" --param format=junit release-check.xml || code=$?
           cyberismo report base/reports/gateCheck --param gate=secdeva_gate_release \
-            --param instance="${TAG#v}" --param format=markdown release-check.md
+            --param instance="${TAG#v}" --param format=markdown release-check.md || code=$?
           if [ -f release-check.md ]; then cat release-check.md >> "$GITHUB_STEP_SUMMARY"; fi
           exit $code
 
@@ -118,7 +117,7 @@ When the Cyberismo project is in the same repository as the code, leave out `rep
 
 === Advisory security project check
 
-This workflow runs on each push to the main branch and on each pull request. It runs the security project check in advisory mode, so the check does not stop the pipeline. The Markdown report goes to the job summary. On a pull request, the report also goes to a comment, and the next run updates that comment.
+This workflow runs on each push to the main branch and on each pull request. It runs the security project check in advisory mode, so the check does not stop the pipeline. The Markdown report goes to the job summary. On a pull request, the report also goes to a comment. The comment starts with a hidden marker, so the next run finds the comment and updates it, also when other workflows comment on the pull request.
 
 {{#raw}}
 [source,yaml]
@@ -159,22 +158,31 @@ jobs:
           SECURITY_PROJECT: ${{ vars.CYBERISMO_SECURITY_PROJECT }}
         run: |
           printf 'Cyberismo project at commit %s\n\n' "$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
-          set +e
+          code=0
           cyberismo report base/reports/gateCheck --param gate=secdeva_gate_project \
             --param instance="$SECURITY_PROJECT" --param mode=advisory \
-            --param format=markdown project-check.md
-          code=$?
+            --param format=markdown project-check.md || code=$?
           if [ -f project-check.md ]; then cat project-check.md >> "$GITHUB_STEP_SUMMARY"; fi
           exit $code
 
       - name: Comment on the pull request
-        if: github.event_name == 'pull_request'
+        if: >-
+          !cancelled() && github.event_name == 'pull_request' &&
+          hashFiles('security-project/project-check.md') != ''
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
-            --body-file security-project/project-check.md --edit-last --create-if-none
+          marker='<!-- cyberismo-project-check -->'
+          { echo "$marker"; cat security-project/project-check.md; } > comment.md
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          id=${ids%%$'\n'*}
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md > /dev/null
+          else
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+          fi
 ----
 {{/raw}}
 
@@ -203,7 +211,7 @@ release-check:
     - cd security-project
     - code=0
     - cyberismo report base/reports/gateCheck --param gate=secdeva_gate_release --param instance="${CI_COMMIT_TAG#v}" --param format=junit release-check.xml || code=$?
-    - cyberismo report base/reports/gateCheck --param gate=secdeva_gate_release --param instance="${CI_COMMIT_TAG#v}" --param format=markdown release-check.md || true
+    - cyberismo report base/reports/gateCheck --param gate=secdeva_gate_release --param instance="${CI_COMMIT_TAG#v}" --param format=markdown release-check.md || code=$?
     - exit $code
   artifacts:
     when: always
