@@ -99,6 +99,6 @@ export default class ImageMacro extends BaseMacro {
 
     // In inject mode, always use the API path for consistency
     const projectPrefix = context.checkout.projectPrefix;
-    return `image::/api/projects/${projectPrefix}/cards/${cardKey}/a/${options.fileName}[${attributes}]`;
+    return `image::/api/workspaces/${projectPrefix}/cards/${cardKey}/a/${options.fileName}[${attributes}]`;
   };
 }

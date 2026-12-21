@@ -68,10 +68,10 @@ function KeyedEditor() {
 const renderEditor = () =>
   render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={['/projects/old/configuration/general']}>
+      <MemoryRouter initialEntries={['/workspaces/old/configuration/general']}>
         <Routes>
           <Route
-            path="/projects/:projectPrefix/configuration/general"
+            path="/workspaces/:projectPrefix/configuration/general"
             element={<KeyedEditor />}
           />
         </Routes>

@@ -129,7 +129,7 @@ describe('Action', () => {
     expect(toast.links).toEqual(
       created.slice(0, 10).map(({ key, title }) => ({
         label: title || key,
-        href: `/projects/p/cards/${key}`,
+        href: `/workspaces/p/cards/${key}`,
       })),
     );
   });

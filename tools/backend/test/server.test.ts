@@ -81,7 +81,7 @@ describe('createServer', () => {
     fetch(`http://127.0.0.1:${server.port}${path}`);
   const canCreateProjects = async (server: Server) =>
     (
-      (await (await get(server, '/api/projects')).json()) as {
+      (await (await get(server, '/api/workspaces')).json()) as {
         actions: string[];
       }
     ).actions.includes('projects.create');
@@ -116,7 +116,9 @@ describe('createServer', () => {
     );
     expect(labels).toEqual(['decision']);
     expect(server.failed).toEqual([]);
-    expect((await get(server, '/api/projects/decision/tree')).status).toBe(200);
+    expect((await get(server, '/api/workspaces/decision/tree')).status).toBe(
+      200,
+    );
     expect(await canCreateProjects(server)).toBe(false);
   });
 
@@ -153,7 +155,7 @@ describe('createServer', () => {
 
     await server.close();
 
-    await expect(get(server, '/api/projects')).rejects.toThrow();
+    await expect(get(server, '/api/workspaces')).rejects.toThrow();
   });
 
   it('fails when it cannot listen', async () => {

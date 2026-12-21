@@ -27,9 +27,9 @@ import {
 // The predefined queries run_query offers.
 const QUERY_NAMES = ['card', 'tree'] as const;
 
-const projectPrefixParam = z
-  .string()
-  .describe('Project prefix. Call list_projects to see available projects.');
+// StrictMcpServer lists this parameter as workspacePrefix and still accepts
+// projectPrefix; the callbacks get it as projectPrefix.
+const projectPrefixParam = z.string();
 
 /**
  * Rejects a content 'change' whose target is given but is not the file's
@@ -82,19 +82,35 @@ export function registerTools(
   server: McpServer,
   directory: ProjectDirectory,
 ): void {
-  // Project discovery tool
+  // Workspace discovery tool
+  server.registerTool(
+    'list_workspaces',
+    {
+      description:
+        'List all available workspaces. Use the returned prefix values as the workspacePrefix parameter in other tools.',
+    },
+    async (extra) => {
+      try {
+        const workspaces = await listedProjects(directory, extra);
+        return toolResult({ workspaces });
+      } catch (error) {
+        return toolError('listing workspaces', error);
+      }
+    },
+  );
+
+  // The earlier name of list_workspaces, with its earlier result
   server.registerTool(
     'list_projects',
     {
-      description:
-        'List all available projects. Use the returned prefix values as the projectPrefix parameter in other tools.',
+      description: 'Deprecated: use list_workspaces.',
     },
     async (extra) => {
       try {
         const projects = await listedProjects(directory, extra);
         return toolResult({ projects });
       } catch (error) {
-        return toolError('listing projects', error);
+        return toolError('listing workspaces', error);
       }
     },
   );
@@ -501,7 +517,7 @@ export function registerTools(
   server.registerTool(
     'list_cards',
     {
-      description: 'List all cards in the project with their hierarchy',
+      description: 'List all cards in the workspace with their hierarchy',
       inputSchema: {
         projectPrefix: projectPrefixParam,
       },
@@ -550,7 +566,7 @@ export function registerTools(
     'list_skills',
     {
       description:
-        "List the skills currently enabled for this project. Skills are enabled dynamically by the project logic, so re-check before acting - availability can change. Returns lightweight summaries; call get_skill for full instructions. Each skill has a `scope`: 'global' (usable anywhere) or 'card' (enabled for specific cards - pass a cardKey to get_skill).",
+        "List the skills currently enabled for this workspace. Skills are enabled dynamically by the logic of the workspace, so re-check before acting - availability can change. Returns lightweight summaries; call get_skill for full instructions. Each skill has a `scope`: 'global' (usable anywhere) or 'card' (enabled for specific cards - pass a cardKey to get_skill).",
       inputSchema: {
         projectPrefix: projectPrefixParam,
         category: z
@@ -615,7 +631,7 @@ export function registerTools(
         if (result.status === 'card-not-found') {
           return toolResult({
             enabled: false,
-            message: `Card '${cardKey}' does not exist in this project.`,
+            message: `Card '${cardKey}' does not exist in this workspace.`,
           });
         }
         if (result.status === 'not-enabled') {
@@ -668,7 +684,7 @@ export function registerTools(
   server.registerTool(
     'list_labels',
     {
-      description: 'List all unique labels used across the project',
+      description: 'List all unique labels used across the workspace',
       inputSchema: {
         projectPrefix: projectPrefixParam,
       },
@@ -985,7 +1001,7 @@ export function registerTools(
     'delete_resource',
     {
       description:
-        'Delete a project resource by its plural type (e.g. "workflows") and its name',
+        'Delete a resource of the workspace by its plural type (e.g. "workflows") and its name',
       inputSchema: {
         projectPrefix: projectPrefixParam,
         resourceType: removableResourceTypes.describe(
@@ -994,7 +1010,7 @@ export function registerTools(
         name: z
           .string()
           .describe(
-            'Resource identifier in this project, or full resource name of that type',
+            'Resource identifier in this workspace, or full resource name of that type',
           ),
       },
     },
@@ -1210,7 +1226,7 @@ export function registerTools(
     'run_query',
     {
       description:
-        "Run a predefined query against the project, with its inputs in options. 'card': card details with fields, links and allowed operations ({ cardKey } or { cardKeys }; none for all cards). 'tree': the card tree ({ cardKey, recursive? } for a subtree; none for the whole project).",
+        "Run a predefined query against the project, with its inputs in options. 'card': card details with fields, links and allowed operations ({ cardKey } or { cardKeys }; none for all cards). 'tree': the card tree ({ cardKey, recursive? } for a subtree; none for the whole workspace).",
       inputSchema: {
         projectPrefix: projectPrefixParam,
         queryName: z.enum(QUERY_NAMES).describe('Query type to run'),

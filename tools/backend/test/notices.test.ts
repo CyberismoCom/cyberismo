@@ -51,7 +51,7 @@ test('without a host, no notices are served', async () => {
   const app = appWith();
   expect((await send(app, 'admin', '/api/notices')).status).toBe(404);
   expect(
-    (await send(app, 'admin', '/api/projects/decision/notices')).status,
+    (await send(app, 'admin', '/api/workspaces/decision/notices')).status,
   ).toBe(404);
   expect((await configOf(app)).features).toEqual({ notices: false });
 });
@@ -76,7 +76,7 @@ describe('notices', () => {
     expect(await instance.json()).toEqual([
       { text: 'Maintenance tonight', from: 'Host' },
     ]);
-    const project = await send(app, 'reader', '/api/projects/decision/notices');
+    const project = await send(app, 'reader', '/api/workspaces/decision/notices');
     expect(await project.json()).toEqual([
       { text: 'Maintenance tonight', from: 'Host' },
       { text: 'decision moves', project: 'decision' },
@@ -95,7 +95,7 @@ describe('notices', () => {
       { notices },
     );
     asked.length = 0;
-    const refused = await send(app, 'reader', '/api/projects/decision/notices');
+    const refused = await send(app, 'reader', '/api/workspaces/decision/notices');
     // As every route of a project the user may not read.
     expect(refused.status).toBe(404);
     expect(asked).toEqual([]);
@@ -122,7 +122,7 @@ describe('notices', () => {
       { notices },
     );
     asked.length = 0;
-    const refused = await send(app, 'editor', '/api/projects/decision/notices');
+    const refused = await send(app, 'editor', '/api/workspaces/decision/notices');
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({
       details: { action: 'project.read' },
@@ -143,7 +143,7 @@ describe('notices', () => {
     asked.length = 0;
     expect((await send(app, 'admin', '/api/notices')).status).toBe(404);
     expect(
-      (await send(app, 'admin', '/api/projects/decision/notices')).status,
+      (await send(app, 'admin', '/api/workspaces/decision/notices')).status,
     ).toBe(404);
     expect((await configOf(app)).features).toEqual({ notices: false });
     expect(asked).toEqual([]);
@@ -152,7 +152,7 @@ describe('notices', () => {
   test('of an unknown project are not found', async () => {
     const app = appWith({ notices });
     expect(
-      (await send(app, 'reader', '/api/projects/nosuch/notices')).status,
+      (await send(app, 'reader', '/api/workspaces/nosuch/notices')).status,
     ).toBe(404);
   });
 
@@ -167,7 +167,7 @@ describe('notices', () => {
       { notices },
     );
     expect((await app.request('/api/notices')).status).toBe(401);
-    expect((await app.request('/api/projects/decision/notices')).status).toBe(
+    expect((await app.request('/api/workspaces/decision/notices')).status).toBe(
       401,
     );
   });

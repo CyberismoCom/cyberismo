@@ -45,6 +45,6 @@ describe('useNotices', () => {
   it("asks for the instance's notices, or with a project also its", () => {
     const on = { staticMode: false, features: { notices: true } };
     expect(keyWith(on)).toBe('/api/notices');
-    expect(keyWith(on, 'a')).toBe('/api/projects/a/notices');
+    expect(keyWith(on, 'a')).toBe('/api/workspaces/a/notices');
   });
 });

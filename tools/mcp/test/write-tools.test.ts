@@ -101,7 +101,7 @@ const commitCount = async () =>
 
 // Calls a tool with the fixture's prefix; returns the raw MCP result.
 const callTool = (name: string, args: Record<string, unknown> = {}) =>
-  client.callTool({ name, arguments: { projectPrefix: 'test', ...args } });
+  client.callTool({ name, arguments: { workspacePrefix: 'test', ...args } });
 
 // Calls a tool that must succeed and returns its parsed JSON payload.
 async function call(name: string, args: Record<string, unknown> = {}) {
@@ -444,11 +444,11 @@ describe('MCP resource write tools', () => {
     const { tools } = await client.listTools();
     for (const tool of tools) {
       expect(tool.inputSchema.type, tool.name).toBe('object');
-      if (tool.name !== 'list_projects') {
+      if (tool.name !== 'list_workspaces' && tool.name !== 'list_projects') {
         expect(
           Object.keys(tool.inputSchema.properties ?? {}),
           tool.name,
-        ).toContain('projectPrefix');
+        ).toEqual(expect.arrayContaining(['workspacePrefix', 'projectPrefix']));
       }
     }
   });
@@ -462,10 +462,10 @@ describe('MCP resource write tools', () => {
       'projectPrefix',
       'query',
       'resource',
+      'workspacePrefix',
     ]);
-    expect(schema.required).toEqual(
-      expect.arrayContaining(['projectPrefix', 'query', 'resource']),
-    );
+    // Either name of the prefix is enough, so neither is required.
+    expect([...(schema.required ?? [])].sort()).toEqual(['query', 'resource']);
   });
 
   test('update_file_resource edits an array property', async () => {

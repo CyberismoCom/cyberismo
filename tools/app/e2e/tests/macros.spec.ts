@@ -76,7 +76,7 @@ test.describe('Navigation', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await expect(page).toHaveURL(/\/projects\//);
+    await expect(page).toHaveURL(/\/workspaces\//);
   });
 
   test('Create cards macro', async ({ page }) => {
@@ -833,20 +833,20 @@ test.describe('Field macro', () => {
     await resetProject();
     const context = await browser.newContext({ baseURL: backend.baseURL });
     try {
-      const listed = await context.request.get('/api/projects');
+      const listed = await context.request.get('/api/workspaces');
       const { prefix } = (
         (await listed.json()) as {
           projects: { prefix: string }[];
         }
       ).projects[0];
       const created = await context.request.post(
-        `/api/projects/${prefix}/cards/root`,
+        `/api/workspaces/${prefix}/cards/root`,
         { data: { template: 'test/templates/allDataTypes' } },
       );
       expect(created.ok()).toBeTruthy();
       const [card] = (await created.json()) as { key: string }[];
-      cardPath = `/projects/${prefix}/cards/${card.key}`;
-      cardApiPath = `/api/projects/${prefix}/cards/${card.key}`;
+      cardPath = `/workspaces/${prefix}/cards/${card.key}`;
+      cardApiPath = `/api/workspaces/${prefix}/cards/${card.key}`;
       const selfXref = `{{#xref}}"cardKey": "${card.key}"{{/xref}}`;
       seedContent = `${fieldMacros}\n\n${selfXref}`;
       const patched = await context.request.put(`${cardApiPath}/content`, {
@@ -1029,25 +1029,25 @@ test.describe('Create links macro', () => {
     await resetProject();
     const context = await browser.newContext({ baseURL: backend.baseURL });
     try {
-      const listed = await context.request.get('/api/projects');
+      const listed = await context.request.get('/api/workspaces');
       const { prefix } = (
         (await listed.json()) as { projects: { prefix: string }[] }
       ).projects[0];
       for (const title of titles) {
         const created = await context.request.post(
-          `/api/projects/${prefix}/cards/root`,
+          `/api/workspaces/${prefix}/cards/root`,
           { data: { template: 'test/templates/page' } },
         );
         expect(created.ok()).toBeTruthy();
         const [card] = (await created.json()) as { key: string }[];
         const patched = await context.request.patch(
-          `/api/projects/${prefix}/cards/${card.key}/fields`,
+          `/api/workspaces/${prefix}/cards/${card.key}/fields`,
           { data: { field: 'title', value: title } },
         );
         expect(patched.ok()).toBeTruthy();
         keys[title] = card.key;
       }
-      hostPath = `/projects/${prefix}/cards/${keys['Link host']}`;
+      hostPath = `/workspaces/${prefix}/cards/${keys['Link host']}`;
     } finally {
       await context.close();
     }
@@ -1134,17 +1134,17 @@ test.describe('Action macro', () => {
     await resetProject();
     const context = await browser.newContext({ baseURL: backend.baseURL });
     try {
-      const listed = await context.request.get('/api/projects');
+      const listed = await context.request.get('/api/workspaces');
       const { prefix } = (
         (await listed.json()) as { projects: { prefix: string }[] }
       ).projects[0];
       const created = await context.request.post(
-        `/api/projects/${prefix}/cards/root`,
+        `/api/workspaces/${prefix}/cards/root`,
         { data: { template: 'test/templates/page' } },
       );
       expect(created.ok()).toBeTruthy();
       const [card] = (await created.json()) as { key: string }[];
-      const cardApiPath = `/api/projects/${prefix}/cards/${card.key}`;
+      const cardApiPath = `/api/workspaces/${prefix}/cards/${card.key}`;
       const patched = await context.request.patch(`${cardApiPath}/fields`, {
         data: { field: 'title', value: 'Action host' },
       });
@@ -1155,7 +1155,7 @@ test.describe('Action macro', () => {
         },
       });
       expect(put.ok()).toBeTruthy();
-      hostPath = `/projects/${prefix}/cards/${card.key}`;
+      hostPath = `/workspaces/${prefix}/cards/${card.key}`;
     } finally {
       await context.close();
     }

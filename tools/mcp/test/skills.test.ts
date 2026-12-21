@@ -108,7 +108,7 @@ describe('skill discovery MCP tools', () => {
   test('list_skills returns enabled skills', async () => {
     const result = await client.callTool({
       name: 'list_skills',
-      arguments: { projectPrefix: 'decision' },
+      arguments: { workspacePrefix: 'decision' },
     });
     expect(result.isError).toBeFalsy();
     const parsed = parse(result);
@@ -129,7 +129,7 @@ describe('skill discovery MCP tools', () => {
   test('list_skills with cardKey excludes other cards’ skills', async () => {
     const result = await client.callTool({
       name: 'list_skills',
-      arguments: { projectPrefix: 'decision', cardKey: 'decision_1' },
+      arguments: { workspacePrefix: 'decision', cardKey: 'decision_1' },
     });
     const names = parse(result).skills.map((s: { name: string }) => s.name);
     expect(names).toContain('decision/skills/globalSkill');
@@ -140,7 +140,7 @@ describe('skill discovery MCP tools', () => {
     const result = await client.callTool({
       name: 'get_skill',
       arguments: {
-        projectPrefix: 'decision',
+        workspacePrefix: 'decision',
         name: 'decision/skills/globalSkill',
       },
     });
@@ -153,7 +153,7 @@ describe('skill discovery MCP tools', () => {
     const result = await client.callTool({
       name: 'get_skill',
       arguments: {
-        projectPrefix: 'decision',
+        workspacePrefix: 'decision',
         name: 'decision/skills/cardSkill',
         cardKey: 'decision_5',
       },
@@ -166,7 +166,7 @@ describe('skill discovery MCP tools', () => {
     const result = await client.callTool({
       name: 'get_skill',
       arguments: {
-        projectPrefix: 'decision',
+        workspacePrefix: 'decision',
         name: 'decision/skills/cardSkill',
       },
     });
@@ -180,7 +180,7 @@ describe('skill discovery MCP tools', () => {
     const result = await client.callTool({
       name: 'get_skill',
       arguments: {
-        projectPrefix: 'decision',
+        workspacePrefix: 'decision',
         name: 'decision/skills/disabledSkill',
       },
     });
@@ -193,7 +193,7 @@ describe('skill discovery MCP tools', () => {
   test('get_skill reports a non-existent skill as not existing', async () => {
     const result = await client.callTool({
       name: 'get_skill',
-      arguments: { projectPrefix: 'decision', name: 'decision/skills/nope' },
+      arguments: { workspacePrefix: 'decision', name: 'decision/skills/nope' },
     });
     expect(result.isError).toBeFalsy();
     const parsed = parse(result);
@@ -205,7 +205,7 @@ describe('skill discovery MCP tools', () => {
     const result = await client.callTool({
       name: 'get_skill',
       arguments: {
-        projectPrefix: 'decision',
+        workspacePrefix: 'decision',
         name: 'decision/skills/cardSkill',
         cardKey: 'decision_does_not_exist',
       },

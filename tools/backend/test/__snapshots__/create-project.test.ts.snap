@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`POST /api/projects > with autocommit 1`] = `
+exports[`POST /api/workspaces > with autocommit 1`] = `
 {
   "body": {
     "category": "Testing",
@@ -71,7 +71,7 @@ exports[`POST /api/projects > with autocommit 1`] = `
 }
 `;
 
-exports[`POST /api/projects > without autocommit 1`] = `
+exports[`POST /api/workspaces > without autocommit 1`] = `
 {
   "body": {
     "category": "Testing",

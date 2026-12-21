@@ -44,10 +44,12 @@ describe('a logic failure thrown in a route', () => {
   });
 
   it('reaches the central error handler and is served by its code', async () => {
-    expect((await app.request('/api/projects/decision/tree')).status).toBe(200);
+    expect((await app.request('/api/workspaces/decision/tree')).status).toBe(
+      200,
+    );
     down = true;
     try {
-      const response = await app.request('/api/projects/decision/tree');
+      const response = await app.request('/api/workspaces/decision/tree');
 
       expect(response.status).toBe(503);
       expect(response.headers.get('Retry-After')).toBe('5');

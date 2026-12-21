@@ -22,13 +22,13 @@ import {
 
 type ProjectsResponse = ProjectList;
 
-describe('GET /api/projects', () => {
+describe('GET /api/workspaces', () => {
   let app: ReturnType<typeof roleApp>;
   let tempTestDataPath: string;
 
   const listAs = async (target: ReturnType<typeof roleApp>, role: string) =>
     (await (
-      await target.request('/api/projects', {
+      await target.request('/api/workspaces', {
         headers: { cookie: `${MOCK_ROLE_COOKIE}=${role}` },
       })
     ).json()) as ProjectsResponse;
@@ -56,7 +56,7 @@ describe('GET /api/projects', () => {
   });
 
   test('returns a list of projects', async () => {
-    const response = await app.request('/api/projects');
+    const response = await app.request('/api/workspaces');
 
     expect(response.status).toBe(200);
 
@@ -125,6 +125,16 @@ describe('GET /api/projects', () => {
     expect(result.actions).toEqual(['projects.create']);
   });
 
+  test('answers on the earlier /api/projects paths too', async () => {
+    for (const path of ['', '/decision/tree']) {
+      const current = await app.request(`/api/workspaces${path}`);
+      const legacy = await app.request(`/api/projects${path}`);
+      expect(current.status).toBe(200);
+      expect(legacy.status).toBe(200);
+      expect(await legacy.json()).toEqual(await current.json());
+    }
+  });
+
   test('leaves out a project the user may write but not read', async () => {
     const ws = await openTestWorkspace(tempTestDataPath);
     const policy: AccessPolicy = {
@@ -147,7 +157,7 @@ describe('GET /api/projects', () => {
     const { directory } = await localFolder(empty);
     const emptyApp = roleApp(new MockAuthProvider(), directory);
 
-    const response = await emptyApp.request('/api/projects');
+    const response = await emptyApp.request('/api/workspaces');
 
     expect(response.status).toBe(200);
 
@@ -159,7 +169,7 @@ describe('GET /api/projects', () => {
   });
 });
 
-describe('POST /api/projects', () => {
+describe('POST /api/workspaces', () => {
   let tempDir: string;
   let registry: ProjectDirectory;
 
@@ -176,7 +186,7 @@ describe('POST /api/projects', () => {
   test('returns 403 in single-workspace mode', async () => {
     const app = roleApp(new MockAuthProvider(), registry);
 
-    const response = await app.request('/api/projects', {
+    const response = await app.request('/api/workspaces', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Test', prefix: 'test' }),
@@ -198,7 +208,7 @@ describe('POST /api/projects', () => {
       multiRoot,
     );
 
-    const response = await app.request('/api/projects', {
+    const response = await app.request('/api/workspaces', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Decision', prefix: 'decision' }),
@@ -220,7 +230,7 @@ describe('POST /api/projects', () => {
       multiRoot,
     );
 
-    const response = await app.request('/api/projects', {
+    const response = await app.request('/api/workspaces', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -258,7 +268,7 @@ describe('POST /api/projects', () => {
       multiRoot,
     );
 
-    const response = await app.request('/api/projects', {
+    const response = await app.request('/api/workspaces', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Missing Prefix' }),
@@ -268,7 +278,7 @@ describe('POST /api/projects', () => {
   });
 });
 
-describe('POST /api/projects/clone', () => {
+describe('POST /api/workspaces/clone', () => {
   let tempDir: string;
   let registry: ProjectDirectory;
 
@@ -285,7 +295,7 @@ describe('POST /api/projects/clone', () => {
   test('returns 403 in single-workspace mode', async () => {
     const app = roleApp(new MockAuthProvider(), registry);
 
-    const response = await app.request('/api/projects/clone', {
+    const response = await app.request('/api/workspaces/clone', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: 'https://github.com/example/repo.git' }),
@@ -307,7 +317,7 @@ describe('POST /api/projects/clone', () => {
       multiRoot,
     );
 
-    const response = await app.request('/api/projects/clone', {
+    const response = await app.request('/api/workspaces/clone', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),

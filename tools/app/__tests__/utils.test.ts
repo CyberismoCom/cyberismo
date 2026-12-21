@@ -14,6 +14,7 @@ import { expect, test, describe, it } from 'vitest';
 
 import {
   appRoutePath,
+  legacyProjectPath,
   countChildren,
   deepCopy,
   isSafeRedirectPath,
@@ -747,6 +748,18 @@ describe('getInitials', () => {
   });
 });
 
+describe('legacyProjectPath', () => {
+  it.each([
+    ['/projects/dec/cards/dec_1', '/workspaces/dec/cards/dec_1'],
+    ['/projects/dec', '/workspaces/dec'],
+    ['/projects', '/workspaces'],
+    ['/projectsx/dec', '/projectsx/dec'],
+    ['/workspaces/projects/x', '/workspaces/projects/x'],
+  ])('maps %s to %s', (from, to) => {
+    expect(legacyProjectPath(from)).toBe(to);
+  });
+});
+
 describe('appRoutePath', () => {
   const origin = window.location.origin;
 
@@ -761,8 +774,8 @@ describe('appRoutePath', () => {
   // e.g. /cards/x/http:/localhost:3000/cards/x
   test('strips the origin from an absolute same-origin URL', () => {
     expect(
-      appRoutePath(`${origin}/projects/csecdev/cards/csecdev_6wccziw3`),
-    ).toBe('/projects/csecdev/cards/csecdev_6wccziw3');
+      appRoutePath(`${origin}/workspaces/csecdev/cards/csecdev_6wccziw3`),
+    ).toBe('/workspaces/csecdev/cards/csecdev_6wccziw3');
   });
 
   test('keeps search and hash when stripping the origin', () => {

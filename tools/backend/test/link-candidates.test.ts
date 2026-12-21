@@ -23,7 +23,7 @@ beforeAll(async () => {
 });
 
 const post = (query: string, role?: string) =>
-  app.request('/api/projects/decision/linkCandidates', {
+  app.request('/api/workspaces/decision/linkCandidates', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

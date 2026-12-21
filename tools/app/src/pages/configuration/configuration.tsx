@@ -112,7 +112,7 @@ export default function Configuration() {
   const counts = useMemo(() => countResources(resourceTree), [resourceTree]);
   const generalNode = resourceTree.find((node) => node.type === 'general');
   const general = generalNode?.type === 'general' ? generalNode : undefined;
-  const basePath = `/projects/${projectPrefix}/configuration`;
+  const basePath = `/workspaces/${projectPrefix}/configuration`;
 
   return (
     <Stack height="100%" minHeight={0}>

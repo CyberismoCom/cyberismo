@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 const post = (key: string, body: unknown) =>
-  app.request(`/api/projects/test/cards/${key}/action`, {
+  app.request(`/api/workspaces/test/cards/${key}/action`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
