@@ -15,7 +15,8 @@
 
 #ifdef ENABLE_CPP_LOGS
 #include <iostream>
-#define LOG(msg) std::cout << "[C++] " << msg << std::endl
+// stderr: stdout may carry a protocol, such as MCP over stdio.
+#define LOG(msg) std::cerr << "[C++] " << msg << std::endl
 #else
 #define LOG(msg)                                                                                                       \
     do                                                                                                                 \
