@@ -1,5 +1,38 @@
 # Changelog
 
+## [1.7.0] — 2026-12-21
+
+### Highlights
+
+Reports can now be checks that a CI/CD pipeline runs: a report query sets the exit code of `cyberismo report`, which takes the report name and its parameters on the command line. A host can show its own notices and the admins' announcements as banners in the app, and the server leaves access rules and roles to the host. The schema version is now 10, so run `cyberismo migrate` on existing projects; it changes no files.
+
+### Breaking changes
+
+- Schema version 10: reports can be checks, with `"exitCode": "required"` in their metadata and `exitCode(Code)` facts from their query, and `cyberismo report <name> --param key=value --card <cardKey>` exits with the highest code; MCP `run_report` returns it, and the new `xmlEscape` and `shellEscape` helpers write XML (such as JUnit) and shell arguments. Cyberismo 1.6.0 and older can no longer open projects or modules at schema version 10; run `cyberismo migrate` to upgrade (no files change), and upgrade every user of a shared project or module before committing the bump (#1841)
+- In report query templates, `{{x}}` escapes the value for a logic program string instead of for HTML, so `&`, `<`, `>` and quotes reach the logic unchanged instead of as HTML entities; inside a `{{#quoted}}` block, use `{{{x}}}` (#1841)
+- MCP `run_logic_program` returns every atom the program shows, grouped by predicate, in place of the `result` rows (#1817)
+- The server has no access rules of its own: without a host's policy, everyone may do anything. `AUTH_MODE=idp` is refused, `CYBERISMO_OVERLAY_URL` and `CYBERISMO_OVERLAY_TOKEN` are not read, and a host that embeds the server passes its policy to `createServer`; `cyberismo app` keeps the mock roles (#1833)
+- `APP_EXTENSION_URL` is not read and the app loads no extension script; a host shows banners through notices (#1822)
+
+### Features
+
+- A host can show its own notices and the admins' announcements as banners under the toolbar; where the server keeps instance settings, admins set read-only switches and announcements for the instance and each project on an instance settings page (#1821)
+- The app loads the editor, Mermaid and Vega only when a page needs them, and a site export grounds faster and uses less memory (#1832, #1834)
+
+### Fixes
+
+- Attachments whose file names are not Latin-1, such as macOS screenshots, are served instead of failing, and the editor no longer encodes attachment links twice (#1837)
+- The field macro shows the display names of enum and list values in exports and the static site (#1835)
+- The Docker image has fixes for known vulnerabilities, and no longer contains npm (#1852)
+
+### Dependencies
+
+- node-html-parser 9.0.22 and node-gyp 13.2.0, for patched indirect dependencies (#1839, #1840)
+
+### Internal
+
+- Design steps in the definition of done, security alert triage in the Dependabot triage skill, and a `/release` skill (#1818, #1831, #1838)
+
 ## [1.6.0] — 2026-12-09
 
 ### Highlights
