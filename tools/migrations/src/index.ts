@@ -12,4 +12,4 @@ export {
   migrations,
   SCHEMA_VERSION,
 } from './registry.js';
-export { runMigrationChain } from './run-chain.js';
+export { MigrationChainError, runMigrationChain } from './run-chain.js';
