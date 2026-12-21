@@ -484,7 +484,10 @@ describe('export module', () => {
           expect(content.adocContent).not.toContain('link:');
         }
         expect(warnings).toEqual([
-          { prefix: 'decision', warnings: [notExportedWarning('decision_5')] },
+          {
+            prefix: 'decision',
+            warnings: [notExportedWarning('decision_5').message],
+          },
         ]);
       },
     );
@@ -494,7 +497,10 @@ describe('export module', () => {
       {
         includeHidden: false,
         warnings: [
-          { prefix: 'decision', warnings: [notExportedWarning('decision_6')] },
+          {
+            prefix: 'decision',
+            warnings: [notExportedWarning('decision_6').message],
+          },
         ],
       },
     ])(

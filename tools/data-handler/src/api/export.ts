@@ -14,6 +14,7 @@ import type {
   ExportedPdf,
   ExportPdfOptions,
   QueryResult,
+  Warning,
 } from '@cyberismo/model';
 import { evaluateMacros } from '../domain/macros/index.js';
 import { generateReportContent } from '../domain/queries/index.js';
@@ -370,10 +371,10 @@ export class Export {
    */
   protected async buildPdfAsciidocSource(
     options: PdfDocument,
-    onWarning?: (message: string) => void,
+    onWarning: (warning: Warning) => void,
   ): Promise<string> {
     const { content, exported } = await this.evaluateExportContent(options);
-    const withMermaid = await preprocessMermaidBlocksForPdf(content);
+    const withMermaid = await preprocessMermaidBlocksForPdf(content, onWarning);
     return rewriteAsciidocCardXrefs(
       withMermaid,
       this.checkout,
@@ -386,13 +387,22 @@ export class Export {
   // Builds the PDF, collecting warnings instead of printing them
   private async renderPdf(
     options: PdfDocument,
-  ): Promise<{ pdf: Buffer; warnings: string[] }> {
-    const warnings: string[] = [];
-    const source = await this.buildPdfAsciidocSource(options, (message) =>
-      warnings.push(message),
+  ): Promise<{ pdf: Buffer; warnings: Warning[] }> {
+    const warnings: Warning[] = [];
+    const source = await this.buildPdfAsciidocSource(options, (warning) =>
+      warnings.push(warning),
     );
     const result = await this.runAsciidoctorPdf(source);
-    return { pdf: result.pdf, warnings: [...warnings, ...result.warnings] };
+    return {
+      pdf: result.pdf,
+      warnings: [
+        ...warnings,
+        ...result.warnings.map((message): Warning => ({
+          code: 'pdf-rendering',
+          message,
+        })),
+      ],
+    };
   }
 
   /**

@@ -540,7 +540,7 @@ describe('executeModuleReplays', () => {
   it('applies entries in step order with the replay origin', async () => {
     const applySpy = vi
       .spyOn(ResourceMutations.prototype, 'apply')
-      .mockResolvedValue(undefined);
+      .mockResolvedValue({ warnings: [] });
     const checkout = fakeProject();
 
     await executeModuleReplays(checkout, [
@@ -564,7 +564,7 @@ describe('executeModuleReplays', () => {
   it('refreshes project caches once, after all chains', async () => {
     const applySpy = vi
       .spyOn(ResourceMutations.prototype, 'apply')
-      .mockResolvedValue(undefined);
+      .mockResolvedValue({ warnings: [] });
     const checkout = fakeProject();
 
     await executeModuleReplays(checkout, [
@@ -597,7 +597,7 @@ describe('executeModuleReplays', () => {
   it('wraps the first failing apply in ModuleReplayFailedError with a 1-based sequence', async () => {
     const boom = new Error('cascade exploded');
     vi.spyOn(ResourceMutations.prototype, 'apply')
-      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ warnings: [] })
       .mockRejectedValueOnce(boom);
     const checkout = fakeProject();
 

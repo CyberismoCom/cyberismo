@@ -19,6 +19,7 @@ import {
   formatProjectErrors,
   type QueryResult,
   type ProjectErrors,
+  type Warning,
 } from '@cyberismo/model';
 import { toSSG } from 'hono/ssg';
 import type { TreeOptions } from './types.js';
@@ -119,9 +120,9 @@ async function treeKeys(
 }
 
 /** Keeps a warning of the running site export; each one is kept once. */
-export function addExportWarning(prefix: string, message: string) {
+export function addExportWarning(prefix: string, warning: Warning) {
   const warnings = _warnings.get(prefix) ?? new Set<string>();
-  warnings.add(message);
+  warnings.add(warning.message);
   _warnings.set(prefix, warnings);
 }
 

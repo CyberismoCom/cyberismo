@@ -110,7 +110,16 @@ describe('render', () => {
   it('rewrites card xrefs for the mode', async () => {
     expect(
       await ws.render.xrefs('See xref:decision_6.adoc[Child].', 'static'),
-    ).toBe('See <<decision_6,Child>>.');
+    ).toEqual({ content: 'See <<decision_6,Child>>.', warnings: [] });
+  });
+
+  it('returns the xrefs it cannot resolve as warnings', async () => {
+    expect(
+      await ws.render.xrefs('See xref:decision_gone.adoc[Gone].', 'static'),
+    ).toEqual({
+      content: 'See xref:decision_gone.adoc[Gone].',
+      warnings: [expect.objectContaining({ code: 'xref-unresolved' })],
+    });
   });
 });
 
@@ -135,6 +144,27 @@ describe('cards.view', () => {
       expect.objectContaining({ kind: 'macro', macro: 'createCards' }),
     );
     expect(view).not.toHaveProperty('renderError');
+    expect(view).not.toHaveProperty('renderWarnings');
+  });
+
+  it('gives the warnings of rendering the content', async () => {
+    const project = await buildProject({
+      cards: [{ title: 'Linking', content: 'See xref:test_gone.adoc[Gone].' }],
+    });
+    try {
+      const linking = await openTestWorkspace(project.path);
+
+      const view = await linking.cards.view(project.keys[0]);
+
+      expect(view.renderWarnings).toEqual([
+        expect.objectContaining({
+          code: 'xref-unresolved',
+          details: { cardKey: 'test_gone' },
+        }),
+      ]);
+    } finally {
+      await project.cleanup();
+    }
   });
 
   it("lists the transitions from the card's state, with their categories", async () => {
@@ -309,6 +339,26 @@ describe('render.card', () => {
     expect(content).toBe(
       'See link:/projects/decision/cards/decision_6[the decision].',
     );
+  });
+
+  it('returns a warning for an xref it cannot resolve, and prints nothing', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn');
+    try {
+      const { content, warnings } = await ws.render.card('decision_5', {
+        content: 'See xref:decision_404.adoc[Gone].',
+      });
+
+      expect(content).toBe('See xref:decision_404.adoc[Gone].');
+      expect(warnings).toEqual([
+        expect.objectContaining({
+          code: 'xref-unresolved',
+          details: { cardKey: 'decision_404' },
+        }),
+      ]);
+      expect(consoleWarn).not.toHaveBeenCalled();
+    } finally {
+      consoleWarn.mockRestore();
+    }
   });
 
   it('makes mermaid blocks HTML passthrough only when asked', async () => {

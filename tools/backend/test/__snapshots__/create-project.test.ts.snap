@@ -9,7 +9,13 @@ exports[`POST /api/projects > with autocommit 1`] = `
     "name": "Golden Project",
     "prefix": "gold",
     "warnings": [
-      "Could not fetch hub data - https://raw.githubusercontent.com/CyberismoCom/cyberismo/main/tools/assets/src/hub/: fetch failed",
+      {
+        "code": "hub-not-fetched",
+        "details": {
+          "location": "https://raw.githubusercontent.com/CyberismoCom/cyberismo/main/tools/assets/src/hub/",
+        },
+        "message": "Could not fetch hub data - https://raw.githubusercontent.com/CyberismoCom/cyberismo/main/tools/assets/src/hub/: fetch failed",
+      },
     ],
   },
   "commits": [
@@ -80,7 +86,13 @@ exports[`POST /api/projects > without autocommit 1`] = `
     "name": "Golden Project",
     "prefix": "gold",
     "warnings": [
-      "Could not fetch hub data - https://raw.githubusercontent.com/CyberismoCom/cyberismo/main/tools/assets/src/hub/: fetch failed",
+      {
+        "code": "hub-not-fetched",
+        "details": {
+          "location": "https://raw.githubusercontent.com/CyberismoCom/cyberismo/main/tools/assets/src/hub/",
+        },
+        "message": "Could not fetch hub data - https://raw.githubusercontent.com/CyberismoCom/cyberismo/main/tools/assets/src/hub/: fetch failed",
+      },
     ],
   },
   "commits": [

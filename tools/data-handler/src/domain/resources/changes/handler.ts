@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Checkout } from '../../../state/checkout/checkout.js';
-import type { MutationInput } from '@cyberismo/model';
+import type { MutationInput, Warning } from '@cyberismo/model';
 
 export type MutationOrigin =
   | { kind: 'local' }
@@ -37,6 +37,8 @@ export interface MutationContext<I extends MutationInput = MutationInput> {
   input: I;
   /** Card-type renames in the active replay batch; absent when authoring. */
   cardTypeRenames?: ReadonlyMap<string, string>;
+  /** What the change left out; the change returns them to its caller. */
+  warnings: Warning[];
 }
 
 export interface Handler<I extends MutationInput = MutationInput> {
