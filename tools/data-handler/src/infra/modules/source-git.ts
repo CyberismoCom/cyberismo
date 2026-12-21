@@ -162,10 +162,9 @@ export class GitSourceLayer implements SourceLayer {
       // git's text can quote the remote URL, credentials included.
       logger.warn(
         {
-          reason:
-            error instanceof Error
-              ? redactUserinfo(error.message)
-              : String(error),
+          reason: redactUserinfo(
+            error instanceof Error ? error.message : String(error),
+          ),
         },
         `Cannot list the migration logs of '${redactUserinfo(source.location)}' at ${ref}; reading it as having none`,
       );
