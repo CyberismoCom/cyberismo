@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import pino from 'pino';
+
+import { contextMixin } from './context.js';
 import type { DestinationStream, Level as LogLevel, Logger } from 'pino';
 
 export type { Logger, LogLevel };
@@ -136,6 +138,7 @@ export function configureLogging(
           {
             // data-handler logs errors under `error` as well as pino's `err`;
             // without a serializer an Error there is written as `{}`.
+            mixin: contextMixin,
             serializers: {
               err: pino.stdSerializers.err,
               error: pino.stdSerializers.err,
