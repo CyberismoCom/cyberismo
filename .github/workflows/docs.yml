@@ -40,10 +40,10 @@ permissions:
   contents: read
 
 env:
-  # 1.5.0 opens projects at schema version 8, the version of the module
+  # 1.7.0 opens projects at schema version 10, the version of the module
   # releases in the site. The build migrates older projects to it. Raise it
   # when a module release moves to a newer schema version.
-  CLI_VERSION: 1.5.0
+  CLI_VERSION: 1.7.0
   # The module repositories in the site, space separated, as
   # <repository>[@<tag or branch>]. Without a tag or a branch, the build uses
   # the latest version tag (v*) of the module, which is the version that users
