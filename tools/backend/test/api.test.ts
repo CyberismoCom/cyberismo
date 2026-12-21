@@ -207,14 +207,14 @@ async function uploadAttachment(fileName: string) {
   const form = new FormData();
   form.append('files', new File(['png'], fileName, { type: 'image/png' }));
   const upload = await app.request(
-    '/api/projects/decision/cards/decision_5/attachments',
+    '/api/workspaces/decision/cards/decision_5/attachments',
     { method: 'POST', body: form },
   );
   expect(upload.status).toBe(200);
 }
 
 const attachmentUrl = (path: string) =>
-  `/api/projects/decision/cards/decision_5/a/${path}`;
+  `/api/workspaces/decision/cards/decision_5/a/${path}`;
 
 test('an attachment whose name is not Latin-1 is served', async () => {
   // macOS names screenshots with a narrow no-break space (U+202F) before AM/PM.

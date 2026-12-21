@@ -38,7 +38,7 @@ export function createProjectNoticesRouter(provider: NoticeProvider) {
 
   /**
    * @swagger
-   * /api/projects/{projectPrefix}/notices:
+   * /api/workspaces/{projectPrefix}/notices:
    *   get:
    *     summary: Notices of a project
    *     description: The host's notices for the whole instance and for the project. Needs project.read.

@@ -29,7 +29,7 @@ export const globalApiPaths = {
   publicKey: () => '/api/public-key',
   notices: (project?: string) =>
     project
-      ? `/api/projects/${encodeURIComponent(project)}/notices`
+      ? `/api/workspaces/${encodeURIComponent(project)}/notices`
       : '/api/notices',
 };
 
