@@ -1,0 +1,11 @@
+{
+    "title": "Running checks in CI/CD pipelines",
+    "cardType": "base/cardTypes/page",
+    "workflowState": "Ready",
+    "rank": "0|b",
+    "lastUpdated": "2026-12-21T12:00:00.000Z",
+    "lastTransitioned": "2026-12-21T12:00:00.000Z",
+    "links": [],
+    "base/fieldTypes/owner": null,
+    "base/fieldTypes/informationClassification": "public"
+}
