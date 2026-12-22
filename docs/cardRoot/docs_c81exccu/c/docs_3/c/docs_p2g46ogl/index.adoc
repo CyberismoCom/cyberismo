@@ -20,16 +20,16 @@ The examples on this page run these two checks in GitHub Actions and in GitLab C
 |The check failed. For example, the release is not ready.
 
 |11
-|No release or security project has the given name.
+|The check found no match. No release has the version in the `instance` parameter, or no security project has the title in it.
 
 |12
-|Several releases or security projects have the given name.
+|The check found more than one match. Several releases have the version in the `instance` parameter, or several security projects have the title in it.
 
 |1
 |A tool error, for example a parameter that is not valid.
 |===
 
-To run a check without stopping the pipeline, add `--param mode=advisory`. A failed check then exits with 0. The JUnit report shows the test cases that would fail as skipped, and the Markdown report marks them with "Would fail". The exit codes 11, 12, and 1 still stop the pipeline, so a wrong name does not go unnoticed.
+To run a check without stopping the pipeline, add `--param mode=advisory`. A failed check then exits with 0. The JUnit report shows the test cases that would fail as skipped, and the Markdown report marks them with "Would fail". The exit codes 11, 12, and 1 still stop the pipeline, so a wrong version or title does not go unnoticed.
 
 == Output
 
