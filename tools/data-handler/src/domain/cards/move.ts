@@ -70,7 +70,7 @@ function moveTarget(
     if (!template) {
       throw new ResourceNotFoundError(
         targetTemplateName,
-        `Template ${targetTemplateName} not found in this project`,
+        `Template ${targetTemplateName} not found in this workspace`,
       );
     }
     targetTemplateTree = template.cardTree;
@@ -87,7 +87,7 @@ function moveTarget(
     (!sourceIsTemplate && destIsTemplate)
   ) {
     throw new ContainerMismatchError(
-      `Cards cannot be moved from project to template or vice versa`,
+      `Cards cannot be moved between the workspace and a template`,
     );
   }
 

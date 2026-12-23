@@ -213,7 +213,7 @@ describe('modules.update', () => {
       [
         'a module the project does not have',
         { module: 'nothing' },
-        /Module 'nothing' is not part of the project/,
+        /Module 'nothing' is not part of the workspace/,
       ],
       [
         'a release outside the declared range',

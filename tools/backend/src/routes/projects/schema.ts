@@ -7,9 +7,9 @@ import { Validate } from '@cyberismo/data-handler';
 export const createProjectSchema = z.object({
   name: z
     .string()
-    .min(1, 'Project name is required')
+    .min(1, 'Workspace name is required')
     .refine((s) => Validate.isValidProjectName(s), {
-      message: 'Invalid project name',
+      message: 'Invalid workspace name',
     }),
   prefix: z
     .string()

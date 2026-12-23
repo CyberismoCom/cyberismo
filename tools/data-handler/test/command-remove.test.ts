@@ -295,7 +295,7 @@ describe('remove module — spec behaviours', () => {
 
     const ws = await openTestWorkspace(projectDir, {});
     await expect(ws.modules.remove('never-imported')).rejects.toThrow(
-      "Module 'never-imported' is not part of the project",
+      "Module 'never-imported' is not part of the workspace",
     );
   });
 

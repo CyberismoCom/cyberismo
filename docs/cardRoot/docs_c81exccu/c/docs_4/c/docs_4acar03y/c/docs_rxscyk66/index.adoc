@@ -40,7 +40,7 @@ Use `inline` whenever the macro is in running text, in a list item or in a table
 
 == Showing a field of another card
 
-With `"cardKey"`, the macro shows and edits a field of another card. The field must belong to the card type of that card, and the workflow and the rules of that card apply. In the application, the macro also tells which card the field belongs to. A card of the project cannot show a field of a template card. A macro in a template card can show a field of any card.
+With `"cardKey"`, the macro shows and edits a field of another card. The field must belong to the card type of that card, and the workflow and the rules of that card apply. In the application, the macro also tells which card the field belongs to. A card of the workspace cannot show a field of a template card. A macro in a template card can show a field of any card.
 
 In the content of a card that is included with the {{#xref}}"cardKey":"docs_61tj2hec"{{/xref}} macro, the card containing the macro is the included card.
 
@@ -89,4 +89,4 @@ In the static site and in exports such as PDF, the macro writes the value into t
 
 The visibility of a field in the card type only affects the metadata panel. A hidden field can still be shown with the macro, and its value is then visible to everyone who can read the card, also in the static site and in exports.
 
-The macro shows an error instead of the value if the card does not exist, if the field does not exist or does not belong to the card type, if `"field"` is not a full field name, or if a card of the project targets a template card. Validating the project only checks that the parameters of the macro are well formed, so these errors show when the card is displayed.
+The macro shows an error instead of the value if the card does not exist, if the field does not exist or does not belong to the card type, if `"field"` is not a full field name, or if a card of the workspace targets a template card. Validating the workspace only checks that the parameters of the macro are well formed, so these errors show when the card is displayed.

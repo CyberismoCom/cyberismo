@@ -105,7 +105,7 @@ describe('installing a module by its hub name', () => {
     cacheHubModules(path, [{ name: 'other', location: minimal }]);
 
     await expect(ws.modules.install('mini')).rejects.toThrow(
-      /cannot find project '.*mini'/,
+      /cannot find workspace '.*mini'/,
     );
   });
 });

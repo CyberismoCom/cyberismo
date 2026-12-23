@@ -23,20 +23,20 @@ export async function migrateProject(projectRoot: string): Promise<string> {
   const config = await readJsonFile(paths.configurationFile);
   const currentVersion: unknown = config?.schemaVersion;
   if (typeof currentVersion !== 'number') {
-    throw new Error('Project has no schema version set');
+    throw new Error('Workspace has no schema version set');
   }
 
   if (currentVersion > SCHEMA_VERSION) {
     throw new Error(
-      `Schema version mismatch: project is at schema version ${currentVersion}, this tool supports up to ${SCHEMA_VERSION}. Upgrade cyberismo.`,
+      `Schema version mismatch: workspace is at schema version ${currentVersion}, this tool supports up to ${SCHEMA_VERSION}. Upgrade cyberismo.`,
     );
   }
 
   if (currentVersion === SCHEMA_VERSION) {
-    return `Project is already at version ${currentVersion}. No migration needed.`;
+    return `Workspace is already at version ${currentVersion}. No migration needed.`;
   }
 
   await runMigrationChain(projectRoot, currentVersion);
 
-  return `Successfully migrated from version ${currentVersion} to ${SCHEMA_VERSION}. Run 'cyberismo validate' to check the project.`;
+  return `Successfully migrated from version ${currentVersion} to ${SCHEMA_VERSION}. Run 'cyberismo validate' to check the workspace.`;
 }

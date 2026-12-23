@@ -2,5 +2,5 @@
     "name": "docs/reports/example5",
     "displayName": "Example 5: A summary query",
     "category": "Examples",
-    "description": "A summary table of card type usage with percentages across the project"
+    "description": "A summary table of card type usage with percentages across the workspace"
 }

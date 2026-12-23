@@ -53,7 +53,7 @@ test.each([
     'delete of a missing resource',
     `${P}/resources/decision/linkTypes/nope`,
     { method: 'DELETE' },
-    "Resource 'nope' does not exist in the project",
+    "Resource 'nope' does not exist in the workspace",
   ],
   [
     'a missing field type added to a card type',
@@ -62,7 +62,7 @@ test.each([
       name: 'add',
       target: { name: 'decision/fieldTypes/nope' },
     }),
-    "Field type 'decision/fieldTypes/nope' does not exist in the project",
+    "Field type 'decision/fieldTypes/nope' does not exist in the workspace",
   ],
 ])('%s', async (_, url, { method, body }, message) => {
   const response = await app.request(url, {
@@ -79,7 +79,7 @@ test.each([
     'a missing card type',
     'decision/cardTypes/nope',
     'decision/fieldTypes/responsible',
-    "CardType 'decision/cardTypes/nope' does not exist in the project",
+    "CardType 'decision/cardTypes/nope' does not exist in the workspace",
   ],
   [
     'a field the card type lacks',

@@ -177,7 +177,7 @@ describe('export module', () => {
         formatExportWarnings([
           { prefix: 'decision', warnings: ['one', 'two'] },
         ]),
-      ).toBe('1 project has warnings:\n\ndecision (2):\n  one\n  two');
+      ).toBe('1 workspace has warnings:\n\ndecision (2):\n  one\n  two');
     });
   });
 
@@ -201,7 +201,9 @@ describe('export module', () => {
         exportSite(registry, tempDir, {
           defaultProject: 'nonexistent',
         }),
-      ).rejects.toThrow("Default project 'nonexistent' is not in the registry");
+      ).rejects.toThrow(
+        "Default workspace 'nonexistent' is not in the registry",
+      );
     });
 
     test('should throw with available prefixes in the error message', async () => {

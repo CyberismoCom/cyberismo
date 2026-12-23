@@ -320,7 +320,7 @@ describe('resources.create', () => {
         name: 'nope/fieldTypes/x',
         type: 'fieldTypes' as const,
         params: { dataType: 'integer' as const },
-        error: /can only refer to project that it is part of/,
+        error: /can only refer to the workspace that it is part of/,
       },
       {
         why: 'the data type is unknown',
@@ -342,7 +342,7 @@ describe('resources.create', () => {
         type: 'cardTypes' as const,
         params: { workflow: 'test/workflows/missing' },
         error:
-          /Workflow 'test\/workflows\/missing' does not exist in the project/,
+          /Workflow 'test\/workflows\/missing' does not exist in the workspace/,
       },
       {
         why: 'the link type content lacks a mandatory value',

@@ -199,7 +199,7 @@ describe('update plan', () => {
       await expect(
         planFor(checkout, { module: 'ghost' }, { source: fakeRemote({}) }),
       ).rejects.toMatchObject({
-        message: "Module 'ghost' is not part of the project",
+        message: "Module 'ghost' is not part of the workspace",
       });
     });
 

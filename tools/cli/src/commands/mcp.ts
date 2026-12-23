@@ -37,7 +37,7 @@ export function registerMcp(program: Command) {
     )
     .option(
       '-w, --watch-resource-changes',
-      'Project watches changes in .cards folder resources',
+      'Workspace watches changes in .cards folder resources',
     );
   program.addCommand(mcpCmd);
   mcpCmd.action(async (options: StartCommandOptions) => {
@@ -58,7 +58,7 @@ export function registerMcp(program: Command) {
       program.error(
         error instanceof Error
           ? error.message
-          : `Failed to scan for projects in '${basePath}'`,
+          : `Failed to scan for workspaces in '${basePath}'`,
       );
       return;
     }
@@ -67,7 +67,7 @@ export function registerMcp(program: Command) {
       console.error(formatProjectErrors(failed));
     }
     if ((await directory.list(() => PERMIT_READ)).length === 0) {
-      console.error(`No projects found in '${basePath}'.`);
+      console.error(`No workspaces found in '${basePath}'.`);
     }
 
     const git = await gitAuthorConfig(basePath);

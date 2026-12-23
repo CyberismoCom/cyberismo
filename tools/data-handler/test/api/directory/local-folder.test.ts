@@ -210,7 +210,7 @@ describe('localFolder', () => {
       {
         prefix: 'broken',
         errors: [
-          expect.stringContaining(`Failed to load project (${brokenPath}):`),
+          expect.stringContaining(`Failed to load workspace (${brokenPath}):`),
         ],
       },
     ]);
@@ -243,7 +243,7 @@ describe('localFolder', () => {
     ).toEqual(['dup']);
     expect(failed).toEqual([]);
     expect(warn).toHaveBeenCalledWith(
-      expect.stringMatching(/^Skipping project '.*': duplicate prefix 'dup'/),
+      expect.stringMatching(/^Skipping workspace '.*': duplicate prefix 'dup'/),
     );
   });
 
@@ -263,7 +263,7 @@ describe('localFolder', () => {
     expect(failed).toEqual([]);
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining(
-        `Skipping project directory '${join(root, 'bad')}': Invalid project configuration`,
+        `Skipping workspace directory '${join(root, 'bad')}': Invalid workspace configuration`,
       ),
     );
   });
@@ -276,7 +276,7 @@ describe('localFolder', () => {
     );
 
     await expect(localFolder(join(root, 'bad'))).rejects.toThrow(
-      'Invalid project configuration',
+      'Invalid workspace configuration',
     );
   });
 
@@ -443,7 +443,7 @@ describe('directory.rename', () => {
 
     await expect(
       directory.rename('one', 'one', ann.actor, PERMIT_ALL),
-    ).rejects.toThrow("Project prefix is already 'one'");
+    ).rejects.toThrow("Workspace prefix is already 'one'");
   });
 
   it('refuses a prefix an earlier rename is taking', async () => {
@@ -722,7 +722,7 @@ describe('directory.clone', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await expect(directory.clone(source.root, PERMIT_ALL)).rejects.toThrow(
-      `Failed to clone repository '${source.root}': Cloned repository does not contain any Cyberismo projects`,
+      `Failed to clone repository '${source.root}': Cloned repository does not contain any Cyberismo workspaces`,
     );
     expect(await readdir(root)).toEqual(['one']);
   });

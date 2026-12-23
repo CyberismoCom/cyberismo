@@ -389,7 +389,7 @@ export class Fetch {
         this.moduleListPath !== normalizedBasePath
       ) {
         throw new Error(
-          'Invalid file path: attempting to write outside project directory',
+          'Invalid file path: attempting to write outside workspace directory',
         );
       }
 
