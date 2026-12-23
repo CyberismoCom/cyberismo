@@ -1,0 +1,249 @@
+A check report gives its verdict as the exit code of `cyberismo report`. So a CI/CD pipeline can run a check as one of its steps and stop when the check fails. For how to write a check report, see {{#xref}}"cardKey":"docs_byr4iof0"{{/xref}}.
+
+The base module has the gate check `base/reports/gateCheck`. The secure development essentials module uses it for two checks:
+
+* The release check, with the gate type `secdeva_gate_release`. It finds a release card by its version and checks that the release can be made.
+* The security project check, with the gate type `secdeva_gate_project`. It finds a security project by its title and checks its security work, for example on each commit to the main branch.
+
+The examples on this page run these two checks in GitHub Actions and in GitLab CI. They need Cyberismo 1.7.0 or later, the base module 1.17.0 or later, and the secure development essentials module 1.18.0 or later.
+
+== Exit codes
+
+[cols="1,5"]
+|===
+|Exit code |Meaning
+
+|0
+|The check passed.
+
+|10
+|The check failed. For example, the release is not ready.
+
+|11
+|The check found no match. No release has the version in the `instance` parameter, or no security project has the title in it.
+
+|12
+|The check found more than one match. Several releases have the version in the `instance` parameter, or several security projects have the title in it.
+
+|1
+|A tool error, for example a parameter that is not valid.
+|===
+
+To run a check without stopping the pipeline, add `--param mode=advisory`. A failed check then exits with 0. The JUnit report shows the test cases that would fail as skipped, and the Markdown report marks them with "Would fail". The exit codes 11, 12, and 1 still stop the pipeline, so a wrong version or title does not go unnoticed.
+
+== Output
+
+The gate check writes JUnit XML (`--param format=junit`) or Markdown (`--param format=markdown`) to the file that the last argument names. The CI system reads JUnit XML for its test report view. Markdown is for a job summary or a comment on a pull request. To get both formats, run the check twice.
+
+A tool error writes no output file.
+
+== The Cyberismo project in the pipeline
+
+The pipeline runs the check in the folder of the Cyberismo project. The modules of the project are in its folder `.cards/modules`, so the pipeline does not install them.
+
+The Cyberismo project is often in its own repository, apart from the code of the product. The pipeline then checks out the project with a token that can only read that repository. The examples check out the default branch of the project, or the branch, tag, or commit in the CI variable `CYBERISMO_PROJECT_REF`. They write the commit of the project to the job output, so that each result can be traced to a state of the project.
+
+If the project reads data with connectors, the check uses the data of the last connector run. To check with current data, run the connectors in the job before the check.
+
+== GitHub Actions
+
+The examples use version tags of the actions to keep them short. In your workflows, pin each action to a full commit SHA.
+
+=== Release check
+
+This workflow runs when someone pushes a tag such as `v1.4.0`. It removes the `v` and checks the release with the version `1.4.0`. The job fails when the release is not ready. The Markdown report goes to the job summary, and the JUnit report is kept as an artifact of the run.
+
+{{#raw}}
+[source,yaml]
+----
+name: Release check
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the Cyberismo project
+        uses: actions/checkout@v4
+        with:
+          repository: example-org/security-project
+          ref: ${{ vars.CYBERISMO_PROJECT_REF }}
+          token: ${{ secrets.CYBERISMO_PROJECT_TOKEN }}
+          path: security-project
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the Cyberismo CLI
+        run: npm install --global @cyberismo/cli@1.7.0
+
+      - name: Run the release check
+        working-directory: security-project
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          printf 'Cyberismo project at commit %s\n\n' "$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          code=0
+          cyberismo report base/reports/gateCheck --param gate=secdeva_gate_release \
+            --param instance="${TAG#v}" --param format=junit release-check.xml || code=$?
+          cyberismo report base/reports/gateCheck --param gate=secdeva_gate_release \
+            --param instance="${TAG#v}" --param format=markdown release-check.md || code=$?
+          if [ -f release-check.md ]; then cat release-check.md >> "$GITHUB_STEP_SUMMARY"; fi
+          exit $code
+
+      - name: Keep the JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-check
+          path: security-project/release-check.xml
+          if-no-files-found: ignore
+----
+{{/raw}}
+
+Set these in the settings of the repository:
+
+* The secret `CYBERISMO_PROJECT_TOKEN`: a fine-grained personal access token, or a GitHub App token, that can read the contents of the project repository.
+* The variable `CYBERISMO_PROJECT_REF`, if the pipeline must check a fixed branch, tag, or commit of the project.
+
+When the Cyberismo project is in the same repository as the code, leave out `repository`, `ref`, `token`, and `path`, and run the check in the folder of the project.
+
+=== Advisory security project check
+
+This workflow runs on each push to the main branch and on each pull request. It runs the security project check in advisory mode, so the check does not stop the pipeline. The Markdown report goes to the job summary. On a pull request, the report also goes to a comment. The comment starts with a hidden marker, so the next run finds the comment and updates it, also when other workflows comment on the pull request. A new run on the same pull request or branch cancels the run before it, so only the latest report reaches the comment.
+
+{{#raw}}
+[source,yaml]
+----
+name: Security project check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: security-project-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  project-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the Cyberismo project
+        uses: actions/checkout@v4
+        with:
+          repository: example-org/security-project
+          ref: ${{ vars.CYBERISMO_PROJECT_REF }}
+          token: ${{ secrets.CYBERISMO_PROJECT_TOKEN }}
+          path: security-project
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the Cyberismo CLI
+        run: npm install --global @cyberismo/cli@1.7.0
+
+      - name: Run the security project check
+        working-directory: security-project
+        env:
+          SECURITY_PROJECT: ${{ vars.CYBERISMO_SECURITY_PROJECT }}
+        run: |
+          printf 'Cyberismo project at commit %s\n\n' "$(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          code=0
+          cyberismo report base/reports/gateCheck --param gate=secdeva_gate_project \
+            --param instance="$SECURITY_PROJECT" --param mode=advisory \
+            --param format=markdown project-check.md || code=$?
+          if [ -f project-check.md ]; then cat project-check.md >> "$GITHUB_STEP_SUMMARY"; fi
+          exit $code
+
+      - name: Comment on the pull request
+        if: >-
+          !cancelled() && github.event_name == 'pull_request' &&
+          hashFiles('security-project/project-check.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          marker='<!-- cyberismo-project-check -->'
+          { echo "$marker"; cat security-project/project-check.md; } > comment.md
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          id=${ids%%$'\n'*}
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md > /dev/null
+          else
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+          fi
+----
+{{/raw}}
+
+Set the variable `CYBERISMO_SECURITY_PROJECT` to the title of the security project, for example `Mobile app`.
+
+== GitLab CI
+
+This pipeline has the same two checks. The release check runs for tags that start with `v`, and it fails the job when the release is not ready. The security project check runs on the default branch and in merge request pipelines, in advisory mode. GitLab shows the JUnit reports in the pipeline and in the merge request.
+
+{{#raw}}
+[source,yaml]
+----
+.cyberismo:
+  image: node:22
+  before_script:
+    - npm install --global @cyberismo/cli@1.7.0
+    - git clone "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/example-group/security-project.git" security-project
+    - git -C security-project checkout "${CYBERISMO_PROJECT_REF:-HEAD}"
+    - echo "Cyberismo project at commit $(git -C security-project rev-parse HEAD)"
+
+release-check:
+  extends: .cyberismo
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  script:
+    - cd security-project
+    - code=0
+    - cyberismo report base/reports/gateCheck --param gate=secdeva_gate_release --param instance="${CI_COMMIT_TAG#v}" --param format=junit release-check.xml || code=$?
+    - cyberismo report base/reports/gateCheck --param gate=secdeva_gate_release --param instance="${CI_COMMIT_TAG#v}" --param format=markdown release-check.md || code=$?
+    - exit $code
+  artifacts:
+    when: always
+    paths:
+      - security-project/release-check.md
+    reports:
+      junit: security-project/release-check.xml
+
+project-check:
+  extends: .cyberismo
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - cd security-project
+    - cyberismo report base/reports/gateCheck --param gate=secdeva_gate_project --param instance="$CYBERISMO_SECURITY_PROJECT" --param mode=advisory --param format=junit project-check.xml
+  artifacts:
+    when: always
+    reports:
+      junit: security-project/project-check.xml
+----
+{{/raw}}
+
+Set the CI/CD variable `CYBERISMO_SECURITY_PROJECT` to the title of the security project. The job token (`CI_JOB_TOKEN`) can clone the project repository only when that repository allows it. Add this project to the job token allowlist of the project repository. As an alternative, put a deploy token with the scope `read_repository` in a masked CI/CD variable, and use it in the clone URL.
+
+== Security of the pipeline
+
+* Pass values from the CI system to the command in environment variables, as the examples do. Do not put an expression such as {{#raw}}`${{ github.head_ref }}`{{/raw}} in the script itself. GitHub puts the value into the script before the shell runs it, so a crafted branch name could run commands.
+* Give each token the least access that it needs. The token for the project repository needs only read access. Only the security project check needs to write comments on pull requests.
+* A pull request from a fork gets no secrets in GitHub Actions, so the check cannot read a private project for it. Do not work around this with the event `pull_request_target` and a checkout of the code of the fork. That event runs with the secrets and a token that can write, and the code of the fork could use them.
+* The reports show the titles of the cards that block a check, such as security issues. In a public repository, the job output, the job summary, the artifacts, and the comments are public. Keep the reports of a private Cyberismo project out of public repositories.

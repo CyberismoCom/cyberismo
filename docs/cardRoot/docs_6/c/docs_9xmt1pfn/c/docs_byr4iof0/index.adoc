@@ -115,6 +115,8 @@ The app and the report macro in cards ignore the `exitCode` facts.
 
 On the command line, the output of a report can be in any format, such as JUnit XML. Use the `xmlEscape` helper for values in XML output, and the `shellEscape` helper for values in a shell command that the report shows.
 
+For pipelines in GitHub Actions and GitLab CI that run a check report, see {{#xref}}"cardKey":"docs_p2g46ogl"{{/xref}}.
+
 == Report macro parameter schema
 
 The parameter schema file `parameterSchema.json` defines a https://json-schema.org/[JSON schema] for the report macro parameters.
