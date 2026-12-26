@@ -30,7 +30,8 @@ interface LockContext {
  * - The outermost write needs a WriteFrame and creates a TxRecord from it;
  *   nested writes join that record. The hooks receive it.
  * - Release hooks get the record after the outermost write has released the
- *   lock, whatever its outcome.
+ *   lock, whatever its outcome; the write resolves once the promises they
+ *   return have settled.
  */
 export class RWLock {
   private readers = 0;
@@ -41,7 +42,7 @@ export class RWLock {
   private afterWriteHooks: ((tx: TxRecord) => Promise<void>)[] = [];
   private writeErrorHooks: ((error: unknown, tx: TxRecord) => Promise<void>)[] =
     [];
-  private releaseHooks: ((tx: TxRecord) => void)[] = [];
+  private releaseHooks: ((tx: TxRecord) => void | Promise<void>)[] = [];
   private readonly logger;
 
   /**
@@ -75,9 +76,11 @@ export class RWLock {
   /**
    * Register a callback that fires after the outermost write has released
    * the lock, outside its context, whether the write succeeded or not.
-   * Hooks run synchronously; a hook's error is logged and swallowed.
+   * Hooks are called synchronously, in the order of the writes; the write
+   * resolves or rejects once the promise a hook returns has settled. A
+   * hook's error is logged and swallowed.
    */
-  onReleased(hook: (tx: TxRecord) => void): void {
+  onReleased(hook: (tx: TxRecord) => void | Promise<void>): void {
     this.releaseHooks.push(hook);
   }
 
@@ -172,15 +175,20 @@ export class RWLock {
       // here keeps their order the order of the writes; awaiting would not.
       // Outside the writer's commit context, so a hook's own write does not
       // take the writer's message.
-      outsideCommitContext(() => {
-        for (const hook of this.releaseHooks) {
+      const done = outsideCommitContext(() =>
+        this.releaseHooks.map((hook) => {
           try {
-            hook(tx);
+            return hook(tx);
           } catch (error) {
-            this.logger.error({ error }, 'release hook failed');
+            return Promise.reject(error);
           }
+        }),
+      );
+      for (const result of await Promise.allSettled(done)) {
+        if (result.status === 'rejected') {
+          this.logger.error({ error: result.reason }, 'release hook failed');
         }
-      });
+      }
     }
   }
 

@@ -122,7 +122,9 @@ describe('versions.publish', { timeout: 30_000 }, () => {
     const { ws, path } = await open(spec);
     await withRemote(path);
     const events: string[] = [];
-    checkoutOf(ws).lock.onReleased(() => events.push('released'));
+    checkoutOf(ws).lock.onReleased(() => {
+      events.push('released');
+    });
     const push = checkoutOf(ws).git.push.bind(checkoutOf(ws).git);
     vi.spyOn(checkoutOf(ws).git, 'push').mockImplementation(async (options) => {
       events.push('push');

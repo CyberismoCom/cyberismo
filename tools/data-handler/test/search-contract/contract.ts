@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { mkdtemp, rename, rm } from 'node:fs/promises';
+import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -728,7 +728,6 @@ const ALPHA_CARDS: ProjectSpec['cards'] = [
     links: [{ linkType: 'relates', to: 0, linkDescription: 'covers register' }],
   },
   { title: 'Policies', content: 'Policy text.' },
-  { title: 'Doomed card', content: 'Ephemeral words.' },
 ];
 
 const BETA_CARDS: ProjectSpec['cards'] = [
@@ -742,6 +741,7 @@ const BETA_CARDS: ProjectSpec['cards'] = [
     labels: ['betaonly'],
     fields: { 'beta/fieldTypes/owner': 'bob@example.com' },
   },
+  { title: 'Beta spare', content: 'Driftwood.' },
 ];
 
 /**
@@ -775,15 +775,16 @@ export function directoryCases(
       }
       alpha = keys.alpha;
       beta = keys.beta;
-      const opened = await localFolder(root, {
-        search: await makeBackend(),
-      });
+      const backend = await makeBackend();
+      const opened = await localFolder(root, { search: backend });
       expect(opened.failed).toEqual([]);
       directory = opened.directory;
-      // Gone by the time it is shown: indexed, then removed.
+      // A row whose card the project does not hold, as one removed between
+      // the backend's answer and the hit being shown.
       await directory.search.query({ text: 'ephemeral' }, () => PERMIT_ALL);
-      const ws = await directory.open('alpha', SYSTEM_ACTOR, PERMIT_ALL);
-      await ws.cards.remove(alpha[3]);
+      await backend.upsert([
+        doc('alpha', 'alpha_gone', { content: 'Ephemeral words.' }),
+      ]);
     });
 
     afterAll(async () => {
@@ -879,11 +880,23 @@ export function directoryCases(
       });
     });
 
-    it('finds an edit once the project is reopened', async () => {
+    it('finds a write once it returns', async () => {
       const ws = await directory.open('beta', SYSTEM_ACTOR, PERMIT_ALL);
       await ws.cards.editField(beta[1], 'title', 'Lighthouse notes');
-      await directory.replace('beta');
       expect(await keysOf('lighthouse')).toEqual([beta[1]]);
+    });
+
+    it('finds an edit made on disk, and drops a card deleted there, once the project is reopened', async () => {
+      const cards = join(root, 'beta', 'cardRoot');
+      await writeFile(join(cards, beta[0], 'index.adoc'), 'Harbour master.');
+      await rm(join(cards, beta[2]), { recursive: true });
+      expect(await keysOf('harbour')).toEqual([]);
+      await directory.replace('beta');
+      expect(await keysOf('harbour')).toEqual([beta[0]]);
+      expect(
+        (await search('driftwood')).total,
+        'the deleted card is removed from the index',
+      ).toBe(0);
     });
 
     it('offers filters only from the projects the caller may read', async () => {

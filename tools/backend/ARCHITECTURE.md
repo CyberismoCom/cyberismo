@@ -93,7 +93,9 @@ Authorization).
 - `/api/search` and `/api/search/filters` are mounted beside
   `/api/projects`, not under one project: they hand the directory's
   search `policy.project(user, prefix)` for each project, and data-handler
-  leaves out the projects the user may not read.
+  leaves out the projects the user may not read. `createServer` starts
+  the search catch-up of every project in the background, so a search
+  during it answers with `stale: true` instead of waiting.
 - The projects list tells the app what the user may do: each project
   carries the `actions` of `PROJECT_ACTIONS` that `policy.project(...)`
   allows, and the list the `actions` of `DIRECTORY_ACTIONS` that

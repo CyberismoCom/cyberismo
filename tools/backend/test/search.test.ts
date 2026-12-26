@@ -47,6 +47,7 @@ const search: CardSearch = {
     calls.push({ args: [request], permits: permitsFor('decision') });
     return OPTIONS;
   },
+  catchUpInBackground: () => {},
 };
 
 const app = createApp(

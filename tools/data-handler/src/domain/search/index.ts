@@ -6,3 +6,4 @@
 export { catchUp } from './catch-up.js';
 export { cardDocument, type CardDocument } from './documents.js';
 export { filterOptions } from './filter-options.js';
+export { ProjectIndexer } from './indexer.js';

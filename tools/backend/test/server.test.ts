@@ -67,6 +67,7 @@ const empty: ProjectDirectory = {
   search: {
     query: async () => ({ hits: [], total: 0, stale: false }),
     filters: async () => ({ cardTypes: [], states: [], labels: [] }),
+    catchUpInBackground: () => {},
   },
   close: async () => {},
 };
