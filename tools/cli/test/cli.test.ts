@@ -1,11 +1,19 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, it, describe, beforeAll, afterAll } from 'vitest';
+import { expect, it, describe, beforeAll, afterAll, afterEach } from 'vitest';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const execAsync = promisify(exec);
 
@@ -461,5 +469,70 @@ describe('Module update --dry-run', function () {
     expect(alias.stderr).toContain(
       "'cyberismo check-updates' is deprecated. Use 'cyberismo module update --dry-run'",
     );
+  });
+}, 100000);
+
+describe('Logging', function () {
+  const states: string[] = [];
+  afterEach(() => {
+    for (const state of states.splice(0)) {
+      rmSync(state, { recursive: true, force: true });
+    }
+  });
+
+  // A state folder of its own, so the test reads only its own records.
+  const runLogged = (args: string) => {
+    const state = mkdtempSync(join(tmpdir(), 'cyberismo-cli-log-'));
+    states.push(state);
+    const env = {
+      ...process.env,
+      XDG_STATE_HOME: state,
+      LOCALAPPDATA: state,
+      ...(process.platform === 'darwin' ? { HOME: state } : {}),
+    };
+    return execAsync(`${cli} ${args}`, { env }).then(
+      (result) => ({ ...result, state, failed: false }),
+      (error) => ({ ...error, state, failed: true }),
+    );
+  };
+  const logRecords = (state: string) => {
+    const file = readdirSync(state, { recursive: true, encoding: 'utf8' }).find(
+      (name) => /cyberismo-\d{4}-\d{2}-\d{2}\.log$/.test(name),
+    );
+    expect(file).toBeDefined();
+    return readFileSync(join(state, file!), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+  };
+
+  const missing = join(tmpdir(), 'cyberismo-cli-log-no-project');
+
+  // The Docker image's cyberismo (CYBERISMO_GLOBAL_CLI) logs inside its
+  // container, where this test cannot read the file.
+  it.skipIf(process.env.CYBERISMO_GLOBAL_CLI).each([
+    ['validate', `validate -p ${missing}`],
+    ['migrate', `migrate -p ${missing}`],
+    ['create project', `create project Name "Bad Prefix" ${missing}`],
+    ['export', `export site ${join(missing, 'out')} -p ${missing}`],
+  ])(
+    "a failed %s logs its start and its error with the stack to the day's file",
+    async (command, args) => {
+      const { failed, state } = await runLogged(args);
+      expect(failed).toBe(true);
+      const records = logRecords(state);
+      expect(records[0]).toMatchObject({
+        module: 'cli',
+        msg: 'Command started',
+        command,
+      });
+      const failure = records.find((r) => r.msg === 'Command failed');
+      expect(failure?.err?.stack).toEqual(expect.any(String));
+    },
+  );
+
+  it('-L prints records at the level on stderr', async () => {
+    const { stderr } = await runLogged(`-L info validate -p ${missing}`);
+    expect(stderr).toContain('"msg":"Command started"');
   });
 }, 100000);

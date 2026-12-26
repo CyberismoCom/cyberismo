@@ -15,24 +15,19 @@ import {
 import type TaskQueue from './task-queue.js';
 import { failsWholeRender } from './render-errors.js';
 import { LogicError } from '../../infra/logic/logic-backend.js';
-import { getChildLogger } from '../../shared/utils/log-utils.js';
+import { getLogger, type Logger } from '@cyberismo/node-common/log';
 
 abstract class BaseMacro {
   private globalId: string;
   private localCounter: number = 0;
 
-  // Macros share the same logger
-  protected get logger() {
-    return getChildLogger({
-      module: 'macro',
-      macro: this.macroMetadata.name,
-    });
-  }
+  protected readonly logger: Logger;
 
   constructor(
     protected macroMetadata: MacroMetadata,
     private readonly tasks: TaskQueue,
   ) {
+    this.logger = getLogger({ module: 'macro', macro: macroMetadata.name });
     // Set a unique global id for each instance of the macro
     this.globalId = `${generateRandomString(36, 10)}`;
   }

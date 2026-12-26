@@ -59,7 +59,7 @@ process.env.CYBERISMO_STATIC_DIR ??= join(assetsRoot, 'static');
 process.env.CYBERISMO_PUBLIC_DIR ??= join(assetsRoot, 'public');
 
 process.removeAllListeners('warning');
-const { default: program } = await import('@cyberismo/cli');
+const { default: program, run } = await import('@cyberismo/cli');
 
 program.name('cyberismo-dev');
 // Runs before commander's own handler, which prints the version and exits.
@@ -68,7 +68,4 @@ program.name('cyberismo-dev');
 );
 registerSelf(program, BUILD_ID, join(assetsRoot, 'samples'));
 
-program.parseAsync(process.argv).catch((error: Error) => {
-  console.error(error.message);
-  process.exit(1);
-});
+await run(process.argv);

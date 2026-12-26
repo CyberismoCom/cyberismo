@@ -3,7 +3,7 @@
 
 import { watch } from 'node:fs';
 
-import { getChildLogger } from '../../shared/utils/log-utils.js';
+import { getLogger } from '@cyberismo/node-common/log';
 
 /**
  * Class that starts watching certain path for changes.
@@ -39,12 +39,7 @@ export class ContentWatcher {
     this.watcher.unref();
   }
 
-  // Returns instance of logger.
-  private static get logger() {
-    return getChildLogger({
-      module: 'contentWatcher',
-    });
-  }
+  private static readonly logger = getLogger({ module: 'contentWatcher' });
 
   /**
    * Close content watcher. Removes watcher.
