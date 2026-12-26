@@ -23,6 +23,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join, posix, sep, win32 } from 'node:path';
 
+import { logToStream } from '@cyberismo/node-common/log';
+
 import {
   childPath,
   copyDir,
@@ -124,6 +126,22 @@ describe('file utils', () => {
     const target = '';
     const success = await deleteFile(target);
     expect(success).toBe(false);
+  });
+  it('deleteFile logs why it could not delete', async () => {
+    const lines: string[] = [];
+    logToStream({ stream: { write: (line) => lines.push(line) } });
+    onTestFinished(() => logToStream({ stream: { write: () => {} } }));
+    const target = join(testDir, 'no-such-file.txt');
+
+    expect(await deleteFile(target)).toBe(false);
+
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({
+        module: 'fileUtils',
+        msg: `Cannot delete file '${target}'`,
+        err: expect.objectContaining({ code: 'ENOENT' }),
+      }),
+    ]);
   });
   it('getFilesSync (success)', () => {
     const files = getFilesSync('test/test-data/valid/minimal');

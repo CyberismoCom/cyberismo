@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { runMigrationChain, SCHEMA_VERSION } from '@cyberismo/migrations';
+import {
+  MigrationChainError,
+  runMigrationChain,
+  SCHEMA_VERSION,
+} from '@cyberismo/migrations';
 
 import { ProjectPaths } from '../../infra/paths/project-paths.js';
 import { readJsonFile } from '../../shared/utils/json.js';
@@ -16,7 +20,9 @@ import { readJsonFile } from '../../shared/utils/json.js';
  * version control is the safety net for recovering from a failure.
  *
  * @param projectRoot Absolute path to the project root
- * @returns Human-readable result message; throws on failure
+ * @returns Human-readable result message, followed by the migrations'
+ *   notes on what to change by hand; throws on failure, with the notes
+ *   of the steps that completed before it
  */
 export async function migrateProject(projectRoot: string): Promise<string> {
   const paths = new ProjectPaths(projectRoot);
@@ -36,7 +42,20 @@ export async function migrateProject(projectRoot: string): Promise<string> {
     return `Project is already at version ${currentVersion}. No migration needed.`;
   }
 
-  await runMigrationChain(projectRoot, currentVersion);
+  let notes: string[];
+  try {
+    notes = await runMigrationChain(projectRoot, currentVersion);
+  } catch (error) {
+    if (error instanceof MigrationChainError && error.notes.length > 0) {
+      throw new Error([error.message, ...error.notes].join('\n'), {
+        cause: error,
+      });
+    }
+    throw error;
+  }
 
-  return `Successfully migrated from version ${currentVersion} to ${SCHEMA_VERSION}. Run 'cyberismo validate' to check the project.`;
+  return [
+    `Successfully migrated from version ${currentVersion} to ${SCHEMA_VERSION}. Run 'cyberismo validate' to check the project.`,
+    ...notes,
+  ].join('\n');
 }

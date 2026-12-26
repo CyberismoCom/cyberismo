@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { logToStream } from '@cyberismo/node-common/log';
 
 import { copyDir } from '../../../../../src/shared/utils/file-utils.js';
 import type { Checkout } from '../../../../../src/state/checkout/checkout.js';
@@ -104,5 +106,90 @@ describe('FieldTypeDataTypeHandler', () => {
         operation: { name: 'change' as const, target: 'boolean', to: 'date' },
       }),
     ).rejects.toThrow(/Cannot change data type/);
+  });
+
+  it('logs an unconvertible card value without the value itself', async () => {
+    const card = checkout.cardTree
+      .cards()
+      .find((c) => c.metadata && fieldName() in c.metadata)!;
+    card.metadata![fieldName()] = 'private card text';
+    await updateCardMetadata(checkout, card, card.metadata!);
+    const lines: string[] = [];
+    logToStream({ stream: { write: (line) => lines.push(line) } });
+
+    try {
+      const mutations = new ResourceMutations(checkout);
+      await checkout.lock.write(SYSTEM_FRAME, () =>
+        mutations.apply(
+          {
+            kind: 'edit' as const,
+            target: resourceName(fieldName()),
+            updateKey: { key: 'dataType' as const },
+            operation: {
+              name: 'change' as const,
+              target: 'shortText',
+              to: 'integer',
+            },
+          },
+          { kind: 'replay', modulePrefix: checkout.projectPrefix },
+        ),
+      );
+    } finally {
+      logToStream({ stream: { write: () => {} } });
+    }
+
+    expect(card.metadata![fieldName()]).toBe('private card text');
+    expect(lines.map((line) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({
+        level: 40,
+        msg: expect.stringContaining(`in card '${card.key}'`),
+        err: expect.objectContaining({
+          message: "Cannot convert from 'shortText' to 'integer'",
+        }),
+      }),
+    );
+    expect(lines.join('\n')).not.toContain('private card text');
+  });
+
+  it('does not log a card as unchanged when its update fails after conversion', async () => {
+    const card = checkout.cardTree
+      .cards()
+      .find((c) => c.metadata?.[fieldName()] === true)!;
+    vi.spyOn(checkout, 'handleCardChanged').mockRejectedValueOnce(
+      new Error('refresh failed'),
+    );
+    const lines: string[] = [];
+    logToStream({ stream: { write: (line) => lines.push(line) } });
+
+    try {
+      const mutations = new ResourceMutations(checkout);
+      await checkout.lock.write(SYSTEM_FRAME, () =>
+        mutations.apply(
+          {
+            kind: 'edit' as const,
+            target: resourceName(fieldName()),
+            updateKey: { key: 'dataType' as const },
+            operation: {
+              name: 'change' as const,
+              target: 'boolean',
+              to: 'shortText',
+            },
+          },
+          { kind: 'replay', modulePrefix: checkout.projectPrefix },
+        ),
+      );
+    } finally {
+      logToStream({ stream: { write: () => {} } });
+      vi.restoreAllMocks();
+    }
+
+    const warning = lines
+      .map((line) => JSON.parse(line))
+      .find((entry) => entry.err?.message === 'refresh failed');
+    expect(warning).toMatchObject({
+      level: 40,
+      msg: expect.stringContaining(`card '${card.key}'`),
+    });
+    expect(warning.msg).not.toContain('unchanged');
   });
 });
