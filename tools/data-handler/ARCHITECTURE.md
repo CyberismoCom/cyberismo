@@ -207,6 +207,20 @@ from then on the checkout refuses every read and write.
   suite in `test/logic-contract/contract.ts`, which runs on clingo in
   data-handler's tests; another backend's tests import it by path.
 
+## Modules
+
+- A module failure's code says whose problem it is. A request the
+  project cannot carry out is `ModuleRequestError` (`module-request`), a
+  module not in the project `ModuleNotFoundError` (`not-found`), one at
+  odds with the declared modules `ModuleConflictError` (`conflict`), a
+  malformed range `DHValidationError` (`validation`), and a source that
+  does not answer `ModuleUnreachableError` (`module-unreachable`). Git's
+  text stays in their `detail`, which only the CLI shows. A failed
+  update's replay or validation error is a `WriteFailedError`: it says
+  the project may be partly updated until the checkout's rollback
+  restores the files and marks it rolled back. Where it stopped is in its
+  details.
+
 ## Known debt
 
 - `Modules` (782 lines), `Export` and `Clean` are fat API classes: they

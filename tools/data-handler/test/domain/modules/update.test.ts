@@ -4,7 +4,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SCHEMA_VERSION } from '@cyberismo/migrations';
-import { ModuleRequestError } from '../../../src/shared/exceptions/index.js';
+import {
+  ModuleNotFoundError,
+  ModuleUnreachableError,
+} from '../../../src/shared/exceptions/index.js';
 import type * as SourceModule from '../../../src/infra/modules/source.js';
 import type { SourceLayer } from '../../../src/infra/modules/source.js';
 import { InMemorySource, type FakeModuleConfig } from './in-memory-source.js';
@@ -214,27 +217,38 @@ describe('modules.update', () => {
         'a module the project does not have',
         { module: 'nothing' },
         /Module 'nothing' is not part of the project/,
+        'not-found',
       ],
       [
         'a release outside the declared range',
         { ...lib, version: '2.0.0' },
         /does not satisfy constraint '\^1\.0\.0'/,
+        'conflict',
+      ],
+      [
+        'a version that is not one',
+        { ...lib, version: 'abc' },
+        /Invalid version 'abc' for module 'lib'/,
+        'validation',
       ],
       [
         'a release the source does not list',
         { ...lib, version: '1.1.0' },
         /Version '1.1.0' is not available/,
+        'module-request',
       ],
       [
         'a release older than the installed one',
         { ...lib, version: '1.0.0' },
         /cannot downgrade from 1\.4\.0 to 1\.0\.0/i,
+        'conflict',
       ],
-    ])('%s, changing nothing', async (_, target, message) => {
+    ])('%s, changing nothing', async (_, target, message, code) => {
       const { ws, path } = await withLib();
       await ws.modules.update({ module: 'lib', version: '1.4.0' });
 
       await expectRefused(path, () => ws.modules.update(target), message);
+      await expect(ws.modules.update(target)).rejects.toMatchObject({ code });
     });
 
     it('a module only another one needs, naming that one', async () => {
@@ -274,7 +288,7 @@ describe('modules.update', () => {
       const update = ws.modules.update({ module: 'lib' });
 
       await expectRefused(path, () => update, /unreachable/);
-      await expect(update).rejects.toBeInstanceOf(ModuleRequestError);
+      await expect(update).rejects.toBeInstanceOf(ModuleUnreachableError);
     });
   });
 });
@@ -402,7 +416,7 @@ describe('modules.listVersions', () => {
     const listing = ws.modules.listVersions({ module: 'nothing' });
 
     await expect(listing).rejects.toThrow(/nothing/);
-    await expect(listing).rejects.toBeInstanceOf(ModuleRequestError);
+    await expect(listing).rejects.toBeInstanceOf(ModuleNotFoundError);
   });
 
   it('reports a source it cannot reach without its credentials', async () => {
@@ -412,7 +426,7 @@ describe('modules.listVersions', () => {
 
     const listing = ws.modules.listVersions({ source });
 
-    await expect(listing).rejects.toBeInstanceOf(ModuleRequestError);
+    await expect(listing).rejects.toBeInstanceOf(ModuleUnreachableError);
     await expect(listing).rejects.toThrow(/^(?![\s\S]*secret)/);
   });
 });

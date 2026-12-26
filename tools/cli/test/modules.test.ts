@@ -13,7 +13,9 @@ import { CommanderError } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ModuleReplayFailedError,
   ModuleRequestError,
+  ModuleUnreachableError,
   ModuleValidationFailedError,
 } from '@cyberismo/data-handler';
 import type { UpdatePlan } from '@cyberismo/model';
@@ -272,9 +274,7 @@ describe('module commands', () => {
   it('refuses a target version without a module name', async () => {
     const update = stub('update', vi.fn());
 
-    expect(await cli('module update  1.0.0')).toBe(
-      exitCodeFor('module-request'),
-    );
+    expect(await cli('module update  1.0.0')).toBe(exitCodeFor('validation'));
     expect(update).not.toHaveBeenCalled();
     expect(stderr).toBe(
       'A target version can only be specified together with a module name\n',
@@ -300,6 +300,34 @@ describe('module commands', () => {
     expect({ stdout, stderr }).toEqual({
       stdout: '',
       stderr: "Couldn't fetch module\nfatal: x\n",
+    });
+  });
+
+  it.each([
+    new ModuleRequestError("Couldn't read module 'm'", 'fatal: bad object'),
+    new ModuleUnreachableError(
+      "Couldn't fetch module: 'm' is unreachable",
+      'fatal: repository not found',
+    ),
+    new ModuleReplayFailedError(
+      'm',
+      'seal.jsonl',
+      2,
+      new Error('cascade exploded'),
+    ),
+    new ModuleValidationFailedError("Card 'a' is invalid", []),
+  ])('module update prints the detail of %s', async (error) => {
+    stub(
+      'update',
+      vi.fn(async () => {
+        throw error;
+      }),
+    );
+
+    expect(await cli('module update')).toBe(exitCodeFor(error.code));
+    expect({ stdout, stderr }).toEqual({
+      stdout: '',
+      stderr: `${error.message}\n${error.detail}\n`,
     });
   });
 
@@ -415,7 +443,7 @@ describe('module results', () => {
       expect(await cli(argv)).toBe(exitCodeFor(error.code));
       expect({ stdout, stderr }).toEqual({
         stdout: REPLAYED,
-        stderr: `${SKIPPED}${error.message}\n`,
+        stderr: `${SKIPPED}${error.message}\n${error.detail}\n`,
       });
     },
   );

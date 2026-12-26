@@ -15,6 +15,7 @@ import {
 } from '../../../../../src/domain/resources/changes/replay/replay.js';
 import { formatSealFileName } from '../../../../../src/infra/replay-log/seal-files.js';
 import { ResourceMutations } from '../../../../../src/domain/resources/changes/resource-mutations.js';
+import { DHValidationError } from '../../../../../src/shared/exceptions/index.js';
 import {
   installedModule,
   logLine,
@@ -612,9 +613,72 @@ describe('executeModuleReplays', () => {
     expect(error.cause).toBe(boom);
     expect(error.input).toMatchObject({ kind: 'delete' });
     expect(error.input.target.identifier).toBe('b');
-    expect(error.message).toContain('mutation: {"kind":"delete"');
-    expect(error.message).toContain('restore the previous state from git');
+    expect(error.message).toBe(
+      "Updating module 'mod' failed. The project may be partly updated.",
+    );
+    expect(error.details).toEqual({
+      module: 'mod',
+      seal: formatSealFileName('1.0.0', '2.0.0'),
+      entry: 2,
+      mutation: error.input,
+    });
+    expect(error.detail).toContain('entry 2, mutation: {"kind":"delete"');
+    expect(error.detail).toContain('cascade exploded');
     expect(checkout.populateCaches).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'a DomainError, with its message',
+      new DHValidationError('Field type a is in use.'),
+      "Updating module 'mod' failed: Field type a is in use. The project may be partly updated.",
+    ],
+    [
+      'any other error, without its message',
+      new Error('ENOENT: /srv/projects/x/.cards/local/fieldTypes/a.json'),
+      "Updating module 'mod' failed. The project may be partly updated.",
+    ],
+  ])('names the cause when it is %s', async (_, cause, message) => {
+    vi.spyOn(ResourceMutations.prototype, 'apply').mockRejectedValueOnce(cause);
+
+    const error = await executeModuleReplays(fakeProject(), [
+      step('mod', ['mod/fieldTypes/a']),
+    ]).catch((e) => e);
+
+    expect(error).toBeInstanceOf(ModuleReplayFailedError);
+    expect(error.message).toBe(message);
+    expect(error.detail).toContain(cause.message);
+  });
+
+  it('says no changes were kept once the rollback restored the files', async () => {
+    vi.spyOn(ResourceMutations.prototype, 'apply').mockRejectedValueOnce(
+      new Error('cascade exploded'),
+    );
+
+    const error = await executeModuleReplays(fakeProject(), [
+      step('mod', ['mod/fieldTypes/a']),
+    ]).catch((e) => e);
+    error.markRolledBack();
+
+    expect(error).toBeInstanceOf(ModuleReplayFailedError);
+    expect(error.code).toBe('replay-failed');
+    expect(error.message).toBe(
+      "Updating module 'mod' failed. No changes were kept.",
+    );
+    expect(error.stack).toContain('No changes were kept.');
+    expect(error.stack).not.toContain('partly updated');
+  });
+
+  it("keeps a '$' of the message as it is in the stack", () => {
+    const error = new ModuleReplayFailedError(
+      'mod',
+      'seal.json',
+      1,
+      new DHValidationError("Value '$&' is not allowed"),
+    );
+    error.markRolledBack();
+
+    expect(error.stack?.split('\n')[0]).toBe(`${error.name}: ${error.message}`);
   });
 
   it('wraps an entry conversion failure in ModuleReplayFailedError', async () => {
@@ -649,7 +713,8 @@ describe('executeModuleReplays', () => {
     expect(error).toBeInstanceOf(ModuleReplayFailedError);
     expect(error.sequence).toBe(1);
     expect(error.input).toBeUndefined();
-    expect(error.message).not.toContain('mutation:');
+    expect(error.details).not.toHaveProperty('mutation');
+    expect(error.detail).not.toContain('mutation:');
     expect(applySpy).not.toHaveBeenCalled();
   });
 });
@@ -679,9 +744,15 @@ describe('ModuleValidationFailedError', () => {
       { modulePrefix: 'dep', fromVersion: '1.0.0', toVersion: '2.0.0' },
       { modulePrefix: 'root', fromVersion: '2.1.0', toVersion: '3.0.0' },
     ]);
-    expect(error.message).toContain('some validation');
-    expect(error.message).toContain('replayed dep 1.0.0 → 2.0.0');
-    expect(error.message).toContain('replayed root 2.1.0 → 3.0.0');
-    expect(error.message).toContain('restore the previous state from git');
+    expect(error.message).toBe(
+      'The module update failed. The project fails validation after it. The project may be partly updated.',
+    );
+    expect(error.details).toEqual({
+      validationErrors: 'some validation',
+      steps: error.steps,
+    });
+    expect(error.detail).toContain('some validation');
+    expect(error.detail).toContain('replayed dep 1.0.0 → 2.0.0');
+    expect(error.detail).toContain('replayed root 2.1.0 → 3.0.0');
   });
 });

@@ -3,6 +3,7 @@
 
 import { expect, it, describe, beforeEach, afterEach, vi } from 'vitest';
 import {
+  appendFile,
   mkdtemp,
   mkdir,
   writeFile,
@@ -10,9 +11,10 @@ import {
   rename,
   rm,
 } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { simpleGit } from 'simple-git';
+import { simpleGit, type SimpleGit } from 'simple-git';
 
 import { GitManager } from '../../../src/infra/git/git-manager.js';
 
@@ -21,6 +23,24 @@ function testGit(dir: string) {
   return simpleGit(dir, {
     config: ['user.name=Test', 'user.email=test@test.com'],
   });
+}
+
+/** Make every later commit in the repo fail, as a refusing hook would. */
+async function refuseCommits(dir: string) {
+  const hooks = join(dir, '.git', 'refusing-hooks');
+  await mkdir(hooks);
+  await writeFile(
+    join(hooks, 'pre-commit'),
+    '#!/bin/sh\necho refused >&2\nexit 1\n',
+    {
+      mode: 0o755,
+    },
+  );
+  // Set in the repo so a global core.hooksPath can't override it.
+  await appendFile(
+    join(dir, '.git', 'config'),
+    `[core]\n\thooksPath = ${hooks.replaceAll('\\', '/')}\n`,
+  );
 }
 
 describe('GitManager', () => {
@@ -146,6 +166,16 @@ describe('GitManager', () => {
         'Cyberismo-Agent: Claude Code Cyberismo-Agent: forged',
       ]);
     });
+    it('should keep a made commit staged when reading its SHA fails', async () => {
+      await writeFile(join(dir, 'cardRoot', 'file.txt'), 'content');
+      const git = (gm as unknown as { git: SimpleGit }).git;
+      vi.spyOn(git, 'revparse').mockRejectedValueOnce(new Error('revparse'));
+
+      await expect(gm.commit('Committed')).rejects.toThrow('revparse');
+
+      const status = await testGit(dir).status();
+      expect(status.isClean()).toBe(true);
+    });
   });
 
   describe('rollback()', () => {
@@ -160,8 +190,7 @@ describe('GitManager', () => {
       const contentBefore = await readFile(filePath, 'utf-8');
       expect(contentBefore).toBe('modified');
 
-      // Rollback
-      await gm.rollback();
+      expect(await gm.rollback()).toBe(true);
 
       const contentAfter = await readFile(filePath, 'utf-8');
       expect(contentAfter).toBe('original');
@@ -172,10 +201,113 @@ describe('GitManager', () => {
       const newFile = join(dir, 'cardRoot', 'untracked.txt');
       await writeFile(newFile, 'should be removed');
 
-      // Rollback
-      await gm.rollback();
+      // Nothing under cardRoot is tracked yet.
+      expect(await gm.rollback()).toBe(true);
 
       await expect(readFile(newFile, 'utf-8')).rejects.toThrow('ENOENT');
+    });
+
+    it('should revert a write whose commit failed', async () => {
+      const kept = join(dir, 'cardRoot', 'kept.json');
+      const removed = join(dir, 'cardRoot', 'removed.json');
+      const added = join(dir, 'cardRoot', 'added.json');
+      await writeFile(kept, 'original');
+      await writeFile(removed, 'original');
+      await gm.commit('Add data');
+
+      await writeFile(kept, 'modified');
+      await rm(removed);
+      await writeFile(added, 'added');
+      await refuseCommits(dir);
+      await expect(gm.commit('Refused')).rejects.toThrow('refused');
+
+      expect(await gm.rollback()).toBe(true);
+
+      expect(await readFile(kept, 'utf-8')).toBe('original');
+      expect(await readFile(removed, 'utf-8')).toBe('original');
+      await expect(readFile(added, 'utf-8')).rejects.toThrow('ENOENT');
+      expect((await testGit(dir).status()).isClean()).toBe(true);
+    });
+
+    it('should keep what was staged before the failed write', async () => {
+      const edited = join(dir, 'cardRoot', 'edited.json');
+      const staged = join(dir, 'cardRoot', 'staged.json');
+      await writeFile(edited, 'original');
+      await gm.commit('Add data');
+      await writeFile(edited, 'staged edit');
+      await writeFile(staged, 'staged');
+      const git = testGit(dir);
+      await git.add(['cardRoot']);
+
+      await writeFile(edited, 'written');
+      await writeFile(join(dir, 'cardRoot', 'written.json'), 'written');
+      await refuseCommits(dir);
+      await expect(gm.commit('Refused')).rejects.toThrow('refused');
+      expect(await gm.rollback()).toBe(true);
+
+      expect(await readFile(edited, 'utf-8')).toBe('staged edit');
+      expect(await readFile(staged, 'utf-8')).toBe('staged');
+      expect(
+        (await git.diff(['--cached', '--name-only'])).trim().split('\n'),
+      ).toEqual(['cardRoot/edited.json', 'cardRoot/staged.json']);
+    });
+
+    it('should keep the files of a repo with no commits when its commit fails', async () => {
+      const unborn = await mkdtemp(join(tmpdir(), 'git-manager-unborn-'));
+      try {
+        await mkdir(join(unborn, 'cardRoot'));
+        await mkdir(join(unborn, '.cards'));
+        const card = join(unborn, 'cardRoot', 'card.json');
+        const config = join(unborn, '.cards', 'cardsConfig.json');
+        await writeFile(card, 'original');
+        await writeFile(config, '{}');
+        await testGit(unborn).init();
+        await refuseCommits(unborn);
+        const unbornGm = new GitManager(unborn);
+
+        await writeFile(card, 'written');
+        await expect(unbornGm.commit('Refused')).rejects.toThrow('refused');
+        // Nothing to restore from, so the write is not undone.
+        expect(await unbornGm.rollback()).toBe(false);
+
+        expect(await readFile(card, 'utf-8')).toBe('written');
+        expect(await readFile(config, 'utf-8')).toBe('{}');
+      } finally {
+        await rm(unborn, { recursive: true, force: true });
+      }
+    });
+
+    it('reports a failed write it could not undo when the index has unmerged entries', async () => {
+      const filePath = join(dir, 'cardRoot', 'data.json');
+      await writeFile(filePath, 'original');
+      await gm.commit('Add data');
+      // An unmerged path outside the project folders: git write-tree and
+      // git commit both refuse while it is there.
+      const git = (args: string[], input?: string) =>
+        execFileSync('git', args, { cwd: dir, input, encoding: 'utf-8' });
+      const blob = git(['hash-object', '-w', '--stdin'], 'x').trim();
+      git(
+        ['update-index', '--index-info'],
+        [1, 2, 3]
+          .map((stage) => `100644 ${blob} ${stage}\tother.txt\n`)
+          .join(''),
+      );
+      await writeFile(filePath, 'written');
+
+      await expect(gm.commit('Refused')).rejects.toThrow();
+      expect(await gm.rollback()).toBe(false);
+    });
+
+    it('reports that it could not restore modified files', async () => {
+      const filePath = join(dir, 'cardRoot', 'data.json');
+      await writeFile(filePath, 'original');
+      await gm.commit('Add data');
+      await writeFile(filePath, 'modified');
+      // Another git process holds the index.
+      await writeFile(join(dir, '.git', 'index.lock'), '');
+
+      expect(await gm.rollback()).toBe(false);
+      expect(await readFile(filePath, 'utf-8')).toBe('modified');
     });
   });
 

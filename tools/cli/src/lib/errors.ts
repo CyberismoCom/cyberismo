@@ -3,7 +3,6 @@
 
 import {
   DomainError,
-  ModuleRequestError,
   type Workspace,
   errorFunction,
 } from '@cyberismo/data-handler';
@@ -25,8 +24,8 @@ const EXIT_CODES: Record<ErrorCode, number> = {
   conflict: 1,
   validation: 1,
   'container-mismatch': 1,
-  'schema-not-found': 1,
   'module-request': 1,
+  'module-unreachable': 1,
   macro: 1,
   'replay-failed': 1,
   'workspace-disposed': 1,
@@ -46,12 +45,9 @@ export function fail(message: string | undefined, exitCode = 1): never {
   return program.error(message || GENERIC_FAILURE_MESSAGE, { exitCode });
 }
 
-// A domain error's message; a module request adds git's text, which only
-// the CLI shows.
+// A domain error's message, and its detail, which only the CLI shows.
 function domainMessage(error: DomainError): string {
-  return error instanceof ModuleRequestError && error.detail
-    ? `${error.message}\n${error.detail}`
-    : error.message;
+  return error.detail ? `${error.message}\n${error.detail}` : error.message;
 }
 
 // The message a failure prints.

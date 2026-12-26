@@ -16,6 +16,10 @@ import {
   sources,
 } from './fixture.js';
 import { gitLog } from '../versions/fixture.js';
+import {
+  ModuleNotFoundError,
+  ModuleRequestError,
+} from '../../../src/shared/exceptions/index.js';
 
 const open = projects();
 const source = sources();
@@ -171,6 +175,9 @@ describe('modules.install', () => {
         () => ws.modules.install(copy),
         /Conflicting source for module 'lib'/,
       );
+      await expect(ws.modules.install(copy)).rejects.toMatchObject({
+        code: 'conflict',
+      });
     });
 
     it.each([
@@ -296,6 +303,9 @@ describe('modules.remove', () => {
       () => ws.modules.remove('base'),
       /required by 'lib'\. Remove the parent module\(s\) first/,
     );
+    await expect(ws.modules.remove('base')).rejects.toBeInstanceOf(
+      ModuleRequestError,
+    );
   });
 
   it('refuses a module the project does not have', async () => {
@@ -304,7 +314,7 @@ describe('modules.remove', () => {
     await expectRefused(
       path,
       () => ws.modules.remove('nothing'),
-      /Module 'nothing' is not part of the project/,
+      ModuleNotFoundError,
     );
   });
 });
