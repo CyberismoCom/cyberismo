@@ -4,7 +4,8 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, beforeAll, afterAll, vi } from 'vitest';
+import { expect, test, beforeAll, afterAll, onTestFinished, vi } from 'vitest';
+import { logToStream } from '@cyberismo/node-common/log';
 import { roleApp } from './helpers/policy.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
 import { type QueryResult } from '@cyberismo/model';
@@ -139,6 +140,58 @@ test('POST /api/projects/decision/cards/decision_5/parse returns the parts of th
       },
     },
   });
+});
+
+test('/api/projects/:prefix/cards/:key/content logs an unresolved xref at debug', async () => {
+  const path = await createTempTestData('decision-records');
+  try {
+    writeFileSync(
+      join(path, 'cardRoot', 'decision_5', 'index.adoc'),
+      'See xref:decision_gone.adoc[Gone].\n',
+    );
+    const linking = roleApp(
+      new MockAuthProvider(),
+      directoryOf(await openTestWorkspace(path)),
+    );
+    const logs = captureLogs('debug');
+
+    const response = await linking.request(
+      '/api/projects/decision/cards/decision_5/content',
+    );
+
+    expect(response.status).toBe(200);
+    expect(logs()).toContainEqual(
+      expect.objectContaining({
+        level: 20,
+        cardKey: 'decision_5',
+        warning: expect.objectContaining({ code: 'xref-unresolved' }),
+      }),
+    );
+  } finally {
+    await cleanupTempTestData(path);
+  }
+});
+
+test('POST /api/projects/decision/cards/decision_5/parse logs an unresolved xref at debug', async () => {
+  const logs = captureLogs('debug');
+
+  const response = await app.request(
+    '/api/projects/decision/cards/decision_5/parse',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: 'See xref:decision_gone.adoc[Gone].\n' }),
+    },
+  );
+
+  expect(response.status).toBe(200);
+  expect(logs()).toContainEqual(
+    expect.objectContaining({
+      level: 20,
+      cardKey: 'decision_5',
+      warning: expect.objectContaining({ code: 'xref-unresolved' }),
+    }),
+  );
 });
 
 test.each(['', '/content', '/source'])(
@@ -386,6 +439,37 @@ test.runIf(process.platform === 'linux')(
     } finally {
       errorSpy.mockRestore();
     }
+  },
+);
+
+// Collects what is logged at `level` and above until the test ends.
+function captureLogs(level: 'debug' | 'warn') {
+  const lines: string[] = [];
+  logToStream({ stream: { write: (line) => lines.push(line) }, level });
+  onTestFinished(() => logToStream({ stream: { write: () => {} } }));
+  return () => lines.map((line) => JSON.parse(line));
+}
+
+// The stub reports a warning, which the app has no place to show.
+test.runIf(process.platform === 'linux')(
+  '/api/cards/export-pdf logs the warnings of the export',
+  async () => {
+    const logs = captureLogs('warn');
+
+    const response = await withPdfStub(
+      'cat > /dev/null\necho "asciidoctor: WARNING: image not found" >&2\n',
+      exportPdf,
+    );
+
+    expect(response.status).toBe(200);
+    expect(logs()).toContainEqual(
+      expect.objectContaining({
+        level: 40,
+        cardKey: 'decision_5',
+        msg: 'asciidoctor: WARNING: image not found',
+        warning: expect.objectContaining({ code: 'pdf-rendering' }),
+      }),
+    );
   },
 );
 

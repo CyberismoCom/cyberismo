@@ -10,6 +10,7 @@ import { serveStdio, type McpUser } from '@cyberismo/mcp';
 
 import { CommandWithPath } from '../lib/args.js';
 import { gitAuthorConfig } from '../lib/git-author.js';
+import { printWarnings } from '../lib/output.js';
 import type { StartCommandOptions } from '../options.js';
 
 // The local user. Name and email default as in `cyberismo app`.
@@ -62,7 +63,8 @@ export function registerMcp(program: Command) {
       );
       return;
     }
-    const { directory, failed } = opened;
+    const { directory, failed, warnings } = opened;
+    printWarnings(warnings);
     if (failed.length > 0) {
       console.error(formatProjectErrors(failed));
     }

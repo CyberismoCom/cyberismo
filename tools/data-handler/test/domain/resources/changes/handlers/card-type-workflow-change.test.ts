@@ -12,6 +12,7 @@ import { resourceName } from '../../../../../src/shared/utils/resource-utils.js'
 import { Workspace } from '../../../../../src/api/workspace.js';
 import { SYSTEM_ACTOR } from '../../../../../src/infra/tx/tx-record.js';
 import { PERMIT_ALL } from '../../../../../src/api/authorization.js';
+import { updateCardMetadata } from '../../../../../src/domain/cards/update.js';
 
 const baseDir = import.meta.dirname;
 const testDir = join(baseDir, 'tmp-card-type-workflow');
@@ -82,6 +83,48 @@ describe('CardTypeWorkflowChangeHandler', () => {
         );
       }
     }
+  });
+
+  it('warns of card states the mapping does not cover', async () => {
+    const card = checkout.cardTree
+      .cards()
+      .find((c) => c.metadata?.cardType === cardTypeName())!;
+    await updateCardMetadata(checkout, card, {
+      ...card.metadata!,
+      workflowState: 'Unknown',
+    });
+    const { warnings } = await Workspace.over(
+      checkout,
+      SYSTEM_ACTOR,
+      PERMIT_ALL,
+    ).changes.apply({
+      kind: 'edit' as const,
+      target: resourceName(cardTypeName()),
+      updateKey: { key: 'workflow' },
+      operation: {
+        name: 'change' as const,
+        target: fromWorkflow(),
+        to: toWorkflow(),
+        mappingTable: {
+          stateMapping: {
+            Draft: 'Created',
+            Approved: 'Approved',
+            Rejected: 'Deprecated',
+            Rerejected: 'Deprecated',
+            Deprecated: 'Deprecated',
+          },
+        },
+      },
+    });
+    expect(warnings).toEqual([
+      {
+        code: 'workflow-state-not-mapped',
+        message: 'Found unmapped states that were not updated: Unknown',
+        details: { cardType: cardTypeName(), states: ['Unknown'] },
+      },
+    ]);
+    const after = checkout.cardTree.cards().find((c) => c.key === card.key);
+    expect(after?.metadata?.workflowState).toBe('Unknown');
   });
 
   it('changes the workflow reference but leaves card states when no mapping is given', async () => {

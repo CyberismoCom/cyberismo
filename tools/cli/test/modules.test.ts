@@ -429,7 +429,12 @@ describe('create project', () => {
         path: join(dir, 'p'),
         prefix: 'proj',
         failures: [],
-        warnings: ['Could not fetch hub data - h: down'],
+        warnings: [
+          {
+            code: 'hub-not-fetched',
+            message: 'Could not fetch hub data - h: down',
+          },
+        ],
       });
       stub(
         'importable',
@@ -467,7 +472,7 @@ describe('create project', () => {
       expect({ stdout, stderr }).toEqual({
         stdout: 'Done\n',
         stderr:
-          'Could not fetch hub data - h: down\n' +
+          'Warning: Could not fetch hub data - h: down\n' +
           "Failed to import module 'b': broken\n" +
           '\nSome modules failed to import: b\n',
       });

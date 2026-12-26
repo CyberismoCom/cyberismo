@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import {
   notExportedWarning,
   rewriteAsciidocCardXrefs,
 } from '../../../src/domain/macros/asciidoc-xref.js';
 import type { Checkout } from '../../../src/state/checkout/checkout.js';
-import type { CardNode } from '@cyberismo/model';
+import type { CardNode, Warning } from '@cyberismo/model';
 import type { Mode } from '../../../src/shared/interfaces/macros.js';
 import { ROOT } from '../../../src/shared/utils/constants.js';
 
@@ -43,14 +43,11 @@ function makeProject(byKey: Record<string, CardNode>): Checkout {
 }
 
 describe('rewriteAsciidocCardXrefs', () => {
-  let warnSpy: ReturnType<typeof vi.spyOn>;
+  // Receives the warnings of the calls that are given it.
+  const warn = vi.fn();
 
   beforeEach(() => {
-    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    warnSpy.mockRestore();
+    warn.mockClear();
   });
 
   const checkout = makeProject({
@@ -66,6 +63,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         'See xref:docs_12.adoc[Demo] please.',
         checkout,
         'inject',
+        warn,
       );
       expect(out).toBe('See link:/projects/docs/cards/docs_12[Demo] please.');
     });
@@ -75,6 +73,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         'Read xref:docs_2.adoc[].',
         checkout,
         'inject',
+        warn,
       );
       expect(out).toBe(
         'Read link:/projects/docs/cards/docs_2[Getting started tutorial].',
@@ -86,6 +85,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         'Jump to xref:docs_12.adoc#installation[Install].',
         checkout,
         'inject',
+        warn,
       );
       expect(out).toBe(
         'Jump to link:/projects/docs/cards/docs_12#installation[Install].',
@@ -97,6 +97,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         '* xref:docs_12.adoc[Demo] * xref:docs_2.adoc[Tutorial]',
         checkout,
         'inject',
+        warn,
       );
       expect(out).toBe(
         '* link:/projects/docs/cards/docs_12[Demo] * link:/projects/docs/cards/docs_2[Tutorial]',
@@ -108,6 +109,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         'cross: xref:decision_5.adoc[ADR]',
         checkout,
         'inject',
+        warn,
       );
       expect(out).toBe('cross: link:/projects/decision/cards/decision_5[ADR]');
     });
@@ -119,6 +121,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         'xref:docs_12.adoc[Demo]',
         checkout,
         'staticSite',
+        warn,
       );
       expect(out).toBe('link:/projects/docs/cards/docs_12[Demo]');
     });
@@ -130,6 +133,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         'See xref:docs_12.adoc[Demo].',
         checkout,
         'static',
+        warn,
       );
       expect(out).toBe('See <<docs_12,Demo>>.');
     });
@@ -139,6 +143,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         'Read xref:docs_2.adoc[].',
         checkout,
         'static',
+        warn,
       );
       expect(out).toBe('Read <<docs_2>>.');
     });
@@ -148,11 +153,15 @@ describe('rewriteAsciidocCardXrefs', () => {
         'Jump to xref:docs_12.adoc#sec[Section] and xref:docs_12.adoc#again[Again].',
         checkout,
         'static',
+        warn,
       );
       expect(out).toBe('Jump to <<docs_12,Section>> and <<docs_12,Again>>.');
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(warnSpy.mock.calls[0][0]).toContain('docs_12');
-      expect(warnSpy.mock.calls[0][0]).toMatch(/anchor/i);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatchObject({
+        code: 'xref-anchor-dropped',
+        details: { cardKey: 'docs_12', anchor: '#sec' },
+      });
+      expect(warn.mock.calls[0][0].message).toMatch(/anchor/i);
     });
 
     it('rewrites multiple xrefs on one line', () => {
@@ -160,6 +169,7 @@ describe('rewriteAsciidocCardXrefs', () => {
         '* xref:docs_12.adoc[Demo] * xref:docs_2.adoc[]',
         checkout,
         'static',
+        warn,
       );
       expect(out).toBe('* <<docs_12,Demo>> * <<docs_2>>');
     });
@@ -235,13 +245,13 @@ describe('rewriteAsciidocCardXrefs', () => {
         warns: false,
       },
     ] as const)('$given', ({ mode, exported, input, output, warns }) => {
-      const warnings: string[] = [];
+      const warnings: Warning[] = [];
       expect(
         rewriteAsciidocCardXrefs(
           `${input} ${input}`,
           checkout,
           mode,
-          (message) => warnings.push(message),
+          (warning) => warnings.push(warning),
           exported,
         ),
       ).toBe(`${output} ${output}`);
@@ -254,13 +264,15 @@ describe('rewriteAsciidocCardXrefs', () => {
     it('leaves content unchanged in validate mode', () => {
       const input = 'xref:docs_12.adoc[Demo]';
       expect(
-        rewriteAsciidocCardXrefs(input, checkout, 'validate' as Mode),
+        rewriteAsciidocCardXrefs(input, checkout, 'validate' as Mode, warn),
       ).toBe(input);
     });
 
     it('leaves bare <<anchor>> references untouched', () => {
       const input = 'See <<Data types of custom fields>> below.';
-      expect(rewriteAsciidocCardXrefs(input, checkout, 'inject')).toBe(input);
+      expect(rewriteAsciidocCardXrefs(input, checkout, 'inject', warn)).toBe(
+        input,
+      );
     });
 
     it.each(['inject', 'staticSite', 'static'] as const)(
@@ -273,7 +285,7 @@ describe('rewriteAsciidocCardXrefs', () => {
           `${literal}\n\nSee xref:docs_12.adoc[Demo].\n\n${listing}`,
           checkout,
           mode,
-          undefined,
+          warn,
           new Set(['docs_12']),
         );
         const outside =
@@ -290,17 +302,20 @@ describe('rewriteAsciidocCardXrefs', () => {
   describe('unknown / unparseable keys', () => {
     it('passes through xrefs whose target is not a known card and warns', () => {
       const input = 'xref:missing_99.adoc[Missing]';
-      const out = rewriteAsciidocCardXrefs(input, checkout, 'inject');
+      const out = rewriteAsciidocCardXrefs(input, checkout, 'inject', warn);
       expect(out).toBe(input);
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(warnSpy.mock.calls[0][0]).toContain('missing_99');
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatchObject({
+        code: 'xref-unresolved',
+        details: { cardKey: 'missing_99' },
+      });
     });
 
     it('warns once per unique unknown key', () => {
       const input =
         'xref:missing_99.adoc[A] and xref:missing_99.adoc[B] and xref:gone_1.adoc[C]';
-      rewriteAsciidocCardXrefs(input, checkout, 'inject');
-      expect(warnSpy).toHaveBeenCalledTimes(2);
+      rewriteAsciidocCardXrefs(input, checkout, 'inject', warn);
+      expect(warn).toHaveBeenCalledTimes(2);
     });
 
     it('passes through xrefs whose key lacks a module prefix and warns', () => {
@@ -308,10 +323,13 @@ describe('rewriteAsciidocCardXrefs', () => {
       // would still succeed if such a key exists, but we cannot form a project
       // URL. Treat it as a non-card target.
       const input = 'xref:bareword.adoc[Bare]';
-      const out = rewriteAsciidocCardXrefs(input, checkout, 'inject');
+      const out = rewriteAsciidocCardXrefs(input, checkout, 'inject', warn);
       expect(out).toBe(input);
-      expect(warnSpy).toHaveBeenCalled();
-      expect(warnSpy.mock.calls[0][0]).toContain('bareword');
+      expect(warn).toHaveBeenCalled();
+      expect(warn.mock.calls[0][0]).toMatchObject({
+        code: 'xref-unresolved',
+        details: { cardKey: 'bareword' },
+      });
     });
   });
 });

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Workspace } from '@cyberismo/data-handler';
+import { formatWarning, type Warning } from '@cyberismo/model';
 
 import { fail } from './errors.js';
 
@@ -10,6 +11,14 @@ export function deprecationNote(oldName: string, newName: string) {
   console.error(
     `Warning: 'cyberismo ${oldName}' is deprecated. Use 'cyberismo ${newName}' instead.`,
   );
+}
+
+// Prints an operation's warnings on stderr, one 'Warning: ' line each, so
+// that stdout keeps only the result.
+export function printWarnings(warnings: readonly Warning[]) {
+  for (const warning of warnings) {
+    console.error(formatWarning(warning));
+  }
 }
 
 /** A command's outcome: status 200 succeeded, any other failed. */

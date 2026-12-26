@@ -234,17 +234,22 @@ describe('localFolder', () => {
   it('keeps one project of a prefix two folders have, warning of the other', async () => {
     const { root } = await folder({ prefix: 'dup' });
     await cp(join(root, 'dup'), join(root, 'copy'), { recursive: true });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    const { directory, failed } = await localFolder(root);
+    const { directory, failed, warnings } = await localFolder(root);
 
     expect(
       (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix),
     ).toEqual(['dup']);
     expect(failed).toEqual([]);
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringMatching(/^Skipping project '.*': duplicate prefix 'dup'/),
-    );
+    expect(warnings).toEqual([
+      {
+        code: 'duplicate-project-prefix',
+        message: expect.stringMatching(
+          /^Skipped the folder '(copy|dup)': prefix 'dup' is already used by '(copy|dup)'$/,
+        ),
+        details: expect.objectContaining({ prefix: 'dup' }),
+      },
+    ]);
   });
 
   it('skips a project whose configuration names no prefix, warning of it', async () => {
@@ -253,19 +258,22 @@ describe('localFolder', () => {
       join(root, 'bad', '.cards', 'local', 'cardsConfig.json'),
       JSON.stringify({ invalid: true }),
     );
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    const { directory, failed } = await localFolder(root);
+    const { directory, failed, warnings } = await localFolder(root);
 
     expect(
       (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix),
     ).toEqual(['good']);
     expect(failed).toEqual([]);
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining(
-        `Skipping project directory '${join(root, 'bad')}': Invalid project configuration`,
-      ),
-    );
+    expect(warnings).toEqual([
+      {
+        code: 'invalid-project-folder',
+        message:
+          "Skipped the folder 'bad': Invalid project configuration in " +
+          `'${join('.cards', 'local', 'cardsConfig.json')}': missing cardKeyPrefix or name`,
+        details: { path: 'bad' },
+      },
+    ]);
   });
 
   it('refuses a project folder whose configuration names no prefix', async () => {
@@ -572,7 +580,13 @@ describe('directory.create', () => {
       path: join(root, 'newp'),
       prefix: 'newp',
       failures: [],
-      warnings: [`Could not fetch hub data - ${DEFAULT_HUB}: fetch failed`],
+      warnings: [
+        {
+          code: 'hub-not-fetched',
+          message: `Could not fetch hub data - ${DEFAULT_HUB}: fetch failed`,
+          details: { location: DEFAULT_HUB },
+        },
+      ],
     });
   });
 
@@ -657,6 +671,7 @@ describe('directory.create', () => {
       expect(await second).toEqual({
         projects: [],
         skippedDuplicates: ['newp'],
+        warnings: [],
       });
       expect(
         (await directory.open('newp', SYSTEM_ACTOR, PERMIT_ALL)).path,
@@ -678,6 +693,7 @@ describe('directory.clone', () => {
     expect(result).toEqual({
       projects: [{ prefix: 'two', name: expect.any(String) }],
       skippedDuplicates: ['one'],
+      warnings: [],
     });
     expect(
       (await directory.list(() => PERMIT_ALL)).map((p) => p.prefix).sort(),
@@ -699,6 +715,7 @@ describe('directory.clone', () => {
       expect(await directory.clone(source.root, PERMIT_ALL)).toEqual({
         projects: [],
         skippedDuplicates: ['uno'],
+        warnings: [],
       });
     }, 'Update project settings');
 
@@ -710,6 +727,66 @@ describe('directory.clone', () => {
     );
   });
 
+  it('returns a warning for a cloned folder whose configuration names no prefix', async () => {
+    const { root } = await folder();
+    const source = await folder({ prefix: 'bad' }, { prefix: 'good' });
+    await writeFile(
+      join(source.root, 'bad', '.cards', 'local', 'cardsConfig.json'),
+      JSON.stringify({ invalid: true }),
+    );
+    await commitAll(source.root);
+    const { directory } = await localFolder(root);
+
+    const result = await directory.clone(source.root, PERMIT_ALL);
+
+    expect(result.projects).toEqual([
+      { prefix: 'good', name: expect.any(String) },
+    ]);
+    // Relative to the projects directory: neither it nor the temporary
+    // clone reaches the client.
+    const bad = join(basename(source.root), 'bad');
+    expect(result.warnings).toEqual([
+      {
+        code: 'invalid-project-folder',
+        message: expect.stringContaining(`Skipped the folder '${bad}'`),
+        details: { path: bad },
+      },
+    ]);
+    const sent = JSON.stringify(result);
+    expect(sent).not.toContain(root);
+    expect(sent).not.toContain('.cyberismo-clone-');
+  });
+
+  it('returns a warning, without server paths, for a cloned folder with a prefix another has', async () => {
+    const { root } = await folder();
+    const source = await folder({ prefix: 'dup' });
+    await cp(join(source.root, 'dup'), join(source.root, 'copy'), {
+      recursive: true,
+    });
+    await commitAll(source.root);
+    const { directory } = await localFolder(root);
+
+    const result = await directory.clone(source.root, PERMIT_ALL);
+
+    expect(result.projects).toEqual([
+      { prefix: 'dup', name: expect.any(String) },
+    ]);
+    // Folders are named with the platform's separator.
+    const named = `${basename(source.root)}[\\\\/](copy|dup)`;
+    expect(result.warnings).toEqual([
+      {
+        code: 'duplicate-project-prefix',
+        message: expect.stringMatching(
+          new RegExp(
+            `^Skipped the folder '${named}': prefix 'dup' is already used by '${named}'$`,
+          ),
+        ),
+        details: expect.objectContaining({ prefix: 'dup' }),
+      },
+    ]);
+    expect(JSON.stringify(result)).not.toContain(root);
+  });
+
   it('refuses a repository whose projects all lack a prefix, keeping none of it', async () => {
     const { root } = await folder({ prefix: 'one' });
     const source = await folder({ prefix: 'bad' });
@@ -719,11 +796,16 @@ describe('directory.clone', () => {
     );
     await commitAll(source.root);
     const { directory } = await localFolder(root);
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await expect(directory.clone(source.root, PERMIT_ALL)).rejects.toThrow(
-      `Failed to clone repository '${source.root}': Cloned repository does not contain any Cyberismo projects`,
+    const error = await directory
+      .clone(source.root, PERMIT_ALL)
+      .catch((error: Error) => error);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain(
+      `Failed to clone repository '${source.root}': Cloned repository does not contain any Cyberismo projects; ` +
+        `Skipped the folder '${join(basename(source.root), 'bad')}': Invalid project configuration`,
     );
+    expect((error as Error).message).not.toContain('.cyberismo-clone-');
     expect(await readdir(root)).toEqual(['one']);
   });
 
@@ -735,9 +817,13 @@ describe('directory.clone', () => {
     await commitAll(repo);
     const { directory } = await localFolder(root);
 
-    await expect(directory.clone(repo, PERMIT_ALL)).rejects.toThrow(
+    const error = await directory
+      .clone(repo, PERMIT_ALL)
+      .catch((error: Error) => error);
+    expect((error as Error).message).toContain(
       `Failed to clone repository '${repo}': Invalid JSON`,
     );
+    expect((error as Error).message).not.toContain('.cyberismo-clone-');
     expect(await readdir(root)).toEqual(['one']);
   });
 });

@@ -9,8 +9,15 @@ import {
   updateCardContent,
   updateCardMetadataKey,
 } from './update.js';
-import type { Card } from '@cyberismo/model';
+import type { Card, Warning } from '@cyberismo/model';
+import { errorFunction } from '../../shared/utils/error-utils.js';
 import { findCard } from './read.js';
+
+/** The cards a CSV import created, and the rows and labels it left out. */
+export interface CsvImportResult {
+  cards: string[];
+  warnings: Warning[];
+}
 
 /**
  * Creates a card per row of a CSV text from the row's template.
@@ -21,7 +28,7 @@ export async function importCsv(
   csvContent: string,
   parentCardKey: string | undefined,
   createCard: (template: string, parentCardKey?: string) => Promise<Card[]>,
-): Promise<string[]> {
+): Promise<CsvImportResult> {
   const csv = parseCsv(csvContent);
 
   const isValid = Validate.getInstance().validateJson(csv, 'csvSchema');
@@ -29,16 +36,19 @@ export async function importCsv(
     throw new Error(isValid);
   }
 
-  const importedCards = [];
+  const importedCards: string[] = [];
+  const warnings: Warning[] = [];
 
   for (const row of csv) {
     const { title, template, description, labels, ...customFields } = row;
     const templateResource = checkout.resources.byType(template, 'templates');
     const templateCards = templateResource.cardTree.cards();
     if (templateCards.length !== 1) {
-      console.warn(
-        `Template '${template}' for card '${title}' does not have exactly one card. Skipping row.`,
-      );
+      warnings.push({
+        code: 'csv-row-skipped',
+        message: `Template '${template}' for card '${title}' does not have exactly one card. Skipped the row.`,
+        details: { template, title },
+      });
       continue;
     }
 
@@ -62,13 +72,15 @@ export async function importCsv(
     }
 
     if (labels) {
-      for (const label of labels.split(' ')) {
+      for (const label of labels.split(' ').filter(Boolean)) {
         try {
           await addLabel(checkout, cardKey, label);
-        } catch (e) {
-          console.error(
-            `Failed to create label ${label}: ${e instanceof Error ? e.message : 'Unknown error'}`,
-          );
+        } catch (error) {
+          warnings.push({
+            code: 'label-not-added',
+            message: `Could not add label '${label}' to card ${cardKey}: ${errorFunction(error)}`,
+            details: { cardKey, label },
+          });
         }
       }
     }
@@ -81,5 +93,5 @@ export async function importCsv(
     }
     importedCards.push(cardKey);
   }
-  return importedCards;
+  return { cards: importedCards, warnings };
 }

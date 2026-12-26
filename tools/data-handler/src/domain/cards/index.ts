@@ -15,7 +15,7 @@ export {
   type CardContainer,
 } from './container.js';
 export { removeCard } from './delete.js';
-export { importCsv } from './import-csv.js';
+export { importCsv, type CsvImportResult } from './import-csv.js';
 export { addCards, createCard } from './instantiate.js';
 export {
   moveCard,

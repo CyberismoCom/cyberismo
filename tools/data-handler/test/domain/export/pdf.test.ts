@@ -167,8 +167,12 @@ describe.skipIf(!installed && !process.env.CI)('export.pdf', () => {
 
       const { warnings } = await ws.export.pdf({ cardKey: keys[0] });
 
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toContain('test_zzzzzzzz');
+      expect(warnings).toEqual([
+        expect.objectContaining({
+          code: 'xref-unresolved',
+          details: { cardKey: 'test_zzzzzzzz' },
+        }),
+      ]);
       expect(stderr).not.toHaveBeenCalled();
       expect(warn).not.toHaveBeenCalled();
     },

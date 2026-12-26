@@ -5,6 +5,8 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import type { Warning } from '@cyberismo/model';
+import { errorFunction } from './error-utils.js';
 
 /**
  * Regex that matches standard AsciiDoc mermaid diagram blocks.
@@ -129,14 +131,17 @@ export async function renderMermaidToSvg(code: string): Promise<string> {
  * Pre-processes AsciiDoc content to convert [mermaid] blocks into inline
  * base64-encoded PNG images for PDF export using the mmdc CLI.
  *
- * If mmdc is not installed, mermaid blocks are rendered as code listings
- * instead of diagrams (graceful degradation).
+ * A block that cannot be drawn, for instance because mmdc is not installed,
+ * is rendered as a code listing instead (graceful degradation), and
+ * `onWarning` is told: once when mmdc is missing, else once per block.
  *
  * @param content - Raw AsciiDoc content
+ * @param onWarning - Receives the warnings
  * @returns Processed content with mermaid blocks replaced by inline PNG image references
  */
 export async function preprocessMermaidBlocksForPdf(
   content: string,
+  onWarning: (warning: Warning) => void,
 ): Promise<string> {
   const matches = [...content.matchAll(MERMAID_BLOCK_REGEX)];
   if (matches.length === 0) return content;
@@ -169,10 +174,16 @@ export async function preprocessMermaidBlocksForPdf(
         error.message.includes('mmdc (mermaid CLI) not found')
       ) {
         mmdcMissing = true;
-        process.stderr.write(
-          'Warning: mmdc not found. Mermaid diagrams will appear as code blocks in the PDF.\n' +
-            'Install with: npm install -g @mermaid-js/mermaid-cli\n',
-        );
+        onWarning({
+          code: 'mermaid-cli-missing',
+          message:
+            'mmdc not found: Mermaid diagrams appear as code blocks in the PDF. Install it with: npm install -g @mermaid-js/mermaid-cli',
+        });
+      } else {
+        onWarning({
+          code: 'mermaid-not-rendered',
+          message: `A Mermaid diagram could not be drawn and appears as a code block in the PDF: ${errorFunction(error)}`,
+        });
       }
       result = result.replace(
         fullMatch,
