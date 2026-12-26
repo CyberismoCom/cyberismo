@@ -4,6 +4,7 @@
 import {
   MAX_ACTION_PROGRAM_LENGTH,
   MAX_ACTION_PROGRAMS,
+  MAX_TOC_LEVELS,
 } from '@cyberismo/model';
 import { z } from 'zod';
 
@@ -76,7 +77,10 @@ export const exportCardPdfSchema = z.object({
   cardKey: z.string(),
   exportChildCards: z.boolean(),
   includeHidden: z.boolean().optional(),
+  showMetadata: z.boolean().optional(),
+  tocLevels: z.number().int().min(1).max(MAX_TOC_LEVELS).optional(),
   version: headerValue.optional(),
+  revremark: headerValue.optional(),
 });
 
 export type ExportCardPdfRequestBody = z.infer<typeof exportCardPdfSchema>;

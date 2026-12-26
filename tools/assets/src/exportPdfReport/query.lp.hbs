@@ -56,8 +56,9 @@ treePath(Card, FullPath) :-
 % Sort by tree path (lexicographic ordering will give us depth-first)
 order(1, "results", 1, "treePath", "ASC").
 
-% Map level to levelOffset and add tree path for sorting; report-only columns, so shortText
-resultField(Card, "levelOffset", Level, "shortText") :- cardLevel(Card, Level), result(Card).
+% Map level to levelOffset and add tree path for sorting; report-only columns, so shortText.
+% An exported card is the document itself, so its children are its chapters.
+resultField(Card, "levelOffset", Level{{#if cardKey}} - 1{{/if}}, "shortText") :- cardLevel(Card, Level), result(Card).
 resultField(Card, "treePath", Path, "shortText") :- treePath(Card, Path), result(Card).
 
 % Add fields structure similar to card query

@@ -5,10 +5,10 @@ import { mkdir, truncate, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
 import cliProgress from 'cli-progress';
-import { Argument, type Command } from 'commander';
+import { Argument, InvalidArgumentError, type Command } from 'commander';
 
 import { exportSite, formatExportWarnings } from '@cyberismo/backend';
-import { formatProjectErrors } from '@cyberismo/model';
+import { formatProjectErrors, MAX_TOC_LEVELS } from '@cyberismo/model';
 import {
   AsciidoctorPdfError,
   ExportFormats,
@@ -43,6 +43,8 @@ async function exportPdf(
       recursive: options.recursive,
       includeHidden: options.includeHidden,
       date: options.date,
+      showMetadata: options.metadata,
+      tocLevels: options.tocLevels,
     });
   } catch (error) {
     if (error instanceof AsciidoctorPdfError) {
@@ -55,6 +57,17 @@ async function exportPdf(
   const { pdf, warnings } = rendered;
   await writeFile(destination, pdf);
   return `Content exported as PDF to ${destination}${warningSummary(warnings.length)}`;
+}
+
+// The --toc-levels value: a whole number from 1 to MAX_TOC_LEVELS.
+function parseTocLevels(value: string): number {
+  const levels = Number(value);
+  if (!/^\d+$/.test(value) || levels < 1 || levels > MAX_TOC_LEVELS) {
+    throw new InvalidArgumentError(
+      `Must be a whole number from 1 to ${MAX_TOC_LEVELS}.`,
+    );
+  }
+  return levels;
 }
 
 // ' with N rendering warnings' (or another kind), or nothing when there are none.
@@ -135,6 +148,15 @@ export function registerExport(program: Command) {
     .option(
       '-m, --revremark [revremark]',
       'Revision remark of the exported document(pdf export only)',
+    )
+    .option(
+      '--no-metadata',
+      'Leave out the metadata table of each card(pdf export only)',
+    )
+    .option(
+      '--toc-levels <levels>',
+      `Section levels in the table of contents, 1 to ${MAX_TOC_LEVELS} (pdf export only)`,
+      parseTocLevels,
     )
     .option(
       '--default-project <prefix>',

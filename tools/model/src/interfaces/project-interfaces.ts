@@ -118,6 +118,10 @@ export interface DotSchemaItem {
 }
 export type DotSchemaContent = DotSchemaItem[];
 
+// Section levels a PDF table of contents can list: Asciidoctor has five below
+// the document title.
+export const MAX_TOC_LEVELS = 5;
+
 /**
  * Options for exporting to pdf.
  * @param name - Name of the exported document.
@@ -128,6 +132,8 @@ export type DotSchemaContent = DotSchemaItem[];
  * @param revremark - Revision remark of the exported document.
  * @param includeHidden - Whether cards hidden from the tree view are exported too,
  *   unnumbered and left out of the table of contents and bookmarks; defaults to false.
+ * @param showMetadata - Whether each card's metadata table is shown; defaults to true.
+ * @param tocLevels - Section levels listed in the table of contents, 1 to 5; defaults to 5.
  */
 export interface ExportPdfOptions {
   name?: string;
@@ -137,6 +143,8 @@ export interface ExportPdfOptions {
   includeHidden?: boolean;
   recursive?: boolean;
   revremark?: string;
+  showMetadata?: boolean;
+  tocLevels?: number;
   version?: string;
 }
 
