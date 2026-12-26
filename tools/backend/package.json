@@ -23,7 +23,7 @@
   },
   "bugs": "https://github.com/CyberismoCom/cyberismo/issues",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.16"
   },
   "dependencies": {
     "@cyberismo/assets": "workspace:*",

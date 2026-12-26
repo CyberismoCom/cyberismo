@@ -11,7 +11,7 @@
   },
   "bugs": "https://github.com/CyberismoCom/cyberismo/issues",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.16"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -52,8 +52,10 @@
     "csv-parse": "^7.0.3",
     "directory-schema-validator": "^1.0.17",
     "dompurify": "^3.5.1",
+    "drizzle-orm": "^0.45.4",
     "email-validator": "^2.0.4",
     "entities": "^9.0.0",
+    "env-paths": "^4.0.0",
     "handlebars": "^4.7.10",
     "jsdom": "^31.0.1",
     "mime-types": "^3.0.2",

@@ -207,6 +207,56 @@ from then on the checkout refuses every read and write.
   suite in `test/logic-contract/contract.ts`, which runs on clingo in
   data-handler's tests; another backend's tests import it by path.
 
+## Cache database
+
+`infra/cache-db.ts` opens the cache database of a project directory: one
+SQLite file per directory and version, in WAL mode, through `node:sqlite`
+(Node 22.16 or later, and Bun) and drizzle's sqlite-proxy driver. It holds
+only data rebuilt from the card files; deleting it is safe.
+
+- The database itself (the drizzle tables, the hand-written FTS5 table,
+  `INDEX_VERSION`, the generated `TABLES_SQL`/`SCHEMA_SQL`, the rows a
+  card becomes and every query) is in `@cyberismo/model/search/sqlite-*`,
+  so the static site can run the same SQL in the browser. data-handler
+  holds only the Node side: opening the file, the driver
+  (`infra/cache-db/node-driver.ts`), the version hash, and the search
+  backend that runs model's SQL on the connection. After changing the
+  tables, run `pnpm --filter @cyberismo/model db:generate`.
+- The file is `cache-<version>-<directory>.sqlite` in the user's cache
+  folder, or in `CYBERISMO_CACHE_DIR`. The version is a hash of
+  `SCHEMA_SQL` and `INDEX_VERSION`, so builds with different tables, or
+  that make other index rows of a card, never share a file; the
+  directory part is a hash of the directory root's real path. Nothing is
+  migrated: a new version starts empty. Only that exact file name is ever
+  opened, and never through a symbolic link. Bump `INDEX_VERSION` on any
+  change to what a card writes; a test holds a fixed card to it.
+- A new file gets the tables once, under the write lock, with
+  `user_version` 1; an existing one is only read at open, and any other
+  `user_version` makes the file unusable.
+- Only `infra/cache-db.ts` loads `node:sqlite`, and it drops the
+  experimental warning Node 22 prints.
+- When the folder or the file cannot be opened, or the file is damaged
+  or not ours, the same tables open in memory, with one log line, and
+  the file is left alone.
+- Open it once per project directory and pass the handle on; work runs
+  one transaction at a time on it (`read`, `write`), and nothing else may
+  use the connection inside one.
+- Two Cyberismo processes on one project directory at once are not
+  supported yet; an application-level lock comes later.
+- The folder it creates is owner-only (0700), and the file is 0600. A
+  folder not owned by the user, or that others may write to, is refused
+  (not on Windows), since SQLite makes the -wal and -shm files there.
+- Lists go in as one JSON parameter (`json_each`). Only statements whose
+  text is fixed are kept prepared; a search's text varies with its
+  filters, so it runs with `read(work, { cacheStatements: false })`.
+- Search (`infra/search/`) implements the `SearchBackend` port from
+  `@cyberismo/model`. Search input is validated and made canonical in
+  front of the port (model's `searchRequestSchema`, which also bounds the
+  text, words, filters and values of one search); backends trust it.
+  Rows are keyed by (prefix, key): prefixes are unique in a directory.
+  The contract every search backend must pass is the suite in
+  `test/search-contract/contract.ts`.
+
 ## Known debt
 
 - `Modules` (782 lines), `Export` and `Clean` are fat API classes: they
