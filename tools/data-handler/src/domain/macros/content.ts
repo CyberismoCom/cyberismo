@@ -23,7 +23,9 @@ export function macroErrorText(error: unknown, fallback: string): string {
 export async function evaluateContentMacros(
   checkout: Checkout,
   content: string,
-  options: RenderOptions,
+  options: Omit<RenderOptions, 'mode'> & {
+    mode: RenderOptions['mode'] | 'text';
+  },
 ): Promise<RenderedContent> {
   const { fallback = content, ...context } = options;
   const parts = new RenderParts();

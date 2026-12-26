@@ -6,6 +6,7 @@ import type { Mode } from '../../shared/interfaces/macros.js';
 import { moduleNameFromCardKey } from '../../shared/utils/card-utils.js';
 import { transformOutsideMermaidBlocks } from '../../shared/utils/mermaid-renderer.js';
 import { cardNode } from '../cards/read.js';
+import { asciidocLiteral } from './asciidoc-literal.js';
 
 // xref:<cardKey>.adoc[<label>] or xref:<cardKey>.adoc#<anchor>[<label>]
 // Card key chars: word chars plus hyphen. Anchor (optional) is anything up to
@@ -19,10 +20,28 @@ export function notExportedWarning(cardKey: string): string {
   return `card "${cardKey}" is not part of this export; links to it are rendered as text`;
 }
 
-type RewriteMode = 'inject' | 'staticSite' | 'static';
+// What stands for a link to a card as text: its label, else the card's
+// title, else its key; with `literal`, a title is shown as written, not
+// read as AsciiDoc.
+const shownText = (
+  label: string | undefined,
+  title: string | undefined,
+  cardKey: string,
+  literal = false,
+) => {
+  if (label) return label;
+  return literal ? asciidocLiteral(title ?? cardKey) : (title ?? cardKey);
+};
+
+type RewriteMode = 'inject' | 'staticSite' | 'static' | 'text';
 
 function isRewriteMode(mode: Mode): mode is RewriteMode {
-  return mode === 'inject' || mode === 'staticSite' || mode === 'static';
+  return (
+    mode === 'inject' ||
+    mode === 'staticSite' ||
+    mode === 'static' ||
+    mode === 'text'
+  );
 }
 
 /**
@@ -35,6 +54,8 @@ function isRewriteMode(mode: Mode): mode is RewriteMode {
  * - `static` (PDF) → `<<cardKey,label>>` (or `<<cardKey>>` when the label is
  *   empty), targeting the `[[cardKey]]` anchor declared by the include macro
  *   for each card in the PDF source.
+ * - `text` → the label, or else the card's title, as plain text; so does a
+ *   `<<cardKey>>` reference to a card.
  * - any other mode → content returned unchanged.
  *
  * In `static` and `staticSite` mode, a card that is not in `exported` has no
@@ -79,7 +100,7 @@ export function rewriteAsciidocCardXrefs(
       notExportedWarned.add(cardKey);
       onWarning(notExportedWarning(cardKey));
     }
-    return label !== '' ? label : (title ?? cardKey);
+    return shownText(label, title, cardKey);
   };
 
   const rewrite = (text: string) => {
@@ -96,6 +117,10 @@ export function rewriteAsciidocCardXrefs(
             );
           }
           return match;
+        }
+
+        if (mode === 'text') {
+          return shownText(label, card.metadata?.title, cardKey, true);
         }
 
         if (mode !== 'inject' && exported && !exported.has(cardKey)) {
@@ -125,24 +150,27 @@ export function rewriteAsciidocCardXrefs(
           return match;
         }
 
-        const linkText =
-          label !== '' ? label : (card.metadata?.title ?? cardKey);
+        const linkText = shownText(label, card.metadata?.title, cardKey);
         const target = `/projects/${projectPrefix}/cards/${cardKey}${anchor ?? ''}`;
         return `link:${target}[${linkText}]`;
       },
     );
 
-    if (mode !== 'static' || !exported) {
+    // In a text render every reference to a card is text; in a PDF only
+    // one to a card left out of the export.
+    const exportedOnly = mode === 'static' && exported;
+    if (mode !== 'text' && !exportedOnly) {
       return rewritten;
     }
     return rewritten.replace(
       CARD_ANCHOR_REF,
       (match, cardKey: string, label: string | undefined) => {
-        if (exported.has(cardKey)) return match;
+        if (exportedOnly && exported.has(cardKey)) return match;
         const card = findCard(cardKey);
-        return card
-          ? notExported(cardKey, label ?? '', card.metadata?.title)
-          : match;
+        if (!card) return match;
+        return mode === 'text'
+          ? shownText(label, card.metadata?.title, cardKey, true)
+          : notExported(cardKey, label ?? '', card.metadata?.title);
       },
     );
   };

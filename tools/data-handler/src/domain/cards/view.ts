@@ -15,17 +15,21 @@ import {
   evaluateContentMacros,
   rewriteAsciidocCardXrefs,
 } from '../macros/index.js';
-import { mermaidBlocksAsHtml } from '../../shared/utils/mermaid-renderer.js';
+import {
+  mermaidBlocksAsHtml,
+  withoutMermaidBlocks,
+} from '../../shared/utils/mermaid-renderer.js';
 import { resourceExists } from '../../shared/utils/resource-utils.js';
+import { asciidocToText } from '../../infra/render/asciidoc-text.js';
 import { findCard, hasCard } from './read.js';
 import { transitionsFrom } from './transition.js';
 
 /** How a card's content is rendered for a view. */
 export interface CardContentOptions {
-  /** The context the macros run in. */
+  /** The context the macros run in, except in mode 'text'. */
   context: Context;
-  /** 'inject' for the app, 'staticSite' for a site export. */
-  mode: 'inject' | 'staticSite';
+  /** 'inject' for the app, 'staticSite' for a site export, or 'text'. */
+  mode: 'inject' | 'staticSite' | 'text';
   /** Content to render instead of the stored one, e.g. an unsaved edit. */
   content?: string;
   /** What a failing macro is followed by; the content by default. */
@@ -39,7 +43,8 @@ export interface CardContentOptions {
   onWarning?: (message: string) => void;
   /**
    * 'html' turns mermaid blocks into HTML passthrough blocks that the app
-   * draws; 'source' (the default) leaves them as they are.
+   * draws; 'source' (the default) leaves them as they are. Not used in
+   * mode 'text'.
    */
   mermaid?: 'html' | 'source';
 }
@@ -49,6 +54,11 @@ export interface CardContentOptions {
  * (with mermaid 'html') its mermaid blocks made passthrough, then its xrefs
  * to other cards outside mermaid blocks rewritten into links. Throws if the
  * checkout does not hold the card.
+ *
+ * Mode 'text' gives the plain text a reader sees on the card page, with no
+ * markup, pictures or buttons: the macros run in the 'exportedDocument'
+ * context, mermaid blocks are left out, links to cards become their label or
+ * title, and the AsciiDoc is converted to text.
  */
 export async function renderCardContent(
   checkout: Checkout,
@@ -61,23 +71,26 @@ export async function renderCardContent(
   const content = options.content ?? stored.content ?? '';
   const evaluated = await evaluateContentMacros(checkout, content, {
     cardKey,
-    context,
+    context: mode === 'text' ? 'exportedDocument' : context,
     mode,
     fallback,
   });
   const prepared =
-    options.mermaid === 'html'
-      ? mermaidBlocksAsHtml(evaluated.content)
-      : evaluated.content;
+    mode === 'text'
+      ? withoutMermaidBlocks(evaluated.content)
+      : options.mermaid === 'html'
+        ? mermaidBlocksAsHtml(evaluated.content)
+        : evaluated.content;
+  const rewritten = rewriteAsciidocCardXrefs(
+    prepared,
+    checkout,
+    mode,
+    onWarning,
+    exported,
+  );
   return {
     ...evaluated,
-    content: rewriteAsciidocCardXrefs(
-      prepared,
-      checkout,
-      mode,
-      onWarning,
-      exported,
-    ),
+    content: mode === 'text' ? await asciidocToText(rewritten) : rewritten,
   };
 }
 

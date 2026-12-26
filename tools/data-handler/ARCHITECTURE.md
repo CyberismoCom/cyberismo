@@ -2,13 +2,13 @@
 
 `src/` has five folders. Imports point down; `eslint.config.js` enforces it.
 
-| Folder    | What it is                                                                                                                           |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `api/`    | The consumer surface: `directory/` (open, create, clone), the `Workspace` handle, and one API class per area (`ws.cards`, ...).      |
-| `domain/` | Operations and rules, as plain functions and resource classes, one folder per concept. Each folder's `index.ts` is its door.         |
-| `state/`  | The checkout core: `Checkout`, card tree, resource cache, calculation engine. I/O and in-memory state together.                      |
-| `infra/`  | Plumbing that knows nothing of a project's state: git, locks and the change feed, replay log, clingo parsing, module sources, paths. |
-| `shared/` | Utilities, types, exceptions and interfaces with no layer of their own.                                                              |
+| Folder    | What it is                                                                                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `api/`    | The consumer surface: `directory/` (open, create, clone), the `Workspace` handle, and one API class per area (`ws.cards`, ...).                              |
+| `domain/` | Operations and rules, as plain functions and resource classes, one folder per concept. Each folder's `index.ts` is its door.                                 |
+| `state/`  | The checkout core: `Checkout`, card tree, resource cache, calculation engine. I/O and in-memory state together.                                              |
+| `infra/`  | Plumbing that knows nothing of a project's state: git, locks and the change feed, replay log, clingo parsing, module sources, paths, AsciiDoc to plain text. |
+| `shared/` | Utilities, types, exceptions and interfaces with no layer of their own.                                                                                      |
 
 An API class binds an actor, checks the actor may take the operation's
 action, takes the lock and commit frame, copies what it returns, and calls

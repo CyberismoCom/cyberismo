@@ -90,6 +90,8 @@ class ReportMacro extends BaseMacro {
     }
   };
 
+  protected override handleText = this.handleStatic;
+
   private validate(data: unknown): ReportOptions {
     return validateMacroContent<ReportOptions>(this.metadata, data);
   }
