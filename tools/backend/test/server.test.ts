@@ -64,6 +64,11 @@ const empty: ProjectDirectory = {
   },
   rename: async () => {},
   replace: async () => {},
+  search: {
+    query: async () => ({ hits: [], total: 0, stale: false }),
+    filters: async () => ({ cardTypes: [], states: [], labels: [] }),
+  },
+  close: async () => {},
 };
 
 describe('createServer', () => {

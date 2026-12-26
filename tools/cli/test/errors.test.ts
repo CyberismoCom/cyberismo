@@ -29,6 +29,7 @@ const TABLE = [
   ['logic-non-total', 422, 1],
   ['logic-unavailable', 503, 1],
   ['logic-internal', 500, 1],
+  ['search-unavailable', 503, 1],
   ['internal', 500, 1],
 ] as const;
 

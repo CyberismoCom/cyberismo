@@ -5,6 +5,7 @@
 import { join, sep } from 'node:path';
 
 import type { Checkout } from '../../state/checkout/checkout.js';
+import type { ResourceMap } from '../../state/resources/resource-cache.js';
 import type { WorkflowTransition, ResourceName } from '@cyberismo/model';
 import { stripExtension } from './file-utils.js';
 import { DHValidationError } from '../exceptions/index.js';
@@ -46,6 +47,21 @@ export function resourceExists(
     parts[TYPE_INDEX] === type &&
     checkout.resources.exists(name)
   );
+}
+
+/** The resource `name` of `type`, or undefined when the project lacks it. */
+export function resourceOf<
+  T extends 'cardTypes' | 'fieldTypes' | 'linkTypes' | 'workflows',
+>(
+  checkout: Checkout,
+  name: string,
+  type: T,
+): ReturnType<ResourceMap[T]['show']> | undefined {
+  return resourceExists(checkout, name, type)
+    ? (checkout.resources.byType(name, type).show() as ReturnType<
+        ResourceMap[T]['show']
+      >)
+    : undefined;
 }
 
 // Checks if name is valid (3 parts, separated by '/').

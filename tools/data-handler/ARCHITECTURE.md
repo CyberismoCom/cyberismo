@@ -257,6 +257,43 @@ only data rebuilt from the card files; deleting it is safe.
   The contract every search backend must pass is the suite in
   `test/search-contract/contract.ts`.
 
+## Search
+
+`directory.search` (`api/directory/card-search.ts`) searches the cards of
+every project the caller may read (`project.read`, as `list`); a project
+it may not read is left out silently. One `SearchBackend` serves the
+whole directory: the host's (`DirectoryOptions.search`), or the SQLite
+backend on the directory's cache database, opened on first use and
+released by `directory.close()` (a later search opens it again). When
+the backend opens, and when a project leaves, the rows of projects the
+directory no longer holds are dropped (`reconcile`).
+
+- Requests pass model's `searchRequestSchema` or `searchFiltersSchema`
+  first; a request that does not is a `DHValidationError`. A failing
+  backend call is a `SearchUnavailableError` (503); other errors stay
+  what they are.
+- A search first brings the projects it covers up to their cards
+  (`domain/search/catch-up.ts`), and waits for it: each opened checkout
+  once per prefix, comparing the hashes of the documents
+  (`domain/search/documents.ts`) with the backend's. Only project cards
+  are indexed; template and module cards never are. Writes are not
+  followed yet: a project's later changes reach the index when it is
+  reopened.
+- A document holds the fields the card type shows, each normalised with
+  the write path's `coerce`; a calculated field holds only its override.
+  Content is the card's AsciiDoc as plain text (`asciidocToText`), its
+  macros not run.
+- The backend returns ordered ids and a total. What a hit shows
+  (`matched`, the title's highlights, the snippet) is worked out from the
+  card as the project holds it now, by `@cyberismo/model/search/match`; a
+  hit whose card is gone is dropped.
+- The filter options (`domain/search/filter-options.ts`) come from the
+  configuration of the projects in scope, merged by resource name: the
+  first project by prefix names each and gives a field its data type and
+  enum values. Labels and persons come from the cards.
+- The contract is `test/search-contract/contract.ts`: `backendCases` for a
+  backend alone, `directoryCases` for CardSearch over one.
+
 ## Known debt
 
 - `Modules` (782 lines), `Export` and `Clean` are fat API classes: they

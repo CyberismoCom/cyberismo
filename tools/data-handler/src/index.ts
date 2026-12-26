@@ -6,7 +6,12 @@ import { ExportFormats } from './api/export.js';
 import { Validate } from './domain/validation/validate.js';
 export { SCHEMA_VERSION } from '@cyberismo/migrations';
 export { createProject } from './api/directory/create-project.js';
-export { localFolder, openProjectAt } from './api/directory/local-folder.js';
+export {
+  localFolder,
+  openProjectAt,
+  type DirectoryOptions,
+} from './api/directory/local-folder.js';
+export type { CardSearch } from './api/directory/card-search.js';
 export { renameProject } from './api/directory/rename-project.js';
 export { migrateProject } from './api/directory/migrate-project.js';
 export type { ProjectDirectory } from './api/directory/project-directory.js';
@@ -48,6 +53,7 @@ export {
   ReadOnlyContainerError,
   ResourceNotFoundError,
   SchemaNotFound,
+  SearchUnavailableError,
   WorkspaceDisposedError,
 } from './shared/exceptions/index.js';
 export { AsciidoctorPdfError } from './api/export.js';

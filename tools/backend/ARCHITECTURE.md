@@ -90,6 +90,10 @@ Authorization).
   `cards.write`, offers every tool and every project the user may read,
   and data-handler refuses each call
   the user may not make in the project (see `@cyberismo/mcp`).
+- `/api/search` and `/api/search/filters` are mounted beside
+  `/api/projects`, not under one project: they hand the directory's
+  search `policy.project(user, prefix)` for each project, and data-handler
+  leaves out the projects the user may not read.
 - The projects list tells the app what the user may do: each project
   carries the `actions` of `PROJECT_ACTIONS` that `policy.project(...)`
   allows, and the list the `actions` of `DIRECTORY_ACTIONS` that

@@ -34,6 +34,7 @@ const EXIT_CODES: Record<ErrorCode, number> = {
   'logic-non-total': 1,
   'logic-unavailable': 1,
   'logic-internal': 1,
+  'search-unavailable': 1,
   internal: 1,
 };
 

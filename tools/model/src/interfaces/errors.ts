@@ -19,6 +19,7 @@ export const ERROR_CODES = [
   'logic-non-total',
   'logic-unavailable',
   'logic-internal',
+  'search-unavailable',
   'internal',
 ] as const;
 
@@ -56,6 +57,8 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   // The logic backend cannot answer now; see ERROR_HTTP_HEADERS.
   'logic-unavailable': 503,
   'logic-internal': 500,
+  // The search backend cannot answer now.
+  'search-unavailable': 503,
   internal: 500,
 };
 
