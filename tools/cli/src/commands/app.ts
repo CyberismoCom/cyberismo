@@ -110,7 +110,7 @@ export function registerApp(program: Command) {
         return error.name === 'AbortPromptError';
       });
       if (!userConfirmation) {
-        // The open projects' watchers would keep the process alive.
+        // Exit at once, without disposing the projects it opened.
         process.exit();
       }
     }

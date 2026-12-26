@@ -1,13 +1,41 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { logToStream } from '@cyberismo/node-common/log';
 
 import {
   DHValidationError,
   SchemaNotFound,
 } from '../../../src/shared/exceptions/index.js';
-import { validateJson } from '../../../src/shared/utils/validate.js';
+import {
+  schemaValidator,
+  validateJson,
+} from '../../../src/shared/utils/validate.js';
+
+describe('schemaValidator', () => {
+  it("sends Ajv's warnings to the logger, not the console", () => {
+    const lines: string[] = [];
+    logToStream({ stream: { write: (line) => lines.push(line) } });
+    onTestFinished(() => logToStream({ stream: { write: () => {} } }));
+    const consoleWarn = vi.spyOn(console, 'warn');
+    onTestFinished(() => consoleWarn.mockRestore());
+
+    // Non-strict, Ajv ignores an unknown format with a warning.
+    schemaValidator().compile({ type: 'string', format: 'no-such-format' });
+
+    // Ajv warns of it once for each pass over the schema.
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(JSON.parse(line)).toMatchObject({
+        level: 40,
+        module: 'ajv',
+        msg: expect.stringContaining('no-such-format'),
+      });
+    }
+    expect(consoleWarn).not.toHaveBeenCalled();
+  });
+});
 
 describe('validateJson', () => {
   // The asset schemas point at their own $defs and at each other. Those refs

@@ -22,7 +22,11 @@ export class ContentWatcher {
     this.watcher = watch(
       this.watchPath,
       {
-        persistent: true,
+        // A watch must not keep the process alive, or cyberismo mcp -w would
+        // not exit when its client closes stdin. On Linux, unref() on a
+        // recursive watch does not release the watchers that Node opens for
+        // its folders, so only this option keeps them from holding the process.
+        persistent: false,
         recursive: true,
         signal: this.abortController.signal,
       },
@@ -36,7 +40,6 @@ export class ContentWatcher {
       ContentWatcher.logger.error(error, 'Watch error');
       this.close();
     });
-    this.watcher.unref();
   }
 
   private static readonly logger = getLogger({ module: 'contentWatcher' });
