@@ -25,6 +25,49 @@ function day(date: Date): string {
   ].join('-');
 }
 
+// The operating system's log folder, where `logToSystemFolder` logs.
+function systemLogFolder(): string {
+  return envPaths('cyberismo', { suffix: '' }).log;
+}
+
+/** The file `logToSystemFolder` logs to on `date`'s day, by default today. */
+export function systemLogFile(
+  date: Date = new Date(),
+  folder: string = systemLogFolder(),
+): string {
+  return join(folder, `cyberismo-${day(date)}.log`);
+}
+
+/**
+ * The support report for `date`'s day, by default today, beside the daily
+ * log files: `cyberismo-report-YYYY-MM-DD.txt`.
+ */
+export function systemReportFile(
+  date: Date = new Date(),
+  folder: string = systemLogFolder(),
+): string {
+  return join(folder, `cyberismo-report-${day(date)}.txt`);
+}
+
+/**
+ * The daily log files in the folder, newest first; none when the folder is
+ * missing. Any other failure to read it is thrown.
+ */
+export function systemLogFiles(folder: string = systemLogFolder()): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(folder);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  return names
+    .filter((name) => DAILY_FILE.test(name))
+    .sort()
+    .reverse()
+    .map((name) => join(folder, name));
+}
+
 // Deletes the daily files older than KEEP_DAYS; never fails.
 function deleteOldFiles(folder: string, today: Date) {
   const oldest = day(
@@ -58,7 +101,7 @@ function deleteOldFiles(folder: string, today: Date) {
 export function logToSystemFolder(
   options: { stderrLevel?: LogLevel; folder?: string; now?: () => Date } = {},
 ): void {
-  const folder = options.folder ?? envPaths('cyberismo', { suffix: '' }).log;
+  const folder = options.folder ?? systemLogFolder();
   const now = options.now ?? (() => new Date());
   let today = '';
   const file = () => {
@@ -67,7 +110,7 @@ export function logToSystemFolder(
       today = day(date);
       deleteOldFiles(folder, date);
     }
-    return join(folder, `cyberismo-${today}.log`);
+    return systemLogFile(date, folder);
   };
   const destinations: LogDestination[] = [{ file, level: 'debug' }];
   if (options.stderrLevel) {

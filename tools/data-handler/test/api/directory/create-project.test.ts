@@ -86,6 +86,7 @@ describe('createProject', () => {
     expect(lines.map((line) => JSON.parse(line))).toContainEqual(
       expect.objectContaining({
         level: 40,
+        project: 'newp',
         err: expect.objectContaining({ message: error.message }),
       }),
     );

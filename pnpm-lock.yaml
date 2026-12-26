@@ -642,6 +642,9 @@ importers:
       '@cyberismo/model':
         specifier: workspace:*
         version: link:../model
+      '@cyberismo/node-common':
+        specifier: workspace:*
+        version: link:../node-common
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(supports-color@5.5.0)(zod@4.6.7)

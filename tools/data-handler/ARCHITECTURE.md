@@ -27,6 +27,12 @@ domain operations on the checkout.
 No relative `import()` in `src/`: it hides a cycle from these rules.
 
 Logging goes through `@cyberismo/node-common/log`; see `tools/node-common/ARCHITECTURE.md`.
+Records logged while working on a project carry `project: <prefix>`
+(node-common's log context). The hosts set it where their work on a project
+starts: a CLI command, a backend request, an MCP tool call. data-handler
+sets it itself when it opens a project (`openFolder`, at startup and from a
+clone, whatever context the caller runs in) and for the resource watcher's
+events.
 eslint's `no-console` holds for `src/`. What the user should know about an
 operation that succeeded (a CSV row skipped, a project folder skipped, an
 xref a PDF could not resolve) is a `Warning` (`@cyberismo/model`: `code`,
@@ -107,7 +113,7 @@ checks do not follow an operation into the domain:
 - Holding a lock needs no action: `atomic` and `consistent` check each call
   made in them, not the lock they take for it.
 - Host functions that work on a path, not a handle, check nothing:
-  `migrateProject`, and `Validate.validateWorkspace` (which reads through
+  `migrateProject`, `projectInfoAt`, and `Validate.validateWorkspace` (which reads through
   the handle's checkout). Only the CLI calls them.
 
 The actions (`Action` in `@cyberismo/model`) are coarse:
