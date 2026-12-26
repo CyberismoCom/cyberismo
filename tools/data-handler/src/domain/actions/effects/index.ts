@@ -4,6 +4,7 @@
 import { copyContent, setContent } from './content.js';
 import { create } from './create.js';
 import type { EffectKind } from './define.js';
+import { addFieldValue, removeFieldValue } from './fieldValue.js';
 import { addLabel, removeLabel } from './label.js';
 import { addLink, removeLink } from './link.js';
 import { move } from './move.js';
@@ -15,6 +16,8 @@ import { transition } from './transition.js';
 export const EFFECTS: readonly EffectKind[] = [
   create,
   setField,
+  addFieldValue,
+  removeFieldValue,
   setContent,
   copyContent,
   addLabel,

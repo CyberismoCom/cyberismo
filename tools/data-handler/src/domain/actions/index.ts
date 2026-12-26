@@ -7,6 +7,7 @@
  */
 
 export type { CheckedEffect, Trigger } from './effects/define.js';
+export { addFieldValue, removeFieldValue } from './effects/fieldValue.js';
 export { setField } from './effects/setField.js';
 export { transition } from './effects/transition.js';
 export { runAction } from './execute.js';

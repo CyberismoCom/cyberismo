@@ -94,7 +94,8 @@ export interface EffectDefinition<S extends ArgSpec, C> {
    * is given to the members below.
    */
   check(checkout: Checkout, e: Args<S>): C;
-  conflict?(e: Args<S>, checked: C): Conflict;
+  /** What the effect changes: one conflict, or one for each thing. */
+  conflict?(e: Args<S>, checked: C): Conflict | readonly Conflict[];
   /**
    * What the effects of the step are ordered by before their atoms.
    * @param position The place of a card in the card trees, from treeOrder.
@@ -146,7 +147,7 @@ export interface EffectKind {
 export interface CheckedEffect {
   readonly atom: string;
   readonly step: Step;
-  readonly conflict?: Conflict;
+  readonly conflicts: readonly Conflict[];
   sortKey(
     position: (cardKey: string) => number | undefined,
   ): readonly (string | number)[];
@@ -205,7 +206,7 @@ export function defineEffect<const S extends ArgSpec, C>(
       return {
         atom: row.atom,
         step,
-        conflict: definition.conflict?.(e, checked),
+        conflicts: [definition.conflict?.(e, checked) ?? []].flat(),
         sortKey: (position) => definition.sortKey?.(e, position) ?? [],
         inPlace: (checkout) =>
           definition.inPlace?.(checkout, e, checked) ?? false,

@@ -51,11 +51,16 @@ const rule = (kind: EffectKind, given: number, body: string) =>
   `actionEffect(${termOf(kind, given)}, "${kind.name}") :- ${body}.`;
 
 /**
- * A rule that derives effects of a kind from a body. In the body, the
- * effect's arguments are the variables named after them, capitalised.
+ * A rule that derives effects of a kind from a body.
+ * @param body Gives the body for the effect's arguments, written as
+ *   variables and separated by commas.
  */
-export const effectRule = (kind: EffectKind, body: string) =>
-  rule(kind, Object.keys(kind.args).length, body);
+export const effectRule = (kind: EffectKind, body: (args: string) => string) =>
+  rule(
+    kind,
+    Object.keys(kind.args).length,
+    body(Object.keys(kind.args).map(variable).join(', ')),
+  );
 
 // The field of a row that tells that a value argument is the constant null,
 // which as text would read the same as the string "null".

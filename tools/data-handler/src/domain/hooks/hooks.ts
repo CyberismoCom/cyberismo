@@ -6,10 +6,12 @@ import { errorFunction } from '../../shared/utils/error-utils.js';
 import { getChildLogger } from '../../shared/utils/log-utils.js';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import {
+  addFieldValue,
   applyEffects,
   checkEffects,
   effectRule,
   quoted,
+  removeFieldValue,
   setField,
   solveEffects,
   transition,
@@ -43,28 +45,28 @@ export function performed(visited: Visited, trigger: Trigger): boolean {
   );
 }
 
-// The kinds of effect a hook may ask for.
-const HOOK_EFFECTS = [setField, transition];
+// The hooks a logic program may declare: the predicate of each, and the kind
+// of effect it asks for. The predicate takes the card and the transition
+// that set off the hook, then the arguments of the effect.
+const HOOKS = [
+  { predicate: 'onTransitionSetField', effect: setField },
+  { predicate: 'onTransitionAddFieldValue', effect: addFieldValue },
+  { predicate: 'onTransitionRemoveFieldValue', effect: removeFieldValue },
+  { predicate: 'onTransitionExecuteTransition', effect: transition },
+];
 
-// The program that derives a trigger's hook effects from the hooks the
-// project's logic programs declare with onTransitionSetField/5 and
-// onTransitionExecuteTransition/4: the one definition of what a hook sets
+// The program that derives a trigger's hook effects from the HOOKS the
+// project's logic programs declare: the one definition of what a hook sets
 // off. The hooks of a created card are those of the transition that creates
 // a card in its workflow. Deny rules are not read here; each effect meets
 // them when it is checked and applied, as an action's effects do.
 function hookProgram(trigger: Trigger): string {
   // The rules of the hooks declared for a card and transition, written as
   // `on`, once `given` holds.
-  const rules = (given: string, on: string) => [
-    effectRule(
-      setField,
-      `${given}onTransitionSetField(${on}, Card, Field, Value)`,
-    ),
-    effectRule(
-      transition,
-      `${given}onTransitionExecuteTransition(${on}, Card, Transition)`,
-    ),
-  ];
+  const rules = (given: string, on: string) =>
+    HOOKS.map(({ predicate, effect }) =>
+      effectRule(effect, (args) => `${given}${predicate}(${on}, ${args})`),
+    );
   if (trigger.kind === 'transition') {
     return rules('', `${trigger.card}, ${quoted(trigger.transition)}`).join(
       '\n',
@@ -102,7 +104,7 @@ async function hookEffects(
     pending = await solveEffects(
       checkout,
       hookProgram(trigger),
-      HOOK_EFFECTS,
+      HOOKS.map(({ effect }) => effect),
       false,
     );
   } catch (error) {
