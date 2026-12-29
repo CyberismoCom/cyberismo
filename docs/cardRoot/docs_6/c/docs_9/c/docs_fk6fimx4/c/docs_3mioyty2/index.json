@@ -1,0 +1,12 @@
+{
+    "title": "@trim(Value)",
+    "cardType": "base/cardTypes/externalFunction",
+    "workflowState": "Ready",
+    "rank": "0|f",
+    "lastUpdated": "2026-12-17T13:27:54.000Z",
+    "base/fieldTypes/briefDescription": "Removes the whitespace at the start and the end of a string",
+    "base/fieldTypes/category": "String handling",
+    "links": [],
+    "templateCardKey": "base_nz5cw2n5",
+    "lastTransitioned": "2026-12-17T13:27:54.000Z"
+}

@@ -409,6 +409,71 @@ describe('Clingo solver', () => {
     });
   });
 
+  describe('The trim function', () => {
+    beforeEach(() => {
+      ctx.setProgram(
+        'show_results',
+        '#show result/1.\n#show result1/1.\n#show result2/1.\n#show blank/1.',
+      );
+    });
+
+    it('removes the whitespace at the start and the end, and keeps the rest', async () => {
+      const program = `result(@trim("  a  b \t")).`;
+      const result = await ctx.solve(program, ['show_results']);
+
+      expect(result.answers[0]).toContain('result("a  b")');
+    });
+
+    it('gives an empty string for a string of only whitespace', async () => {
+      const program = `
+        result(@trim(" \t\\n ")).
+        result1(@trim("")).
+      `;
+      const result = await ctx.solve(program, ['show_results']);
+
+      expect(result.answers[0]).toContain('result("")');
+      expect(result.answers[0]).toContain('result1("")');
+    });
+
+    it('removes no-break spaces and other Unicode spaces', async () => {
+      const program = `
+        result(@trim("\u00a0x\u3000")).
+        result1(@trim("\u2028\u200ay\ufeff")).
+        result2(@trim("\u00e9z\u00e9")).
+      `;
+      const result = await ctx.solve(program, ['show_results']);
+
+      expect(result.answers[0]).toContain('result("x")');
+      expect(result.answers[0]).toContain('result1("y")');
+      expect(result.answers[0]).toContain('result2("\u00e9z\u00e9")');
+    });
+
+    it('returns a number or a constant unchanged', async () => {
+      const program = `
+        result(@trim(5)).
+        result1(@trim(abc)).
+      `;
+      const result = await ctx.solve(program, ['show_results']);
+
+      expect(result.answers[0]).toContain('result(5)');
+      expect(result.answers[0]).toContain('result1(abc)');
+    });
+
+    it('lets a rule find a value of only whitespace', async () => {
+      const program = `
+        explanation(c1, " ").
+        explanation(c2, "A reason").
+        explanation(c3, "\u00a0").
+        blank(C) :- explanation(C, E), @trim(E) = "".
+      `;
+      const result = await ctx.solve(program, ['show_results']);
+
+      expect(result.answers[0]).toContain('blank(c1)');
+      expect(result.answers[0]).not.toContain('blank(c2)');
+      expect(result.answers[0]).toContain('blank(c3)');
+    });
+  });
+
   describe('Single program removal', () => {
     it('should remove a specific program by key', async () => {
       // Set up programs

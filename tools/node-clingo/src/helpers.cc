@@ -195,6 +195,99 @@ namespace node_clingo
         return "";
     }
 
+    namespace
+    {
+        // The whitespace that String.prototype.trim in JavaScript removes.
+        bool is_trimmed_space(char32_t code_point)
+        {
+            return (code_point >= 0x09 && code_point <= 0x0D) || code_point == 0x20 || code_point == 0xA0 ||
+                   code_point == 0x1680 || (code_point >= 0x2000 && code_point <= 0x200A) || code_point == 0x2028 ||
+                   code_point == 0x2029 || code_point == 0x202F || code_point == 0x205F || code_point == 0x3000 ||
+                   code_point == 0xFEFF;
+        }
+
+        // Decodes the UTF-8 code point that starts at `pos`. Returns its
+        // length in bytes, or 0 when the bytes there are not valid UTF-8.
+        size_t decode_utf8(const std::string& input, size_t pos, char32_t& code_point)
+        {
+            const auto lead = static_cast<unsigned char>(input[pos]);
+            size_t length;
+            if (lead < 0x80)
+            {
+                code_point = lead;
+                return 1;
+            }
+            else if ((lead & 0xE0) == 0xC0)
+            {
+                length = 2;
+                code_point = lead & 0x1F;
+            }
+            else if ((lead & 0xF0) == 0xE0)
+            {
+                length = 3;
+                code_point = lead & 0x0F;
+            }
+            else if ((lead & 0xF8) == 0xF0)
+            {
+                length = 4;
+                code_point = lead & 0x07;
+            }
+            else
+            {
+                return 0;
+            }
+            if (pos + length > input.size())
+            {
+                return 0;
+            }
+            for (size_t i = 1; i < length; ++i)
+            {
+                const auto next = static_cast<unsigned char>(input[pos + i]);
+                if ((next & 0xC0) != 0x80)
+                {
+                    return 0;
+                }
+                code_point = (code_point << 6) | (next & 0x3F);
+            }
+            // An overlong form is not valid UTF-8.
+            static const char32_t smallest[] = {0, 0, 0x80, 0x800, 0x10000};
+            return code_point < smallest[length] ? 0 : length;
+        }
+    } // namespace
+
+    std::string trim_whitespace(const std::string& input)
+    {
+        char32_t code_point;
+        size_t start = 0;
+        while (start < input.size())
+        {
+            const size_t length = decode_utf8(input, start, code_point);
+            if (length == 0 || !is_trimmed_space(code_point))
+            {
+                break;
+            }
+            start += length;
+        }
+
+        size_t end = input.size();
+        while (end > start)
+        {
+            // Step back to the first byte of the last code point.
+            size_t last = end - 1;
+            while (last > start && (static_cast<unsigned char>(input[last]) & 0xC0) == 0x80)
+            {
+                --last;
+            }
+            if (decode_utf8(input, last, code_point) != end - last || !is_trimmed_space(code_point))
+            {
+                break;
+            }
+            end = last;
+        }
+
+        return input.substr(start, end - start);
+    }
+
     int64_t current_epoch_ms()
     {
         auto now = std::chrono::system_clock::now().time_since_epoch();

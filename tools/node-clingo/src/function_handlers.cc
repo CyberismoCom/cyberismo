@@ -166,6 +166,24 @@ namespace node_clingo
         symbolCallback({&symbol, 1});
     }
 
+    void handle_trim(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback)
+    {
+        if (arguments.size() != 1)
+        {
+            throw std::invalid_argument("trim expects exactly 1 argument");
+        }
+
+        if (arguments[0].type() != Clingo::SymbolType::String)
+        {
+            symbolCallback({&arguments[0], 1});
+            return;
+        }
+
+        const auto result = trim_whitespace(arguments[0].string());
+        auto symbol = Clingo::String(result.c_str());
+        symbolCallback({&symbol, 1});
+    }
+
     void handle_resource_part(
         Clingo::SymbolSpan arguments,
         Clingo::SymbolSpanCallback symbolCallback,
@@ -196,6 +214,7 @@ namespace node_clingo
              }},
             {"today", handle_today},
             {"wrap", handle_wrap},
+            {"trim", handle_trim},
             {"resourcePrefix",
              [](auto args, auto symbolCallback) { handle_resource_part(args, symbolCallback, ResourcePart::PREFIX); }},
             {"resourceType",

@@ -46,6 +46,13 @@ namespace node_clingo
     void handle_wrap(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback);
 
     /**
+     * Handler for the @trim function.
+     * Removes the whitespace at the start and the end of a string. Returns
+     * any other value unchanged.
+     */
+    void handle_trim(Clingo::SymbolSpan arguments, Clingo::SymbolSpanCallback symbolCallback);
+
+    /**
      * Get the map of function names to their handlers.
      * @param days_since_holds_until Lowered by each @daysSince call to the last
      *        epoch millisecond at which its answer holds.
