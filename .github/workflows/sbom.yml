@@ -1,5 +1,9 @@
 name: SBOM
 
+# The published image, cyberismo/cyberismo, scanned and split in two: the
+# application (the packages under /app/) and the rest of the container. Both are
+# child projects of "Cyberismo OSS" in Dependency-Track, by release version.
+
 on:
   workflow_run:
     workflows: [Publish]
@@ -12,7 +16,9 @@ permissions:
 
 jobs:
   sbom:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
+    # A failed Publish run can still have pushed the image: the docs deploy is
+    # part of it. If the image is not there, the scan fails.
+    if: github.event_name != 'workflow_run' || (contains(fromJSON('["success", "failure"]'), github.event.workflow_run.conclusion) && github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-latest
     steps:
       - name: Determine version
@@ -54,6 +60,8 @@ jobs:
           # Dependency-Track is reachable only over the tailnet; tag:sbom may reach nothing else.
           tags: tag:sbom
 
+      # Dependency-Track does not create the parent: without a "Cyberismo OSS"
+      # project at version main, the upload fails with 404.
       - name: Upload to Dependency-Track
         env:
           DTRACK_URL: ${{ vars.DTRACK_URL }}
@@ -64,9 +72,12 @@ jobs:
             curl -fsS -X POST "$DTRACK_URL/api/v1/bom" \
               -H "X-Api-Key: $DTRACK_API_KEY" \
               -F autoCreate=true \
-              -F "projectName=$1" \
-              -F "projectVersion=$VERSION" \
+              --form-string "projectName=$1" \
+              --form-string "projectVersion=$VERSION" \
+              --form-string "parentName=Cyberismo OSS" \
+              --form-string parentVersion=main \
+              -F isLatest=true \
               -F "bom=@$2"
           }
-          upload "Cyberismo Application" cyberismo-application.cdx.json
-          upload "Cyberismo Container" cyberismo-container.cdx.json
+          upload "cyberismo/cyberismo (application)" cyberismo-application.cdx.json
+          upload "cyberismo/cyberismo (container)" cyberismo-container.cdx.json
