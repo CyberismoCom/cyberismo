@@ -108,7 +108,7 @@ describe('cardFetcher', () => {
     {
       name: 'a key the batch leaves out',
       response: json({ A_1: row('A_1') }),
-      rejected: { A_2: 'Card A_2 not found from project' },
+      rejected: { A_2: 'Card A_2 not found in the workspace' },
     },
     {
       name: 'a failed batch',

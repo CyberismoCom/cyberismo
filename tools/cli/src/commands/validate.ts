@@ -10,16 +10,16 @@ import { onProject } from '../lib/errors.js';
 import { printResult } from '../lib/output.js';
 import type { ValidateCommandOptions } from '../options.js';
 
-// The project's validation errors, or 'Project structure validated'.
+// The project's validation errors, or 'Workspace structure validated'.
 export async function validation(ws: Workspace): Promise<string> {
   const result = await Validate.getInstance().validateWorkspace(ws);
-  return result.length ? result : 'Project structure validated';
+  return result.length ? result : 'Workspace structure validated';
 }
 
 export function registerValidate(program: Command) {
   // Validate command
   const validateCmd = new CommandWithPath('validate').description(
-    'Validate project structure',
+    'Validate workspace structure',
   );
   program.addCommand(validateCmd);
   validateCmd.action(async (options: ValidateCommandOptions) => {

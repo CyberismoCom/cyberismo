@@ -19,25 +19,25 @@ Options:
   -h, --help                                                               Display help for command
 
 Commands:
-  add [options]                                                            Add items to the project
+  add [options]                                                            Add items to the workspace
   calc [options]                                                           Used for running logic programs
-  create [options]                                                         Create cards, resources and other project items
+  create [options]                                                         Create cards, resources and other workspace items
   edit [options] <cardKey> [file]                                          Set a card's content
-  export [options] <format> <output> [cardKey]                             Export a project or a card
+  export [options] <format> <output> [cardKey]                             Export a workspace or a card
   fetch [options]                                                          Retrieve external data to local file system.
-  import [options]                                                         Import modules and data into the project
-  migrate [options]                                                        Migrate project schema to the latest version.
+  import [options]                                                         Import modules and data into the workspace
+  migrate [options]                                                        Migrate workspace schema to the latest version.
   move [options] [source] [destination]                                    Moves a card from root to under another card, from under another card to root, or from under a one card to another.
   preview [dir]                                                            Preview the exported site
   rank [options]                                                           Manage card ranking and ordering
-  remove [options] <type> [parameter1] [parameter2] [parameter3]           Remove cards, resources and other project items
-  rename [options] <to>                                                    Change project prefix and rename all the content with the new prefix
+  remove [options] <type> [parameter1] [parameter2] [parameter3]           Remove cards, resources and other workspace items
+  rename [options] <to>                                                    Change workspace prefix and rename all the content with the new prefix
   report [options] <parameters> [output]                                   Runs a report
-  show [options] <type> [typeDetail]                                       Shows details from a project
+  show [options] <type> [typeDetail]                                       Shows details from a workspace
   transition [options] <cardKey> <transition>                              Transition a card to the specified state
   update [options] <resourceName> <operation> <key> <value> [newValue]     Update resource details
   update-modules [options] [moduleName]                                    Updates to latest versions either all modules or a specific module
-  validate [options]                                                       Validate project structure
+  validate [options]                                                       Validate workspace structure
   app [options]                                                            Starts the cyberismo app, accessible with a web browser at http://localhost:3000
   clean [options]                                                          Remove dormant field values: values a card stores but that are not shown and not visible to logic programs (empty placeholders, fields the card type no longer declares, values on calculated fields)
   install-skills [options] [path]                                          Install the dynamic skill discovery bootstrap skill and MCP server configuration for an AI agent platform. Installs into the current directory by default — run it from (or pass) the directory your AI agent operates in, usually the repository root.
@@ -52,7 +52,7 @@ $ cyberismo create help
 
 Usage: cyberismo create [options] [command]
 
-Create cards, resources and other project items
+Create cards, resources and other workspace items
 
 Commands:
   attachment <cardKey> <filename>                   Create an attachment for a card
@@ -65,7 +65,7 @@ Commands:
   label <cardKey> <labelName>                       Create a label on a card
   link <source> <destination> <linkType> [desc]     Create a link between two cards
   linkType <name>                                   Create a new link type
-  project <name> <prefix> <path> [cat] [desc]       Create a new project
+  workspace|project <name> <prefix> <path> [cat] [desc] Create a new workspace
   report <name>                                     Create a new report
   skill <name>                                      Create a new skill
   template <name> [content]                         Create a new template
@@ -83,7 +83,7 @@ $ cyberismo show help
 
 == Removing dormant field values
 
-The cards of a project may contain custom field values that nothing reads, for example the values of a field that has been removed from the card type. Such values are dormant: they stay in the card files, but they are not shown in the user interface and they are not visible to logic programs, as described in {{#xref}}"cardKey":"docs_27"{{/xref}}. To remove them, enter the following command in the Cyberismo project directory:
+The cards of a workspace may contain custom field values that nothing reads, for example the values of a field that has been removed from the card type. Such values are dormant: they stay in the card files, but they are not shown in the user interface and they are not visible to logic programs, as described in {{#xref}}"cardKey":"docs_27"{{/xref}}. To remove them, enter the following command in the Cyberismo workspace directory:
 
 [source,console]
 ----
@@ -92,7 +92,7 @@ $ cyberismo clean
 
 The command lists every value that it removes and the reason for removing it: `undeclared` for a field that the card type does not define, `calculated-locked` for a value of a calculated field that does not allow overrides, and `null-value` for a custom field whose stored value is empty (null or an empty string).
 
-The command updates the cards of the project and the cards of the templates that the project itself defines. Cards that come from imported modules are read-only and are never changed.
+The command updates the cards of the workspace and the cards of the templates that the workspace itself defines. Cards that come from imported modules are read-only and are never changed.
 
 To see what the command would remove without changing any card, add the `--dry-run` option:
 

@@ -4,7 +4,7 @@
     "workflowState": "Ready",
     "rank": "0|i",
     "lastUpdated": "2025-07-01T14:38:55.796Z",
-    "base/fieldTypes/briefDescription": "The parameter is a card in the local project",
+    "base/fieldTypes/briefDescription": "The parameter is a card in the local workspace",
     "base/fieldTypes/category": "Cards",
     "links": [],
     "templateCardKey": "base_weu9g7lz",

@@ -1,6 +1,6 @@
 == Navigation tree
 
-The left panel of the app displays a hierarchical tree of all cards in the project. Each item in the tree shows:
+The left panel of the app displays a hierarchical tree of all cards in the workspace. Each item in the tree shows:
 
 * An *expand/collapse arrow* for cards that have children
 * An optional *coloured status dot* indicating the card's current status
@@ -10,7 +10,7 @@ The left panel of the app displays a hierarchical tree of all cards in the proje
 
 Click a card in the tree to view it in the right panel. Click the arrow or double-click to expand or collapse a branch.
 
-The project name appears as a clickable heading above the tree. Clicking it navigates to the project root.
+The workspace name appears as a clickable heading above the tree. Clicking it navigates to the workspace root.
 
 == Searching for cards
 
@@ -25,7 +25,7 @@ Press *Escape* or click the *X* button to clear the search and restore the full 
 
 == Breadcrumbs
 
-Above the card content, a *breadcrumb trail* shows the path from the project root to the currently viewed card. Each breadcrumb is clickable, allowing you to quickly navigate to any ancestor card. A home icon represents the project root.
+Above the card content, a *breadcrumb trail* shows the path from the workspace root to the currently viewed card. Each breadcrumb is clickable, allowing you to quickly navigate to any ancestor card. A home icon represents the workspace root.
 
 == Resizing the navigation panel
 

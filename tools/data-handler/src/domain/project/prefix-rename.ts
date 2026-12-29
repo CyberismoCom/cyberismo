@@ -46,7 +46,7 @@ export async function renameProjectPrefix(
   const published = checkout.configuration.version;
   if (published && !force) {
     throw new Error(
-      `Project prefix '${from}' is this module's ` +
+      `Workspace prefix '${from}' is this module's ` +
         `identity and was fixed when version ${published} was published. ` +
         `Consumers reference every resource and card key by that prefix, ` +
         `so a renamed module is a new module. Create a new module, or run ` +
@@ -55,7 +55,7 @@ export async function renameProjectPrefix(
     );
   }
   if (from === to) {
-    throw new DHValidationError(`Project prefix is already '${from}'`);
+    throw new DHValidationError(`Workspace prefix is already '${from}'`);
   }
 
   // The prefix must change first: resource renames are validated against the

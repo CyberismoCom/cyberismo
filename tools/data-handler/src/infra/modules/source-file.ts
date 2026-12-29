@@ -80,12 +80,12 @@ export class FileSourceLayer implements SourceLayer {
       }
       if (!pathExists(folder)) {
         throw new Error(
-          `Input validation error: cannot find project '${folder}'`,
+          `Input validation error: cannot find workspace '${folder}'`,
         );
       }
     } else if (!pathExists(sourcePath)) {
       throw new Error(
-        `Input validation error: cannot find project '${sourcePath}'`,
+        `Input validation error: cannot find workspace '${sourcePath}'`,
       );
     }
 

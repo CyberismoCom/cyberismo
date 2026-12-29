@@ -5,7 +5,7 @@ Cyberismo modules can be imported either from defined hubs (recommended), from a
 NOTE: The commands `cyberismo import module`, `cyberismo update-modules`, `cyberismo show modules`, and `cyberismo remove module` are deprecated. Use `cyberismo module install`, `cyberismo module update`, `cyberismo module list`, and `cyberismo module remove` instead. The deprecated spellings still work but print a warning.
 
 === Hub
-Cyberismo uses information from a centralised hub to help users import content modules to their projects. A set of default modules that the Cyberismo company has implemented is available automatically from the Cyberismo default hub.
+Cyberismo uses information from a centralised hub to help users import content modules to their workspaces. A set of default modules that the Cyberismo company has implemented is available automatically from the Cyberismo default hub.
 
 See the Cyberismo default hub: https://github.com/CyberismoCom/cyberismo/blob/main/tools/assets/src/hub/moduleList.json
 
@@ -21,7 +21,7 @@ $ cyberismo add hub <https URL to hub content>
 NOTE: The hub endpoint must provide JSON content that fulfils the schema https://github.com/CyberismoCom/cyberismo/blob/main/tools/assets/src/schema/hubSchema.json
 
 ==== Adding the default hub
-If the user has removed the default hub, or the project was created before hub support was added to the Cyberismo tool, the default hub can be added to the project with the following command:
+If the user has removed the default hub, or the workspace was created before hub support was added to the Cyberismo tool, the default hub can be added to the workspace with the following command:
 
 [source,console]
 ----
@@ -54,7 +54,7 @@ $ cyberismo module install <unique module prefix>
 
 NOTE: The hub defines how the module can be imported, whether it is private, and whether the module should be copied from a file location or downloaded using a URL.
 
-NOTE: When creating a new project, the tool automatically prompts for importing Cyberismo company-defined modules.
+NOTE: When creating a new workspace, the tool automatically prompts for importing Cyberismo company-defined modules.
 
 === Importing a public module from Git
 
@@ -65,7 +65,7 @@ To import a module from a public Git repository, use the following command:
 $ cyberismo module install <https git URL>
 ----
 
-By default, Cyberismo imports the latest published version of the module and pins your project to that major version. To import a specific version or version range instead, append `@<version>` to the source. See the "Selecting a module version" section below.
+By default, Cyberismo imports the latest published version of the module and pins your workspace to that major version. To import a specific version or version range instead, append `@<version>` to the source. See the "Selecting a module version" section below.
 
 === Importing a private module from Git
 
@@ -145,11 +145,11 @@ If you import a module without specifying a version, Cyberismo imports the lates
 
 If the module has no version tags (a local file module, or a Git repository without version tags), no version is recorded, and the module is installed as-is.
 
-NOTE: A project that imports a module without declaring a version is treated as depending on version 1.x of that module. Cyberismo never crosses a major version boundary automatically. The next module operation writes this assumption (`1.x`) into `cardsConfig.json`.
+NOTE: A workspace that imports a module without declaring a version is treated as depending on version 1.x of that module. Cyberismo never crosses a major version boundary automatically. The next module operation writes this assumption (`1.x`) into `cardsConfig.json`.
 
 === Where the version binding is stored
 
-The version binding of each module is stored in the project's `cardsConfig.json` file (under `.cards/local/`), in the `modules` array:
+The version binding of each module is stored in the `cardsConfig.json` file of the workspace (under `.cards/local/`), in the `modules` array:
 
 [source,json]
 ----
@@ -245,7 +245,7 @@ The dry run solves the update the same way the real update does, and reports:
 * version ranges that would be recorded in `cardsConfig.json`
 * modules held back: a newer version exists, but outside the module's version binding
 
-If the update is blocked, the dry run reports the conflicts instead and exits with an error, like the update itself. A dry run only reads module metadata; it does not install anything or change the project.
+If the update is blocked, the dry run reports the conflicts instead and exits with an error, like the update itself. A dry run only reads module metadata; it does not install anything or change the workspace.
 
 NOTE: A dry run cannot check migration and schema compatibility, because that needs the module contents. These checks run when the update is applied, and the update can still be refused at that point. Nothing is changed when it is.
 
@@ -285,7 +285,7 @@ Publish a release with `cyberismo create version <patch|minor|major>`, and then 
 
 Your module's card key prefix is its identity. Every reference your consumers hold is derived from it: resource names such as `mymodule/cardTypes/task`, card keys such as `mymodule_42`, and the directory the module is installed into. The prefix is therefore fixed at your first published version. `cyberismo rename` changes it while the module is still unpublished, and refuses once `cyberismo create version` has recorded a version. To publish under a different prefix after that, either publish a new module, or run `cyberismo rename <prefix> --force` to rename this one. Either way, the next version you publish is a new module: tell your consumers to install it and remove the old one. The module's `name` is its display name, is part of no reference, and can be changed at any time.
 
-If an installed module's prefix no longer matches the name the project imported it under, Cyberismo refuses to update it rather than relocating the installation, and names the module to install and the one to remove.
+If the prefix of an installed module no longer matches the name that the workspace imported it under, Cyberismo refuses to update it rather than relocating the installation, and names the module to install and the one to remove.
 
 Cyberismo records every configuration change that asks something of your consumers, and classifies it by what they have to do. A migratable change asks nothing of them: renaming a resource or renaming a workflow state is replayed on their data when they update the module. A breaking change is one that Cyberismo cannot carry out for them, either because their card data is deleted or left orphaned — deleting a card type, field type, workflow or link type, changing a card type's workflow, removing a workflow state, removing an enum value, or changing a field's data type — or because their content is left referring to something that no longer exists, which is what deleting a template, calculation, report, graph model, graph view or skill does. Changes that ask nothing of consumers, such as adding a workflow state or editing a display name, are not recorded.
 

@@ -61,7 +61,7 @@ export async function cleanNote(
     return undefined;
   }
   return (
-    `This project has ${dormant.valueCount} dormant field value(s) on ${dormant.cardCount} card(s) — ` +
+    `This workspace has ${dormant.valueCount} dormant field value(s) on ${dormant.cardCount} card(s) — ` +
     `run 'cyberismo clean --dry-run' to list them, 'cyberismo clean' to remove them`
   );
 }

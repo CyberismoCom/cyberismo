@@ -94,7 +94,7 @@ async function exportAdoc(
 export function registerExport(program: Command) {
   // Export command
   const exportCmd = new CommandWithPath('export').description(
-    'Export a project or a card',
+    'Export a workspace or a card',
   );
   program.addCommand(exportCmd);
   exportCmd
@@ -138,7 +138,7 @@ export function registerExport(program: Command) {
     )
     .option(
       '--default-project <prefix>',
-      'Default project prefix for exported site (site export only)',
+      'Default workspace prefix for exported site (site export only)',
     )
     .action(
       async (
@@ -161,7 +161,7 @@ export function registerExport(program: Command) {
             if (projects.length === 0 && failed.length === 0) {
               handleResponse({
                 statusCode: 400,
-                message: `No projects found in '${projectPath}'.`,
+                message: `No workspaces found in '${projectPath}'.`,
               });
               return;
             }

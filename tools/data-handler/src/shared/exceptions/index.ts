@@ -73,12 +73,12 @@ export class ModuleRequestError extends DomainError {
   }
 }
 
-/** The project's modules changed while a module operation was fetching. */
+/** The modules of the workspace changed while a module operation was fetching. */
 export class ModuleConflictError extends DomainError {
   readonly code = 'conflict';
   constructor() {
     super(
-      "The project's modules changed while this operation was fetching; run it again",
+      'The modules of the workspace changed while this operation was fetching; run it again',
     );
     this.name = 'ModuleConflictError';
   }
@@ -111,7 +111,7 @@ export class CardNotFoundError extends DomainError {
   constructor(cardKey: string, container?: string) {
     super(
       !container || container === 'project'
-        ? `Card '${cardKey}' does not exist in the project`
+        ? `Card '${cardKey}' does not exist in the workspace`
         : container === 'templates'
           ? `Card '${cardKey}' is not a template card`
           : `Card '${cardKey}' is not part of template '${container}'`,
@@ -271,7 +271,7 @@ export class ResourceNotFoundError extends DomainError {
   readonly code = 'not-found';
   constructor(
     public readonly resourceName: string,
-    message = `Resource '${resourceName}' does not exist in the project`,
+    message = `Resource '${resourceName}' does not exist in the workspace`,
   ) {
     super(message);
     this.name = 'ResourceNotFoundError';
@@ -301,7 +301,7 @@ export class AttachmentNotFoundError extends DomainError {
 export class ProjectNotFoundError extends DomainError {
   readonly code = 'not-found';
   constructor(public readonly prefix: string) {
-    super(`Project '${prefix}' not found`);
+    super(`Workspace '${prefix}' not found`);
     this.name = 'ProjectNotFoundError';
     this.details = { prefix };
   }
@@ -313,7 +313,7 @@ export class ProjectNotFoundError extends DomainError {
 export class ProjectExistsError extends DomainError {
   readonly code = 'conflict';
   constructor(public readonly prefix: string) {
-    super(`Project with prefix '${prefix}' already exists`);
+    super(`Workspace with prefix '${prefix}' already exists`);
     this.name = 'ProjectExistsError';
     this.details = { prefix };
   }

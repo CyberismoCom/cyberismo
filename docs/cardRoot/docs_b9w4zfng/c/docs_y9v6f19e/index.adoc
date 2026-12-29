@@ -14,16 +14,16 @@ along with the needed field types, link types, templates, workflows, registers, 
 
 Install Cyberismo; see {{#xref}}"cardKey":"docs_13"{{/xref}}.
 
-== Create a project
+== Create a workspace
 
-Create a new project called, for example, "ISMS tutorial" that has the card key prefix `myisms` in the directory `isms-tutorial` with the following command:
+Create a new workspace called, for example, "ISMS tutorial" that has the card key prefix `myisms` in the directory `isms-tutorial` with the following command:
 
 [source,console]
 ----
-$ cyberismo create project "ISMS tutorial" myisms isms-tutorial
+$ cyberismo create workspace "ISMS tutorial" myisms isms-tutorial
 ----
 
-== Select modules for your project
+== Select modules for your workspace
 
 Select the "ISMS Essentials" from the provided list and press Enter.
 
@@ -31,7 +31,7 @@ After pressing Enter, wait for the import to complete.
 
 [source,console]
 ----
-$ cyberismo create project "ISMS tutorial" myisms isms-tutorial
+$ cyberismo create workspace "ISMS tutorial" myisms isms-tutorial
 ? Select modules to import (Press <space> to select, <a> to toggle all, <i> to invert selection, and <enter> to proceed)
  ◉ Base module
  ◯ Cyberismo EU Cyber Resilience Act
@@ -39,7 +39,7 @@ $ cyberismo create project "ISMS tutorial" myisms isms-tutorial
  ◯ Secure development essentials
 ----
 
-== Create a home page for your project
+== Create a home page for your workspace
 
 Change to the `isms-tutorial` directory:
 
@@ -48,7 +48,7 @@ Change to the `isms-tutorial` directory:
 $ cd isms-tutorial
 ----
 
-Execute the following command to create a home page for your ISMS project:
+Execute the following command to create a home page for your ISMS workspace:
 
 [source,console]
 ----

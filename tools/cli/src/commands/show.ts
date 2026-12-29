@@ -42,7 +42,7 @@ function resourceRead(
   if (Resources.some((resource) => `${resource}s` === type)) {
     return (ws) => ws.resources.list(type);
   }
-  if (type === 'project') {
+  if (type === 'workspace') {
     return (ws) => ws.settings.info();
   }
   return undefined;
@@ -103,7 +103,7 @@ export async function showAction(
 export function registerShow(program: Command) {
   // Show command
   const showCmd = new CommandWithPath('show').description(
-    'Shows details from a project',
+    'Shows details from a workspace',
   );
   program.addCommand(showCmd);
   showCmd

@@ -115,7 +115,7 @@ describe('createProject', () => {
       'an invalid name',
       'new',
       { name: 'New!', prefix: 'newp' },
-      'invalid project name',
+      'invalid workspace name',
     ],
     [
       'a forbidden folder name',
@@ -136,7 +136,7 @@ describe('createProject', () => {
 
     await expect(
       createOffline(path, { name: 'Other', prefix: 'other' }),
-    ).rejects.toThrow('Project already exists');
+    ).rejects.toThrow('Workspace already exists');
     expect(config(path).name).toBe('New');
   });
 });

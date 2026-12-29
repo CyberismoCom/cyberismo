@@ -9,7 +9,7 @@ import type { AddCommandOptions } from '../options.js';
 
 export function registerAdd(program: Command) {
   const addCmd = new CommandGroup('add').description(
-    'Add items to the project',
+    'Add items to the workspace',
   );
   program.addCommand(addCmd);
 
@@ -19,11 +19,11 @@ export function registerAdd(program: Command) {
     .description('Add card to a template')
     .argument(
       '<template>',
-      'Template for a new card. \nYou can list the templates in a project with "show templates" command.',
+      'Template for a new card. \nYou can list the templates in a workspace with "show templates" command.',
     )
     .argument(
       '<cardType>',
-      'Card type to use for the new card. \nYou can list the card types in a project with "show cardTypes" command.',
+      'Card type to use for the new card. \nYou can list the card types in a workspace with "show cardTypes" command.',
     )
     .argument('[cardKey]', "Parent card's card key")
     .option('-r, --repeat <quantity>', 'Add multiple cards to a template')
@@ -52,7 +52,7 @@ export function registerAdd(program: Command) {
 
   addCmd
     .command('hub')
-    .description('Add a hub to the project')
+    .description('Add a hub to the workspace')
     .argument(
       '<location>',
       'Hub URL. Default hub can be added by using "default"',
@@ -62,6 +62,6 @@ export function registerAdd(program: Command) {
       await onProject(Object.assign({}, options, program.opts()), (ws) =>
         ws.settings.hubs.add(location),
       );
-      printResult(`Hub '${location}' was added to the project`);
+      printResult(`Hub '${location}' was added to the workspace`);
     });
 }

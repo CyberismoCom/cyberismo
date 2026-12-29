@@ -9,7 +9,7 @@ Note that the values `initial`, `active`, and `closed` are also used as workflow
 
 == Default indicator in the base module
 
-If your project is using the base module, then the following rules from the base module determine the status indicators by default. The rules mean that unless the default status indicator logic has been disabled, policy check failures cause the error indicator to be shown, and otherwise the workflow state category determines the status indicator.
+If your workspace is using the base module, then the following rules from the base module determine the status indicators by default. The rules mean that unless the default status indicator logic has been disabled, policy check failures cause the error indicator to be shown, and otherwise the workflow state category determines the status indicator.
 
 ----
 field(Card, "statusIndicator", "error") :-
@@ -28,7 +28,7 @@ field(Card, "statusIndicator", StatusIndicator) :-
 
 == The status indicator in Cyberismo docs
 
-This documentation project defines the status indicator as follows:
+This documentation workspace defines the status indicator as follows:
 
 * If a card has a policy check failure, then the error indicator is shown, else
 * If the card or one of its descendants has been updated within 45 days, then show the `active` status indicator.

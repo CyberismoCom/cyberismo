@@ -53,7 +53,7 @@ export async function openProjectAt(
 ): Promise<Workspace> {
   if (!isProjectFolder(path)) {
     throw new Error(
-      `'${path}' is not a project: it has no '.cards' and 'cardRoot'`,
+      `'${path}' is not a workspace: it has no '.cards' and 'cardRoot'`,
     );
   }
   return Workspace.over(
@@ -88,7 +88,7 @@ export async function localFolder(
       failed.push({
         prefix: project.prefix,
         errors: [
-          `Failed to load project (${path}): ${
+          `Failed to load workspace (${path}): ${
             project.error instanceof Error
               ? project.error.message
               : String(project.error)
@@ -132,7 +132,7 @@ function isDuplicate(
     return false;
   }
   console.warn(
-    `Skipping project '${path}': duplicate prefix '${project.prefix}' (already registered from '${existing}')`,
+    `Skipping workspace '${path}': duplicate prefix '${project.prefix}' (already registered from '${existing}')`,
   );
   // Nothing uses the checkout yet, and dispose never rejects.
   void project.checkout?.dispose();
@@ -162,7 +162,7 @@ class LocalFolder implements ProjectDirectory {
 
   add(prefix: string, checkout: Checkout) {
     if (this.checkouts.has(prefix)) {
-      throw new Error(`Project '${prefix}' is already registered`);
+      throw new Error(`Workspace '${prefix}' is already registered`);
     }
     this.hold(prefix, checkout);
   }
@@ -229,7 +229,7 @@ class LocalFolder implements ProjectDirectory {
           ? failure.error.message
           : String(failure.error);
       throw new WorkspaceDisposedError(
-        `Project '${prefix}' failed to reopen: ${reason}`,
+        `Workspace '${prefix}' failed to reopen: ${reason}`,
       );
     }
     return this.checkout(prefix);

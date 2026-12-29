@@ -206,14 +206,14 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
     'settings.hubs.add',
     ['h'],
     undefined,
-    "Hub 'h' was added to the project",
+    "Hub 'h' was added to the workspace",
   ],
   [
     'add hub default',
     'settings.hubs.add',
     [DEFAULT_HUB],
     undefined,
-    `Hub '${DEFAULT_HUB}' was added to the project`,
+    `Hub '${DEFAULT_HUB}' was added to the workspace`,
   ],
   [
     'show cardType test/cardTypes/c',
@@ -332,7 +332,7 @@ describe('resource and settings commands', () => {
 
 describe('the clean note', () => {
   const note =
-    "This project has 3 dormant field value(s) on 2 card(s) — run 'cyberismo clean --dry-run' to list them, 'cyberismo clean' to remove them";
+    "This workspace has 3 dormant field value(s) on 2 card(s) — run 'cyberismo clean --dry-run' to list them, 'cyberismo clean' to remove them";
 
   // argv, the card type the scan is limited to, or null for no scan
   it.each([

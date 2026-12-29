@@ -81,7 +81,7 @@ describe('POST /api/test/reset', () => {
       );
       expect(res.status).toBe(500);
       expect(await res.json()).toEqual({
-        error: `reset scan found no projects at ${empty}`,
+        error: `reset scan found no workspaces at ${empty}`,
       });
     } finally {
       await rm(empty, { recursive: true, force: true });
@@ -109,7 +109,7 @@ describe('POST /api/test/reset', () => {
     const res = await app.request('/api/test/reset', { method: 'POST' });
     expect(res.status).toBe(400);
     const body = await res.json();
-    expect(body.error).toMatch(/suspicious project path/i);
+    expect(body.error).toMatch(/suspicious workspace path/i);
     process.env.npm_config_project_path = prev;
   });
 });

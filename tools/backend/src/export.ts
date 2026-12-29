@@ -208,7 +208,7 @@ export async function exportSite(
   );
   if (defaultProject && !prefixes.includes(defaultProject)) {
     throw new Error(
-      `Default project '${defaultProject}' is not in the registry. Available: ${prefixes.join(', ')}`,
+      `Default workspace '${defaultProject}' is not in the registry. Available: ${prefixes.join(', ')}`,
     );
   }
 

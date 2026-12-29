@@ -98,7 +98,7 @@ export class Versions {
     );
     if (validation.length) {
       throw new Error(
-        `Cannot version: project has validation errors.\n${validation}`,
+        `Cannot version: workspace has validation errors.\n${validation}`,
       );
     }
 

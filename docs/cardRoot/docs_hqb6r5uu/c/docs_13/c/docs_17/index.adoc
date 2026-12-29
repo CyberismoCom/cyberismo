@@ -36,7 +36,7 @@ Method-specific details (Docker daemon, build tools, etc.) are listed on each in
 
 === Git
 
-Install Git so that you can version-control your Cyberismo project and install Cyberismo modules from Git URLs. See https://git-scm.com/book/en/v2/Getting-Started-Installing-Git[Git installation guide].
+Install Git so that you can version-control your Cyberismo workspace and install Cyberismo modules from Git URLs. See https://git-scm.com/book/en/v2/Getting-Started-Installing-Git[Git installation guide].
 
 === Asciidoctor PDF (optional, for PDF export)
 

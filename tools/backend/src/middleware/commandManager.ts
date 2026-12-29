@@ -62,7 +62,7 @@ export const attachProjectDirectory = (
   return async (c: Context, next) => {
     const prefix = c.req.param('projectPrefix') ?? fixedPrefix;
     if (!prefix) {
-      return c.json({ error: 'Project prefix is required' }, 400);
+      return c.json({ error: 'Workspace prefix is required' }, 400);
     }
     const user = getCurrentUser(c);
     if (!user) {

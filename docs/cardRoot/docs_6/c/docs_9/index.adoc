@@ -1,8 +1,8 @@
-The Cyberismo solution is based on maintaining a plain text representation of an information model. To make the information model useful, we need to be able to visualise the information, query the information to produce various reports and publications, and reason based on the information. In Cyberismo, these capabilities are based on a form of logic programming called Answer Set Programming (ASP). The Cyberismo tool can generate a logic program based on a Cyberismo project, and the configuration can include user-defined logic programs. Cyberismo integrates the clingo ASP system from the https://potassco.org/[Potassco collection].
+The Cyberismo solution is based on maintaining a plain text representation of an information model. To make the information model useful, we need to be able to visualise the information, query the information to produce various reports and publications, and reason based on the information. In Cyberismo, these capabilities are based on a form of logic programming called Answer Set Programming (ASP). The Cyberismo tool can generate a logic program based on a Cyberismo workspace, and the configuration can include user-defined logic programs. Cyberismo integrates the clingo ASP system from the https://potassco.org/[Potassco collection].
 
 NOTE: The syntax of logic programming may seem unconventional at first, but the underlying concepts are straightforward.
 
-Logic programs are included either in the local project configuration or as part of the content modules, so that the users of Cyberismo modules do not need to be concerned about the details of how queries, reasoning, and graph visualisations have been implemented.
+Logic programs are included either in the local workspace configuration or as part of the content modules, so that the users of Cyberismo modules do not need to be concerned about the details of how queries, reasoning, and graph visualisations have been implemented.
 
 To learn the basics of Answer Set Programming, see {{#xref}}"cardKey":"docs_28"{{/xref}}.
 

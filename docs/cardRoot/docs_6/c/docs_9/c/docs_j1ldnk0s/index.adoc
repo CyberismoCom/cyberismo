@@ -26,7 +26,7 @@ Start with an empty report. The query of this report is a single comment line (a
 
 In the `log` parameters, `this` refers to the current Handlebars context.
 
-We have implemented the empty report as `docs/reports/example1` in this documentation project, so you can instantiate the report on a card as follows:
+We have implemented the empty report as `docs/reports/example1` in this documentation workspace, so you can instantiate the report on a card as follows:
 
 ```
 {{#raw}}
@@ -364,7 +364,7 @@ The resulting table:
 
 == Example 5: Summary query
 
-The results of a query are not always cards. This example shows a summary of the card types used in the current project, along with a percentage of the total cards that are of the given card type.
+The results of a query are not always cards. This example shows a summary of the card types used in the current workspace, along with a percentage of the total cards that are of the given card type.
 
 The query is the following. Note the usage of the `fields` term to construct the attributes `percentage`, `count` and `total` with a single rule. `fields` outputs them with `resultField`, so they are shown without being selected. `selectAll` adds the attributes that the card types already have (`displayName`, `description` and `workflow`).
 

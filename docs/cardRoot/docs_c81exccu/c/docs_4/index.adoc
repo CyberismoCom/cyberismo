@@ -1,8 +1,8 @@
-The Cyberismo app is a local web application for viewing and editing the contents of a Cyberismo project. It runs in a web browser at http://localhost:3000/.
+The Cyberismo app is a local web application for viewing and editing the contents of a Cyberismo workspace. It runs in a web browser at http://localhost:3000/.
 
 == Starting the app
 
-To start the app, execute the following command in the Cyberismo project directory:
+To start the app, execute the following command in the Cyberismo workspace directory:
 
 [source,console]
 ----

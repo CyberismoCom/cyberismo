@@ -48,7 +48,7 @@ describe('openProjectAt', () => {
     const { root } = await folder({ prefix: 'one' });
 
     await expect(openProjectAt(root, ann.actor, PERMIT_ALL)).rejects.toThrow(
-      'is not a project',
+      'is not a workspace',
     );
   });
 

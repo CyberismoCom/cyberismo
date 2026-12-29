@@ -1572,7 +1572,7 @@ describe('resources', function () {
 
       const res = checkout.resources.byType(name, 'workflows');
       await expect(res.usage()).rejects.toThrow(
-        `Resource 'nonExisting' does not exist in the project`,
+        `Resource 'nonExisting' does not exist in the workspace`,
       );
     });
   });

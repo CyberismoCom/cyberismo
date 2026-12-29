@@ -69,7 +69,7 @@ To create a new card type, for example `myCardType`, using the workflow `example
 
   $ cyberismo create cardType myCardType example/workflows/myWorkflow
 
-Cyberismo will create a new file called `myCardType.json` in `.cards/local/cardTypes/myCardType.json`. If the card prefix of your Cyberismo project is `example`, then the full name of the new card type will be `example/cardTypes/myCardType`.
+Cyberismo will create a new file called `myCardType.json` in `.cards/local/cardTypes/myCardType.json`. If the card prefix of your Cyberismo workspace is `example`, then the full name of the new card type will be `example/cardTypes/myCardType`.
 
 == Card type file format
 
@@ -146,7 +146,7 @@ A card file contains a key for a custom field only when that field has a value; 
 
 Changing the custom fields of a card type does not change the cards of that type. A stored value that nothing reads is _dormant_: it stays in the card file, but it is not shown in the user interface, it is not visible to logic programs, and it does not cause a validation error. A value becomes dormant when its field is removed from the card type, or when its field is changed into a calculated field that does not allow overrides (see {{#xref}}"cardKey":"docs_30"{{/xref}}). A stored value that is empty is dormant as well, whether or not the card type still declares its field. Because the values are kept, adding a custom field back to a card type restores the values that the cards had stored for it.
 
-To remove dormant values from a project, use the `cyberismo clean` command, which is described in {{#xref}}"cardKey":"docs_3"{{/xref}}.
+To remove dormant values from a workspace, use the `cyberismo clean` command, which is described in {{#xref}}"cardKey":"docs_3"{{/xref}}.
 
 == Mapping to a logic program
 

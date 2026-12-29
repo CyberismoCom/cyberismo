@@ -271,7 +271,7 @@ describe('modules/source-file', () => {
         destRoot,
         'my-mod',
       ),
-    ).rejects.toThrow(/cannot find project/);
+    ).rejects.toThrow(/cannot find workspace/);
   });
 
   it('fetch on a file: source with an invalid folder name throws', async () => {
@@ -300,7 +300,7 @@ describe('modules/source-file', () => {
         destRoot,
         'my-mod',
       ),
-    ).rejects.toThrow(/cannot find project/);
+    ).rejects.toThrow(/cannot find workspace/);
   });
 
   it('fetch refuses a name outside the destination folder before removing anything', async () => {

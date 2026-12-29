@@ -173,7 +173,7 @@ describe('POST /api/projects', () => {
     await cleanupTempTestData(tempDir);
   });
 
-  test('returns 403 in single-project mode', async () => {
+  test('returns 403 in single-workspace mode', async () => {
     const app = roleApp(new MockAuthProvider(), registry);
 
     const response = await app.request('/api/projects', {
@@ -184,7 +184,7 @@ describe('POST /api/projects', () => {
 
     expect(response.status).toBe(403);
     const result = (await response.json()) as { error: string; code: string };
-    expect(result.error).toContain('single-project mode');
+    expect(result.error).toContain('single-workspace mode');
     expect(result.code).toBe('permission-denied');
   });
 
@@ -282,7 +282,7 @@ describe('POST /api/projects/clone', () => {
     await cleanupTempTestData(tempDir);
   });
 
-  test('returns 403 in single-project mode', async () => {
+  test('returns 403 in single-workspace mode', async () => {
     const app = roleApp(new MockAuthProvider(), registry);
 
     const response = await app.request('/api/projects/clone', {
@@ -293,7 +293,7 @@ describe('POST /api/projects/clone', () => {
 
     expect(response.status).toBe(403);
     const result = (await response.json()) as { error: string; code: string };
-    expect(result.error).toContain('single-project mode');
+    expect(result.error).toContain('single-workspace mode');
     expect(result.code).toBe('permission-denied');
   });
 

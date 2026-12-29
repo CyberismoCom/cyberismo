@@ -13,7 +13,7 @@ import type { ImportCommandOptions } from '../options.js';
 
 export function registerImport(program: Command) {
   const importCmd = new CommandGroup('import').description(
-    'Import modules and data into the project',
+    'Import modules and data into the workspace',
   );
   program.addCommand(importCmd);
 

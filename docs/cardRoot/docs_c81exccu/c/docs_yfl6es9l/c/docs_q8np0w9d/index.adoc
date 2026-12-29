@@ -32,7 +32,7 @@ Restart Claude Code after saving. Ensure `cyberismo app` is running before start
 
 === Without the app (stdio)
 
-`cyberismo mcp` serves the same MCP server over stdio. Claude Code starts it as a child process at the start of each session, so the app does not need to run. Add the server to the `.mcp.json` of the project:
+`cyberismo mcp` serves the same MCP server over stdio. Claude Code starts it as a child process at the start of each session, so the app does not need to run. Add the server to the `.mcp.json` of the workspace:
 
 [source,json]
 ----
@@ -46,9 +46,9 @@ Restart Claude Code after saving. Ensure `cyberismo app` is running before start
 }
 ----
 
-The server opens the projects in the folder where Claude Code runs, like `cyberismo app`. Use `-p <path>` to open another folder, `-w` to reload resources that change on disk, and `--autocommit` (before `mcp`) for git-backed writes. The tools act as the local user, with the name and email from the git configuration.
+The server opens the workspaces in the folder where Claude Code runs, like `cyberismo app`. Use `-p <path>` to open another folder, `-w` to reload resources that change on disk, and `--autocommit` (before `mcp`) for git-backed writes. The tools act as the local user, with the name and email from the git configuration.
 
-Use stdio when an agent works without a person at the keyboard, or when several agents work in parallel, each in its own folder or git worktree. Use the app when you also want to look at the projects in a browser. Do not configure both under the same name.
+Use stdio when an agent works without a person at the keyboard, or when several agents work in parallel, each in its own folder or git worktree. Use the app when you also want to look at the workspaces in a browser. Do not configure both under the same name.
 
 === Installing the skill discovery bootstrap
 
@@ -78,7 +78,7 @@ To write your own skills, see {{#xref}}"cardKey":"docs_qd5gotpx"{{/xref}}.
 
 == VS Code
 
-Add the following to `.vscode/mcp.json` in your project:
+Add the following to `.vscode/mcp.json` in your workspace:
 
 [source,json]
 ----
@@ -106,7 +106,7 @@ If the HTTP server is not available, the MCP server can run as a subprocess comm
   "mcpServers": {
     "cyberismo": {
       "command": "cyberismo",
-      "args": ["mcp", "--project-path=/path/to/your/project"]
+      "args": ["mcp", "--workspace-path=/path/to/your/workspace"]
     }
   }
 }
@@ -120,7 +120,7 @@ If the HTTP server is not available, the MCP server can run as a subprocess comm
   "servers": {
     "cyberismo": {
       "command": "cyberismo",
-      "args": ["mcp", "--project-path=${workspaceFolder}"]
+      "args": ["mcp", "--workspace-path=${workspaceFolder}"]
     }
   }
 }
@@ -132,4 +132,4 @@ If the HTTP server is not available, the MCP server can run as a subprocess comm
 
 *HTTP endpoint not responding* — check that port 3000 is not in use by another process and that the URL in your config matches the running server.
 
-*stdio server not starting* — ensure `cyberismo` is installed and in your PATH, and that the project path contains a `.cards` directory. Run `cyberismo mcp` manually to see error output.
+*stdio server not starting* — ensure `cyberismo` is installed and in your PATH, and that the workspace path contains a `.cards` directory. Run `cyberismo mcp` manually to see error output.

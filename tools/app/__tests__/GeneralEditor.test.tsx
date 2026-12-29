@@ -92,7 +92,7 @@ describe('GeneralEditor', () => {
     renamePrefix.mockResolvedValue('new');
     renderEditor();
 
-    fireEvent.change(screen.getByLabelText('Project description'), {
+    fireEvent.change(screen.getByLabelText('Workspace description'), {
       target: { value: 'Unsaved description' },
     });
     const prefix = screen.getByLabelText('Card key prefix');
@@ -104,7 +104,7 @@ describe('GeneralEditor', () => {
     );
     expect(renamePrefix).toHaveBeenCalledWith('new');
     expect(updateProject).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('Project description')).toHaveValue(
+    expect(screen.getByLabelText('Workspace description')).toHaveValue(
       'Unsaved description',
     );
   });

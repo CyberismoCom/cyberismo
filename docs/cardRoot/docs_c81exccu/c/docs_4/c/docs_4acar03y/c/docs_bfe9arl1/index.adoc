@@ -100,7 +100,7 @@ Each program is a logic program, written in the same language as queries. See {{
 * Do not use the effect names for your own predicates in calculations. Every action would see them.
 * If the program has choice rules, the action uses one of its answers, and you cannot tell which one.
 
-For example, this program sets the step of every project card with the label `todo`. It does not touch cards in templates:
+For example, this program sets the step of every workspace card with the label `todo`. It does not touch cards in templates:
 
 ```
 {{#raw}}

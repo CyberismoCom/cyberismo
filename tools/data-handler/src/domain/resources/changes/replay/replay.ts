@@ -102,7 +102,7 @@ export class ModuleReplayFailedError extends DomainError {
         `seal '${sealFileName}', entry ${sequence}` +
         `${input ? `, mutation: ${JSON.stringify(input)}` : ''}: ` +
         `${cause instanceof Error ? cause.message : String(cause)}. ` +
-        `The project may be partially migrated; restore the previous state ` +
+        `The workspace may be partially migrated; restore the previous state ` +
         `from git if it was not rolled back automatically.`,
       { cause },
     );
@@ -141,7 +141,7 @@ export class ModuleValidationFailedError extends DomainError {
       (s) => `  replayed ${s.modulePrefix} ${s.fromVersion} → ${s.toVersion}`,
     );
     super(
-      `The module update was applied, but the project failed validation afterwards:\n` +
+      `The module update was applied, but the workspace failed validation afterwards:\n` +
         `${validationErrors}\n` +
         `${summary.join('\n')}\n` +
         `Review the errors above, or restore the previous state from git ` +

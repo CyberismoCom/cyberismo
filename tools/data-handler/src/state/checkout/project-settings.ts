@@ -133,21 +133,21 @@ export class ProjectConfiguration implements ProjectSettings {
       return {
         isCompatible: false,
         message:
-          "Project's cardsConfig.json has no 'schemaVersion'. Set it manually to the schema version the project conforms to, then run 'cyberismo migrate'.",
+          "The cardsConfig.json of the workspace has no 'schemaVersion'. Set it manually to the schema version the workspace conforms to, then run 'cyberismo migrate'.",
       };
     }
 
     if (this.schemaVersion < SCHEMA_VERSION) {
       return {
         isCompatible: false,
-        message: `Schema version mismatch: project is at schema version ${this.schemaVersion}, this tool requires ${SCHEMA_VERSION}. Run 'cyberismo migrate' to update the project.`,
+        message: `Schema version mismatch: workspace is at schema version ${this.schemaVersion}, this tool requires ${SCHEMA_VERSION}. Run 'cyberismo migrate' to update the workspace.`,
       };
     }
 
     if (this.schemaVersion > SCHEMA_VERSION) {
       return {
         isCompatible: false,
-        message: `Schema version mismatch: project is at schema version ${this.schemaVersion}, this tool supports up to ${SCHEMA_VERSION}. Upgrade cyberismo.`,
+        message: `Schema version mismatch: workspace is at schema version ${this.schemaVersion}, this tool supports up to ${SCHEMA_VERSION}. Upgrade cyberismo.`,
       };
     }
 
@@ -161,7 +161,7 @@ export class ProjectConfiguration implements ProjectSettings {
   /**
    * Removes a hub.
    * @param hubName Name of the hub to remove.
-   * @throws if hub is not part of the project
+   * @throws if hub is not part of the workspace
    */
   public async removeHub(hubName: string) {
     // Match the same way adding does, so a hub added before locations were
@@ -292,7 +292,7 @@ export class ProjectConfiguration implements ProjectSettings {
       this.name = newName;
       return this.save();
     }
-    throw new DHValidationError(`Project name '${newName}' is not valid.`);
+    throw new DHValidationError(`Workspace name '${newName}' is not valid.`);
   }
 
   /**

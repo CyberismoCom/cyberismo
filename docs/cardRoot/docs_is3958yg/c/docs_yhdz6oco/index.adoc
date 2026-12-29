@@ -29,7 +29,7 @@ An information model is only useful if it reflects where the work actually happe
 
 Cyberismo does not require you to move any of it. A connector reads an external system and contributes facts about its items to the same model, using the same vocabulary that describes cards. A rule can then take account of an issue in an issue tracker, or a vulnerability affecting a component, when it decides whether a control is satisfied.
 
-The distinction that matters is between the model and the storage. The units of information a rule reasons about do not all have to be stored in your Cyberismo project. They do have to be described consistently enough that a rule can relate them to each other. See {{#xref}}"cardKey":"docs_15sd1cq8"{{/xref}}.
+The distinction that matters is between the model and the storage. The units of information a rule reasons about do not all have to be stored in your Cyberismo workspace. They do have to be described consistently enough that a rule can relate them to each other. See {{#xref}}"cardKey":"docs_15sd1cq8"{{/xref}}.
 
 == What this does not claim
 

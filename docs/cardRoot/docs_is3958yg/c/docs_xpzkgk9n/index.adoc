@@ -3,19 +3,19 @@ The key terms and concepts in the Cyberismo solution. Everything else in the doc
 
 == The content
 
-Cyberismo project:: A project is a top-level container for the Cyberismo content format. A project can contain cards, copies of imported modules, and various kinds of configuration such as custom workflows, field types, link types, templates, and calculations. A project is typically managed in a version control system. In the file system, the cards of a project are stored in a directory called `cardRoot`, and the other elements of the project are stored in a hidden directory called `.cards`.
+Cyberismo workspace:: A workspace is a top-level container for the Cyberismo content format. A workspace can contain cards, copies of imported modules, and various kinds of configuration such as custom workflows, field types, link types, templates, and calculations. A workspace is typically managed in a version control system. In the file system, the cards of a workspace are stored in a directory called `cardRoot`, and the other elements of the workspace are stored in a hidden directory called `.cards`.
 
 Card:: A card is the main information unit in the Cyberismo content format. Conceptually, a card is similar to a ticket in an issue tracker or a document in an enterprise wiki. Technically, a card is a directory that contains an AsciiDoc document `index.adoc`, associated metadata in a JSON file `index.json`, and optional file attachments in a subdirectory named `a`. Cards are organised in a directory structure, where a card may have one or more child cards in a subdirectory named `c`.
 
-Card key:: Each card is uniquely identified with a card key. The card key begins with a Cyberismo project-specific prefix.
+Card key:: Each card is uniquely identified with a card key. The card key begins with a Cyberismo workspace-specific prefix.
 
-Card key prefix:: The prefix that begins every card key and every resource name in a project, for example the `tutorial` in `tutorial_42` and in `tutorial/cardTypes/task`. It is chosen when the project is created, and it is what identifies the project. A project that is published as a module is known by its prefix in every project that imports it, so the prefix is fixed at the module's first published version.
+Card key prefix:: The prefix that begins every card key and every resource name in a workspace, for example the `tutorial` in `tutorial_42` and in `tutorial/cardTypes/task`. It is chosen when the workspace is created, and it is what identifies the workspace. A workspace that is published as a module is known by its prefix in every workspace that imports it, so the prefix is fixed at the first published version of the module.
 
 == Content from other systems
 
-Connector:: A connector is a tool that reads an external system and generates logic program facts from what it finds. Cyberismo can then reason about that data without it being copied into the project. Connectors exist for issue trackers and vulnerability management tools. See {{#xref}}"cardKey":"docs_15sd1cq8"{{/xref}}.
+Connector:: A connector is a tool that reads an external system and generates logic program facts from what it finds. Cyberismo can then reason about that data without it being copied into the workspace. Connectors exist for issue trackers and vulnerability management tools. See {{#xref}}"cardKey":"docs_15sd1cq8"{{/xref}}.
 
-External item:: An external item is a single thing a connector has imported: a ticket, an issue, a risk, or a vulnerability. It is not a card, and it is not stored in your project. It is identified by the pair of its connector and its key in the external system, and it carries fields such as a title and a URL. External items use the same vocabulary as cards for fields, labels and containment, so a rule that reasons about a control can take account of the tickets that relate to it.
+External item:: An external item is a single thing a connector has imported: a ticket, an issue, a risk, or a vulnerability. It is not a card, and it is not stored in your workspace. It is identified by the pair of its connector and its key in the external system, and it carries fields such as a title and a URL. External items use the same vocabulary as cards for fields, labels and containment, so a rule that reasons about a control can take account of the tickets that relate to it.
 
 == The structure
 
@@ -31,19 +31,19 @@ Template:: A template contains a card or a set of cards in a hierarchy that is u
 
 == Reusing and sharing
 
-Module:: A module is a reusable collection of templates, card types, workflows, field types, link types, calculations, reports, graph models and skills. When a user imports a module as a dependency to their Cyberismo project, a read-only copy of the module is included in the project directory structure. The most common module is the _base_ module, which defines commonly used basic card types and their workflows.
+Module:: A module is a reusable collection of templates, card types, workflows, field types, link types, calculations, reports, graph models and skills. When a user imports a module as a dependency to their Cyberismo workspace, a read-only copy of the module is included in the workspace directory structure. The most common module is the _base_ module, which defines commonly used basic card types and their workflows.
 
-Module dependencies:: A module may itself depend on other modules, so modules layer rather than compete. Importing a module brings in everything it depends on, and each layer extends what is below it instead of replacing it. That is why adding a standard to a project does not mean starting the project again. The modules Cyberismo publishes are designed as such a stack. See {{#xref}}"cardKey":"docs_b9w4zfng"{{/xref}}.
+Module dependencies:: A module may itself depend on other modules, so modules layer rather than compete. Importing a module brings in everything it depends on, and each layer extends what is below it instead of replacing it. That is why adding a standard to a workspace does not mean starting the workspace again. The modules Cyberismo publishes are designed as such a stack. See {{#xref}}"cardKey":"docs_b9w4zfng"{{/xref}}.
 
 == The reasoning
 
-Calculation:: A calculation is a resource holding a logic program, which Cyberismo includes automatically in the main logic program when the project is evaluated. Calculations lie behind most of what the tool derives rather than stores, including progress metrics, the status indicators in the navigation tree, and the features described in {{#xref}}"cardKey":"docs_30"{{/xref}}, {{#xref}}"cardKey":"docs_mdsa98za"{{/xref}}, {{#xref}}"cardKey":"docs_32"{{/xref}}, {{#xref}}"cardKey":"docs_4nd9wctm"{{/xref}} and {{#xref}}"cardKey":"docs_9pl4td1v"{{/xref}}. See also {{#xref}}"cardKey":"docs_o9qt6t0j"{{/xref}}.
+Calculation:: A calculation is a resource holding a logic program, which Cyberismo includes automatically in the main logic program when the workspace is evaluated. Calculations lie behind most of what the tool derives rather than stores, including progress metrics, the status indicators in the navigation tree, and the features described in {{#xref}}"cardKey":"docs_30"{{/xref}}, {{#xref}}"cardKey":"docs_mdsa98za"{{/xref}}, {{#xref}}"cardKey":"docs_32"{{/xref}}, {{#xref}}"cardKey":"docs_4nd9wctm"{{/xref}} and {{#xref}}"cardKey":"docs_9pl4td1v"{{/xref}}. See also {{#xref}}"cardKey":"docs_o9qt6t0j"{{/xref}}.
 
 Report:: A report has two parts. A query, written as a logic program, produces a set of results from the content. A template, written in Handlebars, renders those results as AsciiDoc. A report is placed on a card with the report macro and may take parameters, so the same report can be reused in different contexts. Tables, summaries and status views are generated this way rather than maintained by hand. See {{#xref}}"cardKey":"docs_j1ldnk0s"{{/xref}}.
 
 Graph model and graph view:: A graph is configured in two parts. The graph model is a logic program that turns content into the nodes and edges of a diagram. The graph view controls how that graph is presented, so several views can share a single model. Diagrams such as data flow diagrams are generated from the model rather than drawn by hand. See {{#xref}}"cardKey":"docs_hbskjelr"{{/xref}}.
 
-Skill:: A skill is a set of instructions that an AI assistant follows when it works on a task in a project. A query collects the project data that the instructions use, and the project's logic programs decide when the skill is enabled, so the skills that an AI assistant sees depend on the current state of the project. See {{#xref}}"cardKey":"docs_qd5gotpx"{{/xref}}.
+Skill:: A skill is a set of instructions that an AI assistant follows when it works on a task in a workspace. A query collects the workspace data that the instructions use, and the logic programs of the workspace decide when the skill is enabled, so the skills that an AI assistant sees depend on the current state of the workspace. See {{#xref}}"cardKey":"docs_qd5gotpx"{{/xref}}.
 
 '''
 

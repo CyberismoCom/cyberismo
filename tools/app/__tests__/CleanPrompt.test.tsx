@@ -184,7 +184,7 @@ describe('clean prompt after card type field changes', () => {
     deleteField();
 
     expect(
-      await screen.findByText('Dormant field values in this project'),
+      await screen.findByText('Dormant field values in this workspace'),
     ).toBeInTheDocument();
     expect(cleanProject).toHaveBeenNthCalledWith(1, true, PREFIX);
     expect(
@@ -198,7 +198,7 @@ describe('clean prompt after card type field changes', () => {
     );
     await waitFor(() =>
       expect(
-        screen.queryByText('Dormant field values in this project'),
+        screen.queryByText('Dormant field values in this workspace'),
       ).not.toBeInTheDocument(),
     );
     expect(notifications()).toContainEqual({
@@ -229,7 +229,7 @@ describe('clean prompt after card type field changes', () => {
       type: 'success',
     });
     expect(
-      screen.queryByText('Dormant field values in this project'),
+      screen.queryByText('Dormant field values in this workspace'),
     ).not.toBeInTheDocument();
   });
 
@@ -250,7 +250,7 @@ describe('clean prompt after card type field changes', () => {
       }),
     );
     expect(
-      screen.queryByText('Dormant field values in this project'),
+      screen.queryByText('Dormant field values in this workspace'),
     ).not.toBeInTheDocument();
   });
 
@@ -268,7 +268,7 @@ describe('clean prompt after card type field changes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(
-      screen.getByText('Dormant field values in this project'),
+      screen.getByText('Dormant field values in this workspace'),
     ).toBeInTheDocument();
 
     finishClean();
@@ -279,7 +279,7 @@ describe('clean prompt after card type field changes', () => {
     ]);
     await waitFor(() =>
       expect(
-        screen.queryByText('Dormant field values in this project'),
+        screen.queryByText('Dormant field values in this workspace'),
       ).not.toBeInTheDocument(),
     );
   });
@@ -293,7 +293,7 @@ describe('clean prompt after card type field changes', () => {
 
     deleteField();
     expect(
-      await screen.findByText('Dormant field values in this project'),
+      await screen.findByText('Dormant field values in this workspace'),
     ).toBeInTheDocument();
 
     act(() => {
@@ -302,7 +302,7 @@ describe('clean prompt after card type field changes', () => {
 
     await waitFor(() =>
       expect(
-        screen.queryByText('Dormant field values in this project'),
+        screen.queryByText('Dormant field values in this workspace'),
       ).not.toBeInTheDocument(),
     );
     expect(
@@ -323,7 +323,7 @@ describe('clean prompt after card type field changes', () => {
       expect(cleanProject).toHaveBeenCalledWith(true, PREFIX),
     );
     expect(
-      screen.queryByText('Dormant field values in this project'),
+      screen.queryByText('Dormant field values in this workspace'),
     ).not.toBeInTheDocument();
   });
 
@@ -338,7 +338,7 @@ describe('clean prompt after card type field changes', () => {
     );
     expect(update).toHaveBeenCalled();
     expect(
-      screen.queryByText('Dormant field values in this project'),
+      screen.queryByText('Dormant field values in this workspace'),
     ).not.toBeInTheDocument();
   });
 
@@ -355,7 +355,7 @@ describe('clean prompt after card type field changes', () => {
     fireEvent.click(saveRowButton());
 
     expect(
-      await screen.findByText('Dormant field values in this project'),
+      await screen.findByText('Dormant field values in this workspace'),
     ).toBeInTheDocument();
     expect(cleanProject).toHaveBeenCalledWith(true, PREFIX);
   });
@@ -374,7 +374,7 @@ describe('clean prompt after card type field changes', () => {
     fireEvent.click(saveRowButton());
 
     expect(
-      await screen.findByText('Dormant field values in this project'),
+      await screen.findByText('Dormant field values in this workspace'),
     ).toBeInTheDocument();
     expect(cleanProject).toHaveBeenCalledWith(true, PREFIX);
   });
@@ -421,7 +421,7 @@ describe('clean prompt after deleting a resource', () => {
     confirmDelete();
 
     expect(
-      await screen.findByText('Dormant field values in this project'),
+      await screen.findByText('Dormant field values in this workspace'),
     ).toBeInTheDocument();
     expect(cleanProject).toHaveBeenNthCalledWith(1, true, PREFIX);
 
@@ -447,7 +447,7 @@ describe('clean prompt after deleting a resource', () => {
     confirmDelete();
 
     expect(
-      await screen.findByText('Dormant field values in this project'),
+      await screen.findByText('Dormant field values in this workspace'),
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(routerPush).toHaveBeenCalledWith('/configuration'),
@@ -462,7 +462,7 @@ describe('clean prompt after deleting a resource', () => {
     );
 
     expect(
-      screen.getByText('Dormant field values in this project'),
+      screen.getByText('Dormant field values in this workspace'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() =>
@@ -479,7 +479,7 @@ describe('clean prompt after deleting a resource', () => {
     await waitFor(() => expect(deleteResource).toHaveBeenCalled());
     expect(cleanProject).not.toHaveBeenCalled();
     expect(
-      screen.queryByText('Dormant field values in this project'),
+      screen.queryByText('Dormant field values in this workspace'),
     ).not.toBeInTheDocument();
   });
 });

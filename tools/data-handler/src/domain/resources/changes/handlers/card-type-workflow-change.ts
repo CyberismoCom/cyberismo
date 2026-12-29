@@ -112,7 +112,7 @@ export class CardTypeWorkflowChangeHandler implements Handler<EditInput> {
       .show();
     if (!currentWorkflow) {
       throw new Error(
-        `Workflow '${currentWorkflowName}' does not exist in the project`,
+        `Workflow '${currentWorkflowName}' does not exist in the workspace`,
       );
     }
 
@@ -120,7 +120,7 @@ export class CardTypeWorkflowChangeHandler implements Handler<EditInput> {
       .byType(op.to as string, 'workflows')
       .show();
     if (!newWorkflow) {
-      throw new Error(`Workflow '${op.to}' does not exist in the project`);
+      throw new Error(`Workflow '${op.to}' does not exist in the workspace`);
     }
 
     const currentWorkflowStates = currentWorkflow.states.map(

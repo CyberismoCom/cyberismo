@@ -99,7 +99,7 @@ export async function createCard(
   if (!templateResource.isCreated()) {
     throw new ResourceNotFoundError(
       templateName,
-      `Template '${templateName}' not found from project`,
+      `Template '${templateName}' not found in the workspace`,
     );
   }
   await templateResource.validate();

@@ -771,7 +771,7 @@ Some content here`;
         });
         expect(result).toContain('.Macro Error');
         expect(result).toContain(
-          "Card 'non-existent-card' does not exist in the project",
+          "Card 'non-existent-card' does not exist in the workspace",
         );
 
         // Should have attempted to fetch the non-existent card
@@ -1371,7 +1371,7 @@ Some content here`;
         });
         expect(result).toContain('.Macro Error');
         expect(result).toContain(
-          "Card 'non-existent-card' does not exist in the project",
+          "Card 'non-existent-card' does not exist in the workspace",
         );
       });
 
@@ -1386,7 +1386,7 @@ Some content here`;
 
         expect(result).toContain('.Macro Error');
         expect(result).toContain(
-          "Card 'non-existent-card' does not exist in the project",
+          "Card 'non-existent-card' does not exist in the workspace",
         );
       });
 

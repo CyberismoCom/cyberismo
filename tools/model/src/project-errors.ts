@@ -15,7 +15,7 @@ export function formatProjectErrors(
   limit: number = 10,
   kind: 'errors' | 'warnings' = 'errors',
 ): string {
-  const heading = `${groups.length} ${groups.length === 1 ? 'project has' : 'projects have'} ${kind}:`;
+  const heading = `${groups.length} ${groups.length === 1 ? 'workspace has' : 'workspaces have'} ${kind}:`;
   const blocks = groups.map(({ prefix, errors }) => {
     const lines = errors.slice(0, limit).map((e) => `  ${e}`);
     if (errors.length > limit) {

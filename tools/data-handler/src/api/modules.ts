@@ -284,7 +284,7 @@ export class Modules {
           }
           if (!pathExists(folder)) {
             throw new Error(
-              `Input validation error: cannot find project '${folder}'`,
+              `Input validation error: cannot find workspace '${folder}'`,
             );
           }
         }
@@ -474,7 +474,7 @@ export class Modules {
    * none.
    * @param target Module and optional version; no module means every root.
    * @param credentials Optional credentials for private modules.
-   * @throws if the module is not part of the project, or the update is blocked
+   * @throws if the module is not part of the workspace, or the update is blocked
    */
   @requires('configuration.write')
   public async update(
@@ -562,7 +562,7 @@ export class Modules {
           `Cannot remove module '${moduleName}' because it is required by ${parentList}. Remove the parent module(s) first.`,
         );
       }
-      throw new Error(`Module '${moduleName}' is not part of the project`);
+      throw new Error(`Module '${moduleName}' is not part of the workspace`);
     }
 
     // Delete the top-level declaration from cardsConfig.json.
@@ -648,7 +648,7 @@ export class Modules {
   public async show(moduleName: string): Promise<ModuleContent> {
     const moduleDetails = await this.checkout.module(moduleName);
     if (!moduleDetails) {
-      throw new Error(`Module '${moduleName}' does not exist in the project`);
+      throw new Error(`Module '${moduleName}' does not exist in the workspace`);
     }
     return moduleDetails;
   }

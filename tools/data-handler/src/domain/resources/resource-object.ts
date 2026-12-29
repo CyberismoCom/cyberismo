@@ -145,7 +145,7 @@ export abstract class ResourceObject<
       const name = resourceNameToString(this.resourceName);
       throw new ResourceNotFoundError(
         name,
-        `${resourceType} '${name}' does not exist in the project`,
+        `${resourceType} '${name}' does not exist in the workspace`,
       );
     }
   }
@@ -194,14 +194,14 @@ export abstract class ResourceObject<
   /**
    * Creates resource.
    * @param newContent Content for resource.
-   * @throws when resource already exists in the project.
+   * @throws when resource already exists in the workspace.
    */
   public async create(newContent?: T) {
     this.validateResourceIdentifier();
 
     if (this.exists()) {
       throw new Error(
-        `Resource '${this.resourceName.identifier}' already exists in the project`,
+        `Resource '${this.resourceName.identifier}' already exists in the workspace`,
       );
     }
 
@@ -502,7 +502,7 @@ export abstract class ResourceObject<
     if (!this.exists()) {
       throw new ResourceNotFoundError(
         resourceNameToString(this.resourceName),
-        `Resource '${this.resourceName.identifier}' does not exist in the project`,
+        `Resource '${this.resourceName.identifier}' does not exist in the workspace`,
       );
     }
     const cardArray = cards?.length ? cards : this.checkout.cardTree.cards();
@@ -606,7 +606,7 @@ export abstract class ResourceObject<
     if (!this.exists()) {
       throw new ResourceNotFoundError(
         resourceNameToString(this.resourceName),
-        `Resource '${this.resourceName.identifier}' does not exist in the project`,
+        `Resource '${this.resourceName.identifier}' does not exist in the workspace`,
       );
     }
     await deleteFile(this.fileName);

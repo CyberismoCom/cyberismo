@@ -38,7 +38,7 @@ export function projectRoot(options: { projectPath?: string }): string {
     path = findProjectRoot(process.cwd());
     if (path === '') {
       console.error(
-        'No path defined with "-p" flag and could not find project. Sorry.',
+        'No path defined with "-p" flag and could not find a workspace. Sorry.',
       );
       process.exit(1);
     }
@@ -101,7 +101,7 @@ export function projectPathOf(options: AllCommandOptions): string {
   }
 
   if (!pathExists(projectPath)) {
-    throw new Error(`Input validation error: cannot find project '${path}'`);
+    throw new Error(`Input validation error: cannot find workspace '${path}'`);
   }
   return projectPath;
 }

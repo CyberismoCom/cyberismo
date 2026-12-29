@@ -153,9 +153,9 @@ describe('attachProjectDirectory', () => {
     const res = await app.request('/projects/unknown/test');
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({
-      error: "Project 'unknown' not found",
+      error: "Workspace 'unknown' not found",
       code: 'not-found',
-      message: "Project 'unknown' not found",
+      message: "Workspace 'unknown' not found",
       details: { prefix: 'unknown' },
     });
   });
@@ -166,7 +166,7 @@ describe('attachProjectDirectory', () => {
     const res = await app.request('/static/test');
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: string };
-    expect(body.error).toBe('Project prefix is required');
+    expect(body.error).toBe('Workspace prefix is required');
   });
 
   it('uses fixedPrefix as fallback when no prefix param', async () => {
@@ -184,6 +184,6 @@ describe('attachProjectDirectory', () => {
     const res = await app.request('/static/test');
     expect(res.status).toBe(404);
     const body = (await res.json()) as { error: string };
-    expect(body.error).toBe("Project 'nonexistent' not found");
+    expect(body.error).toBe("Workspace 'nonexistent' not found");
   });
 });
