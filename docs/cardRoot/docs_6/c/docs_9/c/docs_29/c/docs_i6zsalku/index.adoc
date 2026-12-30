@@ -1,0 +1,19 @@
+== Parameters
+
+* `Item`: the key of a card, or the key `(Connector, ItemKey)` of an external item
+
+== Description
+
+The `closedNotApplicable` predicate declares that `Item` is closed, but its work was not done.
+
+The workflow state category `closed` does not tell whether the work was done. For example, a task that is closed as not applicable is in the category `closed`, the same as a task that is done. Use this predicate to tell the two apart.
+
+Cyberismo does not derive this predicate. Modules derive it for their cards, for example for cards in a workflow state "Closed as not applicable". Connectors generate it for external items; see {{#xref}}"cardKey":"docs_15sd1cq8"{{/xref}}. A project can also add its own rules.
+
+A rule that counts the work that is done reads the workflow state category and this predicate together:
+
+----
+myModule_workDone(Item) :-
+    field(Item, "workflowStateCategory", "closed"),
+    not closedNotApplicable(Item).
+----

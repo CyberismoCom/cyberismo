@@ -302,22 +302,22 @@ a :- b, c : d ; e.
 
 In this rule, `b` and `e` are simple positive body conditions and `c : d` is a nested rule. If `b` and `e` are true, then this rule will yield `a` if also the nested rule `c : d` holds. The nested rule holds if `c` holds whenever `d` holds, in other words when either both `c` and `d` are true, or whenever `d` is false.
 
-In the following example, `myModule_allDescendantsClosed(Card)` is true for all such cards whose descendants are all in a closed workflow state. The `workflowStateCategory` field is a built-in calculated field that is either `"open"`, `"active"`, or `"closed"`.
+In the following example, `myModule_allDescendantsClosed(Card)` is true for all such cards whose descendants are all in a closed workflow state. The `workflowStateCategory` field is a built-in calculated field. Its value is the category of the workflow state of the card: `"none"`, `"initial"`, `"active"`, or `"closed"`.
 
 ----
 myModule_allDescendantsClosed(Card) :-
     card(Card),
     field(Descendant, "workflowStateCategory", "closed") :
-    ancestor(Card, Descendant).
+    ancestor(Descendant, Card).
 ----
 
-You can also use `not` in the head of a nested rule. In the following rule, `myModule_allDescendantsNotOpen(Card)` is true for all such cards where none of the descendants are in an open workflow state.
+You can also use `not` in the head of a nested rule. In the following rule, `myModule_allDescendantsStarted(Card)` is true for all such cards where none of the descendants are in an initial workflow state.
 
 ----
-myModule_allDescendantsNotOpen(Card) :-
+myModule_allDescendantsStarted(Card) :-
     card(Card),
-    not field(Descendant, "workflowStateCategory", "open") :
-    ancestor(Card, Descendant).
+    not field(Descendant, "workflowStateCategory", "initial") :
+    ancestor(Descendant, Card).
 ----
 
 Using `#false` as the head of a nested rule may be one of the rare use cases for the built-in Boolean constants in Cyberismo. You can use a nested rule with `#false` as its head to "disable" the rule if all of the conditions of the nested rule hold.
