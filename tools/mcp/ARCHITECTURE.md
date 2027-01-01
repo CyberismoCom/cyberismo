@@ -17,7 +17,7 @@ those live in data-handler.
 
 ## Dependencies
 
-- May use `@cyberismo/data-handler` (root entry) and `@cyberismo/model`. Never `@cyberismo/backend` (it depends on mcp) or `@cyberismo/cli`.
+- May use `@cyberismo/data-handler` (root entry), `@cyberismo/model` and `@cyberismo/node-common/log` (for its log context). Never `@cyberismo/backend` (it depends on mcp) or `@cyberismo/cli`.
 - Inside: `tools/`, `resources/`, `prompts/` use `lib/` and not each other; only `server.ts` imports them.
 - No `node:fs`, `node:child_process` or git in `src/`: all I/O goes through the Workspace.
 - Enforced: `package.json` workspace dependencies (pnpm resolves only declared packages) and data-handler's `exports`. Inside rules are checked in review, not linted.

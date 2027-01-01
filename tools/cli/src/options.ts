@@ -23,6 +23,12 @@ export interface AddCommandOptions extends BaseCommandOptions {
 // Options for 'calc' command
 export type CalcCommandOptions = ContextualCommandOptions;
 
+// Options for 'logs' command
+export interface LogsCommandOptions extends BaseCommandOptions {
+  lines: number;
+  path?: boolean;
+}
+
 // Options for 'create' command
 export interface CreateCommandOptions extends BaseCommandOptions {
   skipModuleImport?: boolean;

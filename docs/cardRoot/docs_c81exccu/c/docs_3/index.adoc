@@ -41,6 +41,7 @@ Commands:
   app [options]                                                            Starts the cyberismo app, accessible with a web browser at http://localhost:3000
   clean [options]                                                          Remove dormant field values: values a card stores but that are not shown and not visible to logic programs (empty placeholders, fields the card type no longer declares, values on calculated fields)
   install-skills [options] [path]                                          Install the dynamic skill discovery bootstrap skill and MCP server configuration for an AI agent platform. Installs into the current directory by default — run it from (or pass) the directory your AI agent operates in, usually the repository root.
+  logs [options]                                                           Print the last log records of the project (in a project, or with '-p'); outside a project, the last records
   help [command]                                                           display help for command
 ----
 
@@ -100,3 +101,28 @@ To see what the command would remove without changing any card, add the `--dry-r
 ----
 $ cyberismo clean --dry-run
 ----
+
+== Finding the logs
+
+Cyberismo writes what it does to a log file for each day, `cyberismo-YYYY-MM-DD.log`, in the log folder of the operating system: `~/.local/state/cyberismo` on Linux, `~/Library/Logs/cyberismo` on macOS and `%LOCALAPPDATA%\cyberismo\Log` on Windows. Files older than two weeks are deleted. To print the path of today's file, enter:
+
+[source,console]
+----
+$ cyberismo logs --path
+----
+
+To print the last log records of a project, one JSON object per line, enter the following command in the Cyberismo project directory, or give the project with `-p`. The `-n` option sets how many records to print; the default is 100. Outside a project, the command prints the last records whatever project they belong to. Records are matched by the prefix of the project, so copies of a project with the same prefix, such as two clones of its repository, share their records. If the configuration of the project cannot be read, the command stops with an error rather than print records of other projects.
+
+[source,console]
+----
+$ cyberismo logs -n 20
+----
+
+When you ask for support, attach a report. The following command writes `cyberismo-report-YYYY-MM-DD.txt` in the log folder, next to the daily log files, and prints its path:
+
+[source,console]
+----
+$ cyberismo logs report
+----
+
+The report lists the versions of Cyberismo, the operating system and Node.js, the schema version and modules of the project, and the last 500 log records of the project; outside a project, the last 500 records whatever project they belong to. Credentials in URLs, such as a token in the address of a module's repository, are replaced with `***`. Read the report before you send it: the log records name cards, files and folders of the project. Reports are not deleted with the old log files; delete a report once you no longer need it.

@@ -12,6 +12,7 @@ import type {
 } from '@modelcontextprotocol/sdk/server/zod-compat.js';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { withLogContext } from '@cyberismo/node-common/log';
 
 /**
  * An MCP server whose tools reject arguments they do not declare.
@@ -22,6 +23,8 @@ import { z } from 'zod';
  * asked. Here every tool's input schema is made strict instead, so the call
  * fails with the unknown key named, and the listed JSON schema gets
  * `additionalProperties: false`.
+ *
+ * What a tool logs carries the project its call names (`projectPrefix`).
  */
 export class StrictMcpServer extends McpServer {
   override registerTool<
@@ -54,7 +57,22 @@ export class StrictMcpServer extends McpServer {
       // The strict copy parses to the same type, but TypeScript cannot tie
       // a new schema back to the type parameter.
       { ...config, inputSchema: strictInput as InputArgs },
-      cb,
+      withProjectLogContext(cb),
     );
   }
+}
+
+// The callback, run in a log context with the project its arguments name.
+function withProjectLogContext<T>(cb: T): T {
+  const run = cb as (...params: unknown[]) => unknown;
+  return ((...params: unknown[]) => {
+    const [args] = params;
+    const prefix =
+      typeof args === 'object' && args !== null && 'projectPrefix' in args
+        ? args.projectPrefix
+        : undefined;
+    return typeof prefix === 'string'
+      ? withLogContext({ project: prefix }, () => run(...params))
+      : run(...params);
+  }) as T;
 }

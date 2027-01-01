@@ -123,8 +123,8 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
         'utf-8',
       );
       expect(help).toBe(file.replaceAll('\r\n', '\n'));
-      expect(await cli('bogus')).toEqual(
-        fail("error: unknown command 'bogus'\n"),
+      expect(await cli('xyzzy')).toEqual(
+        fail("error: unknown command 'xyzzy'\n"),
       );
     });
 

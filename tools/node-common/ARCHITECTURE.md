@@ -22,12 +22,30 @@ host; library code calls `getLogger({ module: '...' })`.
   running past midnight moves to the new day's file. Files older than two
   weeks are deleted when logging starts and at each new day. Logs never go
   inside a project: `.logs` is gitignored so they never travelled with it, and
-  a project may be read-only or not yet known at startup.
+  a project may be read-only or not yet known at startup. `systemLogFile`
+  and `systemLogFiles` give a day's file and the daily files there, for a
+  reader such as `cyberismo logs`; `systemReportFile` gives the day's support
+  report beside them (`cyberismo logs report`), which the cleanup leaves: a
+  report is the user's, to delete.
 - Hosts that collect output themselves (a server in a container, or a program
   that embeds the backend through `createServer`) call `logToStream`: JSON
   lines to stdout or to a stream they pass, at `info` unless given a level.
   `base` adds fields to every record, such as the name of the service. It
   never writes files.
+
+`withLogContext(bindings, fn)` adds `bindings` to every record logged while
+`fn` runs, through what it awaits (AsyncLocalStorage, read by pino's
+`mixin`), loggers made at import included. Nested contexts merge. An
+operation on a project runs in `{ project: <prefix> }`; other bindings, such
+as a request's id, go in the same way. A key the logger or the log call sets
+wins, so no key is written twice. Outside any context a record carries
+only what `setLogContext` bound. `setLogContext(bindings)` binds them to
+every record of the process, for a host that works on one project for its
+whole run (a CLI command); a context's bindings win over them. Set either
+where work on a project starts: a host's request, tool call or command, or
+library code that starts work no request or command started for that
+project, such as data-handler opening a folder's project or its resource
+watcher.
 
 The destinations mechanism (`configureLogging`) is internal; add a new host
 kind as another function next to these two.
