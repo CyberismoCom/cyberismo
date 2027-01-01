@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Warning } from '@cyberismo/model';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import type { Mode } from '../../shared/interfaces/macros.js';
 import { moduleNameFromCardKey } from '../../shared/utils/card-utils.js';
@@ -15,8 +16,12 @@ const NATIVE_CARD_XREF = /xref:([\w-]+)\.adoc(#[^[\]]+)?\[([^\]]*)\]/g;
 const CARD_ANCHOR_REF = /<<([\w-]+)(?:,([^>]*))?>>/g;
 
 /** The warning for links to a card that is not part of an export. */
-export function notExportedWarning(cardKey: string): string {
-  return `card "${cardKey}" is not part of this export; links to it are rendered as text`;
+export function notExportedWarning(cardKey: string): Warning {
+  return {
+    code: 'card-not-exported',
+    message: `card "${cardKey}" is not part of this export; links to it are rendered as text`,
+    details: { cardKey },
+  };
 }
 
 type RewriteMode = 'inject' | 'staticSite' | 'static';
@@ -52,7 +57,7 @@ export function rewriteAsciidocCardXrefs(
   content: string,
   checkout: Checkout,
   mode: Mode,
-  onWarning: (message: string) => void = console.warn,
+  onWarning: (warning: Warning) => void,
   exported?: ReadonlySet<string>,
 ): string {
   if (!isRewriteMode(mode)) {
@@ -91,9 +96,11 @@ export function rewriteAsciidocCardXrefs(
         if (!card) {
           if (!warned.has(cardKey)) {
             warned.add(cardKey);
-            onWarning(
-              `xref target "${cardKey}.adoc" does not match a known card; leaving link unchanged`,
-            );
+            onWarning({
+              code: 'xref-unresolved',
+              message: `xref target "${cardKey}.adoc" does not match a known card; leaving link unchanged`,
+              details: { cardKey },
+            });
           }
           return match;
         }
@@ -105,9 +112,11 @@ export function rewriteAsciidocCardXrefs(
         if (mode === 'static') {
           if (anchor && !anchorDropWarned.has(cardKey)) {
             anchorDropWarned.add(cardKey);
-            onWarning(
-              `xref to "${cardKey}.adoc${anchor}" includes an in-card anchor that cannot be resolved in PDF output; dropping anchor`,
-            );
+            onWarning({
+              code: 'xref-anchor-dropped',
+              message: `xref to "${cardKey}.adoc${anchor}" includes an in-card anchor that cannot be resolved in PDF output; dropping anchor`,
+              details: { cardKey, anchor },
+            });
           }
           return label !== '' ? `<<${cardKey},${label}>>` : `<<${cardKey}>>`;
         }
@@ -118,9 +127,11 @@ export function rewriteAsciidocCardXrefs(
         } catch {
           if (!warned.has(cardKey)) {
             warned.add(cardKey);
-            onWarning(
-              `xref target "${cardKey}.adoc" has no module prefix; leaving link unchanged`,
-            );
+            onWarning({
+              code: 'xref-unresolved',
+              message: `xref target "${cardKey}.adoc" has no module prefix; leaving link unchanged`,
+              details: { cardKey },
+            });
           }
           return match;
         }

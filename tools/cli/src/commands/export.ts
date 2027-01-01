@@ -20,7 +20,7 @@ import type { AdocFiles } from '@cyberismo/model';
 
 import { CommandWithPath } from '../lib/args.js';
 import { failWith, onProject } from '../lib/errors.js';
-import { handleResponse, printResult } from '../lib/output.js';
+import { handleResponse, printResult, printWarnings } from '../lib/output.js';
 import type { ExportCommandOptions } from '../options.js';
 
 // Writes the PDF of a card (or the project) to 'destination'.
@@ -54,6 +54,7 @@ async function exportPdf(
   }
   const { pdf, warnings } = rendered;
   await writeFile(destination, pdf);
+  printWarnings(warnings);
   return `Content exported as PDF to ${destination}${warningSummary(warnings.length)}`;
 }
 
@@ -156,7 +157,12 @@ export function registerExport(program: Command) {
             const projectPath = options.projectPath
               ? resolve(options.projectPath)
               : process.cwd();
-            const { directory, failed } = await localFolder(projectPath);
+            const {
+              directory,
+              failed,
+              warnings: skipped,
+            } = await localFolder(projectPath);
+            printWarnings(skipped);
             const projects = await directory.list(() => PERMIT_READ);
             if (projects.length === 0 && failed.length === 0) {
               handleResponse({

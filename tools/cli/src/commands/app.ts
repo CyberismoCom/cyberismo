@@ -20,6 +20,7 @@ import {
 
 import { CommandWithPath } from '../lib/args.js';
 import { gitAuthorConfig } from '../lib/git-author.js';
+import { printWarnings } from '../lib/output.js';
 import { isProjectFolder } from '../lib/open.js';
 import { confirm } from '../lib/prompts.js';
 import { validation } from './validate.js';
@@ -85,7 +86,8 @@ export function registerApp(program: Command) {
       );
       return;
     }
-    const { directory, failed } = opened;
+    const { directory, failed, warnings } = opened;
+    printWarnings(warnings);
 
     // Single-project mode: basePath is itself a project (not a collection)
     const isSingleProject = isProjectFolder(resolve(basePath));

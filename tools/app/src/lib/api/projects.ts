@@ -3,7 +3,11 @@
 
 import useSWR, { mutate } from 'swr';
 import { globalApiPaths, callApi } from '../swr';
-import type { ProjectList } from '@cyberismo/model';
+import type {
+  CloneProjectResult,
+  ProjectList,
+  Warning,
+} from '@cyberismo/model';
 import { useUpdating } from '../hooks';
 
 /** The projects the user may read, with what the user may do in each. */
@@ -33,10 +37,16 @@ export const useProjectMutations = () => {
   return mutations;
 };
 
+// A created project's prefix, and what its creation could not do.
+export interface CreatedProject {
+  prefix: string;
+  warnings: Warning[];
+}
+
 export const createProject = async (
   params: CreateProjectParams,
-): Promise<{ prefix: string }> => {
-  const result = await callApi<{ prefix: string }>(
+): Promise<CreatedProject> => {
+  const result = await callApi<CreatedProject>(
     globalApiPaths.createProject(),
     'POST',
     params,
@@ -47,10 +57,12 @@ export const createProject = async (
 
 export const cloneProject = async (
   params: CloneProjectParams,
-): Promise<{ projects: { prefix: string; name: string }[] }> => {
-  const result = await callApi<{
-    projects: { prefix: string; name: string }[];
-  }>(globalApiPaths.cloneProject(), 'POST', params);
+): Promise<CloneProjectResult> => {
+  const result = await callApi<CloneProjectResult>(
+    globalApiPaths.cloneProject(),
+    'POST',
+    params,
+  );
   await mutate(globalApiPaths.projects());
   return result;
 };

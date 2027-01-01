@@ -184,14 +184,14 @@ const TABLE: [string, string, unknown[], unknown, string][] = [
     `import csv ${csvFile}`,
     'cards.importCsv',
     [CSV, undefined],
-    ['a_1'],
+    { cards: ['a_1'], warnings: [] },
     `Imported cards:\n${json(['a_1'])}`,
   ],
   [
     `import csv ${csvFile} a_2`,
     'cards.importCsv',
     [CSV, 'a_2'],
-    [],
+    { cards: [], warnings: [] },
     `Imported cards:\n${json([])}`,
   ],
   ['fetch hubs', 'modules.fetchHubs', [true], [], 'Done'],
@@ -221,6 +221,9 @@ beforeEach(() => {
     .configureOutput({ writeErr: (text) => (stderr += text) });
   vi.spyOn(console, 'log').mockImplementation(
     (text) => (stdout += `${text}\n`),
+  );
+  vi.spyOn(console, 'error').mockImplementation(
+    (text) => (stderr += `${text}\n`),
   );
 });
 
@@ -290,7 +293,7 @@ describe('import csv', () => {
   it('reads the file inside a write named after it', async () => {
     const importCsv = stub(
       'cards.importCsv',
-      vi.fn(async () => []),
+      vi.fn(async () => ({ cards: [], warnings: [] })),
     );
     ws.atomic.mockClear();
 
@@ -300,6 +303,25 @@ describe('import csv', () => {
       `Import cards from CSV ${csvFile}`,
     );
     expect(importCsv).toHaveBeenCalledOnce();
+  });
+
+  it('prints the cards on stdout and each warning on stderr', async () => {
+    stub(
+      'cards.importCsv',
+      vi.fn(async () => ({
+        cards: ['a_1'],
+        warnings: [
+          { code: 'csv-row-skipped', message: 'Skipped the row.' },
+          { code: 'label-not-added', message: 'Could not add label.' },
+        ],
+      })),
+    );
+
+    expect(await cli(`import csv ${csvFile}`)).toBe(0);
+    expect({ stdout, stderr }).toEqual({
+      stdout: `Imported cards:\n${json(['a_1'])}\n`,
+      stderr: 'Warning: Skipped the row.\nWarning: Could not add label.\n',
+    });
   });
 
   it('fails, inside the write, naming a file it cannot read', async () => {

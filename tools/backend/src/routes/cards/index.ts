@@ -15,7 +15,9 @@ import {
   getCardData,
   getCardSource,
   getProjectInfo,
+  logRenderWarnings,
 } from './mapping.js';
+import { getLogger } from '@cyberismo/node-common/log';
 import { exportedKeys } from '../../export.js';
 import { isSSGContext, ssgParams } from 'hono/ssg';
 import type { AppContext } from '../../types.js';
@@ -37,6 +39,8 @@ import {
 } from './schema.js';
 
 const router = new Hono();
+
+const logger = getLogger({ module: 'export' });
 
 /**
  * @swagger
@@ -105,7 +109,7 @@ router.post(
   async (c) => {
     const ws = c.get('ws');
     const body = (await c.req.json()) as ExportCardPdfRequestBody;
-    const { pdf } = await ws.export.pdf({
+    const { pdf, warnings } = await ws.export.pdf({
       cardKey: body.cardKey,
       title: body.title,
       name: body.name,
@@ -113,6 +117,10 @@ router.post(
       includeHidden: body.includeHidden,
       version: body.version,
     });
+    // The app has no place to show them; the operator reads them in the log.
+    for (const warning of warnings) {
+      logger.warn({ cardKey: body.cardKey, warning }, warning.message);
+    }
     return new Response(pdf, {
       status: 200,
       headers: {
@@ -700,6 +708,7 @@ router.post('/:key/parse', async (c) => {
   }
 
   const rendered = await ws.render.card(key, { content, mermaid: 'html' });
+  logRenderWarnings(key, rendered.warnings);
   return c.json({ adocContent: rendered.content, parts: rendered.parts });
 });
 

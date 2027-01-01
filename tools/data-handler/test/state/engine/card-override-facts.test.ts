@@ -237,7 +237,7 @@ describe('card query: calculated value without a stored override', () => {
           to: { name: FIELD, isCalculated: true },
         },
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ warnings: [] });
 
     const cardType = checkoutOf(ws)
       .resources.byType('decision/cardTypes/decision', 'cardTypes')
@@ -298,7 +298,7 @@ describe('disabling override on a calculated field that holds values', () => {
           to: { name: FIELD, isCalculated: true },
         },
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ warnings: [] });
 
     const cardType = checkoutOf(ws)
       .resources.byType('decision/cardTypes/decision', 'cardTypes')

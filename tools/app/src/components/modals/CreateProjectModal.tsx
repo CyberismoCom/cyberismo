@@ -30,12 +30,28 @@ import {
 } from './CreateProject/projectFormUtils.js';
 import { ModulesStep } from './CreateProject/ModulesStep';
 import { listAllows } from '@/lib/auth';
+import { ApiCallError } from '@/lib/swr';
+import type { Warning } from '@cyberismo/model';
 
 type WizardStep = 'method' | 'clone' | 'projectInfo' | 'modules';
 
 interface CreateProjectModalProps {
   open: boolean;
   onClose: () => void;
+}
+
+// The body of a failed request is not checked against a type, so only the
+// warnings that have a message are shown.
+function warningsIn(value: unknown): Pick<Warning, 'message'>[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((warning: unknown) =>
+    typeof warning === 'object' &&
+    warning !== null &&
+    'message' in warning &&
+    typeof warning.message === 'string'
+      ? [{ message: warning.message }]
+      : [],
+  );
 }
 
 export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
@@ -64,6 +80,12 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
   const { data: hubModules } = useProjectModulesImportable(
     createdPrefix ?? undefined,
   );
+
+  const notifyWarnings = (warnings: Pick<Warning, 'message'>[]) => {
+    for (const warning of warnings) {
+      dispatch(addNotification({ message: warning.message, type: 'warning' }));
+    }
+  };
 
   const resetState = () => {
     setStep('method');
@@ -98,6 +120,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
           type: 'success',
         }),
       );
+      notifyWarnings(result.warnings);
       if (result.projects.length > 0) {
         handleNavigateToProject(result.projects[0].prefix);
       } else {
@@ -113,6 +136,9 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
           type: 'error',
         }),
       );
+      if (error instanceof ApiCallError) {
+        notifyWarnings(warningsIn(error.details?.warnings));
+      }
       setIsLoading(false);
     }
   };
@@ -133,6 +159,7 @@ export function CreateProjectModal({ open, onClose }: CreateProjectModalProps) {
           type: 'success',
         }),
       );
+      notifyWarnings(result.warnings);
       // Installing modules changes the new project's configuration.
       const projects = await refreshProjects();
       if (listAllows(projects, result.prefix, 'configuration.write')) {

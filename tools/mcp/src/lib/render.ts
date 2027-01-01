@@ -14,6 +14,7 @@ import type {
   CardViewResult,
   QueryResult,
   RenderedContent,
+  Warning,
 } from '@cyberismo/model';
 
 import { resolvingParts } from './part-source.js';
@@ -117,6 +118,9 @@ export interface RenderedCard {
   // Permissions - what can/cannot be done
   deniedOperations: DeniedOperations;
 
+  // What rendering the content left as it was: xrefs it could not resolve
+  warnings?: Warning[];
+
   // Notifications and policy checks
   notifications: CardNotification[];
   policyChecks: {
@@ -188,6 +192,7 @@ export async function renderCard(
     deniedOperations: transformDeniedOperations(view.deniedOperations),
     notifications: transformNotifications(view.notifications),
     policyChecks: view.policyChecks,
+    ...(view.renderWarnings ? { warnings: view.renderWarnings } : {}),
   };
 }
 
@@ -197,7 +202,7 @@ async function renderCardDetails(
   ws: Workspace,
   cardKey: string,
 ): Promise<RenderedCard> {
-  const { card, parsedContent } = await ws.consistent(async () => {
+  const { card, parsedContent, warnings } = await ws.consistent(async () => {
     const card = await ws.cards.details(cardKey);
     const rawContent = card.content ?? '';
     try {
@@ -205,6 +210,7 @@ async function renderCardDetails(
       return {
         card,
         parsedContent: await toHtml(cardKey, rendered, rawContent),
+        warnings: rendered.warnings,
       };
     } catch (error) {
       if (error instanceof LogicUnavailableError) throw error;
@@ -237,6 +243,7 @@ async function renderCardDetails(
     },
     notifications: [],
     policyChecks: { successes: [], failures: [] },
+    ...(warnings?.length ? { warnings } : {}),
   };
 }
 

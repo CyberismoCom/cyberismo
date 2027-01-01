@@ -7,7 +7,7 @@ import { type Command } from 'commander';
 
 import { CommandGroup } from '../lib/args.js';
 import { onProject } from '../lib/errors.js';
-import { printJson } from '../lib/output.js';
+import { printJson, printWarnings } from '../lib/output.js';
 import { registerImportModule } from './module.js';
 import type { ImportCommandOptions } from '../options.js';
 
@@ -34,7 +34,7 @@ export function registerImport(program: Command) {
         cardKey: string,
         options: ImportCommandOptions,
       ) => {
-        const cards = await onProject(
+        const { cards, warnings } = await onProject(
           Object.assign({}, options, program.opts()),
           // The file is read inside the write that commits under its name.
           (ws) =>
@@ -44,6 +44,7 @@ export function registerImport(program: Command) {
               `Import cards from CSV ${csvFile}`,
             ),
         );
+        printWarnings(warnings);
         console.log('Imported cards:');
         printJson(cards);
       },

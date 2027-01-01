@@ -20,7 +20,7 @@ import { program } from '../lib/program.js';
 import { errorMessage, fail, failWith, onProject } from '../lib/errors.js';
 import { gitAuthor } from '../lib/git-author.js';
 import { existingAncestor, openWorkspace } from '../lib/open.js';
-import { printResult } from '../lib/output.js';
+import { printResult, printWarnings } from '../lib/output.js';
 import { checkbox } from '../lib/prompts.js';
 import { importableModules, installModule } from './module.js';
 import type {
@@ -95,9 +95,7 @@ async function createProjectAt(
       autopush: options.autopush,
     },
   ).catch((error: unknown) => failWith(error));
-  for (const warning of warnings) {
-    console.warn(warning);
-  }
+  printWarnings(warnings);
   if (failures.length > 0) {
     fail(failures.join('\n'));
   }

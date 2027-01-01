@@ -299,6 +299,16 @@ describe('CLI transcripts', { timeout: 30000 }, () => {
         expect(source).toContain(':revremark: Initial version\n');
 
         await stub(
+          'cat > /dev/null\necho "asciidoctor: WARNING: image not found" >&2\n',
+        );
+        expect(await cli('export', 'pdf', 'out.pdf', '<card1>')).toEqual({
+          code: 0,
+          stdout:
+            'Content exported as PDF to out.pdf with 1 rendering warning\n',
+          stderr: 'Warning: asciidoctor: WARNING: image not found\n',
+        });
+
+        await stub(
           'cat > /dev/null\necho "asciidoctor: ERROR: /srv/secret/path" >&2\nexit 1\n',
         );
         expect(await cli('export', 'pdf', 'out.pdf', '<card1>')).toEqual(

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, test, describe, beforeEach, afterEach } from 'vitest';
+import { expect, test, describe, beforeEach, afterEach, vi } from 'vitest';
 import { roleApp, setPolicy } from './helpers/policy.js';
 import { MockAuthProvider, MOCK_ROLE_COOKIE } from '../src/auth/mock.js';
 import type { AccessPolicy } from '../src/auth/policy.js';
@@ -295,6 +295,40 @@ describe('POST /api/projects/clone', () => {
     const result = (await response.json()) as { error: string; code: string };
     expect(result.error).toContain('single-project mode');
     expect(result.code).toBe('permission-denied');
+  });
+
+  test('answers 409 with the skipped prefixes and folders when it adds no project', async () => {
+    const warnings = [
+      {
+        code: 'invalid-project-folder' as const,
+        message: "Skipped the folder 'repo/bad': Invalid project configuration",
+        details: { path: 'repo/bad' },
+      },
+    ];
+    vi.spyOn(registry, 'clone').mockResolvedValueOnce({
+      projects: [],
+      skippedDuplicates: ['decision'],
+      warnings,
+    });
+    const app = roleApp(
+      new MockAuthProvider(),
+      registry,
+      undefined,
+      undefined,
+      join(tempDir, '..'),
+    );
+
+    const response = await app.request('/api/projects/clone', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://github.com/example/repo.git' }),
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: 'conflict',
+      details: { skippedDuplicates: ['decision'], warnings },
+    });
   });
 
   test('validates url is required', async () => {

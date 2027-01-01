@@ -6,7 +6,11 @@ import { createServer } from './index.js';
 import { exportSite, formatExportWarnings } from './export.js';
 import { MockAuthProvider, mockRolePolicy } from './auth/mock.js';
 import type { AuthProvider } from './auth/types.js';
-import { formatProjectErrors } from '@cyberismo/model';
+import {
+  formatProjectErrors,
+  formatWarning,
+  type Warning,
+} from '@cyberismo/model';
 import { gitOptionsFromEnv } from './utils.js';
 import { parseArgs } from 'node:util';
 import dotenv from 'dotenv';
@@ -54,6 +58,12 @@ const { values: args } = parseArgs({
   strict: false,
 });
 
+function printWarnings(warnings: Warning[]) {
+  for (const warning of warnings) {
+    console.error(formatWarning(warning));
+  }
+}
+
 function failToStart(error: unknown): never {
   console.error(
     error instanceof Error
@@ -70,7 +80,8 @@ if (args.export) {
   } catch (error) {
     failToStart(error);
   }
-  const { directory, failed } = opened;
+  const { directory, failed, warnings: skipped } = opened;
+  printWarnings(skipped);
   const projects = await directory.list(() => PERMIT_READ);
   if (projects.length === 0 && failed.length === 0) {
     console.error('No projects found to export.');
@@ -115,8 +126,9 @@ if (args.export) {
   }
   const auth = createAuthProvider();
   let failed;
+  let skipped;
   try {
-    ({ failed } = await createServer(
+    ({ failed, warnings: skipped } = await createServer(
       { projectPath, multiProject: true, ...gitOptionsFromEnv() },
       // The mock users' roles, so that the app can be tried as each.
       { auth, policy: mockRolePolicy },
@@ -124,6 +136,7 @@ if (args.export) {
   } catch (error) {
     failToStart(error);
   }
+  printWarnings(skipped);
   if (failed.length > 0) {
     console.error(formatProjectErrors(failed));
   }

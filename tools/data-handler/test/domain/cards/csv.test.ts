@@ -15,7 +15,10 @@ const open = projects();
 const spec = {
   fieldTypes: [{ name: 'responsible', dataType: 'shortText' }],
   cardTypes: [{ name: 'page', customFields: [{ name: 'responsible' }] }],
-  templates: [{ name: 'tpl', cards: [{ labels: ['from-template'] }] }],
+  templates: [
+    { name: 'tpl', cards: [{ labels: ['from-template'] }] },
+    { name: 'two', cards: [{}, {}] },
+  ],
   cards: [{ title: 'Parent' }],
 };
 const RESPONSIBLE = 'test/fieldTypes/responsible';
@@ -31,7 +34,11 @@ describe('cards.importCsv', () => {
   it('creates a card per row from the template, with the row values', async () => {
     const { ws } = await open(spec);
 
-    const [key1, key2] = await ws.cards.importCsv(rows);
+    const {
+      cards: [key1, key2],
+      warnings,
+    } = await ws.cards.importCsv(rows);
+    expect(warnings).toEqual([]);
 
     const [card1, card2] = await Promise.all(
       [key1, key2].map((key) => ws.cards.details(key)),
@@ -55,12 +62,52 @@ describe('cards.importCsv', () => {
   it('creates the cards under the given parent card', async () => {
     const { ws, keys } = await open(spec);
 
-    const created = await ws.cards.importCsv(rows, keys[0]);
+    const { cards: created } = await ws.cards.importCsv(rows, keys[0]);
 
     expect(created).toHaveLength(2);
     expect((await ws.cards.details(keys[0])).children).toEqual(
       expect.arrayContaining(created),
     );
+  });
+
+  it('returns a warning for a row whose template does not have one card, and skips it', async () => {
+    const { ws } = await open(spec);
+
+    const { cards, warnings } = await ws.cards.importCsv(
+      'title,template\nSkipped,test/templates/two\nKept,test/templates/tpl\n',
+    );
+
+    expect(cards).toHaveLength(1);
+    expect(warnings).toEqual([
+      {
+        code: 'csv-row-skipped',
+        message:
+          "Template 'test/templates/two' for card 'Skipped' does not have exactly one card. Skipped the row.",
+        details: { template: 'test/templates/two', title: 'Skipped' },
+      },
+    ]);
+  });
+
+  it('returns a warning for a label it could not add, and adds the others', async () => {
+    const { ws } = await open(spec);
+
+    const {
+      cards: [key],
+      warnings,
+    } = await ws.cards.importCsv(
+      'title,template,labels\nTitle,test/templates/tpl, from-template  added \n',
+    );
+
+    expect((await ws.cards.details(key)).metadata?.labels).toEqual([
+      'from-template',
+      'added',
+    ]);
+    expect(warnings).toEqual([
+      expect.objectContaining({
+        code: 'label-not-added',
+        details: { cardKey: key, label: 'from-template' },
+      }),
+    ]);
   });
 
   it('is one commit under autocommit', async () => {

@@ -194,6 +194,34 @@ describe('renderCard', () => {
   });
 
   test.each([
+    ['from the card view', false],
+    ['from the details, when the card query fails', true],
+  ])('gives the warnings of rendering the content %s', async (_, fallback) => {
+    const project = await buildProject({
+      cards: [{ title: 'Linking', content: 'See xref:test_gone.adoc[Gone].' }],
+    });
+    try {
+      const linking = await openTestWorkspace(project.path);
+      if (fallback) {
+        vi.spyOn(linking.cards, 'view').mockRejectedValueOnce(
+          new LogicInvalidError('broken'),
+        );
+      }
+
+      const card = await renderCard(linking, project.keys[0]);
+
+      expect(card.warnings).toEqual([
+        expect.objectContaining({
+          code: 'xref-unresolved',
+          details: { cardKey: 'test_gone' },
+        }),
+      ]);
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  test.each([
     ['the logic backend is unavailable', new LogicUnavailableError('closed')],
     ['the error is not a card query failure', new Error('disk failure')],
   ])('fails when %s, instead of falling back', async (_, failure) => {

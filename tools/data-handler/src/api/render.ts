@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { RenderedContent, RenderOptions } from '@cyberismo/model';
+import type { RenderedContent, RenderOptions, Warning } from '@cyberismo/model';
 import type { Checkout } from '../state/checkout/checkout.js';
 import {
   evaluateContentMacros,
@@ -72,24 +72,25 @@ export class Render {
    * Rewrites the native xrefs to other cards in `content` into links. In a
    * static export, an xref to a card that is not in `options.exported` becomes
    * plain text; an undefined set means the whole project.
-   * @param options.onWarning Receives the warnings; console.warn by default.
+   * @returns the content, and warnings: the xrefs it could not resolve.
    */
   @requires('project.read')
   @read
   public async xrefs(
     content: string,
     mode: RenderOptions['mode'],
-    options: {
-      exported?: ReadonlySet<string>;
-      onWarning?: (message: string) => void;
-    } = {},
-  ): Promise<string> {
-    return rewriteAsciidocCardXrefs(
-      content,
-      this.checkout,
-      mode,
-      options.onWarning,
-      options.exported,
-    );
+    options: { exported?: ReadonlySet<string> } = {},
+  ): Promise<{ content: string; warnings: Warning[] }> {
+    const warnings: Warning[] = [];
+    return {
+      content: rewriteAsciidocCardXrefs(
+        content,
+        this.checkout,
+        mode,
+        (warning) => warnings.push(warning),
+        options.exported,
+      ),
+      warnings,
+    };
   }
 }

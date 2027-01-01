@@ -48,7 +48,11 @@ describe('FieldTypeDataTypeHandler', () => {
   });
 
   it('converts values on every affected card and updates the field definition', async () => {
-    await Workspace.over(checkout, SYSTEM_ACTOR, PERMIT_ALL).changes.apply({
+    const { warnings } = await Workspace.over(
+      checkout,
+      SYSTEM_ACTOR,
+      PERMIT_ALL,
+    ).changes.apply({
       kind: 'edit' as const,
       target: resourceName(fieldName()),
       updateKey: { key: 'dataType' as const },
@@ -59,6 +63,7 @@ describe('FieldTypeDataTypeHandler', () => {
       },
     });
 
+    expect(warnings).toEqual([]);
     const updated = checkout.resources.byType(fieldName(), 'fieldTypes').show();
     expect(updated.dataType).toBe('shortText');
     for (const card of checkout.cardTree.cards()) {
@@ -106,6 +111,84 @@ describe('FieldTypeDataTypeHandler', () => {
         operation: { name: 'change' as const, target: 'boolean', to: 'date' },
       }),
     ).rejects.toThrow(/Cannot change data type/);
+  });
+
+  it('returns a warning for each card value it cannot convert, without the value', async () => {
+    const field = `${checkout.projectPrefix}/fieldTypes/obsoletedBy`;
+    const card = checkout.cardTree.cards()[0];
+    card.metadata![field] = 'private card text';
+    await updateCardMetadata(checkout, card, card.metadata!);
+
+    const { warnings } = await Workspace.over(
+      checkout,
+      SYSTEM_ACTOR,
+      PERMIT_ALL,
+    ).changes.apply({
+      kind: 'edit' as const,
+      target: resourceName(field),
+      updateKey: { key: 'dataType' as const },
+      operation: {
+        name: 'change' as const,
+        target: 'shortText',
+        to: 'integer',
+      },
+    });
+
+    expect(warnings).toEqual([
+      {
+        code: 'field-value-not-converted',
+        message: `Could not convert field '${field}' in card '${card.key}' from shortText to integer; left it unchanged`,
+        details: {
+          cardKey: card.key,
+          field,
+          fromType: 'shortText',
+          toType: 'integer',
+        },
+      },
+    ]);
+    expect(JSON.stringify(warnings)).not.toContain('private card text');
+    expect(card.metadata![field]).toBe('private card text');
+  });
+
+  it('returns a warning for a card it cannot update after conversion', async () => {
+    const card = checkout.cardTree
+      .cards()
+      .find((c) => c.metadata?.[fieldName()] === true)!;
+    vi.spyOn(checkout, 'handleCardChanged').mockRejectedValueOnce(
+      new Error('refresh failed'),
+    );
+
+    try {
+      const { warnings } = await Workspace.over(
+        checkout,
+        SYSTEM_ACTOR,
+        PERMIT_ALL,
+      ).changes.apply({
+        kind: 'edit' as const,
+        target: resourceName(fieldName()),
+        updateKey: { key: 'dataType' as const },
+        operation: {
+          name: 'change' as const,
+          target: 'boolean',
+          to: 'shortText',
+        },
+      });
+
+      expect(warnings).toEqual([
+        {
+          code: 'card-not-updated',
+          message: `Could not update card '${card.key}' after converting field '${fieldName()}' from boolean to shortText`,
+          details: {
+            cardKey: card.key,
+            field: fieldName(),
+            fromType: 'boolean',
+            toType: 'shortText',
+          },
+        },
+      ]);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('logs an unconvertible card value without the value itself', async () => {

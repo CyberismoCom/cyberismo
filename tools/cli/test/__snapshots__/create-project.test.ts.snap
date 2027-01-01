@@ -125,7 +125,7 @@ exports[`create project > with autocommit 1`] = `
   },
   "output": {
     "code": 1,
-    "stderr": "Could not fetch hub data - https://raw.githubusercontent.com/CyberismoCom/cyberismo/main/tools/assets/src/hub/: fetch failed
+    "stderr": "Warning: Could not fetch hub data - https://raw.githubusercontent.com/CyberismoCom/cyberismo/main/tools/assets/src/hub/: fetch failed
 No modules available
 ",
     "stdout": "",
@@ -230,7 +230,7 @@ exports[`create project > without autocommit 1`] = `
   },
   "output": {
     "code": 1,
-    "stderr": "Could not fetch hub data - https://raw.githubusercontent.com/CyberismoCom/cyberismo/main/tools/assets/src/hub/: fetch failed
+    "stderr": "Warning: Could not fetch hub data - https://raw.githubusercontent.com/CyberismoCom/cyberismo/main/tools/assets/src/hub/: fetch failed
 No modules available
 ",
     "stdout": "",

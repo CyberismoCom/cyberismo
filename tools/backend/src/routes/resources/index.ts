@@ -280,13 +280,13 @@ router.post(
     const resourceParams = c.req.valid('param');
     const { updateKey, operation } = c.req.valid('json');
 
-    await ws.changes.apply({
+    const { warnings } = await ws.changes.apply({
       kind: 'edit',
       target: resourceParams,
       updateKey,
       operation,
     });
-    return c.json({ message: 'Updated' });
+    return c.json({ message: 'Updated', warnings });
   },
 );
 

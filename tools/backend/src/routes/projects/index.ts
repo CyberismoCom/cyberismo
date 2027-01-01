@@ -62,6 +62,17 @@ export function createProjectsRouter(
    *   post:
    *     summary: Create a new project
    *     description: Creates a new project on disk, initializes git, adds default hub
+   *     responses:
+   *       201:
+   *         description: The project's prefix, name, category and
+   *           description; failures, the steps that did not happen (the
+   *           default hub not added); and warnings, what did not stop the
+   *           project from working (a hub not fetched, .gitignore not
+   *           written), each with code, message and optional details.
+   *       403:
+   *         description: Not allowed, or single-project mode
+   *       409:
+   *         description: A project with the prefix exists
    */
   router.post('/', zValidator('json', createProjectSchema), async (c) => {
     if (!multiProjectRoot) {
@@ -103,6 +114,19 @@ export function createProjectsRouter(
    *   post:
    *     summary: Clone a project from a git repository
    *     description: Clones a git repo and registers discovered projects
+   *     responses:
+   *       201:
+   *         description: projects, the projects added; skippedDuplicates,
+   *           the prefixes already present; and warnings, the cloned
+   *           folders skipped (an invalid configuration, a prefix another
+   *           cloned folder has), each with code, message and optional
+   *           details.
+   *       403:
+   *         description: Not allowed, or single-project mode
+   *       409:
+   *         description: All projects in the cloned repository already
+   *           exist. details holds skippedDuplicates, the prefixes already
+   *           present, and warnings, the cloned folders skipped otherwise.
    */
   router.post('/clone', zValidator('json', cloneProjectSchema), async (c) => {
     if (!multiProjectRoot) {
@@ -124,7 +148,10 @@ export function createProjectsRouter(
         errorBody(
           'conflict',
           'All projects in the cloned repository already exist',
-          { skippedDuplicates: result.skippedDuplicates },
+          {
+            skippedDuplicates: result.skippedDuplicates,
+            warnings: result.warnings,
+          },
         ),
         409,
       );

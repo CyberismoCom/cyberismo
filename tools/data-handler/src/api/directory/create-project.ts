@@ -11,19 +11,23 @@ import type {
   CreateProjectParams,
   CreateProjectResult,
   ProjectFile,
+  Warning,
 } from '@cyberismo/model';
+import { getLogger } from '@cyberismo/node-common/log';
 import { Validate } from '../../domain/validation/index.js';
 import {
   Checkout,
   type CheckoutOptions,
 } from '../../state/checkout/checkout.js';
-import { errorFunction } from '../../shared/utils/error-utils.js';
+import { errorFunction, hasCode } from '../../shared/utils/error-utils.js';
 import { isValidFolderName } from '../../shared/utils/file-utils.js';
 import { GitManager } from '../../infra/git/git-manager.js';
 import { writeJsonFile } from '../../shared/utils/json.js';
 import type { CommitIdentity } from '../../infra/tx/tx-record.js';
 import { Workspace } from '../workspace.js';
 import { demand, PERMIT_ALL, type Permits } from '../authorization.js';
+
+const logger = getLogger({ module: 'createProject' });
 
 // todo: Is there a easy to way to make JSON schema into a TypeScript interface/type?
 //       Check this out: https://www.npmjs.com/package/json-schema-to-ts
@@ -105,7 +109,7 @@ export async function createAndOpen(
   options?: CheckoutOptions,
 ): Promise<{ checkout: Checkout; result: CreateProjectResult }> {
   const path = resolve(projectPath);
-  await writeProjectFiles(path, params);
+  const fileWarnings = await writeProjectFiles(path, params);
   // Before the checkout opens: with autocommit it would make the initial
   // commit itself, without the actor's identity.
   try {
@@ -129,7 +133,12 @@ export async function createAndOpen(
       );
   return {
     checkout,
-    result: { path, prefix: params.prefix, ...outcome },
+    result: {
+      path,
+      prefix: params.prefix,
+      failures: outcome.failures,
+      warnings: [...fileWarnings, ...outcome.warnings],
+    },
   };
 }
 
@@ -149,23 +158,33 @@ async function addDefaultHub(
     const unread = await ws.modules.fetchHubs();
     return {
       failures: [],
-      warnings: unread.map(
-        (hub) => `Could not fetch hub data - ${hub.location}: ${hub.message}`,
-      ),
+      warnings: unread.map((hub) => ({
+        code: 'hub-not-fetched',
+        message: `Could not fetch hub data - ${hub.location}: ${hub.message}`,
+        details: { location: hub.location },
+      })),
     };
   } catch (error) {
+    // The error can name server paths, which the warning's reader must not see.
+    logger.warn(error, 'Could not fetch hub data');
     return {
       failures: [],
-      warnings: [`Could not fetch hub data - ${errorFunction(error)}`],
+      warnings: [
+        {
+          code: 'hub-not-fetched',
+          message: `Could not fetch hub data - ${hasCode(error) ? error.code : 'unknown error'}`,
+        },
+      ],
     };
   }
 }
 
-// Writes a new project's files at `projectPath`.
+// Writes a new project's files at `projectPath`; returns a warning for a
+// file that could not be written but does not stop the project from working.
 async function writeProjectFiles(
   projectPath: string,
   params: CreateProjectParams,
-) {
+): Promise<Warning[]> {
   const {
     prefix: projectPrefix,
     name: projectName,
@@ -254,7 +273,15 @@ async function writeProjectFiles(
       join(projectPath, '.gitignore'),
       gitIgnoreContent.join('\n') + '\n',
     );
-  } catch {
-    console.error('Failed to create project');
+  } catch (error) {
+    // The error can name server paths, which the warning's reader must not see.
+    logger.warn(error, 'Could not write .gitignore');
+    return [
+      {
+        code: 'gitignore-not-written',
+        message: `Could not write .gitignore - ${hasCode(error) ? error.code : 'unknown error'}`,
+      },
+    ];
   }
+  return [];
 }

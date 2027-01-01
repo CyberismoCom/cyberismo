@@ -599,7 +599,9 @@ describe('ws.cards writes project cards only', () => {
       'decision/templates/simplepage',
       '',
     );
-    const [imported] = await ws.cards.importCsv(
+    const {
+      cards: [imported],
+    } = await ws.cards.importCsv(
       'title,template\nimported,decision/templates/decision\n',
       '',
     );

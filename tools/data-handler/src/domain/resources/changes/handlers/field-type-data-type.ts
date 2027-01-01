@@ -21,8 +21,8 @@ const SHORT_TEXT_MAX_LENGTH = 80;
 
 /**
  * FieldTypeResource.update validates the conversion as a type PAIR, not per
- * value: a value that will not convert is left in place and reported rather
- * than refusing the edit.
+ * value: a value that will not convert is left in place and returned as a
+ * warning rather than refusing the edit.
  */
 export class FieldTypeDataTypeHandler implements Handler<EditInput> {
   async apply(ctx: MutationContext<EditInput>): Promise<void> {
@@ -55,10 +55,13 @@ export class FieldTypeDataTypeHandler implements Handler<EditInput> {
       try {
         converted = this.convertValue(metadata[fieldName], fromType, toType);
       } catch (error) {
-        logger.warn(
-          { err: error },
-          `Could not convert field '${fieldName}' in card '${card.key}' from ${fromType} to ${toType}; left it unchanged`,
-        );
+        const message = `Could not convert field '${fieldName}' in card '${card.key}' from ${fromType} to ${toType}; left it unchanged`;
+        logger.warn({ err: error }, message);
+        ctx.warnings.push({
+          code: 'field-value-not-converted',
+          message,
+          details: { cardKey: card.key, field: fieldName, fromType, toType },
+        });
         continue;
       }
       // Conversion indeterminate — leave the card untouched.
@@ -67,10 +70,13 @@ export class FieldTypeDataTypeHandler implements Handler<EditInput> {
       try {
         await updateCardMetadata(ctx.checkout, card, metadata);
       } catch (error) {
-        logger.warn(
-          { err: error },
-          `Could not update card '${card.key}' after converting field '${fieldName}' from ${fromType} to ${toType}`,
-        );
+        const message = `Could not update card '${card.key}' after converting field '${fieldName}' from ${fromType} to ${toType}`;
+        logger.warn({ err: error }, message);
+        ctx.warnings.push({
+          code: 'card-not-updated',
+          message,
+          details: { cardKey: card.key, field: fieldName, fromType, toType },
+        });
       }
     }
   }
