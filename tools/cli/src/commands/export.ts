@@ -19,7 +19,7 @@ import {
 import type { AdocFiles } from '@cyberismo/model';
 
 import { CommandWithPath } from '../lib/args.js';
-import { onProject } from '../lib/errors.js';
+import { failWith, onProject } from '../lib/errors.js';
 import { handleResponse, printResult } from '../lib/output.js';
 import type { ExportCommandOptions } from '../options.js';
 
@@ -219,10 +219,7 @@ export function registerExport(program: Command) {
             console.log(`Run 'cyberismo preview ${output}' to view the site`);
             return;
           } catch (e) {
-            handleResponse({
-              statusCode: 500,
-              message: e instanceof Error ? e.message : String(e),
-            });
+            failWith(e);
           } finally {
             progress.stop();
           }

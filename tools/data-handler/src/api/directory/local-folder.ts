@@ -17,7 +17,7 @@ import {
   ProjectNotFoundError,
   WorkspaceDisposedError,
 } from '../../shared/exceptions/index.js';
-import { getChildLogger } from '../../shared/utils/log-utils.js';
+import { getLogger } from '@cyberismo/node-common/log';
 import {
   configuredFolders,
   isProjectFolder,
@@ -139,7 +139,7 @@ function isDuplicate(
   return true;
 }
 
-const logger = getChildLogger({ module: 'localFolder' });
+const logger = getLogger({ module: 'localFolder' });
 
 // The directory reads settings as the system; it owns the checkout, not the handle.
 function systemSettings(checkout: Checkout) {

@@ -13,6 +13,7 @@ import {
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { simpleGit } from 'simple-git';
+import { logToStream } from '@cyberismo/node-common/log';
 
 import { GitManager } from '../../../src/infra/git/git-manager.js';
 
@@ -319,6 +320,24 @@ describe('GitManager', () => {
       expect(dirty).toBe(false);
     });
   });
+  describe('setRemoteUrl()', () => {
+    it('logs the URL without its credentials', async () => {
+      const lines: string[] = [];
+      logToStream({
+        stream: { write: (line) => lines.push(line) },
+        level: 'trace',
+      });
+      try {
+        await gm.setRemoteUrl('https://user:dummy-token@example.com/repo.git');
+      } finally {
+        logToStream({ stream: { write: () => {} }, level: 'fatal' });
+      }
+      const log = lines.join('');
+      expect(log).toContain('"url":"https://example.com/repo.git"');
+      expect(log).not.toContain('dummy-token');
+    });
+  });
+
   describe('push()', () => {
     it('pushes the branch and sets its upstream', async () => {
       // Covers the argument list itself, which carries `-u` and `--progress`

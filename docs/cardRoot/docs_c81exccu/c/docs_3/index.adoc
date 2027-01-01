@@ -15,7 +15,7 @@ CLI tool to handle tasks.
 
 Options:
   -v, --version                                                            Output the version information
-  -L, --log-level <level>                                                  Set the log level (choices: "trace", "debug", "info", "warn", "error", "fatal", default: "fatal")
+  -L, --log-level <level>                                                  Also print log records at this level and above on stderr (choices: "trace", "debug", "info", "warn", "error", "fatal")
   -h, --help                                                               Display help for command
 
 Commands:

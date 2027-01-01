@@ -7,7 +7,7 @@ import {
   isEmptyFieldValue,
   isPredefinedField,
 } from '../shared/utils/constants.js';
-import { getChildLogger } from '../shared/utils/log-utils.js';
+import { getLogger } from '@cyberismo/node-common/log';
 import { sortCards } from '../shared/utils/card-utils.js';
 import { read, write } from '../infra/tx/rw-lock.js';
 
@@ -25,9 +25,7 @@ import { updateCardMetadata } from '../domain/cards/index.js';
 import type { CommitIdentity } from '../infra/tx/tx-record.js';
 import { requires, type Permits } from './authorization.js';
 
-// The logger is initialized while the project loads, so the child logger is
-// taken at call time; binding it at module scope would keep the silent default.
-const logger = () => getChildLogger({ module: 'clean' });
+const logger = getLogger({ module: 'clean' });
 
 /**
  * Removes stored field values that the card's card type does not require:
@@ -91,7 +89,7 @@ export class Clean {
         cardCount: result.cardCount,
       };
     } catch (error) {
-      logger().warn(error, 'Could not scan for dormant field values');
+      logger.warn(error, 'Could not scan for dormant field values');
       return undefined;
     }
   }
@@ -137,7 +135,7 @@ export class Clean {
         try {
           await updateCardMetadata(this.checkout, card, card.metadata);
         } catch (error) {
-          logger().warn(error, `Could not clean card '${card.key}'`);
+          logger.warn(error, `Could not clean card '${card.key}'`);
           failedCards.push(card.key);
         }
       }
@@ -175,7 +173,7 @@ export class Clean {
         this.checkout.resources.byType(cardTypeName, 'cardTypes').show()
           .customFields ?? [];
     } catch (error) {
-      logger().warn(
+      logger.warn(
         error,
         `Could not resolve card type '${cardTypeName}' of card '${card.key}'; skipping the card`,
       );

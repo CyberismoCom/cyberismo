@@ -11,14 +11,13 @@ import {
   PERMIT_ALL,
   validBumps,
   type Workspace,
-  errorFunction,
 } from '@cyberismo/data-handler';
 import { resolveTilde } from '@cyberismo/data-handler/utils/file-utils';
 import type { DataType } from '@cyberismo/model';
 
 import { CommandGroup, commandType, nameGuideline } from '../lib/args.js';
 import { program } from '../lib/program.js';
-import { errorMessage, fail, onProject } from '../lib/errors.js';
+import { errorMessage, fail, failWith, onProject } from '../lib/errors.js';
 import { gitAuthor } from '../lib/git-author.js';
 import { existingAncestor, openWorkspace } from '../lib/open.js';
 import { printResult } from '../lib/output.js';
@@ -92,11 +91,10 @@ async function createProjectAt(
     PERMIT_ALL,
     identity,
     {
-      logLevel: options.logLevel,
       autocommit: options.autocommit,
       autopush: options.autopush,
     },
-  ).catch((error: unknown) => fail(errorFunction(error)));
+  ).catch((error: unknown) => failWith(error));
   for (const warning of warnings) {
     console.warn(warning);
   }

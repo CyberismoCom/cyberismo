@@ -5,12 +5,11 @@ import { resolve } from 'node:path';
 
 import { Command, Option } from 'commander';
 
-import { errorFunction } from '@cyberismo/data-handler';
-
 import {
   InstallSkills,
   type InstallSkillsOptions,
 } from '../install-skills/install-skills.js';
+import { failWith } from '../lib/errors.js';
 import { handleResponse } from '../lib/output.js';
 
 export function registerInstallSkills(program: Command) {
@@ -46,7 +45,7 @@ export function registerInstallSkills(program: Command) {
             .join('\n')}`,
         });
       } catch (error) {
-        handleResponse({ statusCode: 400, message: errorFunction(error) });
+        failWith(error);
       }
     },
   );

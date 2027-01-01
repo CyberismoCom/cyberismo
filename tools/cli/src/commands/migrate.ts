@@ -3,10 +3,10 @@
 
 import { type Command } from 'commander';
 
-import { migrateProject, errorFunction } from '@cyberismo/data-handler';
+import { migrateProject } from '@cyberismo/data-handler';
 
 import { pathGuideline } from '../lib/args.js';
-import { fail } from '../lib/errors.js';
+import { failWith } from '../lib/errors.js';
 import { projectPathOf } from '../lib/open.js';
 import { printResult } from '../lib/output.js';
 import type { MigrateCommandOptions } from '../options.js';
@@ -26,7 +26,7 @@ export function registerMigrate(program: Command) {
           ),
         );
       } catch (error) {
-        fail(errorFunction(error));
+        failWith(error);
       }
     });
 }

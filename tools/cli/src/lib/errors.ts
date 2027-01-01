@@ -8,6 +8,7 @@ import {
   errorFunction,
 } from '@cyberismo/data-handler';
 import type { ErrorCode } from '@cyberismo/model';
+import { getLogger } from '@cyberismo/node-common/log';
 
 import { program } from './program.js';
 import { openWorkspace } from './open.js';
@@ -61,8 +62,11 @@ export function errorMessage(error: unknown): string {
     : errorFunction(error);
 }
 
-// Fails with the exit code of the error's domain code.
+const logger = getLogger({ module: 'cli' });
+
+// Logs the error with its stack and fails with the exit code of its domain code.
 export function failWith(error: unknown): never {
+  logger.error({ err: error }, 'Command failed');
   if (error instanceof DomainError) {
     return fail(domainMessage(error), exitCodeFor(error.code));
   }

@@ -2,11 +2,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import program from '@cyberismo/cli';
+import { run } from '@cyberismo/cli';
 
 process.removeAllListeners('warning');
 
-program.parseAsync(process.argv).catch((error) => {
-  console.error(error.message);
-  process.exit(1);
-});
+await run(process.argv);
