@@ -35,8 +35,8 @@
     "@cyberismo/data-handler": "workspace:*",
     "@cyberismo/mcp": "workspace:*",
     "@cyberismo/model": "workspace:*",
-    "@inquirer/confirm": "^6.4.1",
-    "@inquirer/prompts": "^8.8.1",
+    "@inquirer/confirm": "^8.0.3",
+    "@inquirer/prompts": "^10.0.3",
     "cli-progress": "^3.12.0",
     "commander": "^15.1.0",
     "dotenv": "^18.0.10"
@@ -47,7 +47,7 @@
     ".": "./dist/index.js"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/cli-progress": "^3.11.6"
   }
 }
