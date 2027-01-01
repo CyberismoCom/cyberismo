@@ -6,14 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { runMigrationChain, SCHEMA_VERSION } from '@cyberismo/migrations';
+import {
+  MigrationChainError,
+  runMigrationChain,
+  SCHEMA_VERSION,
+} from '@cyberismo/migrations';
 import { migrateProject } from '../src/api/directory/migrate-project.js';
 
 import type * as migrations from '@cyberismo/migrations';
 
 vi.mock('@cyberismo/migrations', async (importOriginal) => ({
   ...(await importOriginal<typeof migrations>()),
-  runMigrationChain: vi.fn(async () => {}),
+  runMigrationChain: vi.fn(async (): Promise<string[]> => []),
 }));
 
 const runChainMock = vi.mocked(runMigrationChain);
@@ -29,7 +33,7 @@ function writeConfig(config: Record<string, unknown>) {
 describe('migrate command', () => {
   beforeEach(() => {
     runChainMock.mockClear();
-    runChainMock.mockResolvedValue(undefined);
+    runChainMock.mockResolvedValue([]);
     rmSync(testDir, { recursive: true, force: true });
   });
 
@@ -63,11 +67,36 @@ describe('migrate command', () => {
     expect(message).toContain('Successfully migrated');
   });
 
+  it("ends the result with the migrations' notes", async () => {
+    writeConfig({ schemaVersion: 1 });
+    runChainMock.mockResolvedValueOnce(['Drop the quotes.']);
+    const message = await migrateProject(testDir);
+    expect(message.split('\n')).toEqual([
+      expect.stringContaining('Successfully migrated'),
+      'Drop the quotes.',
+    ]);
+  });
+
   it('propagates a failed chain', async () => {
     writeConfig({ schemaVersion: SCHEMA_VERSION - 1 });
     runChainMock.mockRejectedValueOnce(
       new Error('Migration to schema 5 failed: boom'),
     );
     await expect(migrateProject(testDir)).rejects.toThrow('boom');
+  });
+
+  it('reports the notes of completed steps with a failure', async () => {
+    writeConfig({ schemaVersion: SCHEMA_VERSION - 2 });
+    runChainMock.mockRejectedValueOnce(
+      new MigrationChainError(
+        `Migration to schema ${SCHEMA_VERSION} failed: boom`,
+        ['Drop the quotes.'],
+      ),
+    );
+    const error = await migrateProject(testDir).catch((e) => e);
+    expect(error.message.split('\n')).toEqual([
+      `Migration to schema ${SCHEMA_VERSION} failed: boom`,
+      'Drop the quotes.',
+    ]);
   });
 });

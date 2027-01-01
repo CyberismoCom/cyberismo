@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { runMigrationChain, SCHEMA_VERSION } from '@cyberismo/migrations';
+import { getLogger } from '@cyberismo/node-common/log';
 
 import { readModuleConfig } from '../../infra/paths/cards-config.js';
 
 import type { ResolvedModule } from '../resources/changes/replay/module-types.js';
+
+const logger = getLogger({ module: 'modules' });
 
 /**
  * Enforce the schema-level invariant on staged module trees before any
@@ -37,10 +40,14 @@ export async function ensureStagedSchemas(
       );
     }
     if (staged < SCHEMA_VERSION) {
-      await runMigrationChain(entry.stagedPath, staged);
-      console.log(
+      const notes = await runMigrationChain(entry.stagedPath, staged);
+      logger.info(
         `Migrated staged module '${name}' from schema ${staged} to ${SCHEMA_VERSION}`,
       );
+      // The module's maintainers act on these, not the project's users.
+      for (const note of notes) {
+        logger.warn(`Module '${name}' after migration: ${note}`);
+      }
     }
   }
 }

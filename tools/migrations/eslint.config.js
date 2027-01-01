@@ -12,4 +12,7 @@ export default [
       },
     },
   },
+  // Migrations log through @cyberismo/node-common/log; stdout belongs to the
+  // host (see tools/node-common/ARCHITECTURE.md).
+  { files: ['src/**/*.ts'], rules: { 'no-console': 'error' } },
 ];

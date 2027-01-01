@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { getLogger } from '@cyberismo/node-common/log';
+
 import type { Handler, MutationContext } from '../handler.js';
 import type { EditInput } from '../types.js';
 import { resourceNameToString } from '../../../../shared/utils/resource-utils.js';
@@ -12,6 +14,8 @@ import {
 import type { Card, MetadataContent, DataType } from '@cyberismo/model';
 import { updateCardMetadata } from '../../../cards/update.js';
 import { allTemplateCards } from '../../../cards/read.js';
+
+const logger = getLogger({ module: 'fieldTypeDataType' });
 
 const SHORT_TEXT_MAX_LENGTH = 80;
 
@@ -47,19 +51,25 @@ export class FieldTypeDataTypeHandler implements Handler<EditInput> {
 
     for (const card of this.affectedCards(ctx, fieldName)) {
       const metadata = card.metadata!;
+      let converted;
       try {
-        const converted = this.convertValue(
-          metadata[fieldName],
-          fromType,
-          toType,
+        converted = this.convertValue(metadata[fieldName], fromType, toType);
+      } catch (error) {
+        logger.warn(
+          { err: error },
+          `Could not convert field '${fieldName}' in card '${card.key}' from ${fromType} to ${toType}; left it unchanged`,
         );
-        // Conversion indeterminate — leave the card untouched.
-        if (converted === null || converted === undefined) continue;
-        metadata[fieldName] = converted as MetadataContent;
+        continue;
+      }
+      // Conversion indeterminate — leave the card untouched.
+      if (converted === null || converted === undefined) continue;
+      metadata[fieldName] = converted as MetadataContent;
+      try {
         await updateCardMetadata(ctx.checkout, card, metadata);
       } catch (error) {
-        console.error(
-          `In card '${card.key}': ${error instanceof Error ? error.message : String(error)}`,
+        logger.warn(
+          { err: error },
+          `Could not update card '${card.key}' after converting field '${fieldName}' from ${fromType} to ${toType}`,
         );
       }
     }
@@ -88,9 +98,8 @@ export class FieldTypeDataTypeHandler implements Handler<EditInput> {
 
     const converted = this.doConvertValue(value, fromType, toType);
     if (converted === null) {
-      throw new Error(
-        `Cannot convert from '${fromType}' to '${toType}' value '${value}'`,
-      );
+      // The value is card content: keep it out of the message, which is logged.
+      throw new Error(`Cannot convert from '${fromType}' to '${toType}'`);
     }
     return converted;
   }

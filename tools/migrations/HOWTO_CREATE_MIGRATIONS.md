@@ -56,13 +56,15 @@ A migration is a single async function that transforms the tree in place
 and throws on failure:
 
 ```typescript
+import { getLogger } from '@cyberismo/node-common/log';
+
 import type { Migration } from '../migration-interfaces.js';
 
+const logger = getLogger({ module: 'migrations' });
+
 const migration: Migration = async (context) => {
-  console.log(
-    `Migrating from schema version ${context.fromVersion} to ${context.toVersion}`,
-  );
   // transform files under context.cardsConfigPath / context.cardRootPath
+  logger.info('Renamed the foo helper in 3 templates');
 };
 
 export default migration;
@@ -81,9 +83,15 @@ there is no Project API during migration.
 
 1. **Be idempotent**: a migration must handle being run multiple times
    safely.
-2. **Log progress**: `console.log()` what changed.
-3. **Throw on failure** with a descriptive message. The runner stamps
+2. **Log progress**: `logger.info()` what changed. The runner logs each
+   step's versions. Never print (`no-console` is on): migrations run inside
+   the CLI, the app and the MCP server, where stdout carries command results
+   or the protocol.
+3. **Return what the user must do**: a change the migration cannot make
+   safely is returned as a note (`return ['...']`). `cyberismo migrate`
+   prints the notes after its result; a staged module's notes are logged.
+4. **Throw on failure** with a descriptive message. The runner stamps
    `schemaVersion` only after a step succeeds, so a failed run leaves a
    consistent, resumable tree; version control is the recovery mechanism.
-4. **One migration, one change**: prefer small migrations over one big
+5. **One migration, one change**: prefer small migrations over one big
    one.

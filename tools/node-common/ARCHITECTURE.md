@@ -41,6 +41,8 @@ The rule for data-handler, backend, mcp and migrations:
 - never choose a log destination and never read logging configuration from env
   or flags. Only process entry points set up logging.
 
+In migrations, eslint's `no-console` enforces the second point.
+
 A logger obtained before `configureLogging` works afterwards: the handle
 resolves the current destinations on every call. Unconfigured, logging is a
 no-op. Setting up logging again replaces all destinations and closes the files
