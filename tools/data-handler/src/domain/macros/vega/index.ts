@@ -10,6 +10,7 @@ import { placeMacro } from '../parts.js';
 import { sanitizeSvgBase64 } from '../../../shared/utils/sanitize-svg.js';
 import type { VegaMacroInput } from '@cyberismo/model';
 import { InlineOnlyLoader } from './loader.js';
+import { vegaLogger } from '../../../shared/utils/vega-logger.js';
 
 class VegaMacro extends BaseMacro {
   constructor(tasksQueue: TaskQueue) {
@@ -31,7 +32,12 @@ class VegaMacro extends BaseMacro {
     // them into JavaScript functions.
     const view = new vega.View(
       vega.parse(options.spec, undefined, { ast: true }),
-      { renderer: 'none', loader, expr: expressionInterpreter },
+      {
+        renderer: 'none',
+        loader,
+        expr: expressionInterpreter,
+        logger: vegaLogger(this.logger),
+      },
     );
     let svg: string;
     try {

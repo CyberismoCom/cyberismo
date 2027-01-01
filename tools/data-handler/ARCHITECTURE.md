@@ -37,6 +37,9 @@ them on stderr and MCP returns them in the tool result; the backend
 returns them in the response body, or logs them where no client would see
 them (PDF export, card render). The app shows them only where it has a
 place for them (a toast after project create and clone).
+Third-party libraries are given our logger (Ajv, Vega, Vega-Lite); a
+template's `{{log}}` writes to stderr (`shared/utils/handlebars.ts`), so
+every Handlebars environment comes from `createHandlebars`.
 
 Inside `domain/`, `cards`, `actions` and `hooks` are layers. `cards` has
 the plain card writes and knows nothing of the other two; `actions` has the

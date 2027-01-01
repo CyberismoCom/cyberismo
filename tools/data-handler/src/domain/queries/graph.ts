@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import Handlebars from 'handlebars';
+import { createHandlebars } from '../../shared/utils/handlebars.js';
 import type { Context, GraphOptions } from '@cyberismo/model';
 import type { Checkout } from '../../state/checkout/checkout.js';
 import {
@@ -77,7 +77,7 @@ export async function renderGraph(
     throw new Error(`Graph: View ${options.view} has no view template`);
   }
 
-  const handlebars = Handlebars.create();
+  const handlebars = createHandlebars();
   registerComparisonHelpers(handlebars);
   const view = handlebars.compile(viewTemplate)({ cardKey, ...options });
 

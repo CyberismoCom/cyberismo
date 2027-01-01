@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: Cyberismo Ltd and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { format } from 'node:util';
 import { Ajv, type SchemaObject, type ValidateFunction } from 'ajv';
 import addFormatsModule from 'ajv-formats';
 import { DHValidationError, SchemaNotFound } from '../exceptions/index.js';
 import { schemas } from '@cyberismo/assets';
+import { getLogger } from '@cyberismo/node-common/log';
 
 // ajv-formats is CommonJS: Node hands over the callable, NodeNext types the
 // default import as the module namespace.
@@ -12,6 +14,15 @@ const addFormats =
   addFormatsModule as unknown as typeof addFormatsModule.default;
 
 let validator: Ajv | null = null;
+
+const logger = getLogger({ module: 'ajv' });
+
+/** Ajv's messages, sent to the logger instead of the console. */
+const ajvLogger = {
+  log: (...args: unknown[]) => logger.info(format(...args)),
+  warn: (...args: unknown[]) => logger.warn(format(...args)),
+  error: (...args: unknown[]) => logger.error(format(...args)),
+};
 
 /**
  * A validator with every asset schema registered under its own `$id` so that
@@ -30,6 +41,7 @@ function createValidator(coerceTypes: boolean): Ajv {
     strict: false,
     coerceTypes,
     code: { optimize: false },
+    logger: ajvLogger,
   });
   addFormats(ajv);
   // Not a standard format; declared so that it is not reported as unknown.

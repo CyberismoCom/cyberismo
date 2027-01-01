@@ -16,7 +16,7 @@ import { parseArgs } from 'node:util';
 import dotenv from 'dotenv';
 
 // Load environment variables from .env file
-dotenv.config();
+dotenv.config({ quiet: true });
 
 function createAuthProvider(): AuthProvider {
   const authMode = process.env.AUTH_MODE;

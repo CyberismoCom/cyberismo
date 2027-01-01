@@ -26,7 +26,7 @@ import type {
 import ClingoParser from '../../infra/engine/clingo-parser.js';
 import { parseQueryOptions, type QueryOptions } from './query-options.js';
 
-import Handlebars from 'handlebars';
+import { createHandlebars } from '../../shared/utils/handlebars.js';
 import type { Checkout } from '../checkout/checkout.js';
 import { getLogger } from '@cyberismo/node-common/log';
 import {
@@ -219,7 +219,7 @@ export class CalculationEngine {
   //
   private queryContent(queryName: QueryName, options?: unknown) {
     const content = lpFiles.queries[queryName];
-    const handlebars = Handlebars.create();
+    const handlebars = createHandlebars();
     const compiled = handlebars.compile(content);
     return compiled(options || {});
   }

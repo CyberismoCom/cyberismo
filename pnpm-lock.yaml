@@ -596,6 +596,9 @@ importers:
       vega-lite:
         specifier: ^6.5.0
         version: 6.5.0(vega@6.4.0)
+      vega-util:
+        specifier: ~2.1.3
+        version: 2.1.3
       write-json-file:
         specifier: ^7.0.0
         version: 7.0.0
